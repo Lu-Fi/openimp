@@ -18,8 +18,8 @@ Rules (machine-readable: `docs/status/release.yaml`). **RC3** is green only if (
 
 Project board status of an open issue (https://github.com/users/Lu-Fi/projects/1): Todo, In progress, **Monitoring** (diagnostics are running, waiting for the next event of the kind), **Waiting** (blocked from outside, for example on test hardware or a measurement setup; the issue says what it waits for, such as a light box A/B), Review, Done. Monitoring and Waiting issues are still open: they keep counting for the gates above.
 
-- **RC3: 🔴 RED** (6 blocking issues; streamer cells missing)
-  - (a) streamer functions: 🔴 2531 of 2533 cells work, 2 missing
+- **RC3: 🔴 RED** (6 blocking issues)
+  - (a) streamer functions: 🟢 2533 of 2533 cells work, 0 missing
   - (b) no open issue with severity critical or high: 🔴 0 critical, 6 high
   - (c) no open issue in milestone RC3: 🟢 0 open
 - **Release 1: 🔴 RED** (0 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-11-28 21:03)
@@ -47,7 +47,7 @@ Per SoC: vendor functions that at least one streamer calls (a Get/Set row counts
 | T23 | 290/290 | `████████████████████` | 0 |
 | T30 | 230/230 | `████████████████████` | 0 |
 | T31 | 319/319 | `████████████████████` | 0 |
-| T32 | 256/258 | `████████████████████` | 2 |
+| T32 | 258/258 | `████████████████████` | 0 |
 | T33 | 258/258 | `████████████████████` | 0 |
 | T40 | 217/217 | `████████████████████` | 0 |
 | T41 | 253/253 | `████████████████████` | 0 |
@@ -58,7 +58,7 @@ Per SoC: vendor functions that at least one streamer calls (a Get/Set row counts
 - **T23:** nothing missing
 - **T30:** nothing missing
 - **T31:** nothing missing
-- **T32** (2 missing, 2 rows): `System_GetTimeStamp` (qemu; r† t†; [#38 (closed)](https://github.com/Lu-Fi/openimp/issues/38)), `System_RebaseTimeStamp` (qemu; p† r†; [#38 (closed)](https://github.com/Lu-Fi/openimp/issues/38))
+- **T32:** nothing missing
 - **T33:** nothing missing
 - **T40:** nothing missing
 - **T41:** nothing missing
@@ -1117,15 +1117,15 @@ As of: 2026-11-28. One row per vendor IMP/SU function (a Get/Set row counts as t
 
 Per area and SoC: functions that work (device-tested or vendor no-op) / functions that exist in the SoC's vendor API; in brackets the functions that are implemented but not device-tested (🔧), the gaps (cache-only, stub, error, missing), functions of unknown state (?) and work in progress (🚧).
 
-- **ISP tuning:** T10 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 66/66 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 97/97 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 87/87 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 60/113 ✅ · 53 🔧 · 0 gaps · 0 ? · T33 101/101 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 71/71 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 78/78 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **AE / AWB / AF:** T10 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 26/26 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 49/49 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 19/41 ✅ · 22 🔧 · 0 gaps · 0 ? · T33 37/37 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 39/39 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **Encoder:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 92/92 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 45/45 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 39/116 ✅ · 77 🔧 · 0 gaps · 0 ? · T33 115/115 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 61/61 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **FrameSource:** T10 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 22/22 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 19/19 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 25/25 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 24/47 ✅ · 23 🔧 · 0 gaps · 0 ? · T33 44/44 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 28/28 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 31/31 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **OSD:** T10 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 42/42 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 27/44 ✅ · 17 🔧 · 0 gaps · 0 ? · T33 44/44 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 43/43 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 42/42 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **ISP tuning:** T10 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 66/66 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 97/97 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 87/87 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 112/113 ✅ · 1 🔧 · 0 gaps · 0 ? · T33 101/101 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 71/71 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 78/78 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **AE / AWB / AF:** T10 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 26/26 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 49/49 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 39/41 ✅ · 2 🔧 · 0 gaps · 0 ? · T33 37/37 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 39/39 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **Encoder:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 92/92 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 45/45 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 115/116 ✅ · 1 🔧 · 0 gaps · 0 ? · T33 115/115 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 61/61 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **FrameSource:** T10 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 22/22 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 19/19 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 25/25 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 40/47 ✅ · 7 🔧 · 0 gaps · 0 ? · T33 44/44 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 28/28 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 31/31 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **OSD:** T10 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 42/42 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 32/44 ✅ · 12 🔧 · 0 gaps · 0 ? · T33 44/44 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 43/43 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 42/42 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **IVS:** T10 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 18/18 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **Audio:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 70/70 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 77/77 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 90/90 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 96/96 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 122/127 ✅ · 5 🔧 · 0 gaps · 0 ? · T33 123/123 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 99/99 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 107/107 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **System:** T10 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 60/60 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 46/46 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 64/64 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 32/99 ✅ · 67 🔧 · 0 gaps · 0 ? · T33 91/91 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 50/50 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 51/51 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **All areas:** T10 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 335/335 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 459/459 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 352/352 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 401/401 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 341/605 ✅ · 264 🔧 · 0 gaps · 0 ? · T33 573/573 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 389/389 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 427/427 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **System:** T10 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 60/60 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 46/46 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 64/64 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 48/99 ✅ · 51 🔧 · 0 gaps · 0 ? · T33 91/91 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 50/50 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 51/51 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **All areas:** T10 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 335/335 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 459/459 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 352/352 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 401/401 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 526/605 ✅ · 79 🔧 · 0 gaps · 0 ? · T33 573/573 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 389/389 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 427/427 ✅ · 0 🔧 · 0 gaps · 0 ?
 
 ### Priorities for streamers
 
@@ -1223,8 +1223,8 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | Vendor function | T10 | T20 | T21 | T23 | T30 | T31 | T32 | T33 | T40 | T41 | Used by |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | `ISP_AddSensor` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `ISP_AddSensor_Free` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_AddSensor_Process` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_AddSensor_Free` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_AddSensor_Process` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_Bypass_Bind` | · | · | · | · | · | · | · | · | ✅ | · | – |
 | `ISP_Close` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `ISP_DelSensor` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
@@ -1232,65 +1232,65 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_DisableTuning` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `ISP_EnableSensor` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `ISP_EnableTuning` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `ISP_Get/SetCsccrMode` | · | · | · | · | · | · | 🔧+ | ✅ | · | ✅rt | – |
+| `ISP_Get/SetCsccrMode` | · | · | · | · | · | · | ✅ | ✅ | · | ✅rt | – |
 | `ISP_Get/SetDefaultBinPath` | · | · | · | ✅ | · | ✅ | ✅ | ✅ | ✅rt | ✅ | r† |
 | `ISP_Get/SetFrameDrop` | · | · | · | ✅ | · | ✅ | ✅rt | ✅rt | ✅rt | ✅ | r† |
 | `ISP_Get/SetInternalChnAttr` | · | · | · | · | · | · | ✅ | ✅ | · | ✅rt | – |
 | `ISP_Get/SetISPBypass` | · | · | · | · | · | · | ✅rt | ✅rt | · | ✅rt | p† |
 | `ISP_Get/SetSensorRegister` | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅ | ✅rt | ✅ | r† |
-| `ISP_GET_DriverMode` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_GET_DriverMode` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_GetCameraInputMode` | · | · | · | · | · | · | ✅ | ✅ | ✅ | · | r† |
-| `ISP_GetFrameDropOnce` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_GetFrameDropOnce` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_GetRaw` | · | · | · | · | · | · | · | · | ✅ | · | – |
-| `ISP_GPIOSwitchConfig` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_GPIOSwitchTrigger` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_HB_GetAttr` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_HB_SetAttr` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_Get/SetAttr` | · | · | · | · | · | · | 🔧+ | ✅○ | · | ✅○ | – |
-| `ISP_LDC_GetMode` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_INIT` | · | · | · | · | · | · | 🔧+ | ✅○ | · | ✅○ | – |
-| `ISP_LDC_OfflineCreateJob` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_OfflineCreateJobExt` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_LDC_OfflineDestroyJob` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_OfflineInit` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_OfflineSubmitTask` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_OfflineUpdateLutToJob` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_OnlineGetFunc` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_LDC_OnlineGetLut` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_OnlineGetLutBufMode` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_LDC_OnlineGetState` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_LDC_OnlineGetStrength` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_OnlineInit` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_OnlineSetLut` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_OnlineSetLutBufMode` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_LDC_OnlineSetState` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_LDC_OnlineSetStrength` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_LDC_SetMode` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_OneShotDisable` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_GPIOSwitchConfig` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_GPIOSwitchTrigger` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_HB_GetAttr` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_HB_SetAttr` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_Get/SetAttr` | · | · | · | · | · | · | ✅ | ✅○ | · | ✅○ | – |
+| `ISP_LDC_GetMode` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_INIT` | · | · | · | · | · | · | ✅ | ✅○ | · | ✅○ | – |
+| `ISP_LDC_OfflineCreateJob` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_OfflineCreateJobExt` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `ISP_LDC_OfflineDestroyJob` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_OfflineInit` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_OfflineSubmitTask` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_OfflineUpdateLutToJob` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_OnlineGetFunc` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `ISP_LDC_OnlineGetLut` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_OnlineGetLutBufMode` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `ISP_LDC_OnlineGetState` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `ISP_LDC_OnlineGetStrength` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_OnlineInit` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_OnlineSetLut` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_OnlineSetLutBufMode` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `ISP_LDC_OnlineSetState` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `ISP_LDC_OnlineSetStrength` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_LDC_SetMode` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_OneShotDisable` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_OneShotDropCnt` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_OneShotEnable` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_OneShotTick` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_OneShotEnable` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_OneShotTick` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_Open` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `ISP_OSD_Alloc` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_PM_GetMode` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_PM_SetMode` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_PM_SetOneByOneCallback` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_PM_WaitAllDone` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_OSD_Alloc` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_PM_GetMode` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_PM_SetMode` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_PM_SetOneByOneCallback` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `ISP_PM_WaitAllDone` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_RAW_RwControl` | · | · | · | · | · | · | · | · | · | ✅ | – |
 | `ISP_RawCaptureGuardBegin` | · | · | · | · | · | · | · | · | · | · | – |
 | `ISP_RawCaptureGuardEnd` | · | · | · | · | · | · | · | · | · | · | – |
 | `ISP_SET_GPIO_INIT_OR_FREE` | · | · | · | ✅? | · | ✅? | · | · | · | ✅○ | – |
 | `ISP_SET_GPIO_STA` | · | · | · | ✅? | · | ✅? | · | · | · | ✅○ | – |
-| `ISP_SetCameraInputMode` | · | · | · | ✅? | · | · | 🔧+ | ✅ | ✅ | · | – |
+| `ISP_SetCameraInputMode` | · | · | · | ✅? | · | · | ✅ | ✅ | ✅ | · | – |
 | `ISP_SetCameraInputSelect` | · | · | · | · | · | · | · | · | ✅rt | · | r† |
 | `ISP_SetFixedContraster` | · | · | · | ✅ | · | ✅ | · | · | · | · | – |
-| `ISP_SetFrameDropOnce` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_SetFrameDropOnce` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_SetPreDqtime` | · | · | · | · | · | · | · | · | ✅ | · | – |
 | `ISP_SetScalerLv` | · | · | · | · | · | · | · | · | ✅ | · | – |
 | `ISP_SetStreamOut` | · | · | · | ✅? | · | · | · | · | · | · | – |
 | `ISP_SetSwitchgpio` | · | · | · | ✅? | · | · | · | · | · | · | – |
 | `ISP_SetVicDoneCbFunc` | · | · | · | · | · | · | · | · | · | ✅ | – |
-| `ISP_StartNightMode` | · | · | · | · | · | · | 🔧+ | ✅ | ✅ | ✅rt | – |
+| `ISP_StartNightMode` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅rt | – |
 | `ISP_StreamCheck` | · | · | · | ✅? | · | · | · | · | · | · | – |
 | `ISP_Tuning_DisableMovestate` | ✅rt | ✅rt | ✅ | ✅○ | ✅rt | ✅rt | · | · | · | · | r† |
 | `ISP_Tuning_EnableDefog` | · | · | · | ✅ | · | ✅ | · | · | · | · | r† |
@@ -1323,7 +1323,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_Get/SetMask` | · | · | · | ✅○ | · | ✅ | · | · | ✅ | · | r† |
 | `ISP_Tuning_Get/SetMaxAgain` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | p† r† t |
 | `ISP_Tuning_Get/SetMaxDgain` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | p† r† t |
-| `ISP_Tuning_Get/SetModule_Ratio` | · | · | · | · | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
+| `ISP_Tuning_Get/SetModule_Ratio` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `ISP_Tuning_Get/SetModuleControl` | · | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
 | `ISP_Tuning_Get/SetSaturation` | ✅rt | ✅ | ✅rt | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `ISP_Tuning_Get/SetSensorHflip` | · | · | · | ✅ | · | · | · | · | · | · | – |
@@ -1334,17 +1334,17 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_Get/SetTmoCurve` | · | · | · | · | · | · | · | · | · | ✅ | – |
 | `ISP_Tuning_Get/SetWdr_OutputMode` | · | · | · | · | · | ✅rt | · | · | · | · | r† |
 | `ISP_Tuning_Get/SetWDRAttr` | ✅ | ✅ | · | · | ✅rt | · | · | · | · | · | – |
-| `ISP_Tuning_Get/SetWdrOutputMode` | · | · | · | · | · | · | 🔧+ | ✅ | ✅ | ✅○ | – |
+| `ISP_Tuning_Get/SetWdrOutputMode` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅○ | – |
 | `ISP_Tuning_GetAutoZoom` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
-| `ISP_Tuning_GetBcshRGBOffsetAttr` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `ISP_Tuning_GetBcshRGBOffsetAttr` | · | · | · | · | · | · | ✅ | · | · | · | – |
 | `ISP_Tuning_GetBlcAttr` | · | · | · | ✅○ | · | ✅ | · | · | · | · | r† |
 | `ISP_Tuning_GetBrightness` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
 | `ISP_Tuning_GetEVAttr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | p† r† t |
 | `ISP_Tuning_GetHVFlip` | · | · | · | ✅ | · | ✅ | · | · | ✅ | ✅ | r† |
 | `ISP_Tuning_GetISPBypass` | · | · | · | · | · | · | · | · | ✅ | · | – |
 | `ISP_Tuning_GetISPRunningModeWithFd` | · | · | · | · | · | · | · | · | · | · | – |
-| `ISP_Tuning_GetMaskBlock` | · | · | · | ✅ | · | · | 🔧+ | ✅ | · | ✅rt | – |
-| `ISP_Tuning_GetMultiSensorEffect` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `ISP_Tuning_GetMaskBlock` | · | · | · | ✅ | · | · | ✅ | ✅ | · | ✅rt | – |
+| `ISP_Tuning_GetMultiSensorEffect` | · | · | · | · | · | · | ✅ | · | · | · | – |
 | `ISP_Tuning_GetRawDRC` | ✅ | ✅ | ✅ | · | ✅ | · | · | · | · | · | p† |
 | `ISP_Tuning_GetSceneMode` | ✅ | ✅ | ✅ | · | ✅rt | · | · | · | · | · | – |
 | `ISP_Tuning_GetSensorAttr` | · | · | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | r† t t† |
@@ -1354,7 +1354,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_SaveAllParam` | · | · | · | · | · | · | · | · | · | · | – |
 | `ISP_Tuning_SetAntiFogAttr` | ✅ | ✅ | ✅○ | · | ✅ | · | · | · | · | · | – |
 | `ISP_Tuning_SetAutoZoom` | · | · | · | ✅rt | · | ✅ | ✅rt | ✅ | ✅rt | ✅rt | p† r r† |
-| `ISP_Tuning_SetBcshRGBOffsetAttr` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `ISP_Tuning_SetBcshRGBOffsetAttr` | · | · | · | · | · | · | ✅ | · | · | · | – |
 | `ISP_Tuning_SetBrightness` | ✅ | ✅ | ✅+ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `ISP_Tuning_SetDPStrength` | ✅ | ✅ | ✅ | · | ✅ | · | · | · | · | · | – |
 | `ISP_Tuning_SetFixedContraster` | · | · | · | · | · | · | · | · | ✅rt | · | – |
@@ -1364,7 +1364,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_SetISPProcess` | ✅rt | ✅rt | ✅rt | · | ✅ | · | · | · | · | · | – |
 | `ISP_Tuning_SetMaskBlock` | · | · | · | ✅ | · | · | ✅ | ✅ | · | ✅ | r† |
 | `ISP_Tuning_SetMeshShadingScale` | ✅ | ✅ | · | · | · | · | · | · | · | · | – |
-| `ISP_Tuning_SetMultiSensorEffect` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `ISP_Tuning_SetMultiSensorEffect` | · | · | · | · | · | · | ✅ | · | · | · | – |
 | `ISP_Tuning_SetRawDRC` | ✅ | ✅rt | ✅○ | · | ✅ | · | · | · | · | · | p† |
 | `ISP_Tuning_SetScalerLv` | · | · | · | ✅○ | · | ✅ | ✅rt | ✅rt | · | ✅rt | r† |
 | `ISP_Tuning_SetSceneMode` | ✅ | ✅ | ✅○ | · | ✅rt | · | · | · | · | · | t |
@@ -1381,7 +1381,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_WDR_ENABLE` | · | · | · | · | · | ✅ | ✅rt | ✅rt | ✅rt | ✅ | r† |
 | `ISP_WDR_ENABLE_GET` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | r† |
 | `ISP_WDR_ENABLE_Get` | · | · | · | · | · | ✅ | · | · | · | · | – |
-| `ISP_WDR_OPEN` | · | · | · | · | · | · | 🔧+ | ✅○ | ✅ | ✅rt | – |
+| `ISP_WDR_OPEN` | · | · | · | · | · | · | ✅ | ✅○ | ✅ | ✅rt | – |
 
 <details><summary>Notes and references (159)</summary>
 
@@ -1553,8 +1553,8 @@ Completeness list, separate from the streamer priorities: every vendor function 
 
 | Vendor function | T10 | T20 | T21 | T23 | T30 | T31 | T32 | T33 | T40 | T41 | Used by |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| `ISP_SetAeAlgoFunc` | · | · | · | ✅ | · | ✅ | 🔧+ | ✅+ | ✅ | ✅+ | – |
-| `ISP_SetAwbAlgoFunc` | · | · | · | ✅ | · | ✅ | 🔧+ | ✅+ | ✅ | ✅+ | – |
+| `ISP_SetAeAlgoFunc` | · | · | · | ✅ | · | ✅ | ✅ | ✅+ | ✅ | ✅+ | – |
+| `ISP_SetAwbAlgoFunc` | · | · | · | ✅ | · | ✅ | ✅ | ✅+ | ✅ | ✅+ | – |
 | `ISP_Tuning_AE_Get/SetROI` | ✅rt | ✅ | ✅ | ✅ | ✅rt | ✅ | · | · | · | · | p† r† |
 | `ISP_Tuning_Awb_Get/SetCwfShift` | ✅rt | ✅rt | · | · | ✅ | · | · | · | · | · | – |
 | `ISP_Tuning_Awb_Get/SetRgbCoefft` | ✅ | ✅ | ✅ | ✅ | ✅rt | ✅ | · | · | ✅ | ✅ | r† |
@@ -1563,7 +1563,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_Get/SetAeComp` | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | · | p† r† t |
 | `ISP_Tuning_Get/SetAeConvergeStep` | · | · | · | · | · | · | · | · | · | ✅rt | – |
 | `ISP_Tuning_Get/SetAeExpList` | · | · | · | · | · | · | 🔧+ | ✅rt | ✅rt | ✅rt | – |
-| `ISP_Tuning_Get/SetAeExprInfo` | · | · | · | · | · | · | 🔧+ | ✅ | ✅ | ✅rt | – |
+| `ISP_Tuning_Get/SetAeExprInfo` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅rt | – |
 | `ISP_Tuning_Get/SetAeHist` | ✅ | ✅ | ✅ | ✅ | ✅rt | ✅ | · | · | · | · | p† r† |
 | `ISP_Tuning_Get/SetAeMin` | · | · | ✅ | ✅ | · | ✅ | · | · | · | · | p p† r† |
 | `ISP_Tuning_Get/SetAeScenceAttr` | · | · | · | · | · | · | · | · | ✅ | ✅rt | – |
@@ -1573,7 +1573,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_Get/SetAeWeight` | ✅ | ✅ | ✅ | ✅ | ✅rt | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
 | `ISP_Tuning_Get/SetAfHist` | ✅ | ✅ | ✅ | ✅ | ✅rt | ✅ | · | · | · | · | r† |
 | `ISP_Tuning_Get/SetAfWeight` | · | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
-| `ISP_Tuning_Get/SetAwbAttr` | · | · | · | · | · | · | 🔧+ | ✅ | ✅ | ✅rt | – |
+| `ISP_Tuning_Get/SetAwbAttr` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅rt | – |
 | `ISP_Tuning_Get/SetAwbClust` | · | · | · | ✅ | · | ✅ | · | · | · | · | r† |
 | `ISP_Tuning_Get/SetAwbConvergeStep` | · | · | · | · | · | · | · | · | · | ✅ | – |
 | `ISP_Tuning_Get/SetAwbCtTrend` | · | · | · | ✅ | · | ✅ | · | · | · | · | r† |
@@ -1583,7 +1583,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_Get/SetAwbZoneWeight` | · | · | · | ✅ | · | · | · | · | · | · | – |
 | `ISP_Tuning_Get/SetFaceAe` | · | · | · | · | · | · | ✅ | ✅ | ✅rt | ✅ | – |
 | `ISP_Tuning_Get/SetFaceAeWeiget` | · | · | · | · | · | · | ✅rt | ✅rt | · | ✅rt | – |
-| `ISP_Tuning_Get/SetFaceAwb` | · | · | · | · | · | · | 🔧+ | ✅ | ✅rt | · | – |
+| `ISP_Tuning_Get/SetFaceAwb` | · | · | · | · | · | · | ✅ | ✅ | ✅rt | · | – |
 | `ISP_Tuning_Get/SetWB` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | p† r† t |
 | `ISP_Tuning_GetAE_IT_MAX` | · | · | · | ✅ | · | ✅ | · | · | · | · | p† |
 | `ISP_Tuning_GetAeAtList` | · | · | · | · | · | · | · | · | · | ✅ | – |
@@ -1592,13 +1592,13 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_GetAeEvList` | · | · | · | · | · | · | · | · | · | ✅ | – |
 | `ISP_Tuning_GetAEFlickerFlag` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
 | `ISP_Tuning_GetAeHist_Origin` | · | · | · | ✅ | · | ✅ | · | · | · | · | p p† r† |
-| `ISP_Tuning_GetAeLightCompensation` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_Tuning_GetAeLightCompensation` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_Tuning_GetAeLuma` | · | · | ✅ | ✅ | · | ✅ | · | · | · | · | p† r† t |
-| `ISP_Tuning_GetAeOnlyReadAttr` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_Tuning_GetAeStartAttr` | · | · | · | · | · | · | 🔧h | ✅ | · | · | – |
+| `ISP_Tuning_GetAeOnlyReadAttr` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_Tuning_GetAeStartAttr` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_Tuning_GetAeState` | · | · | · | ✅ | · | ✅ | · | · | · | · | r† |
 | `ISP_Tuning_GetAeStatistics` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | – |
-| `ISP_Tuning_GetAeTargetAttr` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_Tuning_GetAeTargetAttr` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_Tuning_GetAeZone` | ✅○ | ✅○ | ✅ | ✅ | · | ✅ | · | · | · | · | p† r† |
 | `ISP_Tuning_GetAFMetrices` | · | · | ✅ | ✅ | ✅rt | ✅ | · | · | · | · | r† |
 | `ISP_Tuning_GetAFMetricesInfo` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | – |
@@ -1606,24 +1606,24 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_GetAfZone` | · | · | · | ✅ | · | ✅ | · | · | · | · | r† |
 | `ISP_Tuning_GetAWBCt` | · | · | · | ✅ | · | ✅ | · | · | · | · | p† r r† |
 | `ISP_Tuning_GetAwbGlobalStatistics` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | – |
-| `ISP_Tuning_GetAwbOnlyReadAttr` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_Tuning_GetAwbOnlyReadAttr` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_Tuning_GetAwbStatistics` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | t t† |
 | `ISP_Tuning_GetAwbZone` | ✅ | ✅ | · | ✅ | · | ✅ | · | · | · | · | p† r† t |
 | `ISP_Tuning_GetExpr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | r† t |
 | `ISP_Tuning_GetFaceAeLuma` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
-| `ISP_Tuning_GetMultiSensorAeEffect` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_Tuning_GetMultiSensorAWBEffect` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `ISP_Tuning_GetMultiSensorAeEffect` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `ISP_Tuning_GetMultiSensorAWBEffect` | · | · | · | · | · | · | ✅ | · | · | · | – |
 | `ISP_Tuning_GetWB_GOL_Statis` | · | · | ✅ | ✅ | · | ✅ | · | · | · | · | r† |
 | `ISP_Tuning_GetWB_Statis` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | r† |
 | `ISP_Tuning_SetAe_IT_MAX` | · | · | · | ✅rt | · | ✅ | · | · | · | · | p† t |
 | `ISP_Tuning_SetAeFreeze` | · | · | · | ✅rt | · | ✅rt | · | · | · | · | r† |
-| `ISP_Tuning_SetAeLightCompensation` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_Tuning_SetAeStartAttr` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `ISP_Tuning_SetAeTargetAttr` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `ISP_Tuning_SetAeLightCompensation` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_Tuning_SetAeStartAttr` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `ISP_Tuning_SetAeTargetAttr` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_Tuning_SetAwbCt` | · | · | · | ✅rt | · | ✅rt | · | · | · | · | r† |
 | `ISP_Tuning_SetExpr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | r† |
-| `ISP_Tuning_SetMultiSensorAeEffect` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `ISP_Tuning_SetMultiSensorAWBEffect` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `ISP_Tuning_SetMultiSensorAeEffect` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `ISP_Tuning_SetMultiSensorAWBEffect` | · | · | · | · | · | · | ✅ | · | · | · | – |
 | `ISP_Tuning_SetWB_ALGO` | · | · | · | ✅rt | · | ✅ | · | · | · | · | – |
 
 <details><summary>Notes and references (72)</summary>
@@ -1710,7 +1710,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | Vendor function | T10 | T20 | T21 | T23 | T30 | T31 | T32 | T33 | T40 | T41 | Used by |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | `Decoder_*` | ✅ | ✅ | ✅ | ✅ | ✅+ | · | · | · | · | · | – |
-| `Encoder_ClearPoolId` | · | · | · | · | · | ✅ | 🔧+ | ✅ | · | · | – |
+| `Encoder_ClearPoolId` | · | · | · | · | · | ✅ | ✅ | ✅ | · | · | – |
 | `Encoder_CreateChn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `Encoder_CreateGroup` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `Encoder_DestroyChn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
@@ -1718,35 +1718,35 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `Encoder_DisableAllNCUDenoise` | ✅○ | ✅○ | ✅○ | ✅○ | ✅ | · | · | · | · | · | – |
 | `Encoder_EnableAllNCUDenoise` | ✅○ | ✅○ | ✅○ | ✅○ | ✅ | · | · | · | · | · | – |
 | `Encoder_FlushStream` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
-| `Encoder_Get/SetChangeRef` | ✅ | ✅ | ✅ | ✅ | ✅○ | · | 🔧+ | ✅○ | · | · | – |
+| `Encoder_Get/SetChangeRef` | ✅ | ✅ | ✅ | ✅ | ✅○ | · | ✅ | ✅○ | · | · | – |
 | `Encoder_Get/SetChnAttrRcMode` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† t t† |
-| `Encoder_Get/SetChnColor2Grey` | ✅ | ✅ | ✅ | ✅ | ✅ | · | 🔧+ | ✅ | · | · | r† |
-| `Encoder_Get/SetChnCrop` | ✅ | ✅ | ✅ | ✅ | ✅ | · | 🔧+ | ✅ | · | · | – |
+| `Encoder_Get/SetChnColor2Grey` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | r† |
+| `Encoder_Get/SetChnCrop` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | – |
 | `Encoder_Get/SetChnDemask` | ✅ | ✅ | · | · | · | · | · | · | · | · | – |
-| `Encoder_Get/SetChnDenoise` | ✅ | ✅ | ✅ | ✅ | ✅ | · | 🔧+ | ✅○ | · | · | r† |
+| `Encoder_Get/SetChnDenoise` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅○ | · | · | r† |
 | `Encoder_Get/SetChnFrmRate` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
 | `Encoder_Get/SetChnFrmUsedMode` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅○ | · | · | – |
 | `Encoder_Get/SetChnGopAttr` | · | · | · | · | · | ✅ | · | · | ✅ | ✅ | – |
 | `Encoder_Get/SetChnH264Demask` | ✅ | ✅ | · | · | · | · | · | · | · | · | – |
 | `Encoder_Get/SetChnH264Denoise` | ✅ | ✅ | · | · | · | · | · | · | · | · | – |
 | `Encoder_Get/SetChnH264FrmUsedMode` | · | · | · | · | · | · | · | · | · | · | – |
-| `Encoder_Get/SetChnHSkip` | ✅ | ✅ | ✅ | ✅ | ✅ | · | 🔧+ | ✅ | · | · | – |
+| `Encoder_Get/SetChnHSkip` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | – |
 | `Encoder_Get/SetChnRcAttr` | · | · | · | · | · | · | · | · | · | · | – |
-| `Encoder_Get/SetChnROI` | ✅ | ✅ | ✅+ | ✅ | ✅ | · | 🔧+ | ✅ | · | · | r† |
+| `Encoder_Get/SetChnROI` | ✅ | ✅ | ✅+ | ✅ | ✅ | · | ✅ | ✅ | · | · | r† |
 | `Encoder_Get/SetChnRoiAttr` | · | · | · | · | · | · | · | · | ✅ | ✅+ | – |
 | `Encoder_Get/SetChnSeiAttr` | · | · | · | · | · | · | · | · | ✅ | · | – |
-| `Encoder_Get/SetFisheyeEnableStatus` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧+ | ✅○ | ✅ | · | – |
+| `Encoder_Get/SetFisheyeEnableStatus` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅○ | ✅ | · | – |
 | `Encoder_Get/Setframelossthd` | · | · | · | ✅ | · | · | · | · | · | · | – |
-| `Encoder_Get/SetGDRCfg` | · | · | · | ✅ | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_Get/SetH264TransCfg` | ✅+ | ✅ | ✅ | ✅ | ✅ | · | 🔧+ | ✅ | · | · | r† |
-| `Encoder_Get/SetH265TransCfg` | · | · | ✅○ | ✅○ | ✅ | · | 🔧+ | ✅ | · | · | r† |
+| `Encoder_Get/SetGDRCfg` | · | · | · | ✅ | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_Get/SetH264TransCfg` | ✅+ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | r† |
+| `Encoder_Get/SetH265TransCfg` | · | · | ✅○ | ✅○ | ✅ | · | ✅ | ✅ | · | · | r† |
 | `Encoder_Get/SetJpegeQl` | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | ✅ | – |
 | `Encoder_Get/SetMaxStreamCnt` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
-| `Encoder_Get/SetMbRC` | ✅○ | ✅ | ✅ | ✅ | ✅ | · | 🔧+ | ✅○ | · | · | r† |
+| `Encoder_Get/SetMbRC` | ✅○ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅○ | · | · | r† |
 | `Encoder_Get/SetPool` | · | · | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
-| `Encoder_Get/SetQpgMode` | · | · | ✅○ | ✅ | ✅ | · | 🔧+ | ✅ | · | · | r† |
+| `Encoder_Get/SetQpgMode` | · | · | ✅○ | ✅ | ✅ | · | ✅ | ✅ | · | · | r† |
 | `Encoder_Get/SetStreamBufSize` | · | · | · | · | · | ✅ | · | · | ✅ | ✅ | – |
-| `Encoder_Get/SetSuperFrameCfg` | ✅ | ✅ | ✅ | ✅ | ✅ | · | 🔧+ | ✅ | · | · | r† |
+| `Encoder_Get/SetSuperFrameCfg` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | r† |
 | `Encoder_GetChnAttr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
 | `Encoder_GetChnAveBitrate` | · | · | · | · | · | ✅ | · | · | · | · | t |
 | `Encoder_GetChnEncType` | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
@@ -1756,33 +1756,33 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `Encoder_GetChnRfcRatio` | · | · | · | · | · | · | · | · | · | · | – |
 | `Encoder_GetFd` | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
 | `Encoder_GetGOPSize` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | – |
-| `Encoder_GetH264Vui` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_GetH265Vui` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_GetJpegQp` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_GetMotionQuality` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_GetPskipCfg` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_GetSrdCfg` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `Encoder_GetH264Vui` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_GetH265Vui` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_GetJpegQp` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_GetMotionQuality` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_GetPskipCfg` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_GetSrdCfg` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `Encoder_GetStream` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `Encoder_InputJpege` | · | · | · | ✅ | · | · | 🔧+ | ✅ | · | ✅ | t |
-| `Encoder_InputJpege_Ex` | · | · | · | · | · | · | 🔧+ | ✅ | · | ✅ | – |
+| `Encoder_InputJpege` | · | · | · | ✅ | · | · | ✅ | ✅ | · | ✅ | t |
+| `Encoder_InputJpege_Ex` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
 | `Encoder_InsertUserData` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | – |
 | `Encoder_KernEnc_GetStatus` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `Encoder_KernEnc_GetStream` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `Encoder_KernEnc_Release` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `Encoder_KernEnc_Stop` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
-| `Encoder_MappingTransform` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_MultiProcessExit` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_MultiProcessInit` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_PadFrame` | ✅ | ✅ | ✅ | ✅rt | ✅ | · | 🔧+ | ✅ | · | · | – |
+| `Encoder_MappingTransform` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_MultiProcessExit` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_MultiProcessInit` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_PadFrame` | ✅ | ✅ | ✅ | ✅rt | ✅ | · | ✅ | ✅ | · | · | – |
 | `Encoder_PollingModuleStream` | · | · | ✅ | ✅ | · | ✅ | · | · | ✅ | ✅ | – |
 | `Encoder_PollingStream` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `Encoder_Query` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† t t† |
 | `Encoder_RegisterChn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `Encoder_ReleaseStream` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `Encoder_RequestGDR` | · | · | · | ✅ | · | · | 🔧+ | ✅ | · | · | – |
+| `Encoder_RequestGDR` | · | · | · | ✅ | · | · | ✅ | ✅ | · | · | – |
 | `Encoder_RequestIDR` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `Encoder_RequestPskip` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetAutoVui` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `Encoder_RequestPskip` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetAutoVui` | · | · | · | · | · | · | ✅ | · | · | · | – |
 | `Encoder_SetAvpuBsShare` | · | · | · | · | · | · | · | · | · | ✅ | – |
 | `Encoder_SetAvpuBsSize` | · | · | · | · | · | · | · | · | · | · | – |
 | `Encoder_SetAvpuJpegQp` | · | · | · | · | · | · | · | · | · | ✅ | – |
@@ -1790,56 +1790,56 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `Encoder_SetChnBitRate` | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | t t† |
 | `Encoder_SetChnEntropyMode` | · | · | · | · | · | ✅ | · | · | · | · | – |
 | `Encoder_SetChnGopLength` | · | · | · | · | · | ✅ | · | · | ✅ | ✅ | – |
-| `Encoder_SetChnHSkipBlackEnhance` | ✅ | ✅ | ✅ | ✅ | ✅ | · | 🔧+ | ✅○ | · | · | – |
+| `Encoder_SetChnHSkipBlackEnhance` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅○ | · | · | – |
 | `Encoder_SetChnInitQP` | · | · | · | ✅ | · | · | · | · | · | · | – |
-| `Encoder_SetChnMapRoi` | · | · | · | · | · | · | 🔧+ | ✅ | ✅ | ✅+ | – |
+| `Encoder_SetChnMapRoi` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅+ | – |
 | `Encoder_SetChnMaxPictureSize` | · | · | · | ✅ | · | · | ✅ | ✅ | · | ✅ | r† |
 | `Encoder_SetChnQp` | · | · | · | · | · | ✅ | · | · | · | · | – |
 | `Encoder_SetChnQpBounds` | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | t t† |
 | `Encoder_SetChnQpBoundsPerFrame` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
-| `Encoder_SetChnQpgAI` | · | · | · | · | · | · | 🔧+ | ✅○ | · | · | – |
+| `Encoder_SetChnQpgAI` | · | · | · | · | · | · | ✅ | ✅○ | · | · | – |
 | `Encoder_SetChnQpgAI_Yuv` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetChnQpgAIEnable` | · | · | · | · | · | · | 🔧+ | ✅○ | · | · | – |
-| `Encoder_SetChnQpgAIEnable_Yuv` | · | · | · | · | · | · | 🔧+ | ✅○ | · | · | – |
+| `Encoder_SetChnQpgAIEnable` | · | · | · | · | · | · | ✅ | ✅○ | · | · | – |
+| `Encoder_SetChnQpgAIEnable_Yuv` | · | · | · | · | · | · | ✅ | ✅○ | · | · | – |
 | `Encoder_SetChnQpIPDelta` | · | · | · | · | · | ✅ | · | · | · | · | t |
-| `Encoder_SetChnRcTrigLevel` | ✅ | ✅ | ✅○ | ✅rt | ✅ | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetChnResizeMode` | · | · | · | · | ✅ | ✅ | 🔧+ | ✅ | ✅ | ✅ | – |
+| `Encoder_SetChnRcTrigLevel` | ✅ | ✅ | ✅○ | ✅rt | ✅ | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetChnResizeMode` | · | · | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
 | `Encoder_SetChnRfcDropFrameLines` | · | · | · | · | · | · | · | · | · | · | – |
 | `Encoder_SetChnRfcRatio` | · | · | · | · | · | · | · | · | · | · | – |
 | `Encoder_SetDefaultParam` | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | t t† |
 | `Encoder_SetFrameRelease` | · | · | · | · | · | ✅○ | · | · | ✅○ | ✅ | – |
 | `Encoder_SetGOPSize` | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | r† |
-| `Encoder_SetH264Vui` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetH265Vui` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetIvpuBsSize` | · | · | · | · | · | · | 🔧+ | ✅ | · | ✅ | – |
-| `Encoder_SetJpegBsSize` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetJpegMultiSectionMode` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetJpegQp` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetMotionQuality` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetMotionQuality_Yuv` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetMotionQualityEnable` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetMotionQualityEnable_Yuv` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetMultiSectionMode` | · | · | · | ✅ | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetPadFrameAttr` | ✅ | ✅ | ✅ | ✅rt | ✅ | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetPskipCfg` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetRdBufShare` | · | · | · | ✅rt | · | · | 🔧+ | ✅ | · | · | – |
-| `Encoder_SetSrdCfg` | · | · | · | · | · | · | 🔧+ | ✅○ | · | · | – |
+| `Encoder_SetH264Vui` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetH265Vui` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetIvpuBsSize` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
+| `Encoder_SetJpegBsSize` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetJpegMultiSectionMode` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetJpegQp` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetMotionQuality` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetMotionQuality_Yuv` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetMotionQualityEnable` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetMotionQualityEnable_Yuv` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetMultiSectionMode` | · | · | · | ✅ | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetPadFrameAttr` | ✅ | ✅ | ✅ | ✅rt | ✅ | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetPskipCfg` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetRdBufShare` | · | · | · | ✅rt | · | · | ✅ | ✅ | · | · | – |
+| `Encoder_SetSrdCfg` | · | · | · | · | · | · | ✅ | ✅○ | · | · | – |
 | `Encoder_StartRecvPic` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `Encoder_StopRecvPic` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `Encoder_UnRegisterChn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `Encoder_VbmAlloc` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | t |
-| `Encoder_VbmAlloc_Ex` | · | · | · | · | · | · | 🔧+ | ✅ | · | ✅ | – |
-| `Encoder_VbmFree` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | t |
-| `Encoder_VbmFree_Ex` | · | · | · | · | · | · | 🔧+ | ✅ | · | ✅ | – |
-| `Encoder_VbmP2V` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
-| `Encoder_VbmV2P` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | t |
-| `Encoder_YuvEncode` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | t |
-| `Encoder_YuvEncode_Ex` | · | · | · | · | · | · | 🔧+ | ✅ | · | ✅ | – |
-| `Encoder_YuvExit` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | t |
-| `Encoder_YuvExit_Ex` | · | · | · | · | · | · | 🔧+ | ✅ | · | ✅ | – |
+| `Encoder_VbmAlloc` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | t |
+| `Encoder_VbmAlloc_Ex` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
+| `Encoder_VbmFree` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | t |
+| `Encoder_VbmFree_Ex` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
+| `Encoder_VbmP2V` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
+| `Encoder_VbmV2P` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | t |
+| `Encoder_YuvEncode` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | t |
+| `Encoder_YuvEncode_Ex` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
+| `Encoder_YuvExit` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | t |
+| `Encoder_YuvExit_Ex` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
 | `Encoder_YuvGetCrop` | · | · | · | ✅ | · | · | · | · | · | · | – |
-| `Encoder_YuvInit` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | t |
-| `Encoder_YuvInit_Ex` | · | · | · | · | · | · | 🔧+ | ✅ | · | ✅ | – |
+| `Encoder_YuvInit` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | t |
+| `Encoder_YuvInit_Ex` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
 | `Encoder_YuvRequestIDR` | · | · | · | ✅ | · | · | · | · | · | · | t |
 | `Encoder_YuvSetCrop` | · | · | · | ✅ | · | · | · | · | · | · | – |
 
@@ -1990,17 +1990,17 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `EmuFrameSource_*` | · | · | · | · | · | · | · | · | · | · | – |
 | `FB_*` | · | · | · | · | · | · | · | · | · | · | – |
 | `FrameSource_ChnStatQuery` | · | · | · | · | · | ✅ | · | · | · | · | – |
-| `FrameSource_ClearPoolId` | · | · | · | · | · | ✅ | 🔧+ | ✅ | · | · | – |
+| `FrameSource_ClearPoolId` | · | · | · | · | · | ✅ | ✅ | ✅ | · | · | – |
 | `FrameSource_CreateChn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `FrameSource_CreateChn_Ext` | · | · | · | · | · | · | · | · | · | · | – |
-| `FrameSource_CreateJoint` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `FrameSource_CreateJoint` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `FrameSource_DequeueBuffer` | · | · | · | · | · | · | 🔧a | ✅ | ✅ | ✅ | – |
 | `FrameSource_DestroyChn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `FrameSource_DestroyJoint` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `FrameSource_DestroyJoint` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `FrameSource_DisableChn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `FrameSource_EnableChn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `FrameSource_ExternInject_CreateChn` | · | · | · | · | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
-| `FrameSource_ExternInject_DestroyChn` | · | · | · | · | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
+| `FrameSource_ExternInject_CreateChn` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | – |
+| `FrameSource_ExternInject_DestroyChn` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `FrameSource_ExternInject_DisableChn` | · | · | · | · | · | · | 🔧a | ✅ | ✅ | ✅ | – |
 | `FrameSource_ExternInject_EnableChn` | · | · | · | · | · | · | 🔧a | ✅ | ✅ | ✅ | – |
 | `FrameSource_Get/SetChnAttr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
@@ -2012,28 +2012,28 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `FrameSource_Get/SetMaxDelay` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
 | `FrameSource_Get/SetPool` | · | · | · | ✅ | · | ✅ | ✅ | ✅ | · | ✅ | r† |
 | `FrameSource_GetChnAttr_Expand` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `FrameSource_GetDirectMode` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `FrameSource_GetDirectMode` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `FrameSource_GetFrame` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r r† t |
 | `FrameSource_GetFrameEx` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | – |
-| `FrameSource_GetJointByHandler` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `FrameSource_GetJointByHandler` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `FrameSource_GetTimedFrame` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
-| `FrameSource_PM_Resume` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
-| `FrameSource_PM_Suspend` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
+| `FrameSource_PM_Resume` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `FrameSource_PM_Suspend` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `FrameSource_QueueBuffer` | · | · | · | · | · | · | 🔧a | ✅ | ✅ | ✅ | – |
 | `FrameSource_ReleaseFrame` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r r† t |
 | `FrameSource_ReleaseFrameEx` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `FrameSource_SetChnAttr_Expand` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
 | `FrameSource_SetChnRotate` | · | · | · | · | · | ✅ | · | · | · | · | t |
-| `FrameSource_SetDirectMode` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `FrameSource_SetFrameDepthCopyType` | · | · | · | · | · | ✅rt | 🔧+ | ✅ | · | · | – |
-| `FrameSource_SetIvdcMemLine` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
-| `FrameSource_SetJointBackground` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `FrameSource_SetDirectMode` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `FrameSource_SetFrameDepthCopyType` | · | · | · | · | · | ✅rt | ✅ | ✅ | · | · | – |
+| `FrameSource_SetIvdcMemLine` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `FrameSource_SetJointBackground` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `FrameSource_SetSource` | · | · | · | · | ✅+ | ✅ | · | · | · | · | – |
 | `FrameSource_SetSubStreamOnlineMode` | · | · | · | · | · | · | · | · | · | · | – |
-| `FrameSource_SetYuvAlign` | · | · | · | · | · | · | 🔧+ | ✅+ | · | ✅rt | – |
+| `FrameSource_SetYuvAlign` | · | · | · | · | · | · | ✅ | ✅+ | · | ✅rt | – |
 | `FrameSource_SnapFrame` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
-| `FrameSource_SnapRaw_End` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
-| `FrameSource_SnapRaw_Start` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
+| `FrameSource_SnapRaw_End` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `FrameSource_SnapRaw_Start` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `FrameSource_UpdateChnLut` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
 
 <details><summary>Notes and references (48)</summary>
@@ -2100,8 +2100,8 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Get/SetSingleOSDAttr` | · | · | · | · | · | · | · | · | ✅rt | · | – |
 | `ISP_Tuning_CreateOsdRgn` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | r† |
 | `ISP_Tuning_DestroyOsdRgn` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | r† |
-| `ISP_Tuning_Get/SetOSDAttr` | · | · | · | ✅ | · | · | 🔧+ | ✅ | · | ✅rt | – |
-| `ISP_Tuning_Get/SetOSDBlock` | · | · | · | ✅ | · | · | 🔧+ | ✅ | · | ✅ | – |
+| `ISP_Tuning_Get/SetOSDAttr` | · | · | · | ✅ | · | · | ✅ | ✅ | · | ✅rt | – |
+| `ISP_Tuning_Get/SetOSDBlock` | · | · | · | ✅ | · | · | ✅ | ✅ | · | ✅ | – |
 | `ISP_Tuning_GetOsdRgnAttr` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
 | `ISP_Tuning_SetOsdPoolSize` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | r† |
 | `ISP_Tuning_SetOsdRgnAttr` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | r† |
@@ -2114,7 +2114,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `OSD_DestroyGroup` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_DestroyRgn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_DestroyRgn_ISP` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
-| `OSD_DetachToGroup` | · | · | · | · | · | · | 🔧+ | ✅ | · | · | – |
+| `OSD_DetachToGroup` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `OSD_Exit_ISP` | · | · | · | ✅ | · | · | 🔧a | ✅ | ✅ | ✅ | – |
 | `OSD_Get/SetGrpRgnAttr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_Get/SetRgnAttr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
@@ -2415,7 +2415,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `Buf_Free` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
 | `Buf_Paddr2Vaddr` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
 | `Buf_Vaddr2Paddr` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `DQbuffer` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
+| `DQbuffer` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISPOSD_Alloc` | · | · | · | ✅ | · | · | 🔧a | ✅ | · | · | – |
 | `Log_Get_Option` | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | ✅ | ✅ | – |
 | `Log_Set_Option` | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | ✅ | ✅ | – |
@@ -2432,18 +2432,18 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `PoolPhys_to_Virt` | · | · | · | ✅ | · | ✅ | ✅ | ✅ | · | · | – |
 | `PoolVirt_to_Phys` | · | · | · | ✅ | · | ✅ | ✅ | ✅ | · | · | – |
 | `Sp_Alloc` | ✅ | ✅ | ✅ | ✅ | ✅+ | ✅ | ✅ | ✅ | · | · | – |
-| `SU_ADC_DisableChn` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_ADC_EnableChn` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_ADC_Exit` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_ADC_GetChnValue` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_ADC_Init` | · | · | · | · | · | · | 🔧a | ✅? | ✅? | ✅ | – |
+| `SU_ADC_DisableChn` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
+| `SU_ADC_EnableChn` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
+| `SU_ADC_Exit` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
+| `SU_ADC_GetChnValue` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
+| `SU_ADC_Init` | · | · | · | · | · | · | ✅ | ✅? | ✅? | ✅ | – |
 | `SU_Base_CtlPwrDown` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_Base_DisableAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
+| `SU_Base_DisableAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
 | `SU_Base_DisableAlarmTimeMs` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_Base_EnableAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
+| `SU_Base_EnableAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
 | `SU_Base_EnableAlarmTimeMs` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_Base_Get/SetAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_Base_Get/SetTime` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
+| `SU_Base_Get/SetAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
+| `SU_Base_Get/SetTime` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
 | `SU_Base_GetAlarmTimeMs` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
 | `SU_Base_GetDevID` | ✅ | ✅ | ✅ | ✅ | ✅? | ✅ | ✅ | ✅ | ✅ | ✅ | – |
 | `SU_Base_GetModelNumber` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
@@ -2451,7 +2451,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `SU_Base_GetVersion` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
 | `SU_Base_GetWakeupCount` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
 | `SU_Base_GetWkupMode` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_Base_PollingAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
+| `SU_Base_PollingAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
 | `SU_Base_Raw2SUTime` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
 | `SU_Base_Reboot` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧a | ✅ | ✅ | ✅ | – |
 | `SU_Base_SetAlarmTimeMs` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
@@ -2502,13 +2502,13 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `System_Exit` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `System_GetBindbyDest` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
 | `System_GetCPUInfo` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
-| `System_GetTimeStamp` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧+ | ✅ | ✅ | ✅ | r† t t† |
+| `System_GetTimeStamp` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† t t† |
 | `System_GetVersion` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `System_Init` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `System_MemPoolFree` | · | · | · | · | · | ✅ | 🔧+ | ✅ | · | · | – |
+| `System_MemPoolFree` | · | · | · | · | · | ✅ | ✅ | ✅ | · | · | – |
 | `System_MemPoolRequest` | · | · | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | – |
 | `System_ReadReg32` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
-| `System_RebaseTimeStamp` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧+ | ✅ | ✅ | ✅ | p† r† |
+| `System_RebaseTimeStamp` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
 | `System_UnBind` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `System_WriteReg32` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
 | `Virt_to_Phys` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | – |
