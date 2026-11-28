@@ -3508,15 +3508,22 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
 #if defined(HELIX_T21_SYNTAX)
     encoder->eprc_qp = -1;
     {
-        /* on as the OEM (#986): the T23 1.3.0 / T21 1.0.33 channels run
-         * the macroblock QP of h264_get_mb_qp (T23 0xc1cbc, SAS offsets
-         * h264_sas_ofst 0x104ec0) without an IMP_Encoder_SetMbRC call: box
-         * FixQP 25 streams carry MB QP 14 (I) / 17 (P) in flat macroblocks
-         * on both vendor libraries.  It reaches the Helix with the picture
-         * rate controller (eprc_on).  OPENIMP_EPRC_MBRC=0 switches it off. */
+        /* The T23 1.3.0 / T21 1.0.33 channels run the macroblock QP of
+         * h264_get_mb_qp (T23 0xc1cbc, SAS offsets h264_sas_ofst 0x104ec0)
+         * without an IMP_Encoder_SetMbRC call: box FixQP 25 streams carry
+         * MB QP 14 (I) / 17 (P) in flat macroblocks on both vendor
+         * libraries.  It reaches the Helix with the picture rate
+         * controller (eprc_on).  T23: on by default as the OEM (#986,
+         * light-box proof .23), OPENIMP_EPRC_MBRC=0 switches it off.
+         * T21: still opt-in (OPENIMP_EPRC_MBRC=1) until its own device
+         * A/B (#1000). */
         const char *mbrc = getenv("OPENIMP_EPRC_MBRC");
 
+#if defined(PLATFORM_T23)
         encoder->mbrc_on = !(mbrc && mbrc[0] == '0');
+#else
+        encoder->mbrc_on = mbrc && mbrc[0] == '1';
+#endif
         mbrc = getenv("OPENIMP_EPRC_MBRC_LOG");
         encoder->mbrc_log = mbrc ? (uint32_t)strtoul(mbrc, NULL, 0) : 0u;
     }
