@@ -190,7 +190,7 @@ period.**  This is vendor-identical and stays the default, but it is a
 visible change against older OpenIMP builds, which ignored the field: a
 channel created with skip type N1X / H1M and maxSameSceneCnt = n > 1 (the
 Ingenic sample code uses 6) gets an IDR only every n GOPs on T21 (eprc on
-by default) and on T23 SMART, apart from scene-cut IDRs.  RTSP clients
+by default) and on T23, apart from scene-cut IDRs.  RTSP clients
 then wait up to n x GOP for the first decodable picture and recorders
 segment on IDRs n times less often; the HSkip reference structure itself
 is not coded by the native encoder, so nothing is gained in return.
@@ -230,7 +230,7 @@ VIDEO_CFG (0xc7530: E+60/E+61 = min(qp - 3, 51) unsigned and min(qp, 51),
 so below QP 3 the I QP is 51), no model, no window, no QP range, no
 re-encode (FRAME_REPEATE_JUDGE needs a mode).  Ported in both revisions
 and in the vectors; the Helix encoder runs FIXQP through it where its mode
-set includes FIXQP (T21 by default, T23 with `OPENIMP_T23_EPRC=1`).
+set includes FIXQP (T21 and T23 by default).
 
 ## Macroblock rate control
 
@@ -303,8 +303,11 @@ for every picture before.  The command list takes the controller's values
 when eprc runs, else the same values by picture type and width.  Checked
 in the `--mbrc` vectors (last two 'M' fields: the OEM SliceInit registers).
 
-OpenIMP switch: `OPENIMP_EPRC_MBRC=1` (the OEM behaviour) or 0/unset (the
-default until the device test: registers as before), per channel at run
+OpenIMP switch: T23: unset or `OPENIMP_EPRC_MBRC=1` (the OEM behaviour, the
+default since #986: the OEM box streams at FixQP 25 carry macroblock QP 14 /
+17 in flat areas on T23 1.3.0 and T21 1.0.33), `0` = off (registers as
+before); T21: opt-in with `OPENIMP_EPRC_MBRC=1` until the T21 device A/B
+(#1000; the 2026-11-28 try on a room camera had no stable scene), per channel at run
 time with `IMP_Encoder_SetMbRC` (HWEncoderParams.mb_rc, from the next
 picture; `IMP_Encoder_GetMbRC` returns the switch).  It needs the eprc
 controller (`OPENIMP_T23_EPRC`, `OPENIMP_T21_EPRC`); the controller
@@ -529,8 +532,13 @@ so a P picture is never coded a second time in ring mode.  The OEM:
   not judged (`EPRC_FrameEndEx(.., may_repeat = 0)`); `OPENIMP_REF_SHARE=0`
   is the OEM behaviour.
 
-Switches: `OPENIMP_T23_EPRC` unset = SMART, `1` = FIXQP/CBR/VBR/SMART, `0`
-= off; `OPENIMP_T21_EPRC` unset/`1` = FIXQP/CBR/VBR/SMART with the T21 revision
+Switches: `OPENIMP_T23_EPRC` unset or `1` = FIXQP/CBR/VBR/SMART (the
+default since 2026-11-28, #986: the T23 1.3.0 i264e runs the controller for
+every mode, `i264e_ratecontrol_init` 0x40c7c -> `JZ_VPU_RC_VIDEO_CFG_T21`,
+`i264e_ratecontrol_start` 0x4222c -> `JZ_VPU_RC_FRAME_START_T21`; before,
+CBR/VBR/FIXQP ran OpenIMP's GOP controller, which moved one QP per GOP and
+settled 2-3 QP above the vendor: light box CBR 1000 / 2000 gave 487 / 1504
+kbit/s against vendor 1035 / 2036), `0` = off; `OPENIMP_T21_EPRC` unset/`1` = FIXQP/CBR/VBR/SMART with the T21 revision
 (`eprc_t21.c`, the default), `0` = off (the old T21 GOP controller), `23` =
 the same with the T23 controller (see "Other SoCs");
 `OPENIMP_T23_SMART_IDR_GOPS=n` overrides maxSameSceneCnt for SMART on T23.
@@ -609,5 +617,5 @@ for CBR/VBR), T21 default.  Each run 3 min, recorded via RTSP.
    IDR) with MB-RC on: no failures; the first picture after the restart
    keeps 0x40074|=15 with SAS offsets 0.
 
-If 1-6 pass on both cameras, make `OPENIMP_EPRC_MBRC` default to on (the
-OEM behaviour).
+Default on since #986 (T23 light-box enc A/B 2026-11-28, items 2-4 on the
+T23; items 1, 5, 6, the 30 min soak and the T21 run (#1000) are open).
