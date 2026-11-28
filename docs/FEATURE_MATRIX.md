@@ -1124,8 +1124,8 @@ Per area and SoC: functions that work (device-tested or vendor no-op) / function
 - **OSD:** T10 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 42/42 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 27/44 ✅ · 17 🔧 · 0 gaps · 0 ? · T33 43/44 ✅ · 1 🔧 · 0 gaps · 0 ? · T40 43/43 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 42/42 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **IVS:** T10 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 18/18 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **Audio:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 70/70 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 77/77 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 90/90 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 96/96 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 122/127 ✅ · 5 🔧 · 0 gaps · 0 ? · T33 123/123 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 99/99 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 107/107 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **System:** T10 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 60/60 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 46/46 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 64/64 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 32/99 ✅ · 67 🔧 · 0 gaps · 0 ? · T33 75/91 ✅ · 16 🔧 · 0 gaps · 0 ? · T40 50/50 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 47/51 ✅ · 4 🔧 · 0 gaps · 0 ?
-- **All areas:** T10 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 335/335 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 459/459 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 352/352 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 401/401 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 341/605 ✅ · 264 🔧 · 0 gaps · 0 ? · T33 553/573 ✅ · 20 🔧 · 0 gaps · 0 ? · T40 389/389 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 423/427 ✅ · 4 🔧 · 0 gaps · 0 ?
+- **System:** T10 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 60/60 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 46/46 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 64/64 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 32/99 ✅ · 67 🔧 · 0 gaps · 0 ? · T33 75/91 ✅ · 16 🔧 · 0 gaps · 0 ? · T40 50/50 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 51/51 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **All areas:** T10 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 335/335 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 459/459 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 352/352 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 401/401 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 341/605 ✅ · 264 🔧 · 0 gaps · 0 ? · T33 553/573 ✅ · 20 🔧 · 0 gaps · 0 ? · T40 389/389 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 427/427 ✅ · 0 🔧 · 0 gaps · 0 ?
 
 ### Priorities for streamers
 
@@ -2463,14 +2463,14 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `SU_Battery_GetEvent` | · | · | · | · | · | · | · | · | · | · | – |
 | `SU_Battery_GetStatus` | · | · | · | · | · | · | · | · | · | · | – |
 | `SU_Battery_GetVoltageUV` | · | · | · | · | · | · | · | · | · | · | – |
-| `SU_CIPHER_ConfigHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | 🔧a | – |
+| `SU_CIPHER_ConfigHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |
 | `SU_CIPHER_CreateHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |
-| `SU_CIPHER_Decrypt` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | 🔧a | – |
+| `SU_CIPHER_Decrypt` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |
 | `SU_CIPHER_DES_Exit` | · | · | · | · | · | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |
 | `SU_CIPHER_DES_Init` | · | · | · | · | · | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |
 | `SU_CIPHER_DES_Test` | · | · | · | · | · | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |
-| `SU_CIPHER_DestroyHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | 🔧a | – |
-| `SU_CIPHER_Encrypt` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | 🔧a | – |
+| `SU_CIPHER_DestroyHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |
+| `SU_CIPHER_Encrypt` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |
 | `SU_CIPHER_Exit` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |
 | `SU_CIPHER_Free_Buffer` | · | · | · | · | · | · | 🔧a | · | · | · | – |
 | `SU_CIPHER_Init` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | 🔧a | ✅? | ✅? | – |

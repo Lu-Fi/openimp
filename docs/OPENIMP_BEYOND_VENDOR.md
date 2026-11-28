@@ -627,3 +627,6 @@ The vendor keep mask needs the sensor rate on the frame and a window of at most 
 
 ### 6.19 T33 FrameSource Joint robustness (T33, 2026-11-28, #784; approved by the user 2026-11-28)
 Vendor 2.0.2.1 segfaults on GetFrame of a joint channel in copy mode, keeps waiting in a GetFrame after DisableChn and frees the joint pool in DestroyJoint while channels still use it. OpenIMP returns a copied frame, ends the wait on DisableChn and frees the pool after the last DisableChn. The joined picture itself needs open-tx-isp #1007 (MSCA stride, also beyond vendor).
+
+### 6.20 T41 SU_CIPHER with an invalid handle (T41, 2026-11-28; approved by the user 2026-11-28)
+The T41 image has no /dev/aes or /dev/jz-des, so the cipher functions fail on both stacks (cells nohw). With an invalid handle (-1) vendor libsysutils 1.2.6 accepts ConfigHandle (0), returns EBADF from Encrypt and blocks forever in Decrypt and DestroyHandle; the neo libsysutils returns -13 (INVALID_PARA) / -19 and never blocks. Counted as better than the vendor (user decision 2026-11-28, replaces the 2026-11-12 'keep aud' for these four calls).
