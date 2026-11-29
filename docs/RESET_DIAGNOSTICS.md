@@ -15,6 +15,13 @@ An unplanned reset (watchdog) leaves no panic text: the kernel messages never re
 | **ErrorEPC (CP0)** | survives | **survives** | the reset PC itself: basis of the "sled" |
 | SD card (FAT) | survives (user space only, not in panic) | same | ring log of the last seconds |
 
+### T41 (kernel 4.4.94, measured on the Cinnado D1 T41NQ, 2026-11-29, #952)
+- RTCSAR survives the watchdog reset (like T31). But WEN (WENR 0x1000303c) clears after every RTC write, a write without it leaves WRDY low for > 2 s, the first unlock after a reset takes tens of seconds, and writing WENR again restarts the unlock. So the record is written with a write enable that a delayed work armed long before (firmware soc/t41/0003): 3/3 sysrq crashes gave `reason=oops epc=` sysrq_handle_crash+0x10.
+- Watchdog bite without a panic: an "alive" word every 10 s carries the seconds since the last watchdog ping; 3/3 bites (watchdog daemon stopped) gave `NORECORD ... wdt_ping_age_s=55-57 wdt_timeout_s=60 wdt_starved=1`.
+- A clean reboot still leaves no reboot record (the write inside kernel_restart does not land; cause open); it shows as NORECORD with a fresh watchdog ping.
+- CPU0 ErrorEPC is overwritten by the boot ROM/SPL; one of the two CPUs keeps its pc at the reset (shown as errorepc/errorepc1).
+- RTC RAM (0x10004000, 4 KB) takes plain stores once WKUPPINCR (0x10003048) is set to the vendor rtc_ram_write_enable() value 0x00330064, but a warm reboot in that state hung the board until a power cycle (once): not used (kernel parameter diag_rtcram=1 only).
+
 ## The "sled" (T23, works): record in the reset PC
 In the panic/oops/restart notifier the CPU spins at an uncached address that encodes the record; the watchdog reset leaves that address in ErrorEPC, the boot script decodes it. About 23 bits: the exact kernel or module oops/lockup address, or reason + uptime class + two characters of the task name (hung task: the blocked task). Camera proof (T23N .28, image diag6b): reboot -f -> reason=reboot, selftest -> kernel_oops loc 0x80123468, oops -> inside diag_write, panic -> reason=panic. Decode table and test steps: audit notes `t23-sled-only.md` (kernel patch 0107 in the firmware tree). A non-sled PC (`__delay`, or a user-space address) is a stock restart or a watchdog bite = silent hang.
 On T31 the RTCSAR channel gives the same record (`/proc/diag_lastpanic`, `resetcause` in the syslog).
