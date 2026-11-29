@@ -53,6 +53,12 @@ def main():
         elif w[0] == 'B' and cur is not None:
             cur['kbps'], cur['target'], cur['pics'] = int(w[7]), int(w[9]), int(w[3])
     ok = True
+    # guard (2026-11-29, #1001): the T30 black start (#216) codes black pictures until the ISP picture settles and
+    # starts the live stream with an IDR at picture 1..8, so every GOP is shifted: a test fault, not a GOP result
+    if soc == 't30' and any(r['idr'] and len(r['idr']) > 1 and 1 <= r['idr'][1] <= 8 and r['idr'][1] not in idr
+                            for r, (g, idr) in zip([r for r in runs if r['name'].startswith('above')], want)):
+        print('encrate_check: TEST-FAULT (T30 black start on: run the case with OPENIMP_T30_BLACK_START=0)')
+        return 2
     above = [r for r in runs if r['name'].startswith('above')]
     if len(above) != len(want):
         print('encrate_check: %d above scenarios in the log, %d in the model' % (len(above), len(want)))
