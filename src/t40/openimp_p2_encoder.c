@@ -6077,8 +6077,11 @@ static int p2_request_idr_locked(int channel, void *codec)
         p2_trace("openimp/P2: T23 IDR request deferred to natural GOP "
                  "ch=%d request=%u\n", channel, t23_idr_request_count);
     return 0;
-#elif defined(PLATFORM_T31)
-    /* vendor 1.1.6 IMP_Encoder_RequestIDR (0x960e0) only sets channel
+#elif defined(PLATFORM_T31) || defined(PLATFORM_T41)
+    /* T41 1.2.6: IMP_Encoder_RequestIDR 0x3bc0c only sets channel +0x2d0, the
+     * channel thread (0x35710) ORs it with the day/night change and calls
+     * AL_Codec_Encode_RestartGop (0x2dc24) (#1023)
+     * vendor 1.1.6 IMP_Encoder_RequestIDR (0x960e0) only sets channel
      * +0x174; the channel thread (0x8ece0) then calls
      * AL_Codec_Encode_RestartGop before the next picture: an IDR there and
      * the GOP counted from it, so a joining client or a dropped-frame
@@ -9771,8 +9774,8 @@ int IMP_Encoder_YuvEncode(void *h, IMPFrameInfo frame,
         pthread_mutex_lock(&p2_core_lock);
         core_locked = 1;
     }
-#if defined(PLATFORM_T31)
-    /* a RequestIDR latch (#1020) also applies to a YuvEncode picture */
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41)
+    /* a RequestIDR latch (#1020, T41 #1023) also applies to a YuvEncode picture */
     if (ch->codec_type != IMP_ENC_TYPE_JPEG &&
         __atomic_exchange_n(&ch->gop_restart, 0, __ATOMIC_ACQ_REL))
         (void)AL_Codec_Encode_RestartGop(ch->codec);
