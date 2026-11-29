@@ -104,6 +104,12 @@
 #if defined(PLATFORM_T23)
 #include "t23/t23_enc_rate.h"   /* #986: encoder rate = min(sensor, output) */
 #endif
+#if !defined(PLATFORM_T23) && (defined(PLATFORM_T30) || defined(PLATFORM_T21))
+/* #1001: T10/T20/T21/T30 encoder rate = min(sensor, output); the GOP in
+ * whole seconds follows in the codec glue (t30/t30_gop_glue.h) */
+#define P2_T2X_ENC_RATE 1
+#include "t30/t2x_enc_rate.h"
+#endif
 #if defined(PLATFORM_T40)
 /* the next frame wait starts this long before the capture is due (#149) */
 #define P2_T40_ARRIVAL_MARGIN_US 2000u
@@ -1589,6 +1595,7 @@ extern int AL_Codec_Encode_CheckBsShare(void *codec);
 #endif
 extern int AL_Codec_Encode_SetStreamBufferSize(void *codec, int size);
 extern int AL_Codec_Encode_SetFrameRate(void *codec, void *fps);
+extern int AL_Codec_Encode_GetFrameRate(void *codec, void *fps);
 extern int AL_Codec_Encode_SetBitRate(void *codec, int target_bitrate,
                                      int max_bitrate);
 extern int AL_Codec_Encode_SetRcParam(void *codec, void *rc_attr);
@@ -4943,6 +4950,59 @@ static void p2_t23_enc_rate_poll(int channel, P2EncoderChannel *ch,
 }
 #endif
 
+#if defined(P2_T2X_ENC_RATE)
+static int p2_t2x_enc_rate_on(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        const char *e = getenv("OPENIMP_ENC_RATE");
+
+        on = !(e && e[0] == '0');
+    }
+    return on;
+}
+
+/* #1001, called with ch->lock held before the picture: the vendor T20/T21
+ * do_channel_process_h264e and T30 encoder_get_fps_mask code at
+ * min(sensor rate, output rate) (src/t30/t2x_enc_rate.h); the codec glue
+ * keeps the GOP in whole seconds and starts the change with an IDR.  The
+ * channel attributes keep the configured values.  OPENIMP_ENC_RATE=0: the
+ * codec keeps the configured rate. */
+static int p2_t2x_enc_rate_eff(const P2EncoderChannel *ch, uint32_t out_num,
+                               uint32_t out_den, IMPEncoderFrmRate *eff)
+{
+    uint32_t src_num, src_den, num, den;
+
+    if (!p2_t2x_enc_rate_on() || ch->codec_type == IMP_ENC_TYPE_JPEG ||
+        !OpenIMP_EncoderSourceFps ||
+        OpenIMP_EncoderSourceFps(&src_num, &src_den) != 0 ||
+        !t2x_enc_rate_pick(src_num, src_den, out_num, out_den, &num, &den))
+        return 0;
+    eff->frmRateNum = num;
+    eff->frmRateDen = den;
+    return 1;
+}
+
+static void p2_t2x_enc_rate_poll(int channel, P2EncoderChannel *ch,
+                                 uint32_t out_num, uint32_t out_den)
+{
+    IMPEncoderFrmRate eff, cur;
+
+    if (!ch->codec || !p2_t2x_enc_rate_eff(ch, out_num, out_den, &eff))
+        return;
+    /* against the codec's own rate: SetChnAttrRcMode and friends hand it
+     * the configured rate again */
+    if (AL_Codec_Encode_GetFrameRate(ch->codec, &cur) == 0 &&
+        (uint64_t)cur.frmRateNum * eff.frmRateDen ==
+        (uint64_t)eff.frmRateNum * cur.frmRateDen)
+        return;
+    (void)AL_Codec_Encode_SetFrameRate(ch->codec, &eff);
+    IMP_LOG_INFO("Encoder", "ch %d encoder rate %u/%u (output %u/%u)",
+                 channel, eff.frmRateNum, eff.frmRateDen, out_num, out_den);
+}
+#endif
+
 /* One frame the poll took: 1 = code it, 0 = skipped by the mask. */
 static int p2_fps_mask_frame(int channel)
 {
@@ -5102,6 +5162,9 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     fps_mask = p2_fps_mask_poll(channel, ch, fps_num, fps_den);
     if (fps_mask)
         wait_us = 0;
+#if defined(P2_T2X_ENC_RATE)
+    p2_t2x_enc_rate_poll(channel, ch, fps_num, fps_den);
+#endif
 #if defined(PLATFORM_T23)
     p2_t23_enc_rate_poll(channel, ch, fps_num, fps_den);
     /* #807: IVDC direct: kicked by the frame-start event, no timer */
@@ -6821,10 +6884,28 @@ int IMP_Encoder_SetChnFrmRate(int channel, IMPEncoderFrmRate *rate,
 #endif
     ch->next_frame_due_us = 0;
     ch->output_timestamp_us = 0;
+#if defined(P2_T2X_ENC_RATE)
+    {
+        /* #1001: the vendor SetChnFrmRate only stores the output rate; the
+         * channel thread codes at min(sensor, output).  Hand the codec that
+         * rate here too, so no picture runs at the configured rate (and the
+         * glue does not rescale the GOP twice). */
+        IMPEncoderFrmRate eff;
+
+        if (!p2_t2x_enc_rate_eff(ch, rate->frmRateNum, rate->frmRateDen,
+                                 &eff))
+            eff = *rate;
+        if (AL_Codec_Encode_SetFrameRate(ch->codec, (void *)&eff) != 0) {
+            pthread_mutex_unlock(&ch->lock);
+            return -1;
+        }
+    }
+#else
     if (AL_Codec_Encode_SetFrameRate(ch->codec, (void *)rate) != 0) {
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
+#endif
 #if defined(PLATFORM_T31)
     {
         /* vendor T31 1.1.6 glue (#868): a new rate rescales the stored GOP
@@ -6909,6 +6990,23 @@ int IMP_Encoder_GetChnFrmRate(int channel, IMPEncoderFrmRate *rate,
     if (!p2_valid_channel(channel) || !rate || !p2_channels[channel].created)
         return -1;
     *rate = p2_channels[channel].attr.rcAttr.outFrmRate;
+#if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
+    {
+        /* T30 1.0.5 IMP_Encoder_GetChnFrmRate (0xb1cc8): i264e / i265e
+         * parameter 5, the rate the encoder runs with, which is
+         * min(sensor, output) (#1001) */
+        uint32_t n = 0, d = 0;
+
+        pthread_mutex_lock(&p2_channels[channel].lock);
+        if (p2_channels[channel].codec_type != IMP_ENC_TYPE_JPEG &&
+            AL_Codec_Encode_GetRunningRate(p2_channels[channel].codec, &n,
+                                           &d) == 0 && n && d) {
+            rate->frmRateNum = n;
+            rate->frmRateDen = d;
+        }
+        pthread_mutex_unlock(&p2_channels[channel].lock);
+    }
+#endif
 #if defined(PLATFORM_T41)
     if (p2_channels[channel].rb_hold)
         *rate = p2_channels[channel].rb_rc.outFrmRate;

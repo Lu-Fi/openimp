@@ -13,6 +13,11 @@ CreateChn rounds the GOP up to a multiple of the reduced rate: T20 num * den, T2
 A picture is also an IDR when the pictures since the last IDR reach the GOP in use.
 
     gop_t2x_model.py t20|t21 > tests/t30/<soc>_gop_vectors.txt
+The encoder-rate rule (#1001, T21 1.0.33 do_channel_process_h264e 0x4fb30: sensor param[0x33]/[0x34], output
+[0x35]/[0x36], encoder [0xe]/[0xf]; T20 3.12.0 0x512fc: sensor [0x36]/[0x37], output [0x38]/[0x39]): output <=
+sensor -> output rate, else the sensor rate.  The scenarios after the first six run the channel above the 15 fps
+source (the T23 light-box case #986); 'S num den' heads the output, 'R picture num den' is every encoder rate
+the glue sends.
 Scenarios = tools/apitest/at_enc.c case gopfps (source 15 fps).  Output: G num den gop pictures /
 E picture r num den | g gop / I IDR pictures.  The T20 output equals the vendor libimp 3.12.0 on a camera.
 """
@@ -26,7 +31,15 @@ SC = [  # num den gop pics events
     (15, 1, 20, 70, [(10, 'g', 20, 0)]),
     (15, 2, 40, 80, []),
     (15, 1, 30, 60, [(10, 'r', 5, 1), (10, 'g', 20, 0)]),
+    # #1001: channel rate above the sensor rate
+    (25, 1, 50, 100, []),
+    (25, 1, 25, 70, []),
+    (25, 1, 30, 120, [(40, 'r', 20, 1), (80, 'r', 10, 1)]),
+    (20, 1, 40, 150, [(35, 'g', 20, 0), (90, 'r', 25, 2)]),
+    (25, 2, 50, 90, [(30, 'r', 30, 1)]),
+    (30, 1, 60, 120, [(20, 'g', 100, 0), (70, 'r', 15, 1)]),
 ]
+SRC = (15, 1)
 
 
 def red(n, d):
@@ -42,8 +55,9 @@ def run(soc, num, den, gop, pics, ev):
     g = gop if gop % unit == 0 else (gop // unit + 1) * unit
     asked = g                          # channel +0xe8 (T20): the GOP asked for
     rate = (n, d)                      # asked rate
-    src = (15, 1)
+    src = SRC
     idrs, since, flag = [], 0, True
+    rates = []
     for i in range(pics):
         for e in ev:
             if e[0] != i:
@@ -60,6 +74,7 @@ def run(soc, num, den, gop, pics, ev):
             n, d = want
             asked = g
             flag = True
+            rates.append((i, n, d))
         elif g != asked:
             u = n * d
             if asked % u:
@@ -71,17 +86,21 @@ def run(soc, num, den, gop, pics, ev):
             since = 0
             flag = False
         since += 1
-    return idrs
+    return idrs, rates
 
 
 def main():
     soc = sys.argv[1] if len(sys.argv) > 1 else 't20'
     print('# %s: model of the vendor IMP glue (tools/gop_t2x_model.py); the T20 model equals libimp 3.12.0 on a camera (apitest case gopfps), #367' % soc.upper())
+    print('S %d %d' % SRC)
     for num, den, gop, pics, ev in SC:
         print('G %d %d %d %d' % (num, den, gop, pics))
+        idrs, rates = run(soc, num, den, gop, pics, ev)
         for e in ev:
             print('E %d r %d %d' % (e[0], e[2], e[3]) if e[1] == 'r' else 'E %d g %d' % (e[0], e[2]))
-        print('I ' + ' '.join(str(i) for i in run(soc, num, den, gop, pics, ev)))
+        for r in rates:
+            print('R %d %d %d' % r)
+        print('I ' + ' '.join(str(i) for i in idrs))
 
 
 main()

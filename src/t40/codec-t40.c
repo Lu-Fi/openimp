@@ -8922,6 +8922,11 @@ struct AL_CodecEncode {
     uint32_t t30_helix_restarts;   /* re-creations without a good picture */
     int t30_helix_stopped;         /* H.264 output given up */
     uint64_t t30_helix_retry_ms;   /* no create before (CLOCK_MONOTONIC) */
+    /* #1001: the rate of CreateChn.  The vendor makes i264e / i265e with it;
+     * the channel thread then moves it to min(sensor, output) before the
+     * first picture and the glue rescales the GOP from it.  A Helix / Radix
+     * encoder made at the first picture starts from it too. */
+    uint32_t create_fps_num, create_fps_den;
 #if defined(CODEC_T30_RADIX)
     /* H.265 on the Radix block (OPENIMP_T30_H265=1, docs/T30_HEVC.md) */
     T30RadixEncoder *t30_radix;
@@ -10814,9 +10819,21 @@ static int codec_t30_helix_create(AL_CodecEncode *enc, uint32_t width,
         enc->hw_params.gop_length = 25u;
     if (!enc->hw_params.bitrate)
         enc->hw_params.bitrate = 2000000u;
-    if (OpenIMP_T30_HelixCreate(&enc->t30_helix, &enc->hw_params) != 0) {
-        enc->t30_helix = NULL;
-        return -1;
+    {
+        /* #1001: made with the CreateChn rate like the vendor i264e; the
+         * picture's UpdateParams then hands it the running rate and the
+         * glue keeps the GOP's whole seconds (a channel above the sensor
+         * rate: GOP 50 at 25 -> 30 at 15, not 50 rounded up at 15 = 60) */
+        HWEncoderParams p = enc->hw_params;
+
+        if (enc->create_fps_num && enc->create_fps_den) {
+            p.fps_num = enc->create_fps_num;
+            p.fps_den = enc->create_fps_den;
+        }
+        if (OpenIMP_T30_HelixCreate(&enc->t30_helix, &p) != 0) {
+            enc->t30_helix = NULL;
+            return -1;
+        }
     }
     enc->t30_helix_width = width;
     enc->t30_helix_height = height;
@@ -11085,6 +11102,10 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
 #endif
     enc->hw_params.fps_num = enc->fps_cache.frmRateNum;
     enc->hw_params.fps_den = enc->fps_cache.frmRateDen;
+#if defined(PLATFORM_T30)
+    enc->create_fps_num = enc->fps_cache.frmRateNum;
+    enc->create_fps_den = enc->fps_cache.frmRateDen;
+#endif
     enc->hw_params.gop_length = enc->gop_cache.gopLength ? enc->gop_cache.gopLength : 25u;
     enc->hw_params.rc_mode = codec_param_read_rc_mode(enc->codec_param);
     enc->hw_params.bitrate = codec_param_read_bitrate_bps(enc->codec_param);
@@ -12452,6 +12473,11 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                      (uint64_t)ts.tv_nsec / 1000000u;
             hp.width = width;
             hp.height = height;
+            if (enc->create_fps_num && enc->create_fps_den) {
+                /* #1001: the CreateChn rate, as for Helix */
+                hp.fps_num = enc->create_fps_num;
+                hp.fps_den = enc->create_fps_den;
+            }
             if (now_ms < enc->t30_radix_retry_ms ||
                 OpenIMP_T30_RadixCreate(&enc->t30_radix, &hp) != 0) {
                 enc->t30_radix = NULL;
@@ -15642,7 +15668,8 @@ int AL_Codec_Encode_GetGopLength(void *codec, uint32_t *gop)
     return 0;
 }
 
-#if !defined(CODEC_T30_RADIX)
+/* T30 too (#1001): T30 1.0.5 IMP_Encoder_GetChnFrmRate reads i264e /
+ * i265e parameter 5 as well */
 /* IMP_Encoder_GetChnFrmRate on T20/T21: i264e parameter 5, the rate the
  * encoder runs with, reduced (#367); before the encoder exists the reduced
  * rate asked for */
@@ -15671,7 +15698,6 @@ int AL_Codec_Encode_GetRunningRate(void *codec, uint32_t *num, uint32_t *den)
     }
     return 0;
 }
-#endif
 #endif
 
 int AL_Codec_Encode_SetGopLength(void *codec, int gopLength)

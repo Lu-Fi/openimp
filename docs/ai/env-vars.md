@@ -149,6 +149,7 @@ the debug-level log messages in.
 |---|---|---|---|---|
 | `OPENIMP_EPRC_MBRC` | `1` = on; default off | Macroblock-level RC inside eprc. | T21, T23 | user |
 | `OPENIMP_HELIX_VENDOR_GOP` | `0` = apply GOP and frame-rate changes at once as before #367; default on (vendor glue: latched, rounded GOP, IDR at the next picture) | GOP and frame-rate handling of the Helix encoders. | T10, T20, T21 (T30 always vendor-like) | debug only |
+| `OPENIMP_ENC_RATE` | `0` = the codec keeps the configured channel rate; default on: a channel above the sensor rate codes at the sensor rate (min(sensor, output), vendor do_channel_process_h264e / encoder_get_fps_mask, #1001), the GOP keeps its whole seconds through the Helix/Radix glue | Encoder rate of H.264 (T30: also H.265) channels. | T10, T20, T21, T30 (T23: `OPENIMP_T23_ENC_RATE`) | debug only |
 | `OPENIMP_EPRC_MBRC_LOG` | number | Log of the macroblock RC. | T21, T23 | debug only |
 | `OPENIMP_EPRC_QP_DOWN1` | `1` = CBR only, `2` = all modes; default off | Limit how fast QP may fall (device test pending). | T21, T23 | user |
 | `OPENIMP_T10_RC` | `0` = old GOP controller; default on | OEM-style rate controller for CBR/VBR on T10. | T10 | user |

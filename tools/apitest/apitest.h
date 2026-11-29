@@ -192,6 +192,7 @@ int enc_push_run(void);      /* case "push" (explicit only, T10/T20, #916 #917 #
 int enc_carrier_run(void);   /* case "carrier" (explicit only, #931: vendor reference-app usage patterns) */
 int enc_transcfg_run(void); /* case "transcfg" (explicit only, legacy encoder API) */
 int enc_gopfps_run(void);    /* case "gopfps" (explicit only, T10/T20/T21, #367) */
+int enc_encrate_run(void);   /* case "encrate" (explicit only, T10/T20/T21/T30, #1001) */
 int enc_rctrig_run(void);    /* case "rctrig" (explicit only, T10/T20) */
 
 /* fetch one NV12 frame from FS ch1 (for IVS/encoder-less users) */

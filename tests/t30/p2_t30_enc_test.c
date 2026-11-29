@@ -105,6 +105,7 @@ STUB0(AL_Codec_Encode_RequestIDR)
 STUB1(AL_Codec_Encode_SetEntropyMode, int)
 STUB1(AL_Codec_Encode_SetGopLength, int)
 int AL_Codec_Encode_GetGopLength(void *c, uint32_t *g) { (void)c; (void)g; return -1; }
+int AL_Codec_Encode_GetRunningRate(void *c, uint32_t *n, uint32_t *d) { (void)c; (void)n; (void)d; return -1; }
 STUB1(AL_Codec_Encode_SetQp, void *)
 STUB1(AL_Codec_Encode_SetStreamBufferCount, int)
 STUB1(AL_Codec_Encode_SetStreamBufferSize, int)
@@ -112,6 +113,7 @@ STUB1(AL_Codec_Encode_SetQpIPDelta, int)
 STUB1(AL_Codec_Encode_SetRcParam, void *)
 STUB1(AL_Codec_Encode_SetRcExtras, const void *)
 STUB1(AL_Codec_Encode_SetFrameRate, void *)
+STUB1(AL_Codec_Encode_GetFrameRate, void *)
 STUB1(AL_Codec_Encode_SetGopParam, void *)
 int AL_Codec_Encode_SetBitRate(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetQpBounds(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }

@@ -106,6 +106,7 @@ STUB1(AL_Codec_Encode_SetQpIPDelta, int)
 STUB1(AL_Codec_Encode_SetRcParam, void *)
 STUB1(AL_Codec_Encode_SetRcExtras, const void *)
 STUB1(AL_Codec_Encode_SetFrameRate, void *)
+STUB1(AL_Codec_Encode_GetFrameRate, void *)
 STUB1(AL_Codec_Encode_SetGopParam, void *)
 int AL_Codec_Encode_SetBitRate(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetQpBounds(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }

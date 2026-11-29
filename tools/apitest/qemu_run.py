@@ -130,8 +130,12 @@ for c in cases:
             envx = " ".join(v if "=" in v else v + "=1" for v in ev.split(":")) + " "
     elif ":" in c:                   # case:ENVVAR  -> run with ENVVAR=1 (e.g. process:APITEST_PROCESS_BYPASS)
         c, envx = c.split(":", 1); envx = " ".join(v if "=" in v else v + "=1" for v in envx.split(":")) + " "   # case:VAR1:VAR2 -> VAR1=1 VAR2=1 (VAR=value keeps the value)
-    cmd = "cd /tmp/at; " + ldp + envx + ("APITEST_AO=1 " if area == "audio" else "APITEST_AO=0 ") + "APITEST_QEMU=1 APITEST_CASES=%s ./apitest %s %s %s %s %s 2>&1 | grep -E '^carrier|^\\[A\\] stalesnap|^\\[A\\] tisp_node_|^\\[A\\] sensorattr_t40|^\\[A\\] IMP_DMIC_|^\\[A\\] SU_|^\\[A\\] customalgo|^\\[A\\] libsysutils|^\\[A\\] dmic|^\\[A\\] IMP_(Alloc|Free|Sp_Alloc|Decoder_|OSD_AttachToGroup|ISPOSD_Alloc|OSD_Alloc|Phys_to|Virt_to|FlushCache|Pool|MemPool_|System_|IVS_|FrameSource_|Encoder_|ISP_Tuning|ISP_Get|ISP_Set|Log|LOG|ISP_[A-Z]|OSD_[A-Za-z_]*ISP[A-Za-z]*|A[IOED]).*(PASS|FAIL|N/A|SKIP)|^\\[E\\]|^\\[T\\] summary|^hskip: |^demask: |^push: |^pic ' | grep -v 'IMP_ISP_\\(Open\\|AddSensor\\|EnableSensor\\|DisableSensor\\|DelSensor\\|Close\\|EnableTuning\\|DisableTuning\\)'" % (c, sensor, i2c, W, H, area)
-    out, rc = sh(cmd, 300, 90)
+    cmd = "cd /tmp/at; " + ldp + envx + ("APITEST_AO=1 " if area == "audio" else "APITEST_AO=0 ") + "APITEST_QEMU=1 APITEST_CASES=%s ./apitest %s %s %s %s %s 2>&1 | grep -E '^carrier|^\\[A\\] stalesnap|^\\[A\\] tisp_node_|^\\[A\\] sensorattr_t40|^\\[A\\] IMP_DMIC_|^\\[A\\] SU_|^\\[A\\] customalgo|^\\[A\\] libsysutils|^\\[A\\] dmic|^\\[A\\] IMP_(Alloc|Free|Sp_Alloc|Decoder_|OSD_AttachToGroup|ISPOSD_Alloc|OSD_Alloc|Phys_to|Virt_to|FlushCache|Pool|MemPool_|System_|IVS_|FrameSource_|Encoder_|ISP_Tuning|ISP_Get|ISP_Set|Log|LOG|ISP_[A-Z]|OSD_[A-Za-z_]*ISP[A-Za-z]*|A[IOED]).*(PASS|FAIL|N/A|SKIP)|^\\[E\\]|^\\[T\\] summary|^hskip: |^demask: |^push: |^encrate: |^pic ' | grep -v 'IMP_ISP_\\(Open\\|AddSensor\\|EnableSensor\\|DisableSensor\\|DelSensor\\|Close\\|EnableTuning\\|DisableTuning\\)'" % (c, sensor, i2c, W, H, area)
+    # guard (2026-11-29, #1001, T21 rc3 image): timpsd was respawned after the start-up stop and kept the sensor's i2c client
+    # (AddSensor -16, "Failed to register i2c client"): the case read as SETUP-FAIL.  Stop a respawned streamer before every case.
+    sh("p=$(pidof timpsd); [ -n \"$p\" ] && { /etc/init.d/S95timps stop >/dev/null 2>&1; sleep 3; p=$(pidof timpsd); [ -n \"$p\" ] && kill $p; sleep 3; }; "
+       "dmesg -c >/dev/null; true", 60, 10)
+    out, rc = sh(cmd, int(os.environ.get("QR_CASE_MAXT", "300")), 90)
     open(os.path.join(outdir, c + ".log"), "w").write(out)
     if rc is None or re.search(r"Kernel panic|Oops|Unable to handle|Restarting system", out):
         res.append((c, "CRASH", out[-300:])); print("QEMU %s %s: CRASH (guest hung/rebooted/oopsed)" % (soc, c)); break
@@ -143,8 +147,11 @@ for c in cases:
     st = "ok" if healthy else "HEALTH-FAIL"
     # guard (2026-11-25, #810): an ISP that never came up (guest modules.d emptied by S10isp-guard, wrong -device sensor model)
     # gave "ok" with 0 FAIL lines although no case row ran: no [A] line or the apitest setup error is a SETUP-FAIL, never "ok"
-    if healthy and (re.search(r"ISP open/add/enable sensor failed", out) or not re.search(r"^\[A\] ", out, re.M)):
+    if healthy and (re.search(r"ISP open/add/enable sensor failed", out) or not re.search(r"^(\[A\] |encrate: )", out, re.M)):
         st = "SETUP-FAIL"; healthy = False
+        busy, _ = sh("dmesg | grep -c 'Failed to register i2c client'", 30, 5)
+        if re.search(r"^[1-9]\d*\s*$", re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", busy), re.M):
+            st = "GUEST-FAULT (sensor i2c client busy: a streamer still held it) -- test fault"
     res.append((c, st, fails))
     print("QEMU %s %s: %s (health counts %s; %d FAIL lines)" % (soc, c, st, nums[:2], len(fails)))
     for l in fails:
