@@ -3806,9 +3806,16 @@ static void p2_start_drop_stale(int channel, int source)
 }
 #endif
 
+#if defined(PLATFORM_T41)
+void OpenIMP_P1_StartMark(int channel) __attribute__((weak));   /* openimp_p1.c, #984 (weak: host tests link the encoder alone) */
+#endif
+
 int IMP_Encoder_StartRecvPic(int channel)
 {
     P2EncoderChannel *ch;
+#if defined(PLATFORM_T41)
+    int mark_src = -1;
+#endif
 
     if (!p2_valid_channel(channel))
         return -1;
@@ -3832,6 +3839,20 @@ int IMP_Encoder_StartRecvPic(int channel)
     if (!ch->receiving && p2_start_drop_stale_on())
         p2_start_drop_stale(channel, ch->source_channel);
 #endif
+#if defined(PLATFORM_T41)
+    /* #984: pictures captured before StartRecvPic are not coded (vendor T41 1.2.5 0x32be8 / 0x37d70); not while another
+     * receiving channel reads the same source */
+    if (!ch->receiving && ch->source_channel >= 0) {
+        int i, other = 0;
+
+        for (i = 0; i < P2_ALL_CHANNELS; i++)
+            if (i != channel && __atomic_load_n(&p2_channels[i].receiving, __ATOMIC_RELAXED) &&
+                p2_channels[i].source_channel == ch->source_channel)
+                other = 1;
+        if (!other)
+            mark_src = ch->source_channel;
+    }
+#endif
     ch->receiving = 1;
 #if defined(PLATFORM_T20)
     __atomic_store_n(&ch->push_on,
@@ -3839,6 +3860,10 @@ int IMP_Encoder_StartRecvPic(int channel)
                      __ATOMIC_RELEASE);
 #endif
     pthread_mutex_unlock(&ch->lock);
+#if defined(PLATFORM_T41)
+    if (mark_src >= 0 && OpenIMP_P1_StartMark)
+        OpenIMP_P1_StartMark(mark_src);     /* outside ch->lock: takes the P1 lock */
+#endif
     p2_trace("openimp/P2: StartRecv ch=%d source=%d%s\n",
              channel, ch->source_channel,
              ch->codec_type != IMP_ENC_TYPE_JPEG ? ""

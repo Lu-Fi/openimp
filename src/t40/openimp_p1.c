@@ -2675,6 +2675,28 @@ static uint32_t p1_iv_est_us[OPENIMP_FS_CHANNELS];
 static int64_t p1_dq_prev_us[OPENIMP_FS_CHANNELS];
 #endif
 
+#if defined(PLATFORM_T41)
+/* #984: CLOCK_MONOTONIC_RAW us of the last IMP_Encoder_StartRecvPic that took this FrameSource channel over; a capture
+ * buffer completed before it is not coded (vendor T41 1.2.5 on_encoder_group_data_update 0x32be8 skips a channel whose
+ * chn+412 word is 0, set by StartRecvPic 0x37d70 at 0x37f00).  The completion time is the DQBUF wire words 5/6.  0 = none.
+ * OPENIMP_ENC_START_FRESH=0: off. */
+static int64_t p1_start_mark_us[OPENIMP_FS_CHANNELS];
+
+void OpenIMP_P1_StartMark(int channel)
+{
+    struct timespec raw;
+    const char *e = getenv("OPENIMP_ENC_START_FRESH");
+
+    if (channel < 0 || channel >= OPENIMP_FS_CHANNELS)
+        return;
+    clock_gettime(CLOCK_MONOTONIC_RAW, &raw);
+    lock_p1();
+    p1_start_mark_us[channel] = (e && e[0] == '0') ? 0 :
+        (int64_t)raw.tv_sec * 1000000 + raw.tv_nsec / 1000;
+    unlock_p1();
+}
+#endif
+
 static int p1_get_frame_attempts(int channel, IMPFrameInfo **frame, int max_attempts)
 {
     struct openimp_fs_channel *chn;
@@ -2866,7 +2888,10 @@ again:
         if (chn->attr.outFrmRateNum > 0 && chn->attr.outFrmRateDen > 0)
             interval_us = 1000000u * (uint32_t)chn->attr.outFrmRateDen /
                           (uint32_t)chn->attr.outFrmRateNum;
-        if (t41_frame_is_stale(age_us, interval_us)) {
+        int64_t done_us = (int64_t)words[5] * 1000000 + words[6];
+
+        if (t41_frame_is_stale(age_us, interval_us) ||
+            (p1_start_mark_us[channel] && done_us < p1_start_mark_us[channel])) {
             uint32_t qwords[TISP_BUFFER_WORDS];
 
             fill_qbuf(qwords, index, buffer->physical, buffer->size);
