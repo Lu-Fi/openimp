@@ -35,11 +35,11 @@
    "note": ""
   },
   "T10": {
-   "proven": 1175,
-   "total": 1209,
-   "machine_lines": 761,
-   "lines": 32001,
-   "pct_machine_lines": 2.4,
+   "proven": 1189,
+   "total": 1205,
+   "machine_lines": 56,
+   "lines": 31780,
+   "pct_machine_lines": 0.2,
    "base_proven": 700,
    "base_pct_machine_lines": 45.2,
    "date": "2026-11-29",
@@ -52,11 +52,11 @@
    "vendor_basis": "firmware functions replayed against the vendor tx-isp-t10.ko in Unicorn (vdiff scenarios + helper fuzz) or proven by the per-function binary oracle tests/t10_binoracle (blocks helpers, disfilt, api, fix631, system, apictx; run against both vendor modules, 0 mismatches, all mutations caught), open-tx-isp next ae27b62eb; functions with an open finding excluded (#624 orientation_hflip); mutation fuzz not counted"
   },
   "T20": {
-   "proven": 975,
-   "total": 1051,
-   "machine_lines": 915,
-   "lines": 28976,
-   "pct_machine_lines": 3.2,
+   "proven": 980,
+   "total": 1047,
+   "machine_lines": 210,
+   "lines": 28755,
+   "pct_machine_lines": 0.7,
    "base_proven": 695,
    "base_pct_machine_lines": 41.4,
    "date": "2026-11-29",
