@@ -49,7 +49,16 @@
    "sdk_source": 267,
    "sdk_patched": 142,
    "unreachable": 7,
-   "vendor_basis": "firmware functions replayed against the vendor tx-isp-t10.ko in Unicorn (vdiff scenarios + helper fuzz) or proven by the per-function binary oracle tests/t10_binoracle (blocks helpers, disfilt, api, fix631, system, apictx; run against both vendor modules, 0 mismatches, all mutations caught), open-tx-isp next ae27b62eb; functions with an open finding excluded (#624 orientation_hflip); mutation fuzz not counted"
+   "vendor_basis": "firmware functions replayed against the vendor tx-isp-t10.ko in Unicorn (vdiff scenarios + helper fuzz) or proven by the per-function binary oracle tests/t10_binoracle (blocks helpers, disfilt, api, fix631, system, apictx; run against both vendor modules, 0 mismatches, all mutations caught), open-tx-isp next ae27b62eb; functions with an open finding excluded (#624 orientation_hflip); mutation fuzz not counted",
+   "fn_total": 1205,
+   "lines_total": 31780,
+   "fn_readable": 1203,
+   "lines_readable": 31724,
+   "fn_proven": 1189,
+   "lines_proven": 31117,
+   "fn_vendor": 399,
+   "lines_vendor": 11676,
+   "vendor_oracle": true
   },
   "T20": {
    "proven": 980,
@@ -66,7 +75,16 @@
    "sdk_source": 246,
    "sdk_patched": 151,
    "unreachable": 7,
-   "vendor_basis": "firmware functions replayed against the vendor tx-isp-t20.ko in Unicorn (vdiff scenarios + helper fuzz) or proven by the per-function binary oracle tests/t10_binoracle (blocks helpers, disfilt, api, fix631, system, apictx; run against both vendor modules, 0 mismatches, all mutations caught), open-tx-isp next ae27b62eb; functions with an open finding excluded (#624 orientation_hflip); mutation fuzz not counted"
+   "vendor_basis": "firmware functions replayed against the vendor tx-isp-t20.ko in Unicorn (vdiff scenarios + helper fuzz) or proven by the per-function binary oracle tests/t10_binoracle (blocks helpers, disfilt, api, fix631, system, apictx; run against both vendor modules, 0 mismatches, all mutations caught), open-tx-isp next ae27b62eb; functions with an open finding excluded (#624 orientation_hflip); mutation fuzz not counted",
+   "fn_total": 1047,
+   "lines_total": 28755,
+   "fn_readable": 1044,
+   "lines_readable": 28545,
+   "fn_proven": 980,
+   "lines_proven": 27176,
+   "fn_vendor": 370,
+   "lines_vendor": 11145,
+   "vendor_oracle": true
   },
   "T21": {
    "proven": 146,
@@ -78,7 +96,16 @@
    "base_pct_machine_lines": 82.1,
    "date": "2026-11-30",
    "issue": "",
-   "note": ""
+   "note": "",
+   "fn_total": 762,
+   "lines_total": 44076,
+   "fn_readable": 389,
+   "lines_readable": 8248,
+   "fn_proven": 146,
+   "lines_proven": 2503,
+   "fn_vendor": 0,
+   "lines_vendor": 0,
+   "vendor_oracle": false
   },
   "T23": {
    "proven": 854,
@@ -90,7 +117,16 @@
    "base_pct_machine_lines": 83.4,
    "date": "2026-11-30",
    "issue": "",
-   "note": ""
+   "note": "",
+   "fn_total": 1988,
+   "lines_total": 117855,
+   "fn_readable": 1064,
+   "lines_readable": 20648,
+   "fn_proven": 854,
+   "lines_proven": 18834,
+   "fn_vendor": 0,
+   "lines_vendor": 0,
+   "vendor_oracle": false
   },
   "T30": {
    "proven": 392,
@@ -102,7 +138,16 @@
    "base_pct_machine_lines": 75.6,
    "date": "2026-11-30",
    "issue": "",
-   "note": ""
+   "note": "",
+   "fn_total": 983,
+   "lines_total": 37048,
+   "fn_readable": 508,
+   "lines_readable": 9849,
+   "fn_proven": 392,
+   "lines_proven": 7933,
+   "fn_vendor": 0,
+   "lines_vendor": 0,
+   "vendor_oracle": false
   },
   "T31": {
    "proven": 1180,
@@ -114,7 +159,16 @@
    "base_pct_machine_lines": 25.1,
    "date": "2026-11-30",
    "issue": "",
-   "note": ""
+   "note": "",
+   "fn_total": 1688,
+   "lines_total": 54939,
+   "fn_readable": 1584,
+   "lines_readable": 48753,
+   "fn_proven": 1180,
+   "lines_proven": 35924,
+   "fn_vendor": 0,
+   "lines_vendor": 0,
+   "vendor_oracle": false
   },
   "T32": {
    "proven": 2243,
@@ -126,7 +180,16 @@
    "base_pct_machine_lines": 34.6,
    "date": "2026-11-30",
    "issue": "",
-   "note": ""
+   "note": "",
+   "fn_total": 2469,
+   "lines_total": 42953,
+   "fn_readable": 2251,
+   "lines_readable": 29110,
+   "fn_proven": 2243,
+   "lines_proven": 29076,
+   "fn_vendor": 0,
+   "lines_vendor": 0,
+   "vendor_oracle": false
   },
   "T33": {
    "proven": 2686,
@@ -138,7 +201,16 @@
    "base_pct_machine_lines": 33.3,
    "date": "2026-11-30",
    "issue": "",
-   "note": ""
+   "note": "",
+   "fn_total": 2953,
+   "lines_total": 49884,
+   "fn_readable": 2705,
+   "lines_readable": 35435,
+   "fn_proven": 2686,
+   "lines_proven": 35322,
+   "fn_vendor": 0,
+   "lines_vendor": 0,
+   "vendor_oracle": false
   },
   "T40": {
    "proven": 1172,
@@ -150,7 +222,16 @@
    "base_pct_machine_lines": 78.5,
    "date": "2026-11-30",
    "issue": "",
-   "note": ""
+   "note": "",
+   "fn_total": 2335,
+   "lines_total": 136985,
+   "fn_readable": 1324,
+   "lines_readable": 29740,
+   "fn_proven": 1172,
+   "lines_proven": 28068,
+   "fn_vendor": 0,
+   "lines_vendor": 0,
+   "vendor_oracle": false
   },
   "T41": {
    "proven": 869,
@@ -162,7 +243,16 @@
    "base_pct_machine_lines": 91.0,
    "date": "2026-11-30",
    "issue": "",
-   "note": ""
+   "note": "",
+   "fn_total": 2458,
+   "lines_total": 180784,
+   "fn_readable": 994,
+   "lines_readable": 16973,
+   "fn_proven": 869,
+   "lines_proven": 15544,
+   "fn_vendor": 0,
+   "lines_vendor": 0,
+   "vendor_oracle": false
   }
  }
 }

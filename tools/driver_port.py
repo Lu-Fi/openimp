@@ -50,25 +50,13 @@ def rows():
 
 
 RTITLE = "Readable C (driver de-lift, open-tx-isp)"
-RINTRO = ("Per SoC: C functions compiled into the open module that are real, readable C and proven (Ingenic SDK source, our own "
-          "code, or a recovered function rewritten and proven bit-exact by a de-lift oracle), out of all C functions of the module. "
-          "Machine-like = recovered code that still has register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or "
-          "magic offsets. 'before' = the module when the de-lift of that SoC started. "
-          "'Readable' only says the C is readable and checked by a de-lift oracle or is SDK/own source; it is not a statement about the vendor. "
-          "'Vendor-proven' counts the functions whose behaviour was replayed against the vendor binary in an emulator (Unicorn: recorded scenario calls, "
-          "DIS-on and general-FSM scenarios, argument fuzz, mutation fuzz) with 0 unexplained differences; a difference that is a documented "
-          "beyond-vendor decision (vendor traps) counts as proven. Functions with an open finding are not counted. "
-          "'SDK source' = functions whose body is the published Ingenic SDK C (not lifted, not compared: the SDK is the vendor's own source; "
-          "'patched' = SDK function changed by us). 'Unreachable' = no vendor entry point reaches the function, nothing to compare. "
-          "Counts are over all C functions of the module; the percentages are not rounded up. A dash = vendor proof not measured for that SoC yet.")
-
-
-def vtxt(r):
-    """one-line vendor proof summary (text)"""
-    if r.get("vendor_proven") is None:
-        return "vendor-proven: not measured"
-    return "vendor-proven %d/%d (%.1f %%) · SDK source %d (+%d patched) · unreachable %d" % (
-        r["vendor_proven"], r["total"], 100.0 * r["vendor_proven"] / r["total"], r.get("sdk_source", 0), r.get("sdk_patched", 0), r.get("unreachable", 0))
+RINTRO = ("Per SoC, three stages (each as functions and as lines of C): readable C = recovered code rewritten without register variables, raw "
+          "pointer offsets or goto chains (or Ingenic SDK / own source); proven = readable and checked on the host (tests, coverage, instruction diff); "
+          "vendor-proven = proven against the vendor ko in the binary oracle (vendor instructions replayed against our C).")
+RSTAGES = ["Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); "
+           "includes SDK source and our own code.",
+           "Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code).",
+           "Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); only T10 and T20 have the oracle set up so far."]
 
 
 def rrows():
@@ -80,37 +68,74 @@ def rnote(r):
     t = r.get("note") or "inventory only"
     if r.get("issue"):
         t += " (openimp #%s)" % r["issue"]
-    if r.get("vendor_basis"):
-        t += "; vendor proof: " + r["vendor_basis"]
     return t + ("; as of %s" % r["date"] if r.get("date") else "")
+
+
+def v2(r):
+    """three-stage numbers or None (row not yet refreshed with the v2 fields)"""
+    if "fn_total" not in r:
+        return None
+    T, LT = max(r["fn_total"], 1), max(r["lines_total"], 1)
+    g = lambda k: (r["fn_" + k], r["lines_" + k])
+    return T, LT, g("readable"), g("proven"), g("vendor")
+
+
+def stage(n, N, ln, LN, oracle=True):
+    return "%d/%d (%.1f %%) | %d lines (%.1f %%)" % (n, N, 100.0 * n / N, ln, 100.0 * ln / LN)
+
+
+def vtxt(r, nv, lv, T, LT):
+    if not r.get("vendor_oracle"):
+        return "0 (oracle not set up)"
+    return stage(nv, T, lv, LT)
 
 
 def md_readable():
     rs = rrows()
     if not rs:
         return []
-    o = ["### " + RTITLE, "", RINTRO, "", "| SoC | readable / all functions | vendor proof | progress | machine-like lines | note |", "|---|--:|---|---|--:|---|"]
+    o = ["### " + RTITLE, "", RINTRO, "", "| SoC | 1 readable C (functions, lines) | 2 proven | 3 vendor-proven | stacked bar | note |", "|---|---|---|---|---|---|"]
     for r in rs:
-        o.append("| %s | %d/%d (%.1f %%; before %d) | %s | `%s` | %.1f %% (before %.1f %%) | %s |" % (
-            r["soc"], r["proven"], r["total"], 100.0 * r["proven"] / r["total"], r["base_proven"], vtxt(r), bar(r["proven"], r["total"]),
-            r["pct_machine_lines"], r["base_pct_machine_lines"], rnote(r)))
+        v = v2(r)
+        if not v:
+            o.append("| %s | %d/%d (%.1f %%; before %d) | - | - | `%s` | %s |" % (r["soc"], r["proven"], r["total"], 100.0 * r["proven"] / r["total"],
+                                                                         r["base_proven"], bar(r["proven"], r["total"]), rnote(r)))
+            continue
+        T, LT, rd, pv, vp = v
+        o.append("| %s | %s | %s | %s | `%s` | %s; before: %d proven, %.1f %% machine lines |" % (
+            r["soc"], stage(rd[0], T, rd[1], LT).replace(" | ", ", "), stage(pv[0], T, pv[1], LT).replace(" | ", ", "),
+            vtxt(r, vp[0], vp[1], T, LT).replace(" | ", ", "), bar(pv[0], T), rnote(r), r["base_proven"], r["base_pct_machine_lines"]))
     o.append("")
+    o += ["Stages: " + " ".join("%d. %s" % (i + 1, s) for i, s in enumerate(RSTAGES)), ""]
     return o
 
 
 def html_readable():
     tr = []
     for r in rrows():
-        pct = 100.0 * r["proven"] / r["total"]
-        tr.append("<tr><td>%s</td><td class='c'>%d/%d <span class='small'>(%.1f %%, before %d)</span></td>"
-                  "<td><div class=\"pb\"><i class=\"b-dev\" style=\"width:%.2f%%\"></i><i class=\"b-gap\" style=\"width:%.2f%%\"></i></div></td>"
-                  "<td class='c small'>%s</td><td class='c'>%.1f %% <span class='small'>(before %.1f %%)</span></td><td class='small'>%s</td></tr>" % (
-                      html.escape(r["soc"]), r["proven"], r["total"], pct, r["base_proven"], pct, 100 - pct, html.escape(vtxt(r)),
-                      r["pct_machine_lines"], r["base_pct_machine_lines"], html.escape(rnote(r))))
+        v = v2(r)
+        if not v:
+            pct = 100.0 * r["proven"] / r["total"]
+            tr.append("<tr><td>%s</td><td colspan='3' class='small'>%d/%d readable and proven (%.1f %%); not yet refreshed to the three-stage view</td>"
+                      "<td><div class=\"pb\"><i class=\"b-dev\" style=\"width:%.2f%%\"></i><i class=\"b-gap\" style=\"width:%.2f%%\"></i></div></td>"
+                      "<td class='small'>%s</td></tr>" % (html.escape(r["soc"]), r["proven"], r["total"], pct, pct, 100 - pct, html.escape(rnote(r))))
+            continue
+        T, LT, rd, pv, vp = v
+        cell = lambda n, ln: "%d/%d <span class='small'>(%.1f %%)</span><br><span class='small'>%d lines (%.1f %%)</span>" % (
+            n, T, 100.0 * n / T, ln, 100.0 * ln / LT)
+        vend = cell(*vp) if r.get("vendor_oracle") else "0 <span class='small'>(oracle not set up)</span>"
+        seg = [("b-vp", vp[1], "vendor-proven"), ("b-pv", pv[1] - vp[1], "proven"), ("b-rd", rd[1] - pv[1], "readable"), ("b-mc", LT - rd[1], "machine")]
+        bar_ = "".join("<i class=\"%s\" style=\"width:%.2f%%\" title=\"%s: %d lines\"></i>" % (c, 100.0 * max(n, 0) / LT, nm, n) for c, n, nm in seg)
+        note = "%s (before: %d proven, %.1f %% machine lines)" % (rnote(r), r["base_proven"], r["base_pct_machine_lines"])
+        tr.append("<tr><td>%s</td><td class='c'>%s</td><td class='c'>%s</td><td class='c'>%s</td><td><div class=\"pb\">%s</div></td><td class='small'>%s</td></tr>" % (
+            html.escape(r["soc"]), cell(*rd), cell(*pv), vend, bar_, html.escape(note)))
     if not tr:
         return ""
-    return ('<h3>%s</h3><p class="small">%s</p><table class="mi"><thead><tr><th>SoC</th><th>readable / all functions</th><th>progress</th><th>vendor proof</th>'
-            '<th>machine-like lines</th><th>note</th></tr></thead><tbody>%s</tbody></table>' % (html.escape(RTITLE), html.escape(RINTRO), "".join(tr)))
+    lg = ('<div class="lg"><span><b class="b-vp">&nbsp;</b> vendor-proven</span><span><b class="b-pv">&nbsp;</b> proven</span>'
+          '<span><b class="b-rd">&nbsp;</b> readable</span><span><b class="b-mc">&nbsp;</b> machine-like</span><span>(bar = share of lines)</span></div>')
+    st = "<ol class=\"small\">%s</ol>" % "".join("<li>%s</li>" % html.escape(s) for s in RSTAGES)
+    return ('<h3>%s</h3><p class="small">%s</p>%s<table class="mi"><thead><tr><th>SoC</th><th>1 readable C</th><th>2 proven</th><th>3 vendor-proven</th>'
+            '<th>stacked bar</th><th>note</th></tr></thead><tbody>%s</tbody></table>%s' % (html.escape(RTITLE), html.escape(RINTRO), lg, "".join(tr), st))
 
 
 def md():
