@@ -73,6 +73,44 @@ static void trace_init(void)
 }
 
 /* the soc_vpu job's register image: channel_node word 9 is its pa */
+/* T32_TRACE_AUX=<bytes> (#1024): after a HERA list, the per-MB buffers it names (EMC CPS 0x9000c, QPT 0x90028,
+ * IPC 0x90030, AI 0x90050), read through /dev/mem as the engine will:  X <seq> <reg> <pa> <words> */
+static void dump_aux(int fd, unsigned long s, const unsigned char *list, unsigned n)
+{
+    static const unsigned regs[] = { 0x9000c, 0x90028, 0x90030, 0x90050 };
+    static unsigned char tmp[16384];
+    const char *e = getenv("T32_TRACE_AUX");
+    unsigned want = e ? (unsigned)strtoul(e, NULL, 0) : 0, i, k, r;
+
+    if (!want)
+        return;
+    if (want > sizeof tmp)
+        want = sizeof tmp;
+    for (r = 0; r < sizeof regs / sizeof regs[0]; r++)
+        for (i = 0; i + 8 <= n; i += 8) {
+            unsigned v, c, off;
+            void *m;
+
+            memcpy(&v, list + i, 4);
+            memcpy(&c, list + i + 4, 4);
+            if ((c & 0xffffcu) != regs[r] || !v || v >= 0x8000000u)
+                continue;
+            off = v & 4095u;
+            m = mmap(NULL, off + want, PROT_READ, MAP_SHARED, fd, (off_t)(v - off));
+            if (m == MAP_FAILED)
+                break;
+            memcpy(tmp, (const unsigned char *)m + off, want);
+            munmap(m, off + want);
+            fprintf(log_file, "X %lu %05x %08x", s, regs[r], v);
+            for (k = 0; k + 4 <= want; k += 4) {
+                memcpy(&v, tmp + k, 4);
+                fprintf(log_file, " %08x", v);
+            }
+            fputc('\n', log_file);
+            break;
+        }
+}
+
 static void dump_vpu_job(unsigned long s, const void *arg)
 {
     unsigned char node[64];
@@ -113,6 +151,7 @@ static void dump_vpu_job(unsigned long s, const void *arg)
                 fprintf(log_file, " %08x", v);
             }
             fputc('\n', log_file);
+            dump_aux(fd, s, buf, vpu_bytes);
         }
     }
     close(fd);

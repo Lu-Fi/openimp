@@ -313,7 +313,7 @@ static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, co
         return rows / 64u - 1u;
     }
     case VMAU_MD_CFG0:                  /* last macroblock row / column, bit 15, slice type + 1 */
-        return (mbh - 1u) << 24 | (mbw - 1u) << 16 | 1u << 15 | (p->p_frame ? 2u : 1u);
+        return (mbh - 1u) << 24 | (mbw - 1u) << 16 | (p->no8x8 ? 0u : 1u << 15) | (p->p_frame ? 2u : 1u);
     case VMAU_MD_CFG7:                  /* base QP; size_x 4, size_y 4 */
         return (qp & 0x3fu) << 17 | 0x44u;
     case VMAU_CTX:                      /* 42 states: mb_type, then mvd / cbp / ... */
@@ -351,6 +351,23 @@ static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, co
     return v;
 }
 
+/* #1024: the stand-alone encoder (Main, no8x8) clears every 8x8-transform enable, not only the slice
+ * header's (SDE_CFG1 bit 5): vendor 2.2.0 YuvEncode lists (QEMU trace t32-last1129 qt, libimp 98071ecd)
+ * VMAU_MD_CFG0 0x80030 0x16270001 (bound channel 0x16278001, bit 15, in hera_field), 0x40234 0x83c514a5
+ * (0xa3c514a5, bit 29) and the P list's 0x30000 0x04042081 (0x04046081, bit 14; T33 the same, #904).
+ * With only bit 5 clear the T32 engine still coded 8x8 transforms in a Main stream: the luma of detailed
+ * macroblocks decoded wrong (Y PSNR 21.8 dB on the module; QEMU does not model the mode decision). */
+static uint32_t t32_main_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v)
+{
+    if (!p->no8x8)
+        return v;
+    if (reg == 0x40234u)
+        return v & ~(1u << 29);
+    if (reg == 0x30000u)
+        return v & ~(1u << 14);
+    return v;
+}
+
 size_t t32_hera_h264_list(const T32HeraH264Pic *p, uint32_t *list)
 {
     uint8_t st[460];
@@ -376,7 +393,7 @@ size_t t32_hera_h264_list(const T32HeraH264Pic *p, uint32_t *list)
             continue;
         for (k = 0; k < e->n; k++) {
             uint32_t reg = e->reg == SDE_CTX_TBL ? e->reg + 4u * k : e->reg;
-            uint32_t v = hera_field(p, e->reg, def, st, k);
+            uint32_t v = t32_main_field(p, e->reg, hera_field(p, e->reg, def, st, k));
             int last = i + 1 == sizeof(t32_hera_h264_tab) / sizeof(t32_hera_h264_tab[0]);
 
             if (n >= T32_HERA_LIST_MAX_PAIRS)
