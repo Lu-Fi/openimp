@@ -530,7 +530,7 @@ static void enc_source(struct t32_enc_chn *e, const IMPFrameInfo *f, uint32_t *y
     e->vpu.node.vtype = e->hevc ? 0x80u : e->h264 ? 0x91u : 0u;
 }
 
-/* #788 (beyond vendor, T33): Color2Grey.  Vendor 2.0.2.1 (i264e_idr_reconfig 0x72314: c_alloc of ALIGN16(w) *
+/* #788 / #1006 (beyond vendor, T33 and T32): Color2Grey.  Vendor T32 2.2.0 i264e_idr_reconfig (0x0007efac) has the same chroma logic as T33 2.0.2.1 (below).  Vendor 2.0.2.1 (i264e_idr_reconfig 0x72314: c_alloc of ALIGN16(w) *
  * ALIGN16(h) / 2 bytes, memset 127, flag off when the allocation fails 0x723d4; i264e_reconfig 0x71918 puts it in
  * as the picture's chroma) hands the HERA a user-space address as EFE_RAWC.  Here the engine reads a real DMA
  * plane of 0x80 (neutral chroma, stride x height/2), so the coded picture is grey whatever the source chroma holds.
@@ -544,7 +544,6 @@ static void enc_source(struct t32_enc_chn *e, const IMPFrameInfo *f, uint32_t *y
  * - an allocation that fails (1080p in buffered mode: 1 MB, 496 KB rmem left) is not retried every picture. */
 static void enc_grey_source(struct t32_enc_chn *e, uint32_t stride, uint32_t h, uint32_t *c)
 {
-#ifdef PLATFORM_T33
     uint32_t need = stride * (h / 2u);
 
     if (!OpenIMP_T32_E1GreyChroma(chn_no(e)))
@@ -559,7 +558,7 @@ static void enc_grey_source(struct t32_enc_chn *e, uint32_t stride, uint32_t h, 
         if (e->avc.grey_fail >= need)
             return;                     /* this size failed already (logged once): keep the source chroma */
         OpenIMP_T32_VpuBufFree(&e->avc.grey);
-        if (OpenIMP_T32_VpuBufAlloc(&e->avc.grey, need, "t33_grey_c") != 0) {
+        if (OpenIMP_T32_VpuBufAlloc(&e->avc.grey, need, "t32_grey_c") != 0) {
             e->avc.grey_fail = need;
             return;
         }
@@ -568,9 +567,6 @@ static void enc_grey_source(struct t32_enc_chn *e, uint32_t stride, uint32_t h, 
     }
     if (e->avc.grey.size >= need)       /* guard: never a plane smaller than what the engine reads */
         *c = t32_vpu_buf_pa(&e->avc.grey);
-#else
-    (void)e; (void)stride; (void)h; (void)c;
-#endif
 }
 
 /* ---- the JPEG job --------------------------------------------------------- */

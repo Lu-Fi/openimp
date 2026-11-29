@@ -821,8 +821,18 @@ int32_t IMP_ISP_GetDefaultBinPath(IMPVI_NUM num, IMPISPDefaultBinAttr *attr)
 
     if (rc)
         return rc;
-    if (OpenIMP_T32_BinDefaultPath(num, (int)attr->mode, attr->bname) < 0)
+    char tmp[sizeof(attr->bname)];
+
+    if (OpenIMP_T32_BinDefaultPath(num, (int)attr->mode, tmp) < 0)
         return E_NULL;
+#ifndef PLATFORM_T33
+    /* vendor T32 2.2.0 IMP_ISP_GetDefaultBinPath (Ghidra t32lib 0x00119854): the driver ioctl 0xc004542b fails when it holds
+     * no default bin for the mode (nothing Set yet) and the call returns 0xfffff001 (decompile line `return 0xfffff001`
+     * after the 0x89d log); the attr is left alone */
+    if (!tmp[0])
+        return E_SENSOR;
+#endif
+    memcpy(attr->bname, tmp, sizeof(tmp));
     return 0;
 }
 

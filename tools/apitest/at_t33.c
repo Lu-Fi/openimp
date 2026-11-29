@@ -1532,7 +1532,7 @@ void t33_binpath_pre(void)
     memset(&a, 0, sizeof(a)); memset(&b, 0, sizeof(b));
     a.mode = IMPISP_BIN_MODE_DAY;
     r0 = IMP_ISP_GetDefaultBinPath(IMPVI_MAIN, &b);
-    rep("IMP_ISP_GetDefaultBinPath", r0, V_PASS, "before the first Set, before AddSensor: ret 0x%x \"%.100s\" (empty = none stored)", X(r0), b.bname);
+    rep("IMP_ISP_GetDefaultBinPath", r0, V_PASS, "before the first Set, before AddSensor: ret 0x%x \"%.100s\" (empty = none stored; T32 vendor 2.2.0 0x00119854: 0xfffff001, T33 build: 0)", X(r0), b.bname);
     snprintf(a.bname, sizeof(a.bname), "/tmp/does-not-exist-l3.bin");
     r1 = IMP_ISP_SetDefaultBinPath(IMPVI_MAIN, &a);
     r2 = IMP_ISP_SetDefaultBinPath(IMPVI_MAIN, NULL);
