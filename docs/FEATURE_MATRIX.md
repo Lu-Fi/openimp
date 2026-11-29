@@ -1117,15 +1117,15 @@ As of: 2026-11-28. One row per vendor IMP/SU function (a Get/Set row counts as t
 
 Per area and SoC: functions that work (device-tested or vendor no-op) / functions that exist in the SoC's vendor API; in brackets the functions that are implemented but not device-tested (🔧), the gaps (cache-only, stub, error, missing), functions of unknown state (?) and work in progress (🚧).
 
-- **ISP tuning:** T10 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 66/66 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 97/97 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 87/87 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 112/113 ✅ · 1 🔧 · 0 gaps · 0 ? · T33 101/101 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 71/71 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 78/78 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **AE / AWB / AF:** T10 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 26/26 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 49/49 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 39/41 ✅ · 2 🔧 · 0 gaps · 0 ? · T33 37/37 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 39/39 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **Encoder:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 92/92 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 45/45 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 115/116 ✅ · 1 🔧 · 0 gaps · 0 ? · T33 115/115 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 61/61 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **ISP tuning:** T10 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 66/66 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 97/97 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 87/87 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 113/113 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 101/101 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 71/71 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 78/78 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **AE / AWB / AF:** T10 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 26/26 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 49/49 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 41/41 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 37/37 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 39/39 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **Encoder:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 92/92 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 45/45 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 114/116 ✅ · 2 🔧 · 0 gaps · 0 ? · T33 115/115 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 61/61 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **FrameSource:** T10 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 22/22 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 19/19 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 25/25 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 40/47 ✅ · 7 🔧 · 0 gaps · 0 ? · T33 44/44 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 28/28 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 31/31 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **OSD:** T10 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 42/42 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 32/44 ✅ · 12 🔧 · 0 gaps · 0 ? · T33 44/44 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 43/43 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 42/42 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **OSD:** T10 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 42/42 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 17/17 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 43/44 ✅ · 1 🔧 · 0 gaps · 0 ? · T33 44/44 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 43/43 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 42/42 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **IVS:** T10 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 18/18 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **Audio:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 70/70 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 77/77 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 90/90 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 96/96 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 122/127 ✅ · 5 🔧 · 0 gaps · 0 ? · T33 123/123 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 99/99 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 107/107 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **System:** T10 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 60/60 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 46/46 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 64/64 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 48/99 ✅ · 51 🔧 · 0 gaps · 0 ? · T33 91/91 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 50/50 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 51/51 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **All areas:** T10 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 335/335 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 459/459 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 352/352 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 401/401 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 526/605 ✅ · 79 🔧 · 0 gaps · 0 ? · T33 573/573 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 389/389 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 427/427 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **Audio:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 70/70 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 77/77 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 90/90 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 96/96 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 127/127 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 123/123 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 99/99 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 107/107 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **System:** T10 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 60/60 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 46/46 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 64/64 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 95/97 ✅ · 2 🔧 · 0 gaps · 0 ? · T33 91/91 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 50/50 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 51/51 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **All areas:** T10 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 335/335 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 459/459 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 352/352 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 401/401 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 591/603 ✅ · 12 🔧 · 0 gaps · 0 ? · T33 573/573 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 389/389 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 427/427 ✅ · 0 🔧 · 0 gaps · 0 ?
 
 ### Priorities for streamers
 
@@ -1267,7 +1267,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_LDC_OnlineSetStrength` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_LDC_SetMode` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_OneShotDisable` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
-| `ISP_OneShotDropCnt` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `ISP_OneShotDropCnt` | · | · | · | · | · | · | ✅ | · | · | · | – |
 | `ISP_OneShotEnable` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_OneShotTick` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_Open` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
@@ -1562,7 +1562,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_Get/SetAeAttr` | · | · | · | ✅ | · | ✅ | · | · | · | · | p† r† |
 | `ISP_Tuning_Get/SetAeComp` | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | · | p† r† t |
 | `ISP_Tuning_Get/SetAeConvergeStep` | · | · | · | · | · | · | · | · | · | ✅rt | – |
-| `ISP_Tuning_Get/SetAeExpList` | · | · | · | · | · | · | 🔧+ | ✅rt | ✅rt | ✅rt | – |
+| `ISP_Tuning_Get/SetAeExpList` | · | · | · | · | · | · | ✅rt | ✅rt | ✅rt | ✅rt | – |
 | `ISP_Tuning_Get/SetAeExprInfo` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅rt | – |
 | `ISP_Tuning_Get/SetAeHist` | ✅ | ✅ | ✅ | ✅ | ✅rt | ✅ | · | · | · | · | p† r† |
 | `ISP_Tuning_Get/SetAeMin` | · | · | ✅ | ✅ | · | ✅ | · | · | · | · | p p† r† |
@@ -1833,7 +1833,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `Encoder_VbmFree_Ex` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
 | `Encoder_VbmP2V` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `Encoder_VbmV2P` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | t |
-| `Encoder_YuvEncode` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | t |
+| `Encoder_YuvEncode` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | t |
 | `Encoder_YuvEncode_Ex` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
 | `Encoder_YuvExit` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | t |
 | `Encoder_YuvExit_Ex` | · | · | · | · | · | · | ✅ | ✅ | · | ✅ | – |
@@ -2102,42 +2102,42 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_Tuning_DestroyOsdRgn` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | r† |
 | `ISP_Tuning_Get/SetOSDAttr` | · | · | · | ✅ | · | · | ✅ | ✅ | · | ✅rt | – |
 | `ISP_Tuning_Get/SetOSDBlock` | · | · | · | ✅ | · | · | ✅ | ✅ | · | ✅ | – |
-| `ISP_Tuning_GetOsdRgnAttr` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
+| `ISP_Tuning_GetOsdRgnAttr` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `ISP_Tuning_SetOsdPoolSize` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | r† |
 | `ISP_Tuning_SetOsdRgnAttr` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | r† |
 | `ISP_Tuning_ShowOsdRgn` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | r† |
-| `OSD_Alloc` | · | · | · | ✅ | · | · | 🔧a | ✅ | · | · | – |
+| `OSD_Alloc` | · | · | · | ✅ | · | · | ✅ | ✅ | · | · | – |
 | `OSD_AttachToGroup` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧a | ✅ | ✅ | ✅ | – |
 | `OSD_CreateGroup` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_CreateRgn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `OSD_CreateRgn_ISP` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
+| `OSD_CreateRgn_ISP` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_DestroyGroup` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_DestroyRgn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `OSD_DestroyRgn_ISP` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
+| `OSD_DestroyRgn_ISP` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_DetachToGroup` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
-| `OSD_Exit_ISP` | · | · | · | ✅ | · | · | 🔧a | ✅ | ✅ | ✅ | – |
+| `OSD_Exit_ISP` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_Get/SetGrpRgnAttr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_Get/SetRgnAttr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_Get/SetRgnAttr_ISP` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_GetRegionLuma` | · | · | · | · | · | · | · | · | · | ✅ | – |
-| `OSD_GetRgnAttr_ISPPic` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
-| `OSD_Init_ISP` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
+| `OSD_GetRgnAttr_ISPPic` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
+| `OSD_Init_ISP` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_RegisterRgn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_RgnCreate_Query` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_RgnRegister_Query` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_SetGroupCallback` | · | · | · | · | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_SetMosaic` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_SetPoolSize` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `OSD_SetPoolSize_ISP` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
-| `OSD_SetRgnAttr_PicISP` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
+| `OSD_SetPoolSize_ISP` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
+| `OSD_SetRgnAttr_PicISP` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_SetRgnAttrWithTimestamp` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
 | `OSD_ShowRgn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
-| `OSD_ShowRgn_ISP` | · | · | · | ✅ | · | · | 🔧+ | ✅ | ✅ | ✅ | – |
+| `OSD_ShowRgn_ISP` | · | · | · | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | – |
 | `OSD_Start` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_Stop` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
 | `OSD_UnRegisterRgn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `OSD_UpdateRgnAttrData` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
-| `OSD_UpdateRgnAttrData_ISP` | · | · | · | ✅ | · | · | 🔧+ | ✅ | · | · | – |
+| `OSD_UpdateRgnAttrData_ISP` | · | · | · | ✅ | · | · | ✅ | ✅ | · | · | – |
 
 <details><summary>Notes and references (43)</summary>
 
@@ -2290,16 +2290,16 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `AO_DisableAgc` | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | r† |
 | `AO_DisableAlgo` | · | · | · | ✅ | · | · | ✅rt | ✅rt | · | ✅rt | – |
 | `AO_DisableChn` | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅rt | ✅? | ✅? | ✅rt | ✅rt | p† r† t t† |
-| `AO_DisableDrcAndEq` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `AO_DisableDrcAndEq` | · | · | · | · | · | · | ✅? | · | · | · | – |
 | `AO_DisableHpf` | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | r† |
-| `AO_DisableNs` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `AO_DisableNs` | · | · | · | · | · | · | ✅? | · | · | · | – |
 | `AO_Enable` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅? | ✅? | ✅rt | ✅rt | p† r† t t† |
 | `AO_EnableAgc` | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | r† |
 | `AO_EnableAlgo` | · | · | · | ✅ | · | · | ✅rt | ✅rt | · | ✅rt | – |
 | `AO_EnableChn` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅? | ✅? | ✅rt | ✅rt | p† r† t t† |
-| `AO_EnableDrcAndEq` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `AO_EnableDrcAndEq` | · | · | · | · | · | · | ✅? | · | · | · | – |
 | `AO_EnableHpf` | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | r† |
-| `AO_EnableNs` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `AO_EnableNs` | · | · | · | · | · | · | ✅? | · | · | · | – |
 | `AO_FlushChnBuf` | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | p† r† t t† |
 | `AO_Get/SetDigitalGain` | · | · | · | · | · | · | ✅rt | ✅rt | ✅rt | ✅rt | – |
 | `AO_Get/SetGain` | ✅rt | ✅rt | ✅rt | ✅ | ✅ | ✅rt | ✅? | ✅? | ✅rt | ✅rt | p† r† t t† |
@@ -2315,7 +2315,7 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `AO_SetVolMute` | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | p† r† |
 | `AO_Soft_Mute` | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | r† |
 | `AO_Soft_UNMute` | ✅rt | ✅rt | ✅rt | ✅ | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | r† |
-| `Audio_Select_Codec` | · | · | · | · | · | · | 🔧+ | ✅ | · | ✅? | – |
+| `Audio_Select_Codec` | · | · | · | · | · | · | ✅? | ✅ | · | ✅? | – |
 | `DMIC_*` | · | · | · | · | ✅? | ✅rt | ✅rt | ✅rt | ✅rt | ✅rt | r† |
 | `DMIC_DisableAecRefFrame` | · | · | · | · | ✅? | · | ✅rt | ✅rt | ✅rt | ✅rt | r† |
 
@@ -2409,14 +2409,14 @@ Completeness list, separate from the streamer priorities: every vendor function 
 
 | Vendor function | T10 | T20 | T21 | T23 | T30 | T31 | T32 | T33 | T40 | T41 | Used by |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| `Buf_Alloc` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `Buf_CreatePool` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `Buf_DestroyPool` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `Buf_Free` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `Buf_Paddr2Vaddr` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
-| `Buf_Vaddr2Paddr` | · | · | · | · | · | · | 🔧+ | · | · | · | – |
+| `Buf_Alloc` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `Buf_CreatePool` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `Buf_DestroyPool` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `Buf_Free` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `Buf_Paddr2Vaddr` | · | · | · | · | · | · | ✅ | · | · | · | – |
+| `Buf_Vaddr2Paddr` | · | · | · | · | · | · | ✅ | · | · | · | – |
 | `DQbuffer` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
-| `ISPOSD_Alloc` | · | · | · | ✅ | · | · | 🔧a | ✅ | · | · | – |
+| `ISPOSD_Alloc` | · | · | · | ✅ | · | · | ✅ | ✅ | · | · | – |
 | `Log_Get_Option` | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | ✅ | ✅ | – |
 | `Log_Set_Option` | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | ✅ | ✅ | – |
 | `MemPool_GetById` | · | · | · | ✅ | · | ✅ | ✅ | ✅ | · | · | – |
@@ -2437,67 +2437,67 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `SU_ADC_Exit` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
 | `SU_ADC_GetChnValue` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
 | `SU_ADC_Init` | · | · | · | · | · | · | ✅ | ✅? | ✅? | ✅ | – |
-| `SU_Base_CtlPwrDown` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
+| `SU_Base_CtlPwrDown` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `SU_Base_DisableAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
-| `SU_Base_DisableAlarmTimeMs` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
+| `SU_Base_DisableAlarmTimeMs` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `SU_Base_EnableAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
-| `SU_Base_EnableAlarmTimeMs` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
+| `SU_Base_EnableAlarmTimeMs` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `SU_Base_Get/SetAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
 | `SU_Base_Get/SetTime` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
-| `SU_Base_GetAlarmTimeMs` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
+| `SU_Base_GetAlarmTimeMs` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `SU_Base_GetDevID` | ✅ | ✅ | ✅ | ✅ | ✅? | ✅ | ✅ | ✅ | ✅ | ✅ | – |
 | `SU_Base_GetModelNumber` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
-| `SU_Base_GetTimeMs` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
+| `SU_Base_GetTimeMs` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `SU_Base_GetVersion` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† |
-| `SU_Base_GetWakeupCount` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
-| `SU_Base_GetWkupMode` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
+| `SU_Base_GetWakeupCount` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `SU_Base_GetWkupMode` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `SU_Base_PollingAlarm` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅? | ✅? | – |
 | `SU_Base_Raw2SUTime` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
-| `SU_Base_Reboot` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧a | ✅ | ✅ | ✅ | – |
-| `SU_Base_SetAlarmTimeMs` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
+| `SU_Base_Reboot` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
+| `SU_Base_SetAlarmTimeMs` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `SU_Base_SetWkupMode` | · | · | · | · | · | · | ✅ | ✅ | · | ✅? | – |
-| `SU_Base_Shutdown` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧a | ✅ | ✅ | ✅ | – |
-| `SU_Base_Suspend` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧a | ✅ | ✅ | ✅ | – |
+| `SU_Base_Shutdown` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
+| `SU_Base_Suspend` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅? | ✅ | ✅ | ✅ | – |
 | `SU_Base_SUTime2Raw` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
 | `SU_Battery_GetCapacity` | · | · | · | · | · | · | · | · | · | · | – |
 | `SU_Battery_GetEvent` | · | · | · | · | · | · | · | · | · | · | – |
 | `SU_Battery_GetStatus` | · | · | · | · | · | · | · | · | · | · | – |
 | `SU_Battery_GetVoltageUV` | · | · | · | · | · | · | · | · | · | · | – |
-| `SU_CIPHER_ConfigHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_CreateHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_Decrypt` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_DES_Exit` | · | · | · | · | · | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_DES_Init` | · | · | · | · | · | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_DES_Test` | · | · | · | · | · | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_DestroyHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_Encrypt` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_Exit` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_Free_Buffer` | · | · | · | · | · | · | 🔧a | · | · | · | – |
-| `SU_CIPHER_Init` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅? | ✅? | – |
-| `SU_CIPHER_Malloc_Buffer` | · | · | · | · | · | · | 🔧a | · | · | · | – |
+| `SU_CIPHER_ConfigHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_CreateHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_Decrypt` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_DES_Exit` | · | · | · | · | · | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_DES_Init` | · | · | · | · | · | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_DES_Test` | · | · | · | · | · | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_DestroyHandle` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_Encrypt` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_Exit` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_Free_Buffer` | · | · | · | · | · | · | · | · | · | · | – |
+| `SU_CIPHER_Init` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | – |
+| `SU_CIPHER_Malloc_Buffer` | · | · | · | · | · | · | · | · | · | · | – |
 | `SU_Key_CloseEvent` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
-| `SU_Key_DisableEvent` | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | 🔧a | ✅ | ✅? | ✅ | – |
-| `SU_Key_EnableEvent` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧a | ✅ | ✅? | ✅ | – |
+| `SU_Key_DisableEvent` | ✅? | ✅? | ✅? | ✅? | ✅ | ✅? | ✅ | ✅ | ✅? | ✅ | – |
+| `SU_Key_EnableEvent` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅? | ✅ | – |
 | `SU_Key_OpenEvent` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | – |
-| `SU_Key_ReadEvent` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔧a | ✅ | ✅? | ✅ | – |
+| `SU_Key_ReadEvent` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅? | ✅ | – |
 | `SU_LED_Command` | ✅? | ✅? | ✅? | ✅? | ✅? | ✅? | 🔧a | ✅? | ✅ | ✅? | – |
-| `SU_PM_AddThreadListen` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_DeInit` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_DelThreadListen` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_DumpList` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_EventSend` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_Get_CPUOnlineNums` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
-| `SU_PM_GetEvent` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
+| `SU_PM_AddThreadListen` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_DeInit` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_DelThreadListen` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_DumpList` | · | · | · | · | · | · | ✅ | ✅? | · | · | – |
+| `SU_PM_EventSend` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_Get_CPUOnlineNums` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `SU_PM_GetEvent` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `SU_PM_GetListenLockNums` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_Init` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_InitListenLock` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_ReleaseWakeLock` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_RequestWakeLock` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_Set_CPUOnline` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_Sleep` | · | · | · | · | · | · | 🔧a | ✅ | · | · | – |
-| `SU_PM_TheadSuspend` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_ThreadResume` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
-| `SU_PM_WaitThreadSuspend` | · | · | · | · | · | · | 🔧a | ✅? | · | · | – |
+| `SU_PM_Init` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_InitListenLock` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_ReleaseWakeLock` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_RequestWakeLock` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_Set_CPUOnline` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_Sleep` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
+| `SU_PM_TheadSuspend` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_ThreadResume` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
+| `SU_PM_WaitThreadSuspend` | · | · | · | · | · | · | ✅? | ✅? | · | · | – |
 | `System_Bind` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `System_Exit` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `System_GetBindbyDest` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | r† |
