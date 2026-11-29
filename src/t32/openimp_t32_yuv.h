@@ -19,6 +19,7 @@ typedef struct {
     size_t rc_size;                     /* sizeof of the caller's type: checked against the encoder's */
     uint32_t fps_num, fps_den, gop;
     int jpeg_qp;                        /* JPEG: 0..98 (the channel's jpegQp scale) */
+    int qpg_ai_on;                      /* SetChnQpgAIEnable_Yuv at YuvInit (vendor param +0x25c, #1024) */
 } T32YuvCfg;
 
 /* a context, or NULL (no VPU channel / memory / unsupported size) */
@@ -34,5 +35,10 @@ int OpenIMP_T32_EncYuvFrame(void *ctx, const void *y_va, uint32_t y_pa, uint32_t
 
 void OpenIMP_T32_EncYuvClose(void *ctx);
 void OpenIMP_T32_EncYuvSetMq(void *ctx, int on);   /* #784 MotionQuality_Yuv */
+/* #1024 SetChnQpgAI_Yuv (T32): the map for the encoder's rate control (vendor 2.2.0 i264e_set_param(0x15) /
+ * i265e_set_param(0x16)); it goes into the controller before the next picture once one picture is coded (vendor
+ * QEMU trace: a map set before the first YuvEncode reaches picture 1, not the IDR); T33: no-op (#781) */
+void OpenIMP_T32_EncYuvQpgAI(void *ctx, int on, const uint8_t *map, uint32_t size, uint32_t w, uint32_t h,
+                             uint8_t fore, uint8_t mark);
 
 #endif

@@ -391,6 +391,7 @@ int IMP_Encoder_YuvInit(void **h, int inWidth, int inHeight, IMPEncoderYuvIn *en
     c.fps_num = encIn->outFrmRate.frmRateNum;
     c.fps_den = encIn->outFrmRate.frmRateDen;
     c.gop = encIn->maxGop;
+    c.qpg_ai_on = y->qpg_ai_on;
     y->enc = OpenIMP_T32_EncYuvOpen(&c);
     if (!y->enc) {
         free(y);
@@ -518,6 +519,8 @@ int IMP_Encoder_SetChnQpgAI_Yuv(void *h, IMPEncoderQpgAICfg *q)
     y->qpg_fb = yuvrc_clip(q->foreBackMode, 0, 2);
     y->qpg_lvl = yuvrc_clip(q->markLvl, 0, 3);
     y->qpg_set = 1;
+    OpenIMP_T32_EncYuvQpgAI(y->enc, y->qpg_ai_on, n ? y->qpg_map : NULL, n, q->width, q->height, y->qpg_fb,
+                            y->qpg_lvl);
     return 0;
 }
 

@@ -48,6 +48,7 @@
  * streams each) for every initial QP a..b in one process ("T32Q <qp> done").
  *
  * "osd" (#297) is "h264" with an OSD group between FrameSource channel 0
+ * (T32_OSD_ATTACH=1: bound FS -> ENC first, then the deprecated IMP_OSD_AttachToGroup inserts the OSD group)
  * and the encoder (Bind FS -> OSD 0 -> encoder 0): a BGRA text picture, a
  * cover, a rectangle and a 2-bit picture, plus the region-attribute and
  * error-code checks (lines "T32O ..."); the same run with vendor libimp
@@ -95,6 +96,8 @@ int IMP_Encoder_GetChnFrmUsedMode(int encChn, IMPEncoderAttrFrmUsed *attr);
 int IMP_FrameSource_SetFrameDepthCopyType(int chnNum, int b_nocopy_depth);
 int IMP_FrameSource_SetYuvAlign(int chnNum, void *param);   /* T33: not in imp_framesource.h for T32 */
 int IMP_OSD_CreateGroup(int grpNum);
+int IMP_OSD_AttachToGroup(IMPCell *from, IMPCell *to);
+int IMP_System_GetBindbyDest(IMPCell *dstCell, IMPCell *srcCell);
 int IMP_OSD_DestroyGroup(int grpNum);
 IMPRgnHandle IMP_OSD_CreateRgn(IMPOSDRgnAttr *prAttr);
 void IMP_OSD_DestroyRgn(IMPRgnHandle handle);
@@ -1005,8 +1008,25 @@ again:
         }
         if (osd) {
             MUST(osd_setup());
-            MUST(IMP_System_Bind(&src, &ocell));
-            MUST(IMP_System_Bind(&ocell, &dst));
+            if (getenv("T32_OSD_ATTACH")) {
+                /* deprecated IMP_OSD_AttachToGroup (t32-last1129): FS -> ENC bound, the call puts the OSD group in
+                 * between; the bind table is read back (the stream then runs through FS -> OSD -> ENC) */
+                IMPCell a, b;
+                int r;
+
+                MUST(IMP_System_Bind(&src, &dst));
+                r = IMP_OSD_AttachToGroup(&ocell, &dst);
+                memset(&a, 0xff, sizeof a);
+                memset(&b, 0xff, sizeof b);
+                printf("T32A attach rc=0x%x bydest(enc) rc=0x%x -> %d/%d bydest(osd) rc=0x%x -> %d/%d\n", (unsigned)r,
+                       (unsigned)IMP_System_GetBindbyDest(&dst, &a), a.deviceID, a.groupID,
+                       (unsigned)IMP_System_GetBindbyDest(&ocell, &b), b.deviceID, b.groupID);
+                if (r != 0)
+                    return 1;
+            } else {
+                MUST(IMP_System_Bind(&src, &ocell));
+                MUST(IMP_System_Bind(&ocell, &dst));
+            }
         } else {
             MUST(IMP_System_Bind(&src, &dst));
         }

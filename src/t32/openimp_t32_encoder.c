@@ -213,6 +213,12 @@ struct t32_enc_chn {
     int ivdc;                           /* fed by the IVDC direct channel (#301) */
     int yuv;                            /* stand-alone context (YuvInit / InputJpege, #752): no channel number */
     int yuv_mq;                         /* #784: MotionQuality_Yuv on for the next picture (H.265 P lists) */
+    struct {                            /* #1024 SetChnQpgAI_Yuv: the map waiting for the next picture */
+        uint8_t *map;
+        uint32_t size, cap, w, h;
+        uint8_t fore, mark;
+        int on, pending;
+    } yuv_qai;
     /* IMP_Encoder_Query of vendor 2.0.2.1 / 2.2.0 (#738; T32 H.264 / H.265: #99 row 44): the encoder thread writes
      * the channel's status words after every picture (0xdd6bc / 0xdebf4:
      * packs and the stream buffer size minus the stream's length), work_done
@@ -2410,6 +2416,7 @@ fail_bufs:
     chn_free_bufs(e);
     OpenIMP_T32_VpuBufFree(&e->job);
     h264_free(e);
+    free(e->yuv_qai.map);
     OpenIMP_T32_VpuRelease(&e->vpu);
 fail_req:
     OpenIMP_T32_VpuClose();
@@ -2477,6 +2484,7 @@ int IMP_Encoder_DestroyChn(int encChn)
     chn_free_bufs(e);
     OpenIMP_T32_VpuBufFree(&e->job);
     h264_free(e);
+    free(e->yuv_qai.map);
     OpenIMP_T32_VpuRelease(&e->vpu);
     OpenIMP_T32_VpuClose();
     close(e->pipefd[0]);
@@ -3205,6 +3213,7 @@ static void yuv_free(struct t32_enc_chn *e, int opened)
     chn_free_bufs(e);
     OpenIMP_T32_VpuBufFree(&e->job);
     h264_free(e);
+    free(e->yuv_qai.map);
     OpenIMP_T32_VpuRelease(&e->vpu);
     if (opened)
         OpenIMP_T32_VpuClose();
@@ -3283,6 +3292,11 @@ void *OpenIMP_T32_EncYuvOpen(const T32YuvCfg *c)
 #endif
     if (chn_alloc_bufs(e, 1) != 0)
         goto fail;
+#ifndef PLATFORM_T33
+    /* #1024: vendor 2.2.0 YuvInit puts SetChnQpgAIEnable_Yuv into the encoder parameters (+0x25c) */
+    if (e->h264 && !e->hevc && c->qpg_ai_on)
+        t32_rc_qpgai(&e->avc.rc, 1, NULL, 0, 0, 0, 0, 0);
+#endif
     IMP_LOG_INFO(TAG, "stand-alone %s %ux%u, stream buffer %u bytes, vpu channel %u",
                  e->hevc ? "H.265" : e->h264 ? "H.264" : "JPEG", c->width, c->height, e->bs_size,
                  e->vpu.node.channel_id);
@@ -3326,6 +3340,11 @@ int OpenIMP_T32_EncYuvFrame(void *ctx, const void *y_va, uint32_t y_pa, uint32_t
         OpenIMP_T32_VpuFlush(y_va, f.size, OI_T32_VPU_FLUSH_WBACK);
     pthread_mutex_lock(&yuv_lock);
     s = &e->slot[0];
+    if (e->yuv_qai.pending && e->encoded) {    /* #1024: the waiting QpgAI_Yuv map, from the second picture on */
+        t32_rc_qpgai(&e->avc.rc, e->yuv_qai.on, e->yuv_qai.size ? e->yuv_qai.map : NULL, e->yuv_qai.size,
+                     e->yuv_qai.w, e->yuv_qai.h, e->yuv_qai.fore, e->yuv_qai.mark);
+        e->yuv_qai.pending = 0;
+    }
     if (e->hevc)
         ok = h265_encode(e, &f, s) == 0;
     else if (e->h264)
@@ -3348,6 +3367,46 @@ int OpenIMP_T32_EncYuvFrame(void *ctx, const void *y_va, uint32_t y_pa, uint32_t
     }
     pthread_mutex_unlock(&yuv_lock);
     return ok ? 0 : T32_YUV_E_CODE;
+}
+
+/* #1024: vendor 2.2.0 IMP_Encoder_SetChnQpgAI_Yuv (0xecf28) passes {map, w, h, fore, mark} to the encoder's
+ * set_param (H.264 id 21 at 0xecfe8 -> i264e_reconfig_qpgai_set 0x71874, H.265 id 22 at 0xed090 ->
+ * I265eReconfig_setQpgAi 0x875a4).  QEMU trace (t32-last1129 q5, yuv_devtest avc 13 frames, map set after YuvInit):
+ * the map's enable (EFE_MBQP_CFG 0x2029c bit 8, EMC 0x90000 bit 15) and the AI buffer reach picture 1 only, the
+ * IDR before it codes without the map.  Here the map waits until one picture is coded and then goes into the
+ * controller as the bound channel's SetChnQpgAI does (#977), once. */
+void OpenIMP_T32_EncYuvQpgAI(void *ctx, int on, const uint8_t *map, uint32_t size, uint32_t w, uint32_t h,
+                             uint8_t fore, uint8_t mark)
+{
+#ifndef PLATFORM_T33
+    struct t32_enc_chn *e = ctx;
+
+    if (!e || !e->yuv || !e->h264 || e->hevc)
+        return;                         /* H.265: vendor 2.2.0 streams with and without the map are identical (.136) */
+    pthread_mutex_lock(&yuv_lock);
+    if (map && size > e->yuv_qai.cap) {
+        uint8_t *m = realloc(e->yuv_qai.map, size);
+
+        if (!m) {
+            pthread_mutex_unlock(&yuv_lock);
+            return;
+        }
+        e->yuv_qai.map = m;
+        e->yuv_qai.cap = size;
+    }
+    if (map && size)
+        memcpy(e->yuv_qai.map, map, size);
+    e->yuv_qai.size = map ? size : 0;
+    e->yuv_qai.w = w;
+    e->yuv_qai.h = h;
+    e->yuv_qai.fore = fore;
+    e->yuv_qai.mark = mark;
+    e->yuv_qai.on = on;
+    e->yuv_qai.pending = 1;
+    pthread_mutex_unlock(&yuv_lock);
+#else
+    (void)ctx; (void)on; (void)map; (void)size; (void)w; (void)h; (void)fore; (void)mark;
+#endif
 }
 
 void OpenIMP_T32_EncYuvClose(void *ctx)
