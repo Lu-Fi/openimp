@@ -1145,6 +1145,10 @@ again:
                             { "maproid", "IMP_Encoder_SetChnMapRoi", 4, { 1, 0x2a } },
                             /* #99: QpgAI map (T32_ENC_QPGAI=1 enables it before CreateChn): left half mode 1, right half 2 of the 16x16 blocks */
                             { "qpgai", "IMP_Encoder_SetChnQpgAI", 5, { 1, 3 } },
+                            /* #99 (2026-11-29): ISP AE exposure list round trip while the stream runs: Get, Set of the same
+                             * value, Get again; prints mode, the first list row and the differing words (IMPISPAeExpListAttr,
+                             * vendor 2.2.0 imp_isp.h: mode + 5x16 words) */
+                            { "aeexp", "IMP_ISP_Tuning_GetAeExpList", 6, { 0 } },
                         };
                         unsigned xi;
                         for (xi = 0; xi < sizeof(xt) / sizeof(xt[0]); xi++) {
@@ -1181,6 +1185,20 @@ again:
                                 memset(&qc, 0, sizeof(qc));
                                 qc.map = qmap; qc.width = (uint32_t)qw; qc.height = (uint32_t)qh; qc.fore = (uint8_t)w[0]; qc.mark = (uint8_t)w[1];
                                 r = ((int (*)(int, void *))fp)(0, &qc);
+                            } else if (xt[xi].kind == 6) {
+                                static uint32_t ea[81], eb[81];
+                                int (*gs)(int, void *) = (int (*)(int, void *))fp;
+                                int (*ss)(int, void *) = (int (*)(int, void *))dlsym(RTLD_DEFAULT, "IMP_ISP_Tuning_SetAeExpList");
+                                int r0, r1 = -999, r2, nd = 0, q;
+                                memset(ea, 0xa5, sizeof(ea)); memset(eb, 0x5a, sizeof(eb));
+                                r0 = gs(0, ea);
+                                if (ss) r1 = ss(0, ea);
+                                usleep(200000);
+                                r2 = gs(0, eb);
+                                for (q = 0; q < 81; q++) nd += ea[q] != eb[q];
+                                printf("T32C %d aeexp get 0x%x set 0x%x get 0x%x mode %u/%u differ %d/81 row0 %u %u %u %u %u\n", i,
+                                       (unsigned)r0, (unsigned)r1, (unsigned)r2, ea[0], eb[0], nd, ea[1], ea[2], ea[3], ea[4], ea[5]);
+                                r = r0 | r1 | r2;
                             } else if (xt[xi].kind == 2)
                                 r = ((int (*)(int, uint32_t, int))fp)(0, (uint32_t)w[0], w[1]);
                             else
