@@ -92,7 +92,10 @@ int32_t AL_HEVC_WriteEncHwScalingListT41(void *scaling, void *scratch,
  * by OEM AL_AVC_GenerateLda.  Each four-byte entry covers one QP (0..51).
  * This table is codec/mode state: it is independent of sensor and picture
  * dimensions.  The generated default table remains in use for rate-controlled
- * T31 pictures and every T40 picture.
+ * T31 pictures and every T40 picture.  #1020: vendor 1.1.6 on the device
+ * replaces it before the first picture (intra-only form) and from the second
+ * picture on with t40_avc_fixqp_lda (codec-t40.c avpu_t31_fixqp_lambdas);
+ * this table only stays with OPENIMP_T31_FIXQP_LDA=0.
  */
 static const uint8_t avc_fixqp_lda[0xd0] = {
     0x00, 0x01, 0x01, 0x01, 0x00, 0x01, 0x01, 0x01,

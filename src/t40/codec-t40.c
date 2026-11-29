@@ -4908,6 +4908,37 @@ static int avpu_t41_fill_command(ALAvpuContext *ctx, void *slot,
 }
 #endif
 
+#if defined(PLATFORM_T31)
+/* #1020: T31 FixQP lambdas in EP1 as vendor libimp 1.1.6 (Wuuk T31X,
+ * AVC FixQP 25 1080p, EP1 read at every AVPU push with cmdcap31,
+ * 2026-11-29): the first picture of a channel carries the intra-only form
+ * (only byte 2 of each QP entry), every later picture, IDRs included, the
+ * table of the T40 1.3.1 capture (t40_avc_fixqp_lda; byte-equal on all 47
+ * later pushes).  The static avc_fixqp_lda (intra lane about half from QP
+ * 22) stayed in EP1 for the whole stream: I pictures +5..10 % at the same
+ * QP.  OPENIMP_T31_FIXQP_LDA=0 keeps the old static table. */
+static void avpu_t31_fixqp_lambdas(ALAvpuContext *ctx, int is_idr)
+{
+    static int on = -1;
+    uint32_t type = is_idr && ctx->t31_ep1_lambda_type == 0u ? 2u : 1u;
+
+    if (on < 0) {
+        const char *e = getenv("OPENIMP_T31_FIXQP_LDA");
+
+        on = !(e && e[0] == '0');
+    }
+    if (!on || ctx->rc_mode != HW_RC_MODE_FIXQP || ctx->codec_hevc ||
+        !ctx->interm_buf.map || ctx->t31_ep1_lambda_type == type)
+        return;
+    if (openimp_t40_update_fixqp_ep1_table(ctx->interm_buf.map,
+                                           ctx->interm_ep1_size,
+                                           type == 2u, 0) != 0)
+        return;
+    (void)avpu_flush_cache(ctx->fd, ctx->interm_buf.map, 0x100u, 1 /* WBACK */);
+    ctx->t31_ep1_lambda_type = type;
+}
+#endif
+
 
 /* Fill Enc1 command registers (OEM parity: from SliceParamToCmdRegsEnc1)
  *
@@ -12888,6 +12919,14 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                         uint32_t hwrc_attr_min = enc->avpu.hwrc_attr_min_qp;
                         uint32_t hwrc_attr_max = enc->avpu.hwrc_attr_max_qp;
 #endif
+#if defined(PLATFORM_T31)
+                        /* #1020: the CreateChn uMaxPictureSize (EP3 base,
+                         * vendor PreprocessHwRateCtrl 0x59d64) survives too;
+                         * the reset dropped it and the CBR tables fell back
+                         * to the bit rate: half the vendor values, I frames
+                         * capped at 0.95 x bit rate by the HWRC. */
+                        uint32_t t31_max_picture_bits = enc->avpu.t31_max_picture_bits;
+#endif
                         memset(&enc->avpu, 0, sizeof(enc->avpu));
 #if defined(AVPU_T40_NATIVE)
                         enc->avpu.t40_attr_min_qp = attr_min_qp;
@@ -12897,6 +12936,9 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
 #if defined(PLATFORM_T31) || defined(PLATFORM_T41)
                         enc->avpu.hwrc_attr_min_qp = hwrc_attr_min;
                         enc->avpu.hwrc_attr_max_qp = hwrc_attr_max;
+#endif
+#if defined(PLATFORM_T31)
+                        enc->avpu.t31_max_picture_bits = t31_max_picture_bits;
 #endif
                         enc->avpu.fd = fd;
                         enc->avpu.event_fd = enc->event ? (int)(uintptr_t)enc->event : -1;
@@ -13336,6 +13378,9 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                     }
 #if defined(AVPU_T40_NATIVE)
                                     enc->avpu.t40_ep1_lambda_type = 0u;
+#endif
+#if defined(PLATFORM_T31)
+                                    enc->avpu.t31_ep1_lambda_type = 0u;
 #endif
 #if defined(PLATFORM_T40) || defined(PLATFORM_T31)
                                     if (avpu_t40_init_ep2(&enc->avpu) != 0)
@@ -14071,6 +14116,9 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
 #endif
 #if defined(AVPU_T40_NATIVE)
             avpu_t40_fixqp_lambdas(ctx, is_idr);
+#endif
+#if defined(PLATFORM_T31)
+            avpu_t31_fixqp_lambdas(ctx, is_idr);
 #endif
 #if defined(OPENIMP_AL_FRAME_RC)
             if (avpu_t31_prepare_picture(ctx) != 0) {

@@ -58,6 +58,11 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-11-29: T31 CBR EP3 base and FixQP lambdas like the vendor (#1020, #604; device-tested on the Wuuk T31X .21)
+- CBR: the lazy AVPU context reset (`memset(&enc->avpu)` at the first picture) dropped `t31_max_picture_bits`, so the #604 EP3 HWRC base (vendor PreprocessHwRateCtrl 0x59d64: pMaxPictureSize x 95 %) never reached the device; the tables fell back to the bit rate (half the vendor values) and the HWRC capped every I picture at ~0.95 x bit rate (118.7 kB at CBR 1000, QP rising towards the bottom of the picture). The I/P split then drifted (I smaller, P larger, RC swings up to QP 45). The field now survives the reset like the T40 one. AVPU capture at every push (cmdcap31, 1080p CBR 1000 GOP 15): EP3 IDR row 0 2850000 / P 2035713 bits, now equal to vendor 1.1.6 (was 1425000 / 1017855); I pictures 130-143 kB at QP 29-30 without the in-picture QP rise, P 274-600 B (vendor 305-1083 B).
+- FixQP: T31 kept the static `avc_fixqp_lda` table in EP1 for the whole stream. Vendor 1.1.6 writes the intra-only form for the first picture and then the T40 1.3.1 table (intra lane about twice from QP 22; byte-equal on all 47 later pushes). New `avpu_t31_fixqp_lambdas()` does the same (`OPENIMP_T31_FIXQP_LDA=0` keeps the old table). EP1 now equal on 48/48 pushes; FixQP 25 I 223.6 vs 226.8 kB (was +5..10 %).
+- Open: CBR 500 vendor EP3 base is 1352000 bits (not 2 x 500 kbit), T31 VBR EP3 base not yet compared (#604).
+
 ## 2026-11-29: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.

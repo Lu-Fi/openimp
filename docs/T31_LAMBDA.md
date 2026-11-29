@@ -89,3 +89,13 @@ are not kept in the tree. Their SHA-256 hashes are:
 
 The test also checks that the pure formula differs only at the 12
 documented overrides, by at most 1, and that every lane is monotonic.
+
+## FixQP lambdas on the device (#1020, 2026-11-29)
+
+EP1 read at every AVPU push (cmdcap31, vendor libimp 1.1.6, Wuuk T31X, AVC
+FixQP 25 1080p): the first picture of a channel carries the intra-only form
+(only byte 2 of each QP entry), every later picture, IDRs included, the T40
+1.3.1 FixQP table (`t40_avc_fixqp_lda`; intra lane about twice the static
+`avc_fixqp_lda` from QP 22). OpenIMP now writes the same sequence
+(`avpu_t31_fixqp_lambdas`, `OPENIMP_T31_FIXQP_LDA=0` keeps the static table);
+EP1 equal on 48/48 pushes, FixQP 25 I pictures 223.6 vs 226.8 kB (vendor).
