@@ -1331,7 +1331,7 @@ int32_t IMP_ISP_LDC_OfflineUpdateLutToJob(void *attr)
  * failure f001.  UpdateLutToJob({handle, .., file name from word 2}): an LDC job reads the file
  * into its parameter buffer again (f008), other jobs 0; unknown f004. */
 #define E_FUNC2  ((int32_t)0xfffff00a)
-#define LDC_PAR_FILE 0x444u
+#include "t32/openimp_t32_ldc_par.h"
 #define LDC_JOBS2 12
 
 struct ldc_job32 {
@@ -1361,17 +1361,28 @@ static struct ldc_job32 *ldc32_find(uint32_t h)
     return NULL;
 }
 
+/* #978 (beyond vendor): the file is read into a scratch buffer of 16 + 1096 bytes (the kernel copies 20 bytes
+ * past the vendor's 0x444 buffer), checked (openimp_t32_ldc_par.h), and only then copied into the job */
 static int ldc32_read_par(struct ldc_job32 *j, const char *name)
 {
+    uint8_t buf[LDC_PAR_BUF];
+    enum ldc_par_err e;
+    size_t n;
     FILE *f = fopen(name, "rb");
 
     if (!f) {
         IMP_LOG_ERR(TAG, "LDC parameter file %s: %s", name, strerror(errno));
         return E_OPEN;
     }
-    if (fread(j->par, 1, LDC_PAR_FILE, f) == 0)
-        IMP_LOG_WARN(TAG, "LDC parameter file %s: empty", name);
+    memset(buf, 0, sizeof(buf));
+    n = fread(buf, 1, sizeof(buf), f);      /* one byte more than the file may have is read: a long file fails */
     fclose(f);
+    if ((e = ldc_par_check(buf, n, sizeof(buf), j->w, j->h)) != LDC_PAR_OK) {
+        IMP_LOG_ERR(TAG, "LDC parameter file %s refused: %s (size %zu, job %ux%u)", name, ldc_par_err_str(e), n,
+                    j->w, j->h);
+        return E_FIELD;
+    }
+    memcpy(j->par, buf, LDC_PAR_BUF);
     return 0;
 }
 
@@ -1453,10 +1464,14 @@ int32_t IMP_ISP_LDC_OfflineCreateJob(void *attr)
     j->func = a[0];
     a[36] = j->self;
     if (j->func & 4) {
-        j->par = malloc(LDC_PAR_FILE);
+        j->par = calloc(1, LDC_PAR_BUF);    /* 16 + 1096: the kernel copy stays inside the buffer */
         j->par_off = 0x10;
         j->par_size = LDC_PAR_FILE;
         if (!j->par || (rc = ldc32_read_par(j, (const char *)&a[4])) != 0) {
+            free(j->par);                   /* #978: a refused job leaves no slot behind */
+            memset(j, 0, sizeof(*j));
+            ldc32.jobs--;
+            a[36] = 0;
             pthread_mutex_unlock(&ctl_lock);
             return rc ? rc : E_OPEN;
         }
