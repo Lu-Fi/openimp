@@ -51,7 +51,7 @@ def main():
         elif w[0] == 'I' and cur is not None:
             cur['idr'] = [int(x) for x in w[1:]]
         elif w[0] == 'B' and cur is not None:
-            cur['kbps'], cur['target'], cur['pics'] = int(w[6]), int(w[8]), int(w[3])
+            cur['kbps'], cur['target'], cur['pics'] = int(w[7]), int(w[9]), int(w[3])
     ok = True
     above = [r for r in runs if r['name'].startswith('above')]
     if len(above) != len(want):
