@@ -62,6 +62,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
 
+## 2026-11-29: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-11-29: T31 RequestIDR restarts the GOP like the vendor (#1020; device-tested on the Wuuk T31X .21)
 - Vendor libimp 1.1.6 `IMP_Encoder_RequestIDR` (0x960e0) only latches channel +0x174; the channel thread (0x8ece0) calls `AL_Codec_Encode_RestartGop` (0x8ac9c) before the next picture, also on a day/night picture change (`is_isp_day`, set by `IMP_ISP_Tuning_SetISPRunningMode` 0x9ebdc). OpenIMP forced an IDR but kept the GOP count, so every RTSP join or overflow recovery added one IDR (GOP 15: IDRs 0,13,28,... vs vendor 0,15,30,...).
 - Fix: T31 RequestIDR latches the p2 GOP restart (also applied before a YuvEncode picture), the codec counts the GOP from the restart picture (`restart_gop` / `gop_base_frame` as T40/T41), the T4x day/night GOP restart runs on T31 too. Host test: tests/t31/p2_hold_test.c.
