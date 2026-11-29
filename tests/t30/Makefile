@@ -421,6 +421,7 @@ check: p2_push_t20_test p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t3
 	./level_test
 	./nv12_compact_test
 	./helix_encoder_test t30_gop_vectors.txt
+	./helix_encoder_test t30_gop_vectors_src.txt
 	./helix_encoder_test_t21 t21_gop_vectors.txt
 	./t21_rmem_layout_test
 	./t23_ring_layout_test

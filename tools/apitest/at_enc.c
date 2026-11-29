@@ -2553,7 +2553,7 @@ int enc_rctrig_run(void) { return -1; }
  * "E <pic> g <gop> ret", "G <pic> <why> ret gop", "R <pic> <why> ret n/d", "I <picture indexes of IDR pictures>" (host: tools/gop_t2x.py).
  * ------------------------------------------------------------------------------------------ */
 #if !defined(ENC_NEW) && HAS_IMP_Encoder_SetGOPSize && HAS_IMP_Encoder_GetGOPSize && \
-    (defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T10))
+    (defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T10) || defined(PLATFORM_T30))
 typedef struct { int pic; char kind; int a, b; } GfEv;
 typedef struct { const char *name; int num, den, gop, pics; GfEv ev[4]; } GfSc;
 
@@ -2653,8 +2653,124 @@ int enc_gopfps_run(void)
     free(buf);
     return 0;
 }
+
+/* ------------------------------------------------------------------------------------------
+ * Explicit case "encrate" (APITEST_CASES=encrate, #1001, T10/T20/T21/T30): the channel above the sensor rate (lines "encrate: ...").  The vendor
+ * channel thread codes at min(sensor, output) (T21 1.0.33 do_channel_process_h264e 0x4fb30, T20 3.12.0 0x512fc, T30 1.0.5
+ * encoder_get_fps_mask 0xb6524) and keeps the GOP in whole seconds.  SetSensorFPS(ENCRATE_SENSOR, 1) first (default 15), the
+ * old rate back at the end.  Output as gopfps plus "S <sensor num> <den> <ret>" and per scenario
+ * "B <name> pics <n> bytes <b> kbps <kbit/s at the sensor rate> target <kbit/s>" (host: the I lines against
+ * tools/gop_t2x_model.py scenarios 7..12; the "cbr" scenario: kbit/s near the target, IDR every gop*sensor/output).
+ * ------------------------------------------------------------------------------------------ */
+static void er_get(int chn, int pic, const char *why)
+{
+    IMPEncoderGOPSizeCfg g;
+    IMPEncoderFrmRate f;
+    int r, r2;
+
+    g.gopsize = -7; f.frmRateNum = f.frmRateDen = 0xffff;
+    r = IMP_Encoder_GetGOPSize(chn, &g);
+    r2 = IMP_Encoder_GetChnFrmRate(chn, &f);
+    printf("encrate: G %d %s %d %d R %d %u/%u\n", pic, why, r, g.gopsize, r2, f.frmRateNum, f.frmRateDen);
+}
+
+int enc_encrate_run(void)
+{
+    static const GfSc sc[] = {
+        { "above50", 25, 1, 50, 100, { { -1 } } },                                    /* 25 fps channel, 15 fps sensor: IDR 30 */
+        { "above25", 25, 1, 25,  70, { { -1 } } },
+        { "abover",  25, 1, 30, 120, { { 40, 'r', 20, 1 }, { 80, 'r', 10, 1 } } },
+        { "aboveg",  20, 1, 40, 150, { { 35, 'g', 20, 0 }, { 90, 'r', 25, 2 } } },
+        { "aboveh",  25, 2, 50,  90, { { 30, 'r', 30, 1 } } },
+        { "above30", 30, 1, 60, 120, { { 20, 'g', 100, 0 }, { 70, 'r', 15, 1 } } },
+        { "cbr",     25, 1, 50, 300, { { -1 } } },                                    /* bitrate vs target over 20 s */
+    };
+    unsigned int si;
+    int chn = 0, sensor = 15;
+    uint32_t sn0 = 0, sd0 = 0;
+    unsigned char *buf = malloc(STREAMCAP);
+    const char *e0 = getenv("ENCRATE_SENSOR");
+    const char *dump = getenv("ENCRATE_DUMP");     /* file for the "cbr" scenario's H.264 stream (decode check on the host) */
+
+    if (!buf) return -1;
+    if (e0 && atoi(e0) > 0) sensor = atoi(e0);
+    wdog("cases", 240);
+    IMP_ISP_Tuning_GetSensorFPS(&sn0, &sd0);
+    printf("encrate: S %d 1 %d\n", sensor, IMP_ISP_Tuning_SetSensorFPS((uint32_t)sensor, 1));
+    {
+        uint32_t sn = 0, sd = 0;
+        int sr = IMP_ISP_Tuning_GetSensorFPS(&sn, &sd);
+
+        printf("encrate: S get %d %u/%u (was %u/%u)\n", sr, sn, sd, sn0, sd0);
+    }
+    for (si = 0; si < sizeof(sc) / sizeof(sc[0]); si++) {
+        const GfSc *c = &sc[si];
+        G(EAttr, a);
+        int r, k, e, idrs[400], nidr = 0;
+        unsigned long long bytes = 0;
+        FILE *df = dump && !strcmp(c->name, "cbr") ? fopen(dump, "wb") : NULL;
+
+        wdog("cases", 120);
+        if (grp_up(0, 0) != 0) { if (df) fclose(df); gfree(a); break; }
+        fill_attr(a, CODEC_H264, c->gop);
+        a->rcAttr.outFrmRate.frmRateNum = c->num; a->rcAttr.outFrmRate.frmRateDen = c->den;
+        a->rcAttr.maxGop = c->gop;
+        r = IMP_Encoder_CreateChn(chn, a);
+        printf("encrate: SC %s %d/%d gop %d CreateChn %d\n", c->name, c->num, c->den, c->gop, r);
+        if (r) { if (df) fclose(df); gfree(a); grp_down(0); continue; }
+        IMP_Encoder_RegisterChn(GRP, chn);
+        er_get(chn, -1, "create");
+        IMP_Encoder_StartRecvPic(chn);
+        for (k = 0; k < c->pics; k++) {
+            G(IMPEncoderStream, s);
+            int trunc = 0;
+            size_t n;
+
+            for (e = 0; e < 4; e++) {
+                if (c->ev[e].pic != k || c->ev[e].kind == 0) continue;
+                if (c->ev[e].kind == 'r') {
+                    IMPEncoderFrmRate fr = { (uint32_t)c->ev[e].a, (uint32_t)c->ev[e].b };
+
+                    printf("encrate: E %d r %d %d %d\n", k, c->ev[e].a, c->ev[e].b, IMP_Encoder_SetChnFrmRate(chn, &fr));
+                } else {
+                    IMPEncoderGOPSizeCfg g = { c->ev[e].a };
+
+                    printf("encrate: E %d g %d %d\n", k, c->ev[e].a, IMP_Encoder_SetGOPSize(chn, &g));
+                }
+                er_get(chn, k, "after-event");
+            }
+            if (IMP_Encoder_PollingStream(chn, 4000) != 0) { gfree(s); printf("encrate: poll timeout at picture %d\n", k); break; }
+            if (IMP_Encoder_GetStream(chn, s, true) != 0) { gfree(s); break; }
+            gchk(s);
+            n = gather(s, buf, STREAMCAP, &trunc);
+            bytes += n;
+            if (df) fwrite(buf, 1, n, df);
+            if (gf_idr(buf, n) && nidr < 400) idrs[nidr++] = k;
+            IMP_Encoder_ReleaseStream(chn, s);
+            gfree(s);
+            if (k == 0 || k == 1 || k % 30 == 29) er_get(chn, k, "later");
+        }
+        printf("encrate: I");
+        for (e = 0; e < nidr; e++) printf(" %d", idrs[e]);
+        printf("\n");
+        printf("encrate: B %s pics %d bytes %llu kbps %llu target %d\n", c->name, k, bytes,
+               k ? bytes * 8ull * (unsigned)sensor / (unsigned)k / 1000ull : 0ull, (int)(BITRATE / BR_UNIT));
+        if (df) fclose(df);
+        fflush(stdout);
+        IMP_Encoder_StopRecvPic(chn);
+        IMP_Encoder_UnRegisterChn(chn);
+        IMP_Encoder_DestroyChn(chn);
+        gfree(a);
+        grp_down(0);
+    }
+    if (sn0 && sd0)
+        printf("encrate: S back %u/%u %d\n", sn0, sd0, IMP_ISP_Tuning_SetSensorFPS(sn0, sd0));
+    free(buf);
+    return 0;
+}
 #else
 int enc_gopfps_run(void) { return -1; }
+int enc_encrate_run(void) { return -1; }
 #endif
 
 int enc_chain_up(void)          /* H.264 chn 0 + group 0 with an OSD group in between (used by the OSD test) */

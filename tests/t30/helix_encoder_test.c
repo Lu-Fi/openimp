@@ -34,6 +34,7 @@
 #include "t30/t30_helix_encoder.h"
 #include "t30/t30_start_qp.h"
 #include "t30/t30_black_start.h"
+#include "t30/t2x_enc_rate.h"
 #include "t30/h264enc/common.h"
 #if defined(PLATFORM_T20)
 #include "rc_t20/rc_t20.h"
@@ -3428,12 +3429,17 @@ static void test_t30_black_start(void)
  * tests/t30/t30_gop_vectors.txt): the new GOP and rate are latched and
  * apply at the next IDR, CreateChn rounds the GOP up to a multiple of the rate, a new rate keeps its whole seconds
  * and a GOP asked for is rounded up to a multiple of the rate.  The
- * parameters go in before every picture, as codec-t40.c does. */
+ * parameters go in before every picture, as codec-t40.c does.
+ * #1001: an 'S num den' line gives the sensor rate of the scenarios after
+ * it; the encoder then gets min(sensor, channel rate) as
+ * p2_t2x_enc_rate_poll hands it over (t2x_enc_rate_pick), and every change
+ * must be an 'R picture num den' line of the vendor glue. */
 static void test_t30_gop_vectors(const char *path)
 {
     FILE *f = fopen(path, "r");
     char line[4096];
-    unsigned int scenarios = 0;
+    unsigned int scenarios = 0, rate_checks = 0;
+    unsigned int src_num = 0, src_den = 0;
 
     assert(f);
     unsetenv("OPENIMP_T30_EPRC");
@@ -3443,18 +3449,29 @@ static void test_t30_gop_vectors(const char *path)
         HWEncoderParams p;
         T30HelixEncoder *encoder = NULL;
         PictureInfo info;
-        unsigned int num, den, gop, pics, i, n = 0;
+        unsigned int num, den, gop, pics, i, n = 0, nr = 0, r_used = 0;
         unsigned int ev_pic[16], ev_a[16], ev_b[16];
+        unsigned int r_pic[16], r_num[16], r_den[16];
+        unsigned int chn_num, chn_den, enc_num, enc_den;
         char ev_kind[16];
         long pos;
         char *c;
 
+        if (sscanf(line, "S %u %u", &src_num, &src_den) == 2)
+            continue;
         if (sscanf(line, "G %u %u %u %u", &num, &den, &gop, &pics) != 4)
             continue;
         for (;;) {
             pos = ftell(f);
             if (!fgets(line, sizeof(line), f))
                 assert(0);
+            if (line[0] == 'R') {
+                assert(nr < 16u);
+                assert(sscanf(line, "R %u %u %u", &r_pic[nr], &r_num[nr],
+                              &r_den[nr]) == 3);
+                nr++;
+                continue;
+            }
             if (line[0] != 'E')
                 break;
             assert(n < 16u);
@@ -3477,6 +3494,8 @@ static void test_t30_gop_vectors(const char *path)
         p.min_qp = 20;
         p.max_qp = 45;
         assert(OpenIMP_T30_HelixCreate(&encoder, &p) == 0);
+        chn_num = enc_num = num;
+        chn_den = enc_den = den;
         c = line + 1;
         for (i = 0; i < pics; i++) {
             unsigned int k, next_idr;
@@ -3485,12 +3504,34 @@ static void test_t30_gop_vectors(const char *path)
                 if (ev_pic[k] != i)
                     continue;
                 if (ev_kind[k] == 'r') {
-                    p.fps_num = ev_a[k];
-                    p.fps_den = ev_b[k];
+                    chn_num = p.fps_num = ev_a[k];
+                    chn_den = p.fps_den = ev_b[k];
                 } else {
                     p.gop_length = ev_a[k];     /* as AL_Codec_Encode_SetGopParam */
                     p.gop_requests++;
                 }
+            }
+            if (src_num) {
+                uint32_t en, ed;
+
+                assert(t2x_enc_rate_pick(src_num, src_den, chn_num, chn_den,
+                                         &en, &ed));
+                if ((uint64_t)en * enc_den != (uint64_t)enc_num * ed) {
+                    if (r_used >= nr || r_pic[r_used] != i ||
+                        (uint64_t)r_num[r_used] * ed !=
+                        (uint64_t)en * r_den[r_used]) {
+                        fprintf(stderr, "gop vectors: scenario %u picture %u: "
+                                "encoder rate %u/%u, vendor %s\n", scenarios,
+                                i, en, ed, r_used < nr ? "other" : "none");
+                        assert(0);
+                    }
+                    r_used++;
+                    rate_checks++;
+                    enc_num = en;
+                    enc_den = ed;
+                }
+                p.fps_num = enc_num;
+                p.fps_den = enc_den;
             }
             assert(OpenIMP_T30_HelixUpdateParams(encoder, &p) == 0);
             assert(encode(encoder, &info) == 0);
@@ -3506,6 +3547,11 @@ static void test_t30_gop_vectors(const char *path)
                 (void)strtoul(c, &c, 10);
         }
         OpenIMP_T30_HelixDestroy(encoder);
+        if (r_used != nr) {
+            fprintf(stderr, "gop vectors: scenario %u: %u vendor rates, %u "
+                    "here\n", scenarios, nr, r_used);
+            assert(0);
+        }
         scenarios++;
     }
     fclose(f);
@@ -3513,7 +3559,8 @@ static void test_t30_gop_vectors(const char *path)
     setenv("OPENIMP_T30_EPRC", "0", 1);
     setenv("OPENIMP_HELIX_VENDOR_GOP", "0", 1);
     fill_payload(5000, 30);
-    printf("T30 GOP vectors: %u scenarios equal\n", scenarios);
+    printf("T30 GOP vectors: %u scenarios equal (%u encoder rates)\n",
+           scenarios, rate_checks);
 }
 
 #if defined(PLATFORM_T30)

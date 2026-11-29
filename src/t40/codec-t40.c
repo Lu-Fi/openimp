@@ -15637,7 +15637,8 @@ int AL_Codec_Encode_GetGopLength(void *codec, uint32_t *gop)
     return 0;
 }
 
-#if !defined(CODEC_T30_RADIX)
+/* T30 too (#1001): T30 1.0.5 IMP_Encoder_GetChnFrmRate reads i264e /
+ * i265e parameter 5 as well */
 /* IMP_Encoder_GetChnFrmRate on T20/T21: i264e parameter 5, the rate the
  * encoder runs with, reduced (#367); before the encoder exists the reduced
  * rate asked for */
@@ -15666,7 +15667,6 @@ int AL_Codec_Encode_GetRunningRate(void *codec, uint32_t *num, uint32_t *den)
     }
     return 0;
 }
-#endif
 #endif
 
 int AL_Codec_Encode_SetGopLength(void *codec, int gopLength)

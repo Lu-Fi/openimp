@@ -35,6 +35,9 @@ picture-size and statistics models are those of tools/eprc_oracle.py.
         i264e_idr_reconfig, Lu-Fi/openimp#366)
     tools/eprc_t30_oracle.py LIB --h264-reconf --gop [SEED N]  (GOP and frame rate
         at run time: the IMP glue encoder_get_fps_mask, the IDR pictures, #367)
+    tools/eprc_t30_oracle.py LIB --h264-reconf --gop --src NUM DEN [SEED N]  (the
+        same with a sensor rate NUM/DEN on the frames instead of 25/1: the
+        glue codes at min(sensor, channel rate), 'R' lines, #1001)
 
 The OEM T30 i264e codes an IDR whenever the picture count since the last
 IDR is a multiple of the GOP (i264e_ratecontrol_start: [0] % gop).  '--real'
@@ -385,11 +388,21 @@ def main_h264_gop(lib, args):
     i264e_ratecontrol_init divides by it) or a rate it builds no picture
     mask for is left out ('#' line)."""
     import random
+    src = (25, 1)
+    if '--src' in args:
+        # #1001: the sensor rate the FrameSource writes on the frame (+0x28 /
+        # +0x2c); the glue's encoder rate (+0x38/+0x3c, i264e parameter 5)
+        # becomes min(sensor, channel rate): 'S num den' heads the output,
+        # 'R picture num den' gives every rate the glue sent (before that
+        # coded picture)
+        i = args.index('--src')
+        src = (int(args[i + 1]), int(args[i + 2]))
+        del args[i:i + 3]
+        print('S %d %d' % src)
     seed, n = (int(args[0]), int(args[1])) if len(args) > 1 else (0x367, 24)
     rnd = random.Random(seed)
     L = Lib(lib)
     CH, FR, H = HEAP + 0x200000, HEAP + 0x210000, HEAP + 0x300000
-    src = (25, 1)
     fixed = [
         ((25, 1), 50, [(60, 'r', 10, 1), (200, 'r', 25, 1)]),     # the issue's case
         ((25, 1), 30, [(40, 'g', 60)]),
@@ -438,7 +451,11 @@ def main_h264_gop(lib, args):
                         L.w32(CH + 0xd8, e[2])
                         lines.append('E %d g %d' % (pics, e[2]))
             L.w32(H + 0x913b4, 0)
+            rate0 = (L.r32(CH + 0x38), L.r32(CH + 0x3c))
             mask = L.call('encoder_get_fps_mask', CH, FR)
+            rate1 = (L.r32(CH + 0x38), L.r32(CH + 0x3c))
+            if src != (25, 1) and rate1 != rate0 and mask != 0xffffffff:
+                lines.append('R %d %d %d' % ((pics,) + rate1))
             if L.r32(H + 0x913b4) & 0xc0:
                 pend = L.r32(H + 0x91668)
             if mask == 0xffffffff:
