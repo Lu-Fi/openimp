@@ -2899,41 +2899,27 @@ typedef struct {
 /* Temper strength is a userspace table scale on T20 (see
  * tseries_table_tuning_ratio); there is nothing to read back, so report the
  * last value set (128 = tuning-bin table unchanged, see below). */
-#if defined(PLATFORM_T30)
-static uint32_t tseries_t20_temper_ratio = 100; /* T30: vendor percent, 100 = table */
+#if defined(PLATFORM_T30) || defined(PLATFORM_T20)
+static uint32_t tseries_t20_temper_ratio = 100; /* vendor percent, 100 = table */
 #else
 static uint32_t tseries_t20_temper_ratio = 128;
 #endif
 
 /*
- * T20/T10 Sinter/Temper strength scale.  The stock T20 3.12.0 libimp passes
- * the caller's value to isp_table_tuning_ratio() as a percentage (100 =
- * tuning table, capped at 200).  With the stock kernel that is a no-op
- * anyway (the firmware renormalises the table onto the IQ min/max limits);
- * open-tx-isp (claude/t10-t20-nr-wdr) makes the scale take effect.  Like
- * T21 (isp_t21_sinter.h) the value is read on the timps/Thingino scale
- * 0..255 with 128 = neutral, so the default 128 keeps the tuning picture:
- * percent = v * 100 / 128 (rounded), capped at the vendor's 200.
- * T30 takes the vendor percentage directly (#700).
+ * T10/T20/T30 Sinter/Temper strength: the stock libimp (T20 3.12.0
+ * 0x6ff68 / 0x70050, T30 1.0.5 0xdb0dc / 0xdaff0) passes the caller's value
+ * to isp_table_tuning_ratio() as a percentage (100 = tuning table, capped at
+ * 200).  OpenIMP does the same since #1030; the former 128-neutral mapping
+ * (928657e8) gave the timps default 128 a 28 % weaker NR than the vendor.
  */
-#if !defined(PLATFORM_T30)
-static uint32_t tseries_t20_nr_percent(uint32_t v)
-{
-    uint32_t pct = (v * 100u + 64u) / 128u;
-
-    return pct > 200u ? 200u : pct;
-}
-#endif
 #endif
 
 #if defined(PLATFORM_T21) || defined(PLATFORM_T30) /* T21, T20 and T30 */
 /* Same for sinter strength on T21, T20 and T30. */
-#if defined(PLATFORM_T30)
-static uint32_t tseries_t2x_sinter_ratio = 100; /* T30: vendor percent, 100 = table */
-#elif defined(PLATFORM_T20)
-static uint32_t tseries_t2x_sinter_ratio = 128; /* neutral, see tseries_t20_nr_percent */
+#if defined(PLATFORM_T30) || defined(PLATFORM_T20)
+static uint32_t tseries_t2x_sinter_ratio = 100; /* vendor percent, 100 = table */
 #else
-static uint32_t tseries_t2x_sinter_ratio = 128; /* T21: neutral, see isp_t21_sinter.h */
+static uint32_t tseries_t2x_sinter_ratio = 100; /* T21: vendor percent, see isp_t21_sinter.h */
 #endif
 #endif
 
@@ -3715,8 +3701,8 @@ int IMP_ISP_Tuning_GetHiLightDepress(uint32_t *pstrength)
 
 int IMP_ISP_Tuning_SetTemperStrength(uint32_t ratio)
 {
-#if defined(PLATFORM_T30)
-    /* T30 1.0.5 SetTemperStrength (0xcb80c): isp_table_tuning_ratio(132,
+#if defined(PLATFORM_T30) || defined(PLATFORM_T20)
+    /* T20 3.12.0 (0x6ff68) and T30 1.0.5 SetTemperStrength (0xcb80c): isp_table_tuning_ratio(132,
      * min(ratio, 200)); the value is a percentage, 100 = tuning table (#700) */
     int result;
 
@@ -3724,16 +3710,6 @@ int IMP_ISP_Tuning_SetTemperStrength(uint32_t ratio)
         ratio = 200u;
     }
     result = tseries_table_tuning_ratio(TSERIES_TABLE_TEMPER, ratio);
-    if (result == 0) {
-        tseries_t20_temper_ratio = ratio;
-    }
-    return result;
-#elif defined(PLATFORM_T20)
-    /* T20 3.12.0: isp_table_tuning_ratio(132, min(ratio, 200)); the driver
-     * has no temper-strength control.  Value on the 128-neutral scale. */
-    int result = tseries_table_tuning_ratio(TSERIES_TABLE_TEMPER,
-                                            tseries_t20_nr_percent(ratio));
-
     if (result == 0) {
         tseries_t20_temper_ratio = ratio;
     }
@@ -3770,7 +3746,7 @@ int IMP_ISP_Tuning_SetSinterStrength(uint32_t ratio)
 {
 #if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
     /* T21: the stock table control 0x8000161 is a no-op in the OEM kernel;
-     * use SinterDnsAttr (0x800002c), see isp_t21_sinter.h.  128 = AUTO. */
+     * use SinterDnsAttr (0x800002c), see isp_t21_sinter.h.  Vendor percent, 100 = AUTO. */
     uint8_t block[T21_SINTER_BLOCK_SIZE];
     int result;
 
@@ -3780,8 +3756,8 @@ int IMP_ISP_Tuning_SetSinterStrength(uint32_t ratio)
         tseries_t2x_sinter_ratio = ratio;
     }
     return result;
-#elif defined(PLATFORM_T30)
-    /* T30 1.0.5 SetSinterStrength (0xcb8f4): isp_table_tuning_ratio(109,
+#elif defined(PLATFORM_T30) || defined(PLATFORM_T20)
+    /* T20 3.12.0 (0x70050) and T30 1.0.5 SetSinterStrength (0xcb8f4): isp_table_tuning_ratio(109,
      * min(ratio, 200)); the value is a percentage, 100 = tuning table (#700) */
     int result;
 
@@ -3789,17 +3765,6 @@ int IMP_ISP_Tuning_SetSinterStrength(uint32_t ratio)
         ratio = 200u;
     }
     result = tseries_table_tuning_ratio(TSERIES_TABLE_SINTER, ratio);
-    if (result == 0) {
-        tseries_t2x_sinter_ratio = ratio;
-    }
-    return result;
-#elif defined(PLATFORM_T21) /* T20 */
-    /* T20 3.12.0: isp_table_tuning_ratio(109, min(ratio, 200));
-     * the driver rejects 0x8000086 and has no sinter-strength control.
-     * Value on the 128-neutral scale, see tseries_t20_nr_percent. */
-    int result = tseries_table_tuning_ratio(TSERIES_TABLE_SINTER,
-                                            tseries_t20_nr_percent(ratio));
-
     if (result == 0) {
         tseries_t2x_sinter_ratio = ratio;
     }

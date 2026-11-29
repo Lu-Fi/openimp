@@ -61,7 +61,7 @@ call the vendor header lacks needs an own prototype under `USE_OPENIMP` (OpenIMP
 
 | key | vendor (timps today) | OpenIMP | status | API |
 |---|---|---|---|---|
-| `sinter_strength`, `temper_strength` / `ISP_HAS_NR` | cap on (classic API), but the vendor firmware renormalises it away: no-op except 0 | **[+]** strength acts: temporal noise 7.11 / 2.91 / 1.51 at temper 0/128/255, kept across day/night; 128 = IQ table (default picture identical to vendor) | device-tested (open-tx-isp `claude/t10-t20-nr-wdr`, in all-14) | `int IMP_ISP_Tuning_SetSinterStrength(uint32_t ratio)`, `SetTemperStrength(uint32_t)`; 0..255, 128 neutral (OpenIMP maps to vendor percent `v*100/128`, cap 200) |
+| `sinter_strength`, `temper_strength` / `ISP_HAS_NR` | cap on (classic API), but the vendor firmware renormalises it away: no-op except 0 | **[+]** strength acts: temporal noise 7.11 / 2.91 / 1.51 at temper 0/128/255, kept across day/night; 100 = IQ table, the timps default 128 = 128 % like the vendor | device-tested (open-tx-isp `claude/t10-t20-nr-wdr`, in all-14) | `int IMP_ISP_Tuning_SetSinterStrength(uint32_t ratio)`, `SetTemperStrength(uint32_t)`; vendor percent like the stock libimp (100 = tuning table, cap 200; the former 128-neutral map was dropped, #1030) |
 | `dpc_strength` / `ISP_HAS_DPC` | off (no prototype, no effect) | **[+]** being added | in work (`claude/t1x-beyond-vendor-ctrls`) | `int IMP_ISP_Tuning_SetDPC_Strength(uint32_t ratio)`; 0..255 |
 | `defog_strength` / `ISP_HAS_DEFOG` | off | **[+]** being added | in work (same branch) | `int IMP_ISP_Tuning_SetDefog_Strength(uint8_t *ratio)` (pointer, one byte); 0..255 |
 | `drc_strength` / `ISP_HAS_DRC` | off | **[+]** being added (isp-m0 WDR flag already fixed) | in work (same branch) | `int IMP_ISP_Tuning_SetDRC_Strength(uint32_t ratio)`; 0..255 |
@@ -90,7 +90,7 @@ call the vendor header lacks needs an own prototype under `USE_OPENIMP` (OpenIMP
 | key | vendor (timps today) | OpenIMP | status | API |
 |---|---|---|---|---|
 | colorfx / scene (timps-more-controls) | vendor kernel ignores both | **[+]** B/W, vivid, negative act; getters return what was set | device-tested [-all-13] (`claude/t21-tuning-controls`) | `SetColorfxMode`, `SetSceneMode` (vendor T21 header has both) |
-| `sinter_strength`, `temper_strength` / `ISP_HAS_NR` | cap on, vendor ignores | **[+]** strength acts (2DNR gain tracking also repaired) | device-tested [-all-13] | as T10; 0..255, 128 neutral |
+| `sinter_strength`, `temper_strength` / `ISP_HAS_NR` | cap on, vendor ignores | **[+]** strength acts (2DNR gain tracking also repaired) | device-tested [-all-13] | as T10; vendor percent (T21 1.0.33 0x66008: 100 = table, cap 200) |
 | `drc_strength` / `ISP_HAS_DRC` | on | [=]/[+] ADR lifted (40/40 emulator), DRC reaches the driver | device-tested (driver path); effect not separately measured | `SetDRC_Strength(uint32_t)` |
 | `defog_strength` / `ISP_HAS_DEFOG` | off (vendor header lacks prototype) | **[+]** defog block lifted, IRQ 21 registered; control path being wired | in work (`claude/t1x-beyond-vendor-ctrls`) | `SetDefog_Strength(uint8_t *)` |
 | `dpc_strength` / `ISP_HAS_DPC` | off | **[+]** being added | in work | `SetDPC_Strength(uint32_t)` |

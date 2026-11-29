@@ -1,17 +1,18 @@
 /*
  * T21 sinter (2D NR) strength mapping and the 0x800002c block layout.
  *
- * The stock libimp T21 1.0.33 IMP_ISP_Tuning_SetSinterStrength scales table
- * 109 through control 0x8000161 (value/100, vendor neutral 100), which the
- * OEM kernel ignores.  The open-tx-isp driver (claude/t21-tuning-controls)
- * instead implements SinterDnsAttr (CID 0x800002c): MANUAL scales every SDNS
- * noise-profile field by strength/128 (clamped to 255), AUTO = 128 = stock.
+ * The stock libimp T21 1.0.33 IMP_ISP_Tuning_SetSinterStrength (0x66008)
+ * calls isp_table_tuning_ratio(109, min(value, 200)): the value is a percent
+ * of the tuning table, 100 = table.  The OEM kernel ignores that control.  The
+ * open-tx-isp driver implements SinterDnsAttr (CID 0x800002c) instead: MANUAL
+ * scales every SDNS noise-profile field by strength/128 (clamped to 255),
+ * AUTO = 128 = stock.
  *
- * SetSinterStrength(v) on T21 therefore uses the timps scale (0..255,
- * default 128 = neutral):
- *     v == 128  -> AUTO block  (exactly the stock picture)
- *     otherwise -> MANUAL block, strength = min(v, 255)
- * GetSinterStrength returns block[43] when MANUAL, else 128.
+ * SetSinterStrength(v) on T21 is vendor-equal since #1030 (it was 128-neutral):
+ *     p = min(v, 200)               (vendor cap)
+ *     p == 100 -> AUTO block         (exactly the stock picture)
+ *     otherwise -> MANUAL block, strength = min(p * 128 / 100, 255)
+ * GetSinterStrength returns round(block[43] * 100 / 128) when MANUAL, else 100.
  *
  * Block (112 bytes, zeroed): [70] = 1 valid; MANUAL also [10] = [98] = 1 and
  * [43] = strength.
@@ -23,7 +24,8 @@
 #include <string.h>
 
 #define T21_SINTER_BLOCK_SIZE 112
-#define T21_SINTER_NEUTRAL    128
+#define T21_SINTER_NEUTRAL    100 /* vendor percent */
+#define T21_SINTER_DRV_NEUTRAL 128 /* driver scale */
 #define T21_SINTER_B_MANUAL   10
 #define T21_SINTER_B_STRENGTH 43
 #define T21_SINTER_B_VALID    70
@@ -41,20 +43,24 @@ static inline void t21_sinter_fill_block(uint8_t *blk, int manual,
     }
 }
 
-/* API value -> block (strength 128 = AUTO). */
+/* API value (vendor percent) -> block (100 % = AUTO). */
 static inline void t21_sinter_strength_block(uint32_t v, uint8_t *blk)
 {
-    if (v == T21_SINTER_NEUTRAL)
+    uint32_t p = v > 200 ? 200 : v;
+    uint32_t d = p * T21_SINTER_DRV_NEUTRAL / 100;
+
+    if (p == T21_SINTER_NEUTRAL)
         t21_sinter_fill_block(blk, 0, 0);
     else
-        t21_sinter_fill_block(blk, 1, v > 255 ? 255 : (uint8_t)v);
+        t21_sinter_fill_block(blk, 1, d > 255 ? 255 : (uint8_t)d);
 }
 
-/* Block read back from the driver -> API value. */
+/* Block read back from the driver -> API value (percent). */
 static inline uint32_t t21_sinter_block_strength(const uint8_t *blk)
 {
-    return blk[T21_SINTER_B_MANUAL] ? blk[T21_SINTER_B_STRENGTH]
-                                    : T21_SINTER_NEUTRAL;
+    return blk[T21_SINTER_B_MANUAL]
+               ? ((uint32_t)blk[T21_SINTER_B_STRENGTH] * 100u + 64u) / 128u
+               : T21_SINTER_NEUTRAL;
 }
 
 #endif

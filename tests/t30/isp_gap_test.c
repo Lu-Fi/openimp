@@ -316,8 +316,8 @@ int main(void)
     {
         /* Sinter/Temper strength (T30 1.0.5 0xdb0dc / 0xdaff0): the stock libimp
          * scales driver table 109 / 132 (element 1 of every row) by the value in
-         * percent, capped at 200; OpenIMP takes the 128-neutral scale, so 128
-         * leaves the table as read and 256 doubles it.  The table is rescaled
+         * percent, capped at 200; OpenIMP takes it the same way (#1030), so 100
+         * leaves the table as read and 200 doubles it.  The table is rescaled
          * from the first read, so repeated calls do not compound. */
         uint32_t sv = 0, tv = 0;
 #ifdef PLATFORM_T30
