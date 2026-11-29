@@ -466,6 +466,9 @@ static int dma_alloc(uint32_t size, const char *tag, uint32_t *physical,
     *physical = allocation.phys_addr;
     *virtual_address = (void *)(uintptr_t)allocation.virt_addr;
     memset(*virtual_address, 0, size);
+    /* #1029: the arena is a cached mapping and the ISP / engine accesses this buffer: write the zeros back now so
+     * no dirty line is evicted later over what the hardware wrote (as #530 / #1005 on T32/T33) */
+    (void)DMA_RmemFlushCache(*virtual_address, size, 1 /* WBACK */);
     OpenIMP_P2_DMAState(NULL, &p1.dma.next);
     return 0;
 }
@@ -511,6 +514,7 @@ static int p1_capture_alloc(int channel, uint32_t size, const char *tag,
         *physical = allocation.phys_addr;
         *virtual_address = (void *)(uintptr_t)allocation.virt_addr;
         memset(*virtual_address, 0, size);
+        (void)DMA_RmemFlushCache(*virtual_address, size, 1 /* WBACK, #1029 */);
         return 0;
     }
 #else
@@ -539,6 +543,8 @@ static void p1_fill_chroma_padding(void *virtual_address, uint32_t size,
         !width || !height || end <= start || end > size)
         return;
     memset((uint8_t *)virtual_address + start, 0x80, end - start);
+    /* #1029: in DDR before the buffer is queued to the ISP */
+    (void)DMA_RmemFlushCache((uint8_t *)virtual_address + start, end - start, 1 /* WBACK */);
 }
 #endif
 
