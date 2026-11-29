@@ -1057,7 +1057,43 @@ again:
             MUST(IMP_System_Bind(&src, &dst));
         }
     }
+    if (getenv("T32_LDC")) {            /* #978 device proof: FrameSource channel 0 through the offline LDC (T32_LDC=<lut file>, T32_LDC_UPD=<file>: UpdateChnLut after EnableChn) */
+        extern int IMP_FrameSource_SetChnAttr_Expand(int, void *);
+        struct { int enable, priority, size; char lut_name[128]; } la;
+        int rx;
+        memset(&la, 0, sizeof(la)); la.enable = 1; la.size = 16;
+        snprintf(la.lut_name, sizeof(la.lut_name), "%s", getenv("T32_LDC"));
+        rx = IMP_FrameSource_SetChnAttr_Expand(0, (void *)&la);
+        printf("T32L expand rc 0x%x (%s)\n", (unsigned)rx, la.lut_name);
+        fflush(stdout);
+    }
     MUST(IMP_FrameSource_EnableChn(0));
+    if (getenv("T32_LDC_GUARD")) {      /* #978 guard proof: OfflineCreateJob with each file of the comma list (1920x1080 job), codes printed, jobs destroyed */
+        extern int IMP_ISP_LDC_OfflineCreateJob(void *);
+        extern int IMP_ISP_LDC_OfflineDestroyJob(unsigned);
+        char lst[512], *tok, *sv = NULL;
+        snprintf(lst, sizeof(lst), "%s", getenv("T32_LDC_GUARD"));
+        for (tok = strtok_r(lst, ",", &sv); tok; tok = strtok_r(NULL, ",", &sv)) {
+            uint32_t a[37];
+            int rj;
+            memset(a, 0, sizeof(a)); a[0] = 4; a[1] = 1920 | 1080 << 16; a[2] = 16; a[3] = 1;
+            snprintf((char *)&a[4], 128, "%s", tok);
+            rj = IMP_ISP_LDC_OfflineCreateJob(a);
+            printf("T32L guard %s: CreateJob 0x%x handle 0x%x\n", tok, (unsigned)rj, a[36]);
+            if (!rj && a[36]) IMP_ISP_LDC_OfflineDestroyJob(a[36]);
+        }
+        fflush(stdout);
+    }
+    if (getenv("T32_LDC") && getenv("T32_LDC_UPD")) {
+        extern int IMP_FrameSource_UpdateChnLut(int, char *);
+        char nm[128];
+        int ru;
+        memset(nm, 0, sizeof(nm)); snprintf(nm, sizeof(nm), "%s", getenv("T32_LDC_UPD"));
+        usleep(500000);
+        ru = IMP_FrameSource_UpdateChnLut(0, nm);
+        printf("T32L update rc 0x%x (%s)\n", (unsigned)ru, nm);
+        fflush(stdout);
+    }
     if (isposd) {
         if (mark)
             mark("isposd");
