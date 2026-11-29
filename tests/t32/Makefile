@@ -82,6 +82,7 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(R
 	sh check_ex_server.sh
 	sh check_fs_packed.sh
 	sh check_enc_pad.sh
+	sh check_vpu_fill_wb.sh
 	$(ENCQ_BIN)
 	$(TEST_BIN)
 	$(DEC_BIN)
