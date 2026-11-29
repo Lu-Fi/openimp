@@ -229,8 +229,10 @@ int AL_Codec_Encode_JpegSkipped(void *codec)
 }
 #define STUB0(name) int name(void *codec) { (void)codec; return 0; }
 #define STUB1(name, t) int name(void *codec, t a) { (void)codec; (void)a; return 0; }
-STUB0(AL_Codec_Encode_RequestIDR)
-STUB0(AL_Codec_Encode_RestartGop)
+/* #1020: count the codec IDR calls (vendor RequestIDR = RestartGop) */
+static int stub_request_idr, stub_restart_gop;
+int AL_Codec_Encode_RequestIDR(void *codec) { (void)codec; stub_request_idr++; return 0; }
+int AL_Codec_Encode_RestartGop(void *codec) { (void)codec; stub_restart_gop++; return 0; }
 int AL_Codec_Encode_SetBitRate(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetFisheye(void *c, int e) { (void)c; (void)e; return 0; }
 int openimp_t31_enc_fisheye(int c) { (void)c; return 0; }
@@ -423,6 +425,24 @@ int main(void)
             CHECK(IMP_Encoder_ReleaseStream(0, &s[0]) == 0, "N=%d flow release %d", n, k);
         }
         CHECK(stub_out_max == 1, "N=%d flow buffers out %d", n, stub_out_max);
+        {
+            /* #1020: vendor 1.1.6 IMP_Encoder_RequestIDR (0x960e0) latches
+             * channel +0x174, the channel thread (0x8ece0) restarts the GOP
+             * before the next picture; no plain codec IDR request */
+            int req0 = stub_request_idr, rst0 = stub_restart_gop;
+
+            CHECK(IMP_Encoder_RequestIDR(0) == 0, "N=%d RequestIDR", n);
+            CHECK(stub_request_idr == req0 && p2_channels[0].gop_restart == 1,
+                  "N=%d #1020 RequestIDR: codec requests %d latch %d", n,
+                  stub_request_idr - req0, p2_channels[0].gop_restart);
+            CHECK(fetch(&s[0]) == 0 && IMP_Encoder_ReleaseStream(0, &s[0]) == 0,
+                  "N=%d #1020 picture after RequestIDR", n);
+            CHECK(stub_restart_gop == rst0 + 1 && p2_channels[0].gop_restart == 0,
+                  "N=%d #1020 RestartGop calls %d (want 1), latch %d", n,
+                  stub_restart_gop - rst0, p2_channels[0].gop_restart);
+            CHECK(fetch(&s[0]) == 0 && IMP_Encoder_ReleaseStream(0, &s[0]) == 0 &&
+                  stub_restart_gop == rst0 + 1, "N=%d #1020 no second restart", n);
+        }
         down();
     }
     if (failures) {

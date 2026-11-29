@@ -2111,6 +2111,10 @@ static void tseries_t30_temper_bypass_bit(int set)
 static void tseries_t30_nr_reapply(void);
 #endif
 
+#if defined(PLATFORM_T31)
+extern int openimp_t4x_is_isp_day __attribute__((weak));
+#endif
+
 int IMP_ISP_Tuning_SetISPRunningMode(IMPISPRunningMode mode)
 {
 #if defined(PLATFORM_T30)
@@ -2165,6 +2169,14 @@ int IMP_ISP_Tuning_SetISPRunningMode(IMPISPRunningMode mode)
 #endif
         tseries_running_mode = mode;
     }
+#if defined(PLATFORM_T31)
+    /* vendor 1.1.6 0x9ebdc: is_isp_day = (mode == 0) after the driver call,
+     * whatever its result; the encoder's day/night GOP restart reads it
+     * (src/t40/openimp_p2_encoder.c, #1020) */
+    if (&openimp_t4x_is_isp_day != NULL)
+        __atomic_store_n(&openimp_t4x_is_isp_day, mode == IMPISP_RUNNING_MODE_DAY,
+                         __ATOMIC_RELAXED);
+#endif
 #if defined(PLATFORM_T30)
     /* vendor: after the driver switch, whatever its result.  Mode 1 at night: Temper
      * bypassed, NCU on with the night set; mode 0: NCU set follows day / night. */

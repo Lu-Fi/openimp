@@ -8832,9 +8832,10 @@ struct AL_CodecEncode {
     int use_hardware;               /* Flag: 1=hardware, 0=software */
     uint32_t entropy_mode;          /* 0=CAVLC, 1=CABAC */
     int force_next_idr;             /* Per-codec RequestIDR latch */
-#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
-    /* AL_Codec_Encode_RestartGop (#484/#485): an IDR on the next picture
-     * and the GOP counted from it (RequestIDR keeps the running count) */
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T31)
+    /* AL_Codec_Encode_RestartGop (#484/#485, T31 #1020): an IDR on the next
+     * picture and the GOP counted from it (RequestIDR keeps the running
+     * count) */
     int restart_gop;
     uint32_t gop_base_frame;
 #endif
@@ -12885,7 +12886,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                         enc->avpu.frames_encoded = 0;
                         enc->avpu.frame_number = 0;
                         enc->avpu.idr_frame_number = 0;
-#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T31)
                         enc->gop_base_frame = 0;
 #endif
                         enc->avpu.stream_header_offset = 0;
@@ -13672,7 +13673,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
         /* Consumed only once a command is submitted: a request must survive
          * a skipped or failed submit (busy core, no stream buffer). */
         int force_idr = enc->force_next_idr;
-#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T31)
         int restart_gop = __atomic_load_n(&enc->restart_gop, __ATOMIC_ACQUIRE);
         uint32_t gop_base = enc->gop_base_frame;
 
@@ -14496,7 +14497,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
 #endif
 
             /* Advance CL index (already set above based on IDR vs P frame) */
-#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T31)
             if (restart_gop) {
                 /* vendor RestartGop: the next periodic IDR is one GOP
                  * after this picture */
@@ -15555,7 +15556,11 @@ int AL_Codec_Encode_SetQpIPDelta(void *codec, int delta)
 
 int AL_Codec_Encode_RestartGop(void *codec)
 {
-#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    /* T31 1.1.6: the channel thread (0x8ece0) calls AL_Codec_Encode_RestartGop
+     * (0x8ac9c -> AL_Common_Encoder_RestartGop 0x54e04) for a RequestIDR
+     * latch (chn +0x174, IMP_Encoder_RequestIDR 0x960e0) and a day/night
+     * picture change (#1020) */
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T31)
     /* vendor AL_Common_Encoder_RestartGop (T41 1.2.6 0xdbf08) latches a
      * restart for the next picture: it is an IDR and the GOP count starts
      * there (vendor run #485: SetChnGopLength at picture 130 -> IDR 130,

@@ -481,6 +481,13 @@ typedef struct {
     int gop_restart;
     int dn_is_day;
 #endif
+#if defined(PLATFORM_T31)
+    /* vendor 1.1.6 channel +0x174 (IMP_Encoder_RequestIDR 0x960e0) and
+     * inStat.is_day: the channel thread 0x8ece0 restarts the GOP before
+     * the next picture (#1020) */
+    int gop_restart;
+    int dn_is_day;
+#endif
 #if defined(PLATFORM_T20)
     /* #896 push model (T10/T20, vendor libimp 3.12.0): the FrameSource
      * capture worker encodes a bound channel's picture right after its
@@ -1821,10 +1828,13 @@ static void p2_t41_rb_hold(int channel)
 #endif
 
 
-#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40) || defined(PLATFORM_T31)
 /* vendor imp_isp is_isp_day (1, cleared by SetISPRunningMode,
- * src/t40/openimp_p3_controls.c; weak there, so either object links alone) */
+ * src/t40/openimp_p3_controls.c; weak there, so either object links alone;
+ * T31: set by src/isp/isp_tseries.c as vendor 1.1.6 0x9ebdc) */
 int openimp_t4x_is_isp_day __attribute__((weak)) = 1;
+#endif
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
 
 /* Vendor encoder_get_fps_mask (T40 1.3.1 / T41 1.2.6): the glue runs
  * before a picture when the pending GOP length or same-scene count differs
@@ -1841,7 +1851,9 @@ static void p2_t4x_gop_restart_if(P2EncoderChannel *ch, uint32_t length,
         same_scene != active->uMaxSameSenceCnt)
         __atomic_store_n(&ch->gop_restart, 1, __ATOMIC_RELEASE);
 }
+#endif
 
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40) || defined(PLATFORM_T31)
 /* Vendor do_day_night_change (T40 1.3.1 imp_encoder line 0x2d8, T41 1.2.6
  * line 899, in the picture path before the encode): a picture whose eight
  * chroma samples are all 0x80 is "night" (0), any other "day" (1).  When
@@ -3352,7 +3364,7 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     p2_t30_hs_created(ch, attr);
 #endif
     ch->created = 1;
-#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40) || defined(PLATFORM_T31)
     ch->gop_restart = 0;
     ch->dn_is_day = 0;
 #endif
@@ -5382,7 +5394,9 @@ p2_fps_mask_next:
         pad_pending = 1;
     } else
 #endif
-#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40) || defined(PLATFORM_T31)
+    /* T31 1.1.6: the same check in the channel thread 0x8ece0 (log line
+     * 0x298), then AL_Codec_Encode_RestartGop for it or a RequestIDR (#1020) */
     if (ch->codec_type != IMP_ENC_TYPE_JPEG && frame)
         p2_t4x_restart_gop(channel, ch, frame);
 #endif
@@ -5999,6 +6013,15 @@ static int p2_request_idr_locked(int channel, void *codec)
     if (__sync_add_and_fetch(&t23_idr_request_count, 1u) <= 16u)
         p2_trace("openimp/P2: T23 IDR request deferred to natural GOP "
                  "ch=%d request=%u\n", channel, t23_idr_request_count);
+    return 0;
+#elif defined(PLATFORM_T31)
+    /* vendor 1.1.6 IMP_Encoder_RequestIDR (0x960e0) only sets channel
+     * +0x174; the channel thread (0x8ece0) then calls
+     * AL_Codec_Encode_RestartGop before the next picture: an IDR there and
+     * the GOP counted from it, so a joining client or a dropped-frame
+     * recovery does not add an IDR to the GOP cadence (#1020) */
+    (void)codec;
+    __atomic_store_n(&p2_channels[channel].gop_restart, 1, __ATOMIC_RELEASE);
     return 0;
 #else
     /* The native T21/T30 Helix encoder never touches the stock YUV seam: an
@@ -9650,6 +9673,12 @@ int IMP_Encoder_YuvEncode(void *h, IMPFrameInfo frame,
         pthread_mutex_lock(&p2_core_lock);
         core_locked = 1;
     }
+#if defined(PLATFORM_T31)
+    /* a RequestIDR latch (#1020) also applies to a YuvEncode picture */
+    if (ch->codec_type != IMP_ENC_TYPE_JPEG &&
+        __atomic_exchange_n(&ch->gop_restart, 0, __ATOMIC_ACQ_REL))
+        (void)AL_Codec_Encode_RestartGop(ch->codec);
+#endif
     if (AL_Codec_Encode_Process(ch->codec, &ch->synthetic_frame,
                                 &ch->synthetic_frame) != 0) {
         IMP_LOG_LIMITED(LOG_ERR, "Encoder", "YuvEncode: encode failed");

@@ -204,7 +204,12 @@ there is no splice word / prefix-bit handover, `sp+0xf8/0x100` stay 0).
 * VPS 32, SPS 33, PPS 34; `nuh_layer_id = 0`, `nuh_temporal_id_plus1 = 1`
 
 CRA is not used by the vendor's default GOP (IDR every GOP); OpenIMP does
-the same.  `RequestIDR` forces an `IDR_W_RADL` with fresh VPS/SPS/PPS.
+the same.  `RequestIDR` forces an `IDR_W_RADL` with fresh VPS/SPS/PPS and,
+as vendor 1.1.6 (`IMP_Encoder_RequestIDR` 0x960e0 latches channel +0x174,
+the channel thread 0x8ece0 calls `AL_Codec_Encode_RestartGop`), restarts the
+GOP there: the next periodic IDR is one GOP later (#1020; H.264 the same).
+A day/night picture change (chroma all 0x80 vs `is_isp_day`) restarts the
+GOP as well.
 
 ### Vendor syntax values (and what OpenIMP writes)
 
