@@ -85,6 +85,9 @@ int VBMWaitReady(int chn, unsigned int seq, uint32_t us)
 }
 void VBMWakeReaders(int chn) { (void)chn; }
 #endif
+/* #1069: StartRecvPic gives the pre-start ready frames back (P2_START_FRESH on the native T30) */
+unsigned int VBMReadyTag(int chn) { (void)chn; return 0; }
+int VBMExpireReadyUpTo(int chn, unsigned int tag) { (void)chn; (void)tag; return 0; }
 static int ud_calls;
 int AL_Codec_Encode_InsertUserData(void *c, const void *d, unsigned int s, unsigned int n, unsigned int m)
 { (void)c; (void)d; (void)s; (void)n; (void)m; ud_calls++; return 0; }

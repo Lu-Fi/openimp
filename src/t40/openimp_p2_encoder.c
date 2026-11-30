@@ -3759,10 +3759,17 @@ int IMP_Encoder_UnRegisterChn(int channel)
 }
 
 /* #974: T31 and the T21/T23 builds (their FrameSource thread parks ready frames
- * the same way; the T20 build defines PLATFORM_T21 too but pushes). */
-#if defined(PLATFORM_T31) || \
+ * the same way; the T20 build defines PLATFORM_T21 too but pushes).
+ * #1069: the native T30 build too: vendor T30 1.0.5 on_encoder_group_data_update
+ * 0xa8de8 skips a channel whose +220 word is 0, IMP_Encoder_StartRecvPic 0xaf424/
+ * 0xaf428 sets +224/+220 = 1 (objdump of the 1.0.5 uclibc 4.7.2 libimp.so). */
+#if defined(PLATFORM_T31) || defined(P2_T30_NATIVE) || \
     ((defined(PLATFORM_T21) || defined(PLATFORM_T23)) && !defined(PLATFORM_T20))
 #define P2_START_FRESH 1
+#endif
+#if defined(P2_T30_NATIVE)
+extern unsigned int VBMReadyTag(int chn);                    /* kernel_interface.c */
+extern int VBMExpireReadyUpTo(int chn, unsigned int tag);
 #endif
 
 #if defined(P2_START_FRESH)
