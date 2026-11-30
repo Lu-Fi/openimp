@@ -459,3 +459,33 @@ create failure) and, once proven, build with `T23_DEFAULT_ENCODER=native`.
   then retry with `-n 1` and `OPENIMP_DEBUG_TRACE=1`.
 - Never run the self-test while timps is running: both would allocate the
   same reserved memory.
+
+## IVDC direct mode: one Helix job per sensor frame (#1065)
+
+In direct mode (`tx-isp-t23 direct_mode=1`) FrameSource channel 0 has no
+frame in memory. The ISP writes into the IVDC ring (`ivdc_mem_line`, 300 or
+360 lines) and the Helix job reads the lines while the ISP writes them, so an
+IVDC job lasts about one sensor frame (H.264 ~36 ms, JPEG ~38 ms at 25 fps).
+The ring is shorter than a 720-line frame, so only the first job of a frame
+reads that frame; a second job reads the next frame.
+
+Consequence: H.264 jobs + JPEG jobs on group 0 <= sensor frames. While the
+main JPEG channel runs (timps `video0.jpeg_fps` 5, kept alive by snapshot or
+MJPEG clients), ch0 H.264 loses one frame per JPEG. QC3 (gc1084, 25 fps, 60 s,
+RTSP ch0+ch1 + fMP4 + /snapshot.jpg every 2 s, #1064 runs): H.264 jobs + JPEG
+jobs = 1214 + 286, 1202 + 301, 1206 + 295 per run, i.e. 25 jobs per second.
+
+The vendor libimp 1.3.0 has the same limit: `on_encoder_group_data_update`
+@0x5b750 hands the same type-3 frame to every channel of the group in one loop
+and resets the IVDC node (ring line count, overflow 0, time 0) before each
+`do_channel_process` (libimp_all.c:34673-34683). The JPEG class
+(`do_channel_process_jpege`, :33434-33437) takes the IVDC source frame+0x20 |
+0x1000000 (:33165-33167) and codes synchronously (`ijpege_encode`, :33189), as
+the H.264 class does (`i264e_encode`, ~:33964). Both jobs run on the one Helix
+core, one after the other, so the vendor also spends one sensor frame per JPEG.
+Not measured on the device: the vendor libimp on the open module hangs the QC3
+(#807 run A, #1066); a vendor reference needs the vendor module + sensor driver.
+
+A full-resolution JPEG without losing an H.264 frame would need a memory copy
+of the frame, which direct mode does not have. Lower `video0.jpeg_fps` (timps)
+reduces the loss.
