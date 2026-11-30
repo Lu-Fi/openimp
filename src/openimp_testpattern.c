@@ -36,6 +36,8 @@ int openimp_tp_sensor_reg(int set, uint32_t reg, uint32_t *val, char name[32]) _
 /* on = 1: save the AE (ae) / AWB (awb) state and freeze it at the current values; on = 0: restore exactly
  * what the last on = 1 saved.  Returns 0 or -1 (nothing frozen). */
 int openimp_tp_sensor_hold(int on, int ae, int awb) __attribute__((weak));
+/* T23 (src/t23/openimp_t23_ivdc.c): 1 when a FrameSource channel runs in IVDC direct mode (#848) */
+int OpenIMP_T23_IvdcChnDirect(int chn) __attribute__((weak));
 
 struct tp_sensor_entry {
     const char *name;                   /* registered sensor name, exact */
@@ -584,6 +586,14 @@ VIS int OpenIMP_TestPattern_Set(int mode, const OpenIMPTestPatternParams *p)
     __atomic_add_fetch(&epoch, 1, __ATOMIC_RELEASE);
     __atomic_store_n(&openimp_tp_mode_v, mode >= 4 ? 0 : mode, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&set_lock);
+    if (mode >= 1 && mode <= 3 && OpenIMP_T23_IvdcChnDirect) {
+        /* #848: modes 1-3 replace the frames handed out by VBMGetFrame; T23 channel 0 in IVDC
+         * direct mode (direct_mode=1) streams ISP -> IVDC -> encoder without frames in memory,
+         * so its encoder never sees them. Mode 5 enters the ISP and reaches every channel. */
+        if (OpenIMP_T23_IvdcChnDirect(0))
+            fprintf(stderr, "[TP] mode %d: channel 0 is in IVDC direct mode (no frames in memory), "
+                    "its stream keeps the camera picture; use mode 5 for a pattern on every channel\n", mode);
+    }
     return 0;
 inval:
     errno = EINVAL;

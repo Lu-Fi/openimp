@@ -5,6 +5,10 @@
  * The test pattern replaces every captured NV12 frame (before the encoder
  * and, in mode 3, before IVS) with a synthetic picture, so the whole encode
  * path can be checked against a known image without a sensor:
+ * (modes 1-3 replace the frames in memory: on T23 channel 0 in IVDC direct
+ * mode, direct_mode=1, the encoder reads the ISP output without a frame in
+ * memory, so modes 1-3 reach only the other channels there; Set logs a [TP]
+ * line.  Mode 5 enters the ISP and reaches every channel, #848.)
  *
  *   mode 0  off (real sensor picture)
  *   mode 1  static pattern: grey ramp, checkerboard, colour bars, logo in
@@ -24,6 +28,8 @@
  *           AE/AWB to the state before mode 4.  -1 with
  *           errno ENOTSUP when the sensor has no table entry, EIO when the
  *           register access fails (sensor not running).
+ *           (no entry for gc1084: no vendor driver writes a test pattern bit and 0x008c
+ *           bits 0 and 2-7 toggled on the T23 QC3 2026-11-30 give no pattern, #848; use mode 5)
  *   mode 5  ISP-middle test picture (T21, T23, T31, T41): the pattern (same generator as mode 1) is written
  *           into the ISP's MDNS (temporal-NR) reference frame buffer every frame, and OpenIMP
  *           holds the MDNS reference weight (luma 0x799c and chroma 0x7a6c) at maximum, so the
