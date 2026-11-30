@@ -78,9 +78,9 @@ and the restart programs the block anew). With open-tx-isp `next` (merged 2026-1
 `mdns_ref_hold` (set by the library while the mode runs) makes the driver's own MDNS writer keep the bits;
 it rewrites the block on nearly every gain update.
 
-T40 only: bit 24 of `+0x24` (function enables, `par[8]` of `tisp_mdns_func_en`) makes the block write the
+T40 and T41: bit 24 of `+0x24` (function enables, `par[8]` of `tisp_mdns_func_en`) makes the block write the
 reference as a coded stream (random-looking words). Mode 5 clears it while it runs (the block then writes
-plain NV12 into the same buffer) and restores it after. The second pipeline's block (`0xf800`) is not used.
+plain NV12 into the same buffer) and restores it after. The second pipeline's block (`0xf800`) is not used. The bit is the MDNS function parameter byte 8 of the sensor tuning bin (vendor `tisp_mdns_func_en`, T41 1.2.5 `libt41-firmware-310.a` 0x53e78: `lbu a1,8(s0)`, `sll 24`, mask `0x1000000`): every T40 bin sets it, and so does the T41 sc5336 bin (Cinnado D1, #458, 2026-11-30); the gc5603 bin of the 2026-11-11 run does not. Before #458 only the T40 build cleared it, so mode 5 on a coded T41 showed the live picture (or noise at maximum gain) instead of the test picture.
 
 Device runs (2026-11-11, H.264 main stream 1920x1080, SSIM against the mode 1 picture at the reference size
 scaled to 1920x1080, rows above the OSD; pictures stay local):
@@ -90,12 +90,14 @@ scaled to 1920x1080, rows above the OSD; pictures stay local):
 | T41LQ Vanhua T55A (gc5603), night (mono) | 0.48 / 0.87 / 0.87 | 0.924 / 0.868 / 0.866 | 0.90 | 3 ok (0.908 after), fields restored |
 | T41LQ, colour forced, IR on (pinkish, medium gain; test tool with the same fields) | 0.47 / 0.81 / 0.79 | 0.901 / 0.860 / 0.875 | 0.89 (U/V 0.55/0.58) | - |
 | T41LQ, colour forced in the dark (IR off, maximum gain) | 0.45 / 0.80 / 0.78 | 0.20 (fails: only the high-contrast logo box stays) | - | - |
+| T41NQ Cinnado D1 (sc5336), night (IR), library before #458 | 0.48 / - / - | 0.42 (fails: live picture, the reference is written coded) | - | - |
+| T41NQ (sc5336), night (IR), with #458 | 0.48 / - / - | 0.73 / 0.97 / 0.97 (whole frame incl. OSD) | - | - |
+| T41NQ (sc5336), colour forced in the dark (IR off, AGain 32x), before / with #458 | 0.41 / 0.85 / 0.84 | 0.03 / 0.62 / 0.59 -> 0.73 / 0.92 / 0.91 | - | - |
 | T40XP Eufy (sc830ai), night (mono) | 0.46 / 0.87 / 0.86 | 0.836 / 0.866 / 0.864 | 0.85 | 3 ok (0.840 after), coded bit restored |
 | T40XP, colour forced | 0.47 / 0.86 / 0.86 | 0.842 / 0.866 / 0.876 | 0.86 (U/V 0.66/0.75) | - |
 
 In night mode the ISP removes the colour behind MDNS, so U/V stay at the live value. With mode 0 the
-stream is the live picture again (ref share 0). Open: T41 colour mode at maximum gain (a further gate of
-that tuning range; check in daylight), the ISP horizontal flip (not checked on T40/T41,
+stream is the live picture again (ref share 0). Colour mode at maximum gain works on the T41NQ sc5336 since #458 (there the failure was the coded reference); the T41LQ gc5603 row above (only the logo box stays, reference not coded) is not rechecked yet; the ISP horizontal flip (not checked on T40/T41,
 `openimp_tp_ispmid_hmirror` returns 0), the picture is redrawn after each driver rewrite on a T40 (no
 driver hold there yet).
 

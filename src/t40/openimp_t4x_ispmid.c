@@ -105,10 +105,11 @@ static int mid_drv_param(const char *v)
     return -1;
 #endif
 }
-#if defined(PLATFORM_T40)
-#define T40_MDNS_CODED (1u << 24)        /* +0x24 bit 24: the reference is written coded */
+/* +0x24 bit 24: the reference is written coded (vendor tisp_mdns_func_en: bit 24 = MDNS function parameter
+ * byte 8 of the sensor tuning bin; T41 1.2.5 libt41-firmware-310.a 0x53e78 lbu a1,8(s0) / sll 24 / mask 0x1000000).
+ * T40 bins set it, and so does the T41 sc5336 bin (Cinnado .34, #458): clear it on both while mode 5 runs. */
+#define T4X_MDNS_CODED (1u << 24)
 static uint32_t mid_saved_fun;
-#endif
 
 static inline volatile uint32_t *mreg(uint32_t off)
 {
@@ -266,12 +267,10 @@ static int mid_assert(void)
             changed = 1;
         }
     }
-#if defined(PLATFORM_T40)
-    if (*mreg(0x024) & T40_MDNS_CODED) {
-        *mreg(0x024) &= ~T40_MDNS_CODED;
+    if (*mreg(0x024) & T4X_MDNS_CODED) {
+        *mreg(0x024) &= ~T4X_MDNS_CODED;
         changed = 1;
     }
-#endif
     if (changed)
         *mreg(0x004) = 1;               /* tisp_mdns_reg_trig */
     return changed;
@@ -322,9 +321,7 @@ int openimp_tp_ispmid_on(uint32_t *w, uint32_t *h, uint32_t *stride)
     if (!mid_saved_ok) {
         for (i = 0; i < T41_MID_N; i++)
             mid_saved[i] = *mreg(t41_mid_hold[i].reg);
-#if defined(PLATFORM_T40)
         mid_saved_fun = *mreg(0x024);
-#endif
         mid_saved_ok = 1;
         mid_drv_hold = mid_drv_param("1") == 0;
     }
@@ -394,9 +391,7 @@ void openimp_tp_ispmid_off(void)
 
             *mreg(t41_mid_hold[i].reg) = (v & ~m) | (mid_saved[i] & m);
         }
-#if defined(PLATFORM_T40)
-        *mreg(0x024) = (*mreg(0x024) & ~T40_MDNS_CODED) | (mid_saved_fun & T40_MDNS_CODED);
-#endif
+        *mreg(0x024) = (*mreg(0x024) & ~T4X_MDNS_CODED) | (mid_saved_fun & T4X_MDNS_CODED);
         *mreg(0x004) = 1;
     }
     if (mid_drv_hold)
