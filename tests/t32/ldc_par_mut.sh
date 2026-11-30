@@ -22,5 +22,14 @@ mut dim-w 's/ldc_par_u32(buf + LDC_PAR_HDR + 12) != w/0/'
 mut dim-h 's/ldc_par_u32(buf + LDC_PAR_HDR + 16) != h/0/'
 mut dim-off 's/LDC_PAR_HDR + 12/LDC_PAR_HDR + 8/'
 mut buf-const 's/#define LDC_PAR_BUF (LDC_PAR_HDR + LDC_PAR_KCOPY)/#define LDC_PAR_BUF (LDC_PAR_HDR + LDC_PAR_KCOPY - 20)/'
+# the row rule (#978, user OK 2026-11-30)
+mut rows-offby1 's/res->hi >= (int64_t)(ph - 1) \* 1024/res->hi > (int64_t)(ph - 1) * 1024/'
+mut burst-hi 's/(len \& 0x1f) > 15/0/'
+mut burst2-lo "s/((len >> 8) \& 0x1f) < 1 || //"
+mut pos-split 's/e \* (fz >> 41) + //'
+mut zoom-mask 's/ldc_par_u32(blk + 36) \& 0xfff/ldc_par_u32(blk + 36) \& 0x1fff/'
+mut k1-mask 's/ldc_par_u32(blk + 28) \& 0x1ff/ldc_par_u32(blk + 28) \& 0x3ff/'
+mut k2-mask 's/ldc_par_u32(blk + 32) \& 0x1ff/ldc_par_u32(blk + 32) \& 0x3ff/'
+mut maxdim 's/w > LDC_ROWS_MAXDIM || //'
 [ $bad = 0 ] || exit 1
 echo "ldc_par_mut: ok"

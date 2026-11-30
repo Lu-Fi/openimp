@@ -1363,6 +1363,9 @@ static struct ldc_job32 *ldc32_find(uint32_t h)
 
 /* #978 (beyond vendor): the file is read into a scratch buffer of 16 + 1096 bytes (the kernel copies 20 bytes
  * past the vendor's 0x444 buffer), checked (openimp_t32_ldc_par.h), and only then copied into the job */
+static int ldc32_rows_refused(const char *name, const uint8_t *buf);
+int32_t OpenIMP_T32_LdcParFileCheck(const char *name);
+
 static int ldc32_read_par(struct ldc_job32 *j, const char *name)
 {
     uint8_t buf[LDC_PAR_BUF];
@@ -1382,8 +1385,44 @@ static int ldc32_read_par(struct ldc_job32 *j, const char *name)
                     j->w, j->h);
         return E_FIELD;
     }
+    if (ldc32_rows_refused(name, buf))
+        return E_FIELD;
     memcpy(j->par, buf, LDC_PAR_BUF);
     return 0;
+}
+
+/* #978 row rule (beyond vendor, user OK 2026-11-30): the vendor 2.2.0 hands any block to the engine; one the engine can never
+ * finish is refused here, before a job is created or its block replaced, with the vendor's invalid-attribute code 0xfffff004
+ * (vendor CreateJob @ 0x000fd9a0 li v0,-4092 for a job it cannot take).  One log line names the file and the reason. */
+static int ldc32_rows_refused(const char *name, const uint8_t *buf)
+{
+    struct ldc_rows_res r;
+    enum ldc_rows_err e = ldc_rows_check(buf + LDC_PAR_HDR, &r);
+
+    if (e == LDC_ROWS_OK)
+        return 0;
+    IMP_LOG_ERR(TAG, "LDC parameter file %s refused: the LDC engine would never finish it (%s, source rows %lld..%lld /1024 of %u)",
+                name, ldc_rows_err_str(e), (long long)r.lo, (long long)r.hi, r.ph);
+    return 1;
+}
+
+/* the load-time check of IMP_FrameSource_SetChnAttr_Expand / UpdateChnLut (#978): only a readable PRJ007 file (the ldc_par_check
+ * layout against its own block size) whose block fails the row rule is refused (0xfffff004); a missing or malformed file answers 0
+ * as the vendor (CreateJob / UpdateLutToJob refuse it later, 6.21), so only the engine hang changes the frame-source codes */
+int32_t OpenIMP_T32_LdcParFileCheck(const char *name)
+{
+    uint8_t buf[LDC_PAR_BUF];
+    size_t n;
+    FILE *f = fopen(name, "rb");
+
+    if (!f)
+        return 0;
+    memset(buf, 0, sizeof(buf));
+    n = fread(buf, 1, sizeof(buf), f);
+    fclose(f);
+    if (ldc_par_check(buf, n, sizeof(buf), ldc_par_u32(buf + LDC_PAR_HDR + 12), ldc_par_u32(buf + LDC_PAR_HDR + 16)) != LDC_PAR_OK)
+        return 0;
+    return ldc32_rows_refused(name, buf) ? E_FIELD : 0;
 }
 
 int32_t IMP_ISP_LDC_OfflineInit(int mode)

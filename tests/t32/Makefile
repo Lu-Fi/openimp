@@ -89,6 +89,10 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(R
 	sh ./ldc_par_mut.sh $(PROJECT_DIR)/src/t32/openimp_t32_ldc_par.h ldc_par_test.c $(PROJECT_DIR)/src
 	grep -q 'ldc_par_check(buf, n, sizeof(buf), j->w, j->h)' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
 	grep -q 'calloc(1, LDC_PAR_BUF)' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
+	# ... and the row rule (#978, user OK 2026-11-30) at every load: CreateJob / UpdateLutToJob, SetChnAttr_Expand, UpdateChnLut
+	grep -q 'if (ldc32_rows_refused(name, buf))' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
+	grep -q 'attr->enable == 1 && fs_ldc_file_refused(chnNum, attr->lut_name)' $(PROJECT_DIR)/src/t32/openimp_t32_fs.c
+	grep -q 'if (fs_ldc_file_refused(chnNum, lut_name))' $(PROJECT_DIR)/src/t32/openimp_t32_fs.c
 	# T32 offline LDC block row rule (#978): which parameter blocks end on the engine
 	sh ./check_ldc_block.sh
 	$(DEC_BIN)

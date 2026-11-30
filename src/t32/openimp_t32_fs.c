@@ -821,6 +821,11 @@ static void fs_ldc_arm_locked(struct t32_fs_chn *c, int chn)
             memcpy(&a[4], fs_ldc_attr[chn].lut_name, sizeof(fs_ldc_attr[chn].lut_name));
             (void)IMP_ISP_LDC_OfflineCreateJob(a);
             fs_ldc_job[chn] = a[36];
+            if (!a[36]) {           /* #978: a refused block (changed since SetChnAttr_Expand): no job, frames pass uncorrected */
+                IMP_LOG_ERR(TAG, "chn %d: no offline LDC job (parameter file %.128s refused), LDC off", chn,
+                            fs_ldc_attr[chn].lut_name);
+                return;
+            }
             IMP_LOG_INFO(TAG, "chn %d: offline LDC job 0x%x (%dx%d, block %d, lut %.128s)", chn, a[36], at->picWidth,
                          at->picHeight, fs_ldc_attr[chn].size, fs_ldc_attr[chn].lut_name);
         }
@@ -1873,12 +1878,29 @@ int IMP_FrameSource_GetI2dAttr(int chnNum, IMPFSI2DAttr *attr)
  * offline LDC of a channel" above (#978). */
 _Static_assert(T32_FS_LDC_CHNS == FS_VENDOR_CHNS, "LDC attribute table: one entry a vendor channel");
 
+/* #978 (beyond vendor, user OK 2026-11-30): the vendor stores any attribute and its EnableChn hands any parameter block to the LDC
+ * engine; a block the engine can never finish (the row rule of openimp_t32_ldc_par.h) loses every frame of the channel after a
+ * 1000-jiffy timeout each.  Here an enabled attribute's file and an UpdateChnLut file are checked first and refused with the
+ * vendor frame-source invalid-parameter code 0x80010002 (vendor 2.2.0 e.g. IMP_FrameSource_SetMaxDelay @ 0x00140e2c); the stored attribute / job block stay as they were. */
+extern int32_t OpenIMP_T32_LdcParFileCheck(const char *name);
+static int fs_ldc_file_refused(int chnNum, const char lut_name[128])
+{
+    char name[129];
+
+    memcpy(name, lut_name, 128);
+    name[128] = '\0';
+    (void)chnNum;                       /* the one log line (file + reason) comes from the check */
+    return OpenIMP_T32_LdcParFileCheck(name) != 0;
+}
+
 int IMP_FrameSource_SetChnAttr_Expand(int chnNum, struct t32_fs_ldc_attr *attr)
 {
     if (!attr)
         return FS_ERR_NULL;
     if (chnNum < 0 || chnNum >= FS_VENDOR_CHNS)
         return FS_ERR_CHN;
+    if (attr->enable == 1 && fs_ldc_file_refused(chnNum, attr->lut_name))
+        return FS_ERR_PARAM;
     pthread_once(&fs_once, fs_init_once);
     pthread_mutex_lock(&fs_lock);
     fs_ldc_attr[chnNum] = *attr;
@@ -1908,6 +1930,8 @@ int IMP_FrameSource_UpdateChnLut(int chnNum, char lut_name[128])
         return FS_ERR_CHN;
     if (!lut_name)
         return FS_ERR_NULL;
+    if (fs_ldc_file_refused(chnNum, lut_name))
+        return FS_ERR_PARAM;
     memset(upd, 0, sizeof(upd));
     pthread_once(&fs_once, fs_init_once);
     pthread_mutex_lock(&fs_lock);
