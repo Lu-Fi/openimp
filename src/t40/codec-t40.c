@@ -12478,6 +12478,17 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
      * the FrameSource descriptor immediately after submission, so everything
      * needed at AVPU completion must be copied before Process returns. */
     uint64_t timestamp = codec_frame_capture_timestamp(frame);
+#if defined(PLATFORM_T23)
+    /* #1036: the stream carries the capture time read here, at the start of
+     * the job, as the vendor T23 1.3.0 do_channel_process (0x5a040) copies
+     * the frame's +0x28/+0x2c into the channel record (+0x460/+0x464)
+     * before the encode.  The Helix encoders read frame->timeStamp only when
+     * the picture is done; in IVDC direct mode the driver hands the same
+     * frame record out again during that wait (two records, re-queued at
+     * DQBUF) and the VBM writes the next frame's time into it, so the
+     * picture got the next picture's time stamp (QC3: ~6 % of ch0). */
+    const uint64_t t23_capture_ts = timestamp;
+#endif
 
 #if defined(PLATFORM_T30)
 #if defined(CODEC_T30_RADIX)
@@ -12748,6 +12759,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                 codec_set_error(enc, -1);
                 return -1;
             }
+            hw_stream->timestamp = t23_capture_ts;   /* #1036 */
             if (t23_frameloss_check(enc, hw_stream)) {
                 /* not handed out, as the OEM: no stream for this frame
                  * (the native stream owns its heap payload) */
@@ -12800,6 +12812,8 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                     enc->t23_helix.recoveries != recoveries);
             if (encoded != 0)
                 return -1;
+            if (hw_stream)
+                hw_stream->timestamp = t23_capture_ts;   /* #1036 */
             goto queue_encoded_stream;
         }
     }

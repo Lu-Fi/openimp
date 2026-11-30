@@ -56,6 +56,7 @@ check: $(ISP_TUNING_TEST_BIN) $(ACODEC_TEST_BIN) $(ZERO_COPY_TEST_BIN) \
 	$(IVS_FRAMEWORK) $(IVS_MOVE_V2) $(JPEG_QL) $(HELIX_DESCRIPTOR) $(HELIX_STREAM) \
 	$(RMEM_LAYOUT) $(OSD_PACK) $(AUDIO_ABI) $(P2_ROI) $(JPEGDEC_CLI) $(FRAMELOSS) $(P2_MULTISECTION) $(IVDC) $(IVDC_PACE) $(ENC_RATE) $(FAIR_LOCK)
 	$(P2_ROI)
+	sh check_capture_ts.sh
 	$(P2_MULTISECTION)
 	$(FRAMELOSS) frameloss_vectors.txt
 	@if python3 -c 'import PIL' 2>/dev/null; then python3 jpegdec_check.py $(JPEGDEC_CLI); \
