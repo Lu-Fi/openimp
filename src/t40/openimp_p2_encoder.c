@@ -77,6 +77,7 @@
  * lent by the AVC channel instead of a copy. */
 #define P2_JPEG_LEND 1
 #include "t40/p2_frame_pin.h"
+#include "t40/p2_fair_lock.h"
 #endif
 
 #include <imp/imp_common.h>
@@ -670,7 +671,16 @@ static T23EncRate p2_t23_enc_rates[P2_ALL_CHANNELS];
 static unsigned int p2_fps_mask_skips[P2_ALL_CHANNELS];
 static P2Bind p2_binds[P2_MAX_BINDS];
 static pthread_mutex_t p2_state_lock = PTHREAD_MUTEX_INITIALIZER;
+#if defined(PLATFORM_T23)
+/* #1064: FIFO hand-over between the channels (p2_fair_lock.h) */
+static P2FairLock p2_core_lock = P2_FAIR_LOCK_INITIALIZER;
+#define p2_core_lock_take() p2_fair_lock(&p2_core_lock)
+#define p2_core_lock_give() p2_fair_unlock(&p2_core_lock)
+#else
 static pthread_mutex_t p2_core_lock = PTHREAD_MUTEX_INITIALIZER;
+#define p2_core_lock_take() pthread_mutex_lock(&p2_core_lock)
+#define p2_core_lock_give() pthread_mutex_unlock(&p2_core_lock)
+#endif
 static uint64_t p2_monotonic_us(void);
 
 #if defined(PLATFORM_T31)
@@ -5422,7 +5432,7 @@ p2_fps_mask_next:
      * serialize its DCT with the hardware video channels. Capture fanout is
      * short and remains inside the hardware/cache ownership boundary. */
     if (ch->codec_type != IMP_ENC_TYPE_JPEG) {
-        pthread_mutex_lock(&p2_core_lock);
+        p2_core_lock_take();
         core_locked = 1;
         if (!osd_withhold_jpeg)
             (void)p2_copy_requested_jpeg_frames(
@@ -5654,7 +5664,7 @@ done:
         p2_pad_release(&pad);
 #endif
     if (core_locked)
-        pthread_mutex_unlock(&p2_core_lock);
+        p2_core_lock_give();
     openimp_profile_end(OPENIMP_PROFILE_ENCODER_POLL, poll_profile);
     return result;
 }
@@ -9796,7 +9806,7 @@ int IMP_Encoder_YuvEncode(void *h, IMPFrameInfo frame,
     ch->synthetic_frame.virtual_address = virt;
     ch->synthetic_frame.timestamp = frame.timeStamp;
     if (ch->codec_type != IMP_ENC_TYPE_JPEG) {
-        pthread_mutex_lock(&p2_core_lock);
+        p2_core_lock_take();
         core_locked = 1;
     }
 #if defined(PLATFORM_T31) || defined(PLATFORM_T41)
@@ -9840,7 +9850,7 @@ out:
     if (stream)
         AL_Codec_Encode_ReleaseStream(ch->codec, stream, user);
     if (core_locked)
-        pthread_mutex_unlock(&p2_core_lock);
+        p2_core_lock_give();
     pthread_mutex_unlock(&ch->poll_serial);
     if (result != 0)
         encOut->outLen = 0;
