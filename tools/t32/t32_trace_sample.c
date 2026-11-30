@@ -1103,6 +1103,24 @@ again:
                         void *fp;
                         sscanf(ch + k, "%15[a-z0-9]", nm);
 #define XF(sym) ((fp = dlsym(RTLD_DEFAULT, sym)) != NULL)
+                        /* #925: "agm<N>" = manual sensor analog gain N (x1024) through IMP_ISP_Tuning_SetAeExprInfo
+                         * (55-word block, vendor 2.x order: word 3 AeAGainManualMode, word 7 AeAGain); "agm0" = auto
+                         * again. With the AE trace on, the driver logs the sensor again code for each request. */
+                        if (!strncmp(nm, "agm", 3) && XF("IMP_ISP_Tuning_SetAeExprInfo")) {
+                            static uint32_t ex[64];
+                            int (*sx)(int, void *) = (int (*)(int, void *))fp;
+                            int (*gx)(int, void *) = (int (*)(int, void *))dlsym(RTLD_DEFAULT, "IMP_ISP_Tuning_GetAeExprInfo");
+                            int n = atoi(nm + 3), r0 = -999;
+                            memset(ex, 0, sizeof(ex));
+                            if (gx)
+                                r0 = gx(0, ex);
+                            ex[3] = n ? 1 : 0;
+                            if (n)
+                                ex[7] = (uint32_t)n;
+                            r = sx(0, ex);
+                            printf("T32C %d agm %d get 0x%x set 0x%x\n", i, n, (unsigned)r0, (unsigned)r);
+                            nm[0] = 0;
+                        }
                         /* vendor 2.x layouts as int words (bool enable = byte 0 of word 0) */
                         static const struct { const char *nm, *sym; int kind, w[6]; } xt[] = {
                             { "crop", "IMP_Encoder_SetChnCrop", 1, { 1, 16, 8, 320, 180 } },
