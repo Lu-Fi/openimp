@@ -22,7 +22,7 @@ Project board status of an open issue (https://github.com/users/Lu-Fi/projects/1
   - (a) streamer functions: 🟢 2533 of 2533 cells work, 0 missing
   - (b) no open issue with severity critical or high: 🔴 0 critical, 6 high
   - (c) no open issue in milestone RC3: 🟢 0 open
-- **Release 1: 🔴 RED** (0 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-11-30 05:58)
+- **Release 1: 🔴 RED** (0 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-11-30 06:03)
   - Counting (decision 2026-11-28): per SoC only the light-box camera, 3 days from the end of its green box run (a later reset restarts it).
 
 ### RC3: blocking issues
