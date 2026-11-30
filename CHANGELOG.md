@@ -1,6 +1,7 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- tools/apitest builds for T40 again (2026-11-30, #1070): carrier case A10 fills the T40 1.3.1 `IMPISPSingleOSDAttr` (flat chx/pic_num/osd_type, no `chnOSDAttr`/`pinum`) under APITEST_T40, and A12 counts AWB zones over `statis[15][15]` on T40/T41 (`zone[32][32]` only on the T32/T33 `IMPISPAwbStatisZone`). apitest_t40/t41/t32/t33 compile against the timps vendor headers.
 - tools/t32/t32_trace_sample.c: change case `maproin` = IMP_Encoder_SetChnMapRoi DEVIOUS with a NULL mapping list (2026-11-30, #991 device proof: T33L OpenIMP and vendor 2.0.2.1 both 0x80040002).
 - Feature matrix card: the vendor-proven stage text now lists the SoCs with a set-up binary oracle from the data (docs/status/driver_port.json) instead of the stale fixed sentence (2026-11-30, #539).
 - tools/t32/t32_trace_sample.c: X command `agm<N>` (T32_ENC_CHANGES=K:Xagm1080, 2026-11-30, #925): manual sensor analog gain N (x1024) through IMP_ISP_Tuning_SetAeExprInfo (word 3 AeAGainManualMode, word 7 AeAGain), `agm0` = auto. Used for the T33 cv2005 again table sweep (QEMU -M ingenic-t33 first, then the T33L: patched ko 1080/1084/1088 -> codes 0x0d/0x0e/0x0f, vendor ko 0x0f/0x0d/0x0e).

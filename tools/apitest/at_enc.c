@@ -3650,10 +3650,18 @@ static void car_a10(void)
             h[k] = IMP_ISP_Tuning_CreateOsdRgn(0, NULL);
             if (h[k] >= 0) {
                 a->type = ISP_OSD_REG_PIC;
+#if defined(APITEST_T40)                                                   /* T40 1.3.1: flat IMPISPSingleOSDAttr (chx, pic_num, osd_type ...) */
+                a->stsinglepicAttr.chx = 0; a->stsinglepicAttr.pic_num = h[k];
+                a->stsinglepicAttr.osd_type = IMP_ISP_PIC_ARGB_8888;
+                a->stsinglepicAttr.osd_argb_type = IMP_ISP_ARGB_TYPE_ARGB;
+                a->stsinglepicAttr.osd_pixel_alpha_disable = IMPISP_TUNING_OPS_MODE_DISABLE;
+                a->stsinglepicAttr.pic.osd_image_type = IMP_ISP_OSD_PIC_ARRAY; a->stsinglepicAttr.pic.osd_enable = 1;
+#else                                                                      /* T41/T32/T33: chnOSDAttr + pic.pinum */
                 a->stsinglepicAttr.chnOSDAttr.osd_type = IMP_ISP_PIC_ARGB_8888;
                 a->stsinglepicAttr.chnOSDAttr.osd_argb_type = IMP_ISP_ARGB_TYPE_ARGB;
                 a->stsinglepicAttr.chnOSDAttr.osd_pixel_alpha_disable = IMPISP_TUNING_OPS_MODE_DISABLE;
                 a->stsinglepicAttr.pic.pinum = (uint8_t)h[k]; a->stsinglepicAttr.pic.osd_enable = 1;
+#endif
                 a->stsinglepicAttr.pic.osd_left = 64; a->stsinglepicAttr.pic.osd_top = 64;
                 a->stsinglepicAttr.pic.osd_width = dim[k][0]; a->stsinglepicAttr.pic.osd_height = dim[k][1];
                 a->stsinglepicAttr.pic.osd_image = (char *)pic; a->stsinglepicAttr.pic.osd_stride = dim[k][0] * 4;
@@ -3706,7 +3714,11 @@ static void car_a12(void)
 
         if (aw) {
             rawb = IMP_ISP_Tuning_GetAwbStatistics(IMPVI_MAIN, aw);
+#  if defined(APITEST_T32)                                /* T32/T33: IMPISPAwbStatisZone zone[32][32] */
             for (z = 0; z < 32 * 32; z++) if (aw->awb_r.zone[z / 32][z % 32] || aw->awb_g.zone[z / 32][z % 32]) awbnz++;
+#  else                                                   /* T40/T41: IMPISPStatisZone statis[15][15] (#1070) */
+            for (z = 0; z < 15 * 15; z++) if (aw->awb_r.statis[z / 15][z % 15] || aw->awb_g.statis[z / 15][z % 15]) awbnz++;
+#  endif
             free(aw);
         }
     }
