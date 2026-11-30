@@ -73,6 +73,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
 
+## 2026-11-30: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-11-30: status: readable-C (driver de-lift) card shows three stages
 
 Per SoC: readable C, proven, vendor-proven (functions and lines), stacked bar with legend, one-line stage explanations; old fields kept (before-baseline as small note). T10/T20 vendor-proven from the binary oracle/vdiff tags, other SoCs "0 (oracle not set up)".
