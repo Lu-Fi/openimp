@@ -200,6 +200,17 @@ int main(void)
     CHECK(IMP_Encoder_CreateGroup(0) == 0);
     make_attr(&attr, 0);
     CHECK(IMP_Encoder_CreateChn(0, &attr) == 0);
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+    /* #1000: the channel starts with the macroblock rate control on, as the
+     * OEM T21 1.0.33 (OPENIMP_EPRC_MBRC unset); before, the IMP layer
+     * switched it off unless OPENIMP_EPRC_MBRC=1 */
+    CHECK(mbrc_value == 1);
+    {
+        int on = -1;
+
+        CHECK(IMP_Encoder_GetMbRC(0, &on) == 0 && on == 1);
+    }
+#endif
     make_attr(&attr, 1);
     CHECK(IMP_Encoder_CreateChn(1, &attr) == 0);
 

@@ -3032,12 +3032,14 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     }
 #endif
     {
-        /* eprc macroblock rate control: OPENIMP_EPRC_MBRC=1 turns it on
-         * (the OEM default; off until it is device-tested), then
-         * IMP_Encoder_SetMbRC */
+        /* eprc macroblock rate control: on as the OEM (T23 1.3.0 / T21
+         * 1.0.33 run h264_get_mb_qp for every picture, #986, #1000);
+         * OPENIMP_EPRC_MBRC=0 switches it off, then IMP_Encoder_SetMbRC.
+         * Until #1000 this said "on only with OPENIMP_EPRC_MBRC=1" and
+         * overrode the Helix default, so the T21 channels ran without it. */
         const char *mbrc = getenv("OPENIMP_EPRC_MBRC");
 
-        ch->macroblock_rate_control = mbrc && mbrc[0] == '1';
+        ch->macroblock_rate_control = !(mbrc && mbrc[0] == '0');
         (void)AL_Codec_Encode_SetMbRC(ch->codec,
                                       ch->macroblock_rate_control);
     }

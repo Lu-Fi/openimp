@@ -303,11 +303,10 @@ for every picture before.  The command list takes the controller's values
 when eprc runs, else the same values by picture type and width.  Checked
 in the `--mbrc` vectors (last two 'M' fields: the OEM SliceInit registers).
 
-OpenIMP switch: T23: unset or `OPENIMP_EPRC_MBRC=1` (the OEM behaviour, the
+OpenIMP switch: unset or `OPENIMP_EPRC_MBRC=1` (the OEM behaviour, the
 default since #986: the OEM box streams at FixQP 25 carry macroblock QP 14 /
 17 in flat areas on T23 1.3.0 and T21 1.0.33), `0` = off (registers as
-before); T21: opt-in with `OPENIMP_EPRC_MBRC=1` until the T21 device A/B
-(#1000; the 2026-11-28 try on a room camera had no stable scene), per channel at run
+before), per channel at run
 time with `IMP_Encoder_SetMbRC` (HWEncoderParams.mb_rc, from the next
 picture; `IMP_Encoder_GetMbRC` returns the switch).  It needs the eprc
 controller (`OPENIMP_T23_EPRC`, `OPENIMP_T21_EPRC`); the controller
