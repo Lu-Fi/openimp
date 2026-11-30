@@ -1401,8 +1401,8 @@ static int ldc32_rows_refused(const char *name, const uint8_t *buf)
 
     if (e == LDC_ROWS_OK)
         return 0;
-    IMP_LOG_ERR(TAG, "LDC parameter file %s refused: the LDC engine would never finish it (%s, source rows %lld..%lld /1024 of %u)",
-                name, ldc_rows_err_str(e), (long long)r.lo, (long long)r.hi, r.ph);
+    IMP_LOG_ERR(TAG, "LDC parameter file %s refused: the LDC engine would never finish it (%s: rows %.2f..%.2f of %u)",
+                name, ldc_rows_err_str(e), (double)r.lo / 1024, (double)r.hi / 1024, r.ph);
     return 1;
 }
 
