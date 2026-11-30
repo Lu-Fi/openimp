@@ -22,7 +22,7 @@ Project board status of an open issue (https://github.com/users/Lu-Fi/projects/1
   - (a) streamer functions: 🟢 2533 of 2533 cells work, 0 missing
   - (b) no open issue with severity critical or high: 🔴 0 critical, 6 high
   - (c) no open issue in milestone RC3: 🟢 0 open
-- **Release 1: 🔴 RED** (0 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-11-30 12:01)
+- **Release 1: 🔴 RED** (0 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-11-30 15:04)
   - Counting (decision 2026-11-28): per SoC only the light-box camera, 3 days from the end of its green box run (a later reset restarts it).
 
 ### RC3: blocking issues
@@ -69,9 +69,9 @@ Per SoC only the camera of the green light-box run counts. Stable days = from th
 
 | SoC | light-box run | cameras | best stable days | progress | unplanned reboots | oops |
 |---|---|---|--:|---|--:|--:|
-| T10 | 🟢 [report](lightbox/secuplug-t10-jxh42-kajplats-gate-1125-2026-11-26-5000.html) | .31 | 2.1/3 | `██████████████░░░░░░` | 0 | 0 |
-| T20 | 🟢 [report](lightbox/wyze-t20x-jxf23-kajplats-gate-1127-2026-11-27-5000.html) | .107 | 2.1/3 | `██████████████░░░░░░` | 0 | 0 |
-| T21 | 🟢 [report](lightbox/victure-pc420-t21n-jxf23-kajplats-1123-2026-11-24-5000.html) | .24 | 2.1/3 | `██████████████░░░░░░` | 0 | 0 |
+| T10 | 🟢 [report](lightbox/secuplug-t10-jxh42-kajplats-gate-1125-2026-11-26-5000.html) | .31 | 2.2/3 | `███████████████░░░░░` | 0 | 0 |
+| T20 | 🟢 [report](lightbox/wyze-t20x-jxf23-kajplats-gate-1127-2026-11-27-5000.html) | .107 | 2.2/3 | `███████████████░░░░░` | 0 | 0 |
+| T21 | 🟢 [report](lightbox/victure-pc420-t21n-jxf23-kajplats-1123-2026-11-24-5000.html) | .24 | 2.2/3 | `███████████████░░░░░` | 0 | 0 |
 | T23 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T30 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T31 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
@@ -117,7 +117,7 @@ Per SoC, three stages (each as functions and as lines of C): readable C = recove
 | T40 | 1327/2335 (56.8 %), 28980 lines (25.2 %) | 1172/2335 (50.2 %), 27804 lines (24.1 %) | 0 (oracle not set up) | `██████████░░░░░░░░░░` | inventory only; as of 2026-11-30; before: 1137 proven, 78.5 % machine lines |
 | T41 | 1140/2458 (46.4 %), 16895 lines (11.5 %) | 895/2458 (36.4 %), 15474 lines (10.5 %) | 0 (oracle not set up) | `███████░░░░░░░░░░░░░` | inventory only; as of 2026-11-30; before: 832 proven, 91.0 % machine lines |
 
-Stages: 1. Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); includes SDK source and our own code. 2. Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code). 3. Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); the oracle is set up for T10, T20 so far.
+Stages: 1. Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); includes SDK source and our own code. 2. Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code). 3. Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); the oracle is set up for T10, T20, T21, T31 so far.
 
 
 ## Summary
