@@ -89,6 +89,8 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(R
 	sh ./ldc_par_mut.sh $(PROJECT_DIR)/src/t32/openimp_t32_ldc_par.h ldc_par_test.c $(PROJECT_DIR)/src
 	grep -q 'ldc_par_check(buf, n, sizeof(buf), j->w, j->h)' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
 	grep -q 'calloc(1, LDC_PAR_BUF)' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
+	# T32 offline LDC block row rule (#978): which parameter blocks end on the engine
+	sh ./check_ldc_block.sh
 	$(DEC_BIN)
 	gzip -dc vendor-2.2.0-gop33.txt.gz | $(GOP33_BIN) /dev/stdin
 	$(RC_BIN) vendor-2.2.0-rc-imp-h264.txt
