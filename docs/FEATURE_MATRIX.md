@@ -117,7 +117,7 @@ Per SoC, three stages (each as functions and as lines of C): readable C = recove
 | T40 | 1327/2335 (56.8 %), 28980 lines (25.2 %) | 1172/2335 (50.2 %), 27804 lines (24.1 %) | 0 (oracle not set up) | `██████████░░░░░░░░░░` | inventory only; as of 2026-11-30; before: 1137 proven, 78.5 % machine lines |
 | T41 | 1140/2458 (46.4 %), 16895 lines (11.5 %) | 895/2458 (36.4 %), 15474 lines (10.5 %) | 0 (oracle not set up) | `███████░░░░░░░░░░░░░` | inventory only; as of 2026-11-30; before: 832 proven, 91.0 % machine lines |
 
-Stages: 1. Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); includes SDK source and our own code. 2. Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code). 3. Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); only T10 and T20 have the oracle set up so far.
+Stages: 1. Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); includes SDK source and our own code. 2. Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code). 3. Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); the oracle is set up for T10, T20 so far.
 
 
 ## Summary

@@ -53,10 +53,18 @@ RTITLE = "Readable C (driver de-lift, open-tx-isp)"
 RINTRO = ("Per SoC, three stages (each as functions and as lines of C): readable C = recovered code rewritten without register variables, raw "
           "pointer offsets or goto chains (or Ingenic SDK / own source); proven = readable and checked on the host (tests, coverage, instruction diff); "
           "vendor-proven = proven against the vendor ko in the binary oracle (vendor instructions replayed against our C).")
-RSTAGES = ["Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); "
+RSTAGES_HEAD = ["Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); "
            "includes SDK source and our own code.",
            "Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code).",
-           "Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); only T10 and T20 have the oracle set up so far."]
+           ]
+
+
+def rstages():
+    """stage list; the oracle sentence names the SoCs whose row has vendor_oracle set (from docs/status/driver_port.json)"""
+    on = [r["soc"] for r in rrows() if r.get("vendor_oracle")]
+    s = "Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle)"
+    s += "; the oracle is set up for %s so far." % ", ".join(on) if on else "; the oracle is not set up for any SoC yet."
+    return RSTAGES_HEAD + [s]
 
 
 def rrows():
@@ -106,7 +114,7 @@ def md_readable():
             r["soc"], stage(rd[0], T, rd[1], LT).replace(" | ", ", "), stage(pv[0], T, pv[1], LT).replace(" | ", ", "),
             vtxt(r, vp[0], vp[1], T, LT).replace(" | ", ", "), bar(pv[0], T), rnote(r), r["base_proven"], r["base_pct_machine_lines"]))
     o.append("")
-    o += ["Stages: " + " ".join("%d. %s" % (i + 1, s) for i, s in enumerate(RSTAGES)), ""]
+    o += ["Stages: " + " ".join("%d. %s" % (i + 1, s) for i, s in enumerate(rstages())), ""]
     return o
 
 
@@ -133,7 +141,7 @@ def html_readable():
         return ""
     lg = ('<div class="lg"><span><b class="b-vp">&nbsp;</b> vendor-proven</span><span><b class="b-pv">&nbsp;</b> proven</span>'
           '<span><b class="b-rd">&nbsp;</b> readable</span><span><b class="b-mc">&nbsp;</b> machine-like</span><span>(bar = share of lines)</span></div>')
-    st = "<ol class=\"small\">%s</ol>" % "".join("<li>%s</li>" % html.escape(s) for s in RSTAGES)
+    st = "<ol class=\"small\">%s</ol>" % "".join("<li>%s</li>" % html.escape(s) for s in rstages())
     return ('<h3>%s</h3><p class="small">%s</p>%s<table class="mi"><thead><tr><th>SoC</th><th>1 readable C</th><th>2 proven</th><th>3 vendor-proven</th>'
             '<th>stacked bar</th><th>note</th></tr></thead><tbody>%s</tbody></table>%s' % (html.escape(RTITLE), html.escape(RINTRO), lg, "".join(tr), st))
 
