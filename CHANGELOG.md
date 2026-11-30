@@ -1,6 +1,7 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- tools/t32/t32_trace_sample.c: change case `maproin` = IMP_Encoder_SetChnMapRoi DEVIOUS with a NULL mapping list (2026-11-30, #991 device proof: T33L OpenIMP and vendor 2.0.2.1 both 0x80040002).
 - Feature matrix card: the vendor-proven stage text now lists the SoCs with a set-up binary oracle from the data (docs/status/driver_port.json) instead of the stale fixed sentence (2026-11-30, #539).
 - T23 IVDC direct mode: ch0 H.264 loses one frame per main-channel JPEG (2026-11-30, #1065): hardware limit, not a bug. An IVDC job reads the ring while the ISP writes it, so H.264 + JPEG jobs on group 0 <= sensor frames (QC3: 1214 + 286 per 60 s at 25 fps); the vendor 1.3.0 group loop has the same limit (libimp_all.c:34673-34683, :33165-33167). docs/T23_NATIVE_HELIX.md "IVDC direct mode: one Helix job per sensor frame".
 - T23 sub channel no longer stalls while JPEG snapshots run (2026-11-30, #1064): the encoder core lock (`p2_core_lock`) hands over in FIFO order on T23 (src/t40/p2_fair_lock.h). An IVDC job of channel 0 holds it ~39 ms per 40 ms frame; after a snapshot JPEG took one IVDC frame, channel 0 always had a record waiting and re-took the plain mutex within 1 ms, so the sub channel waited up to 1.04 s and the driver dropped its frames (both capture buffers in user space). The vendor 1.3.0 has no cross-channel lock in direct mode 1 (do_channel_process @0x5a040 locks only its channel; the jobs queue in soc_vpu). Guard: tests/t23 p2_fair_lock_test (fails with a plain mutex). QC3 proof in the issue.

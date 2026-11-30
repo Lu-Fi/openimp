@@ -1143,6 +1143,8 @@ again:
                             { "maproi", "IMP_Encoder_SetChnMapRoi", 4, { 0, 0x2a } },
                             { "maproiq", "IMP_Encoder_SetChnMapRoi", 4, { 0, 0x29 } },
                             { "maproid", "IMP_Encoder_SetChnMapRoi", 4, { 1, 0x2a } },
+                            /* #991: DEVIOUS with a NULL mapping list (vendor: MappingTransform -> 0x80040010 -> 0x80040002) */
+                            { "maproin", "IMP_Encoder_SetChnMapRoi", 4, { 1, 0x2a, 1 } },
                             /* #99: QpgAI map (T32_ENC_QPGAI=1 enables it before CreateChn): left half mode 1, right half 2 of the 16x16 blocks */
                             { "qpgai", "IMP_Encoder_SetChnQpgAI", 5, { 1, 3 } },
                             /* #99 (2026-11-29): ISP AE exposure list round trip while the stream runs: Get, Set of the same
@@ -1173,7 +1175,7 @@ again:
                                 mrtab[1] = (uint8_t)w[1];
                                 mc.map = mrmap; mc.size = (uint32_t)(mw * mh); mc.type = w[0]; mc.res = 0;
                                 ml.data = mrtab; ml.len = 16;
-                                r = ((int (*)(int, void *, void *))fp)(0, &mc, &ml);
+                                r = ((int (*)(int, void *, void *))fp)(0, &mc, w[2] ? NULL : &ml);
                             } else if (xt[xi].kind == 5) {
                                 static uint8_t qmap[(4096 / 16) * (2304 / 16)];
                                 struct { uint8_t *map; uint32_t width, height; uint8_t fore, mark; int32_t reserved; } qc;
