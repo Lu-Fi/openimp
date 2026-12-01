@@ -326,6 +326,12 @@ p2_push_t20_test: p2_push_t20_test.c $(P2_T1X_SOURCES) $(ROOT)/src/demask/demask
 		$(ROOT)/src/t40/openimp_p2_encoder.c $(ROOT)/src/openimp_profile.c $(ROOT)/src/t40/t31_stream_layout.c \
 		$(ROOT)/src/demask/demask.c -lpthread
 
+# #1072: a Helix JPEG (lent from channel 0) must not overtake channel 1
+# waiting for p2_core_lock with its capture buffer taken (T21 pull path).
+p2_lock_order_t21_test: p2_lock_order_t21_test.c $(ROOT)/src/t40/openimp_p2_encoder.c
+	$(CC) $(CFLAGS) $(P2_T1X_FLAGS) -DPLATFORM_T21 $(ROOT)/src/core/imp_log_emit.c -o $@ p2_lock_order_t21_test.c \
+		$(ROOT)/src/t40/openimp_p2_encoder.c $(ROOT)/src/openimp_profile.c $(ROOT)/src/t40/t31_stream_layout.c -lpthread
+
 p2_t1x_test_t21: $(P2_T1X_SOURCES)
 	$(CC) $(CFLAGS) $(P2_T1X_FLAGS) -DPLATFORM_T21 $(ROOT)/src/core/imp_log_emit.c -o $@ $(P2_T1X_SOURCES) -lpthread
 
@@ -386,7 +392,7 @@ radix-smoke:
 		$(ROOT)/src/eprc/eprc_t30.c $(ROOT)/src/dma_alloc.c $(ROOT)/src/core/imp_log_emit.c \
 		-lpthread -lm -o radix_smoke
 
-check: p2_push_t20_test p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test ref_ring_test ref_ring_test_t23 descriptor_test annexb_test level_test nv12_compact_test helix_encoder_test \
+check: p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test ref_ring_test ref_ring_test_t23 descriptor_test annexb_test level_test nv12_compact_test helix_encoder_test \
 	helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t23_ring_layout_test \
 	t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23 \
 	ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
@@ -412,6 +418,7 @@ check: p2_push_t20_test p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t3
 	./p2_push_t20_test
 	OPENIMP_T20_PUSH_RELEASE_THREAD=0 ./p2_push_t20_test
 	./p2_t1x_test_t21
+	./p2_lock_order_t21_test
 	./p2_t30_enc_test
 	./rmem_highwater_test
 	./ref_ring_test
@@ -538,7 +545,7 @@ dmic_t30_test: dmic_t30_test.c $(ROOT)/src/t31/openimp_t31_dmic.c
 		-o $@ dmic_t30_test.c -pthread -ldl
 
 clean:
-	$(RM) codec_rc_helix_test p2_t30_enc_test radix_cmdlist_test radix_diff radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test radix_smoke radix_hevc_headers.265 hevc_diff hevc_cfg_diff
+	$(RM) codec_rc_helix_test p2_t30_enc_test p2_lock_order_t21_test radix_cmdlist_test radix_diff radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test radix_smoke radix_hevc_headers.265 hevc_diff hevc_cfg_diff
 	$(RM) p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test ncu_test
 	$(RM) isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test isp_t1x_test_t20 isp_t1x_test_t21 p2_t1x_test_t20 p2_t1x_test_t21
 	$(RM) descriptor_test annexb_test level_test helix_encoder_test \

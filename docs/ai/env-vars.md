@@ -3,7 +3,7 @@
 **Applies to OpenIMP `next` of 2026-11-14 (RC3 `v2026.11.07-rc3` plus later
 commits).** This list is complete: it holds every `OPENIMP_*` name that
 `src/` reads with `getenv()` (directly, through a wrapper, or built from a
-name prefix), **184 variables**: 56 user, 66 debug only, 62 internal.
+name prefix), **186 variables**: 56 user, 68 debug only, 62 internal.
 
 How they work:
 
@@ -39,6 +39,7 @@ the debug-level log messages in.
 | `OPENIMP_LOG_FILE` | path; default `timp.log` in the working directory | File for the vendor-style log file sink. Ignored in a set-id process. | all | debug only |
 | `OPENIMP_LOG_LEVEL` | `0`..`7` (syslog priorities, one digit); default `5` | Log level of libimp. `OPENIMP_DEBUG_TRACE` forces debug. Debug-level messages exist only in a build with `OPENIMP_DEBUG=1`. | all | user |
 | `OPENIMP_LOG_SYSLOG` | `1` = on; default off | Also send libimp log lines to syslog (otherwise stderr of the application). | all | user |
+| `OPENIMP_P2_LOCKSTAT` | `1` | Per channel every 10 s: frames taken/encoded/given back unencoded, core-lock wait, capture-frame hold (#1072). | all p2 SoCs | debug only |
 | `OPENIMP_PROFILE` | set = on | Periodic profile report. | all | debug only |
 | `OPENIMP_PROFILE_INTERVAL` | number of completed frames | Interval of the profile report. | all | debug only |
 | `OPENIMP_STARTUP_TRACE` | set = on | Verbose start-up tracing. | all | debug only |
@@ -278,6 +279,7 @@ the debug-level log messages in.
 | `OPENIMP_HELIX_JPEG_STRIPE_ROWS` | 1..4096 | Fewer macroblock rows per JPEG job (tests the striped path). | Helix SoCs | internal |
 | `OPENIMP_HELIX_JPEG_TIMEOUT_MS` | 100..20000 | Helix JPEG wait. | Helix SoCs | debug only |
 | `OPENIMP_JPEG_MIN_WAIT_MS` | 0..5000 ms | Minimum wait of the JPEG fan-out of the p2 encoder. | T31, T40, T41 and Helix SoCs (p2 encoder) | debug only |
+| `OPENIMP_P2_JPEG_IN_ORDER` | `0` = old order (A/B) | Helix JPEG job takes the encoder core lock (FIFO) and gets the frame after the lending channel's picture (#1072). | T20/T10, T21, T30 (p2 encoder) | debug only |
 | `OPENIMP_T31_HW_JPEG` | `0` = software JPEG; default on | Hardware JPEG encoder on T31. | T31 | user |
 | `OPENIMP_T31_HW_JPEG_SRC_COHERENT` | `1` | JPEG source in coherent memory. | T31 | debug only |
 | `OPENIMP_T31_HW_JPEG_SRC_COPY` | `1` = keep the copy (A/B) | Copy the source frame for the JPEG fan-out. | T31 | debug only |

@@ -177,6 +177,16 @@ OpenIMP does the same (`HelixJpeg_QualityTables()`).
   source rows invalidated first, as for H.264). Only T23 writes the frame
   back before the job (CPU OSD). `OPENIMP_HELIX_JPEG_SRC_COPY=1` copies
   instead (heap; the encoder then copies into rmem per job).
+* Job order (#1072, T20/T10, T21, T30): the hardware JPEG job takes the
+  P2 encoder core lock (a FIFO lock, as on T23 since #1064) like the H.264
+  jobs, and the video channel lends the frame only after its own picture.
+  A channel whose frame arrived meanwhile is therefore coded before the
+  JPEG, as with the vendor libimp T21 1.0.33 (JPEG in the group thread after
+  the H.264 picture, `on_encoder_group_data_update` 0x41004). Before, the
+  JPEG went to the kernel queue during the lender's picture and overtook
+  the other channel, which held a capture buffer meanwhile (1-2 lost frames
+  per snapshot with 2 buffers). `OPENIMP_P2_JPEG_IN_ORDER=0` restores the
+  old order. T23 keeps the JPEG outside the lock.
 * rmem: the stock encoder allocates, per JPEG channel at channel creation
   (`ijpege_init` -> `hwicodec_pf_jpege_init_bpool`, `hwicodec_cal_bufsize`),
   one buffer of `width * (height + 16) * 3 / 2 + 256` bytes (1 KiB aligned)

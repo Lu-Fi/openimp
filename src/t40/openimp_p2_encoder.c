@@ -672,8 +672,13 @@ static T23EncRate p2_t23_enc_rates[P2_ALL_CHANNELS];
 static unsigned int p2_fps_mask_skips[P2_ALL_CHANNELS];
 static P2Bind p2_binds[P2_MAX_BINDS];
 static pthread_mutex_t p2_state_lock = PTHREAD_MUTEX_INITIALIZER;
-#if defined(PLATFORM_T23)
-/* #1064: FIFO hand-over between the channels (p2_fair_lock.h) */
+#if defined(PLATFORM_T23) || defined(PLATFORM_T30)
+/* #1064: FIFO hand-over between the channels (p2_fair_lock.h).
+ * #1072: also T21/T20/T30 (Helix, PLATFORM_T30 covers them): the vendor
+ * libimp T21 1.0.33 has no lock across encoder groups, its jobs queue in
+ * the kernel soc_vpu RUN in arrival order; a plain mutex let a channel's
+ * next frame barge in front of a channel that waited with its capture
+ * buffer already taken. */
 static P2FairLock p2_core_lock = P2_FAIR_LOCK_INITIALIZER;
 #define p2_core_lock_take() p2_fair_lock(&p2_core_lock)
 #define p2_core_lock_give() p2_fair_unlock(&p2_core_lock)
@@ -683,6 +688,131 @@ static pthread_mutex_t p2_core_lock = PTHREAD_MUTEX_INITIALIZER;
 #define p2_core_lock_give() pthread_mutex_unlock(&p2_core_lock)
 #endif
 static uint64_t p2_monotonic_us(void);
+
+/*
+ * #1072 step 0: OPENIMP_P2_LOCKSTAT=1 logs per channel every 10 s: frames
+ * taken from the FrameSource, pictures encoded, frames given back without
+ * an encode, the wait for p2_core_lock and how long the poll held the
+ * capture frame (taken -> given back or lent on).  Off by default; each
+ * channel's counters are written by its own polling thread only.
+ */
+typedef struct {
+    uint32_t got;
+    uint32_t encoded;
+    uint32_t unencoded;
+    uint32_t lock_n;
+    uint32_t lock_over40;
+    uint32_t hold_over40;
+    uint32_t hold_over80;
+    uint64_t lock_sum_us;
+    uint64_t lock_max_us;
+    uint64_t hold_sum_us;
+    uint64_t hold_max_us;
+    uint64_t next_log_us;
+} P2LockStat;
+static P2LockStat p2_lockstat[P2_ALL_CHANNELS];
+
+static int p2_lockstat_on(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        const char *env = getenv("OPENIMP_P2_LOCKSTAT");
+
+        on = env && env[0] == '1';
+    }
+    return on;
+}
+
+/* p2_core_lock_take() with the wait counted */
+static void p2_core_lock_take_stat(int channel)
+{
+    P2LockStat *s;
+    uint64_t t0;
+    uint64_t wait_us;
+
+    if (!p2_lockstat_on()) {
+        p2_core_lock_take();
+        return;
+    }
+    t0 = p2_monotonic_us();
+    p2_core_lock_take();
+    wait_us = p2_monotonic_us() - t0;
+    s = &p2_lockstat[channel];
+    s->lock_n++;
+    s->lock_sum_us += wait_us;
+    if (wait_us > s->lock_max_us)
+        s->lock_max_us = wait_us;
+    if (wait_us > 40000u)
+        s->lock_over40++;
+}
+
+static void p2_lockstat_done(int channel, uint64_t got_us, int encoded)
+{
+    P2LockStat *s = &p2_lockstat[channel];
+    uint64_t now = p2_monotonic_us();
+
+    if (got_us) {
+        uint64_t hold = now > got_us ? now - got_us : 0u;
+
+        s->got++;
+        if (encoded)
+            s->encoded++;
+        else
+            s->unencoded++;
+        s->hold_sum_us += hold;
+        if (hold > s->hold_max_us)
+            s->hold_max_us = hold;
+        if (hold > 40000u)
+            s->hold_over40++;
+        if (hold > 80000u)
+            s->hold_over80++;
+    }
+    if (!s->next_log_us)
+        s->next_log_us = now + 10000000u;
+    if (now < s->next_log_us)
+        return;
+    s->next_log_us = now + 10000000u;
+    IMP_LOG(LOG_NOTICE, "Encoder",
+            "lockstat ch %d: got %u enc %u unenc %u lock n %u avg %llu "
+            "max %llu >40ms %u hold avg %llu max %llu >40ms %u >80ms %u",
+            channel, s->got, s->encoded, s->unencoded, s->lock_n,
+            (unsigned long long)(s->lock_n ? s->lock_sum_us / s->lock_n : 0u),
+            (unsigned long long)s->lock_max_us, s->lock_over40,
+            (unsigned long long)(s->got ? s->hold_sum_us / s->got : 0u),
+            (unsigned long long)s->hold_max_us, s->hold_over40,
+            s->hold_over80);
+}
+
+#if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
+extern int OpenIMP_HelixJpeg_Available(void); /* t30/helix_jpeg.h */
+/* #1072: a hardware (Helix) JPEG job takes p2_core_lock like the video
+ * jobs; the software encoder (OPENIMP_SW_JPEG builds) does not.
+ * OPENIMP_P2_JPEG_IN_ORDER=0 restores the old order (A/B). */
+static int p2_helix_jpeg_in_order(void)
+{
+    static int forced_off = -1;
+    static int available;
+    static uint64_t checked_us;
+    uint64_t now;
+
+    if (forced_off < 0) {
+        const char *env = getenv("OPENIMP_P2_JPEG_IN_ORDER");
+
+        forced_off = env && env[0] == '0';
+    }
+    if (forced_off)
+        return 0;
+    /* asked once per video picture under p2_core_lock: re-read the Helix
+     * state (it takes helix_jpeg.lock) once a second only */
+    now = p2_monotonic_us();
+    if (!checked_us || now - checked_us > 1000000u) {
+        available = OpenIMP_HelixJpeg_Available();
+        checked_us = now;
+    }
+    return available;
+}
+#endif
 
 #if defined(PLATFORM_T31)
 /*
@@ -5159,6 +5289,9 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     int core_locked = 0;
     int reader_counted = 0;
     int jpeg_may_skip = 0;
+    uint64_t stat_got_us = 0;       /* #1072 OPENIMP_P2_LOCKSTAT */
+    int stat_encoded = 0;
+    int fanout_after_picture = 0;   /* #1072 */
     int result = -1;
     int osd_withhold_jpeg = 0;
     int fps_mask = 0;
@@ -5340,6 +5473,8 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
             ch->jpeg_fanout = 0;        /* video went idle: framesource */
         else if (waited != 0)
             goto done;
+        else if (p2_lockstat_on())
+            stat_got_us = p2_monotonic_us();
     }
     if (!(ch->codec_type == IMP_ENC_TYPE_JPEG && ch->jpeg_fanout)) {
         /* FrameSource exposes a non-blocking userspace-ready queue, while
@@ -5451,6 +5586,8 @@ p2_fps_mask_next:
 #if defined(PLATFORM_T23)
         pace_got_us = p2_monotonic_us();
 #endif
+        if (frame && p2_lockstat_on())
+            stat_got_us = p2_monotonic_us();
 #if defined(PLATFORM_T31) || defined(PLATFORM_T30)
         /* Overlay before the JPEG fan-out copy and the AVC encode, as the
          * stock OSD group sits between FrameSource and Encoder. The IPU
@@ -5505,14 +5642,37 @@ p2_fps_mask_next:
      * serialize its DCT with the hardware video channels. Capture fanout is
      * short and remains inside the hardware/cache ownership boundary. */
     if (ch->codec_type != IMP_ENC_TYPE_JPEG) {
-        p2_core_lock_take();
+        p2_core_lock_take_stat(channel);
         core_locked = 1;
-        if (!osd_withhold_jpeg)
-            (void)p2_copy_requested_jpeg_frames(
-                ch->source_channel, (const P2SyntheticFrame *)frame);
-        __atomic_sub_fetch(&ch->frame_readers, 1, __ATOMIC_RELEASE);
-        reader_counted = 0;
+#if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
+        /* #1072: a Helix JPEG gets the frame after this channel's picture
+         * (below), as the vendor group thread does */
+        fanout_after_picture = p2_helix_jpeg_in_order();
+#endif
+        if (!fanout_after_picture) {
+            if (!osd_withhold_jpeg)
+                (void)p2_copy_requested_jpeg_frames(
+                    ch->source_channel, (const P2SyntheticFrame *)frame);
+            __atomic_sub_fetch(&ch->frame_readers, 1, __ATOMIC_RELEASE);
+            reader_counted = 0;
+        }
     }
+#if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
+    else if (frame && p2_helix_jpeg_in_order()) {
+        /* #1072: the Helix JPEG job waits for its turn behind the video
+         * jobs that asked before it.  Outside p2_core_lock it went straight
+         * to the kernel soc_vpu queue while the channel that lent the frame
+         * still encoded, so it overtook the other channel, which waited
+         * here with one of its 2 capture buffers taken: that channel lost
+         * frames, and the lender's next frame waited behind both.  The
+         * vendor libimp T21 1.0.33 runs the JPEG of a group in the group
+         * thread after its H.264 picture (on_encoder_group_data_update
+         * 0x41004 -> ijpege_encode), with no lock across groups, so a
+         * channel whose frame arrived meanwhile is served first. */
+        p2_core_lock_take_stat(channel);
+        core_locked = 1;
+    }
+#endif
 #if defined(PLATFORM_T23)
     pace_frame_us = p2_monotonic_us();
     if (ch->codec_type != IMP_ENC_TYPE_JPEG && frame) {
@@ -5572,6 +5732,17 @@ p2_fps_mask_next:
         p2_t4x_restart_gop(channel, ch, frame);
 #endif
     process_result = AL_Codec_Encode_Process(ch->codec, frame, frame);
+    stat_encoded = process_result == 0;
+    if (fanout_after_picture) {
+        /* #1072: the JPEG job asks for p2_core_lock only now, behind the
+         * channels whose frames arrived during this picture */
+        if (!osd_withhold_jpeg && frame)
+            (void)p2_copy_requested_jpeg_frames(
+                ch->source_channel, (const P2SyntheticFrame *)frame);
+        __atomic_sub_fetch(&ch->frame_readers, 1, __ATOMIC_RELEASE);
+        reader_counted = 0;
+        fanout_after_picture = 0;
+    }
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40)
     /* the pending RC values are in effect from this picture on */
     ch->rb_hold = 0;
@@ -5738,6 +5909,8 @@ done:
 #endif
     if (core_locked)
         p2_core_lock_give();
+    if (p2_lockstat_on())
+        p2_lockstat_done(channel, stat_got_us, stat_encoded);
     openimp_profile_end(OPENIMP_PROFILE_ENCODER_POLL, poll_profile);
     return result;
 }
