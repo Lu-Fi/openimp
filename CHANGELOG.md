@@ -83,6 +83,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-11-30: Light box, Tapo C500, T23N sc2336p full run 5000 K (#230)
+
+- Re-generated report `docs/lightbox/tapo-c500-t23-sc2336p-kajplats-gate-1130b-2026-11-30-5000.html` (GATE PASS, better 7 (incl. 1 beyond vendor) / equal 134 / worse 0 / invalid 0; open-tx-isp ba31c9c48 + OpenIMP libimp b80e7773), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
+
 ## 2026-11-30: Light box, Tapo C500, T23N sc2336p full run 3000 K (#230)
 
 - New report `docs/lightbox/tapo-c500-t23-sc2336p-kajplats-gate-1130b-2026-11-30-3000.html` (GATE PASS, better 7 (incl. 1 beyond vendor) / equal 134 / worse 0 / invalid 0; open-tx-isp ba31c9c48 + OpenIMP libimp b80e7773), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
