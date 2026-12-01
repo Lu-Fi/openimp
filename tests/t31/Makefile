@@ -419,7 +419,7 @@ $(P2_JPEG_SOURCE_TEST_BIN): p2_jpeg_source_test.c \
 		$(PROJECT_DIR)/src/t40/openimp_p2_encoder.c \
 		$(PROJECT_DIR)/src/openimp_profile.c \
 		$(PROJECT_DIR)/src/t40/t31_stream_layout.c \
-		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o $@
+		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -lm -o $@
 
 p2-jpeg-source: $(P2_JPEG_SOURCE_TEST_BIN)
 	$(P2_JPEG_SOURCE_TEST_BIN)
@@ -449,7 +449,7 @@ $(P2_BUFSHARE_TEST_BIN): p2_bufshare_test.c \
 		-I$(PROJECT_DIR)/src/t40 p2_bufshare_test.c \
 		$(PROJECT_DIR)/src/openimp_profile.c \
 		$(PROJECT_DIR)/src/t40/t31_stream_layout.c \
-		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o $@
+		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -lm -o $@
 
 # #942: SetMaxStreamCnt(N) holds exactly N distinct streams (vendor 1.1.6).
 $(P2_HOLD_TEST_BIN): p2_hold_test.c \
@@ -461,4 +461,4 @@ $(P2_HOLD_TEST_BIN): p2_hold_test.c \
 		-I$(PROJECT_DIR)/src/t40 p2_hold_test.c \
 		$(PROJECT_DIR)/src/openimp_profile.c \
 		$(PROJECT_DIR)/src/t40/t31_stream_layout.c \
-		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o $@
+		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -lm -o $@
