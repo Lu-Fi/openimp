@@ -33,19 +33,29 @@ typedef struct {
 #define P2_FAIR_LOCK_INITIALIZER \
     { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0u, 0u }
 
+/*
+ * #1084: pthread_cond_wait is a cancellation point, the old pthread_mutex_lock
+ * was not.  A thread cancelled while it waits for its ticket would leave
+ * l->lock held and its ticket unserved, so every encoder channel would hang.
+ * Cancellation is off for the whole lock call (same semantics as the mutex).
+ */
 static inline void p2_fair_lock(P2FairLock *l)
 {
     unsigned int ticket;
+    int oldstate;
 
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldstate);
     pthread_mutex_lock(&l->lock);
     ticket = l->next++;
     while (ticket != l->serving)
         pthread_cond_wait(&l->turn, &l->lock);
     pthread_mutex_unlock(&l->lock);
+    pthread_setcancelstate(oldstate, NULL);
 }
 
 static inline void p2_fair_unlock(P2FairLock *l)
 {
+    /* no cancellation point here: lock/broadcast/unlock only */
     pthread_mutex_lock(&l->lock);
     l->serving++;
     pthread_cond_broadcast(&l->turn);
