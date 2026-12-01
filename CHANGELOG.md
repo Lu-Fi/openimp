@@ -90,6 +90,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-01: T32 ExternInject with the open module kept as beyond vendor (#979)
+
+- Device run 2026-11-28 (T32 PRJ007 .136): vendor libimp 2.2.0 fails `ExternInject_EnableChn` (-1, 0 of 10 queued) with the open tx-isp module; OpenIMP enables the channel and encodes 10 of 10 injected frames. Kept (user OK 2026-12-01), docs/OPENIMP_BEYOND_VENDOR.md 6.25; ExternInject cells T32 dev with the device reference.
+
 ## 2026-11-30: Light box, Tapo C500, T23N sc2336p full run 3000 K (#230)
 
 - Re-generated report `docs/lightbox/tapo-c500-t23-sc2336p-kajplats-gate-1130b-2026-11-30-3000.html` (GATE PASS, better 7 (incl. 1 beyond vendor) / equal 134 / worse 0 / invalid 0; open-tx-isp ba31c9c48 + OpenIMP libimp b80e7773), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
