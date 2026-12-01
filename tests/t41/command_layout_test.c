@@ -359,6 +359,24 @@ static void test_hevc_command(void)
     assert(slot[176] == openimp_t41_hwrc_grid_ctb(640, 360, 5u));
     assert(slot[180] >> 30 == 3u);
 
+    /* Vendor 1.2.6 HEVC (#604): cmd[28] 0x48000 on I and P, P search
+     * window word 33 = 0x13000000; off without hevc_vendor and for AVC. */
+    assert(slot[28] == 0u && slot[33] == 0x12000000u);
+    params.hevc_vendor = 1;
+    assert(openimp_t41_build_command(slot, sizeof(slot), &params) == 0);
+    assert(slot[28] == 0x00048000u && slot[33] == 0x13000000u);
+    params.is_idr = 1;
+    params.picture_number = 0;
+    assert(openimp_t41_build_command(slot, sizeof(slot), &params) == 0);
+    assert(slot[28] == 0x00048000u && slot[33] == 0u);
+    params.codec_hevc = 0;
+    assert(openimp_t41_build_command(slot, sizeof(slot), &params) == 0);
+    assert(slot[28] == 0u && slot[33] == 0u);
+    params.codec_hevc = 1;
+    params.is_idr = 0;
+    params.picture_number = 1;
+    params.hevc_vendor = 0;
+
     /* No hardware RC: the HWRC words stay clear. */
     params.hevc_no_hwrc = 1;
     params.hevc_no_tmvp = 1;

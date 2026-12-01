@@ -260,6 +260,25 @@ Raptor stop/start exercised the new alias teardown and recreation successfully.
 The detailed stage data and T41 MXUv3 measurements are in
 [`PROFILING.md`](PROFILING.md).
 
+## H.265 command words vs vendor 1.2.6 (#604, 2026-12-01)
+
+With the vendor HEVC mode (`OPENIMP_HEVC_VENDOR_HDR`, default on) the T41
+command slot now also carries the two words that still differed from the
+vendor 1.2.6 capture (Cinnado T41NQ, 1080p CBR 1000, 150 records):
+
+- word 28 = `0x48000` on I and P: `SliceParamToCmdRegsEnc1` (0xe9d68, HEVC
+  branch 0xea3d0..0xea404) packs three 1-bit slice flags, bit 15 (slice
+  param +91), bit 18 (+92, seeded by `ChanParamToCmdRegs` from chan +98)
+  and bit 11 (+93, vendor 0). The AVC branch leaves the word 0.
+- word 33 = `0x13000000` on P (AVC `0x12000000`): bits 26:24 =
+  (ME range >> 3) - 1 from the halfwords +84/+86 that
+  `AL_Common_Encoder_SetME` (0xdb830) sets, HEVC 32 vs AVC 24.
+
+Device check (.34, `audit/issue604/t41/cap1201.sh`, cmp41): no H.265 word
+differs from the vendor any more except the picture QP (word 24, rate
+control, #610) and buffer addresses; decode clean, IDR-vs-previous MSE 0.63
+(H.264 0.57), no drift.
+
 ## Remaining work
 
 The zero-copy Raptor path is not yet correctness-safe. Raptor's reference-mode

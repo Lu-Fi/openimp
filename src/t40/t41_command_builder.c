@@ -11,8 +11,9 @@
  * - The packers are codec independent except: cmd[0] bits 2:0 = codec,
  *   TU/CU/CTB log2 sizes from the channel (HEVC defaults CTB 32, CU 8,
  *   TU 4..32); cmd[25] bits 16-18/20-21/30 (deblocking override, core,
- *   tools bit 14; all 0 for one P-only slice) and cmd[28] bit 15 (0) are
- *   HEVC-only; the AVC-only cmd[28] bits stay 0.
+ *   tools bit 14; all 0 for one P-only slice) and cmd[28] bits 11/15/18
+ *   are HEVC-only (vendor 1.2.6: 0x48000, see the builder); the AVC-only
+ *   cmd[28] bits stay 0.
  * - PrepareCommand copies the 60-byte entropy block at +0x800 for AVC only.
  * - encode1: PCM size per LCU (cmd[29]) 0x5000 for CTB 32; LCU geometry
  *   (cmd[5], [27], [32], [34]) and the HWRC grid/targets (InitHwRateCtrl,
@@ -364,12 +365,26 @@ int openimp_t41_build_command(void *slot, size_t slot_size,
     /* PCM bytes of one LCU (encode1): AVC 8*256 + 0x80 + 8*128,
      * HEVC (8*1024 + 8*512) * 5 / 3. */
     cmd[29] = hevc ? 0x00005000u : 0x00000c80u;
+    /* Vendor 1.2.6 HEVC (#604, capture 150/150 records I and P):
+     * cmd[28] = 0x48000.  SliceParamToCmdRegsEnc1 (libimp 1.2.6 0xe9d68,
+     * HEVC branch 0xea3d0..0xea404) packs three 1-bit slice flags:
+     * bit 15 = slice param +91, bit 18 = slice param +92 (seeded by
+     * ChanParamToCmdRegs 0xe9c80/0xe9ccc from chan +98), bit 11 = slice param +93
+     * (vendor 0).  The vendor streams carry
+     * slice_loop_filter_across_slices_enabled_flag = 1 in every slice;
+     * the AVC branch leaves the word 0. */
+    if (hevc && params->hevc_vendor)
+        cmd[28] = 0x00048000u;
 
     cmd[32] = 0x80000000u |
               (((lcu_h - 1u) & 0x3ffu) << 12) |
               ((lcu_w - 1u) & 0x3ffu);
+    /* P search window: bits 26:24 = (range >> 3) - 1 and 30:28 from the
+     * ME ranges (SliceParamToCmdRegsEnc1 0xea274..0xea34c: halfwords
+     * +84/+86 set by AL_Common_Encoder_SetME 0xdb830).  AVC 2 (24), vendor
+     * HEVC 3 (32): capture word 33 = 0x13000000 on every P. */
     if (!params->is_idr)
-        cmd[33] = 0x12000000u;
+        cmd[33] = (hevc && params->hevc_vendor) ? 0x13000000u : 0x12000000u;
     cmd[34] = ((lcu_w - 1u) & 0x3ffu) << 12;
 
     cmd[40] = params->source_y;
