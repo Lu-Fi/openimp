@@ -710,6 +710,8 @@ int main(int argc, char **argv)
     int streams = argc > 2 ? atoi(argv[2]) : 5;
     const char *sensor = argc > 3 ? argv[3] : "cv8001";
     int addr = argc > 4 ? (int)strtol(argv[4], NULL, 0) : 0x35;
+    if (getenv("T32_LINEBUF"))         /* #975: keep the lines before a library fault (stdout is a pipe over ssh) */
+        setvbuf(stdout, NULL, _IOLBF, 0);
     int bin_test = !strcmp(codec, "bin");
     int bind_test = !strcmp(codec, "bind");
     int fs3 = !strcmp(codec, "fs3");
@@ -1169,6 +1171,17 @@ again:
                              * value, Get again; prints mode, the first list row and the differing words (IMPISPAeExpListAttr,
                              * vendor 2.2.0 imp_isp.h: mode + 5x16 words) */
                             { "aeexp", "IMP_ISP_Tuning_GetAeExpList", 6, { 0 } },
+                            /* #975 (2026-12-01): FrameSource PM on channel w[0] (single int argument), use with T32_X_NOIDR */
+                            { "pm5", "IMP_FrameSource_PM_Suspend", 7, { 5 } },
+                            { "pmr0", "IMP_FrameSource_PM_Resume", 7, { 0 } },
+                            { "pms", "IMP_FrameSource_PM_Suspend", 7, { 0 } },
+                            { "pmr", "IMP_FrameSource_PM_Resume", 7, { 0 } },
+                            /* #975: LDC SetMode(offline) -> OfflineInit(1) -> OfflineCreateJobExt -> OfflineInit(0) -> SetMode(0),
+                             * every code printed before the next call (the vendor may fault inside CreateJobExt) */
+                            { "ldcj", "IMP_ISP_LDC_OfflineCreateJobExt", 8, { 0 } },
+                            /* #976: SetH264Vui / SetH265Vui with an all-zero VUI block (every present flag 0) */
+                            { "vui0", "IMP_Encoder_SetH264Vui", 9, { 0 } },
+                            { "vui0h", "IMP_Encoder_SetH265Vui", 9, { 0 } },
                         };
                         unsigned xi;
                         for (xi = 0; xi < sizeof(xt) / sizeof(xt[0]); xi++) {
@@ -1219,6 +1232,25 @@ again:
                                 printf("T32C %d aeexp get 0x%x set 0x%x get 0x%x mode %u/%u differ %d/81 row0 %u %u %u %u %u\n", i,
                                        (unsigned)r0, (unsigned)r1, (unsigned)r2, ea[0], eb[0], nd, ea[1], ea[2], ea[3], ea[4], ea[5]);
                                 r = r0 | r1 | r2;
+                            } else if (xt[xi].kind == 7) {
+                                r = ((int (*)(int))fp)(w[0]);
+                            } else if (xt[xi].kind == 8) {
+                                static uint32_t ja[40];
+                                int (*sm)(int) = (int (*)(int))dlsym(RTLD_DEFAULT, "IMP_ISP_LDC_SetMode");
+                                int (*oi)(int) = (int (*)(int))dlsym(RTLD_DEFAULT, "IMP_ISP_LDC_OfflineInit");
+                                int rm = sm ? sm(1) : -999, ri, rd;
+                                printf("T32C %d ldcj SetMode(1) = 0x%x\n", i, (unsigned)rm); fflush(stdout);
+                                ri = oi ? oi(1) : -999;
+                                printf("T32C %d ldcj OfflineInit(1) = 0x%x\n", i, (unsigned)ri); fflush(stdout);
+                                memset(ja, 0, sizeof(ja)); ja[0] = 1; ja[1] = 64; ja[2] = 32;
+                                r = ((int (*)(void *))fp)(ja);
+                                printf("T32C %d ldcj CreateJobExt = 0x%x\n", i, (unsigned)r); fflush(stdout);
+                                rd = oi ? oi(0) : -999;
+                                printf("T32C %d ldcj OfflineInit(0) = 0x%x SetMode(0) = 0x%x\n", i, (unsigned)rd, (unsigned)(sm ? sm(0) : -999));
+                            } else if (xt[xi].kind == 9) {
+                                static uint32_t vz[64];
+                                memset(vz, 0, sizeof(vz));
+                                r = ((int (*)(int, void *))fp)(0, vz);
                             } else if (xt[xi].kind == 2)
                                 r = ((int (*)(int, uint32_t, int))fp)(0, (uint32_t)w[0], w[1]);
                             else
