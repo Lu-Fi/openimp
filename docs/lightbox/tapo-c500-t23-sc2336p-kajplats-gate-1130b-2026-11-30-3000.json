@@ -1,0 +1,530 @@
+{
+ "alias": "tapo-c500-t23-sc2336p",
+ "counts": {
+  "beyond": 1,
+  "fail": 0,
+  "fail_by_handling": {},
+  "flaky": 0,
+  "info": 145,
+  "invalid": 0,
+  "n/a": 1,
+  "not_run": 2,
+  "not_run_planned": 2,
+  "not_run_preflight": 0,
+  "pass": 85,
+  "reference": 0,
+  "warn": 0
+ },
+ "date": "2026-11-30",
+ "encoder": {
+  "h264_cbr1000": {
+   "open": {
+    "I_mean_B": 54815.4,
+    "P_mean_B": 5550.2857,
+    "P_over_I": 0.1013,
+    "kbps": 1060.0843,
+    "psnr_mean": 45.4747,
+    "psnr_min": 44.9654,
+    "ssim_mean": 0.9919
+   },
+   "vendor": {
+    "I_mean_B": 54761.96,
+    "P_mean_B": 5386.2714,
+    "P_over_I": 0.0984,
+    "kbps": 1041.372,
+    "psnr_mean": 45.4034,
+    "psnr_min": 45.0504,
+    "ssim_mean": 0.9918
+   }
+  },
+  "h264_cbr2000": {
+   "open": {
+    "I_mean_B": 90776.92,
+    "P_mean_B": 12481.0314,
+    "P_over_I": 0.1375,
+    "kbps": 2124.0341,
+    "psnr_mean": 45.4304,
+    "psnr_min": 45.0578,
+    "ssim_mean": 0.9909
+   },
+   "vendor": {
+    "I_mean_B": 95215.64,
+    "P_mean_B": 11599.0686,
+    "P_over_I": 0.1218,
+    "kbps": 2060.7657,
+    "psnr_mean": 45.3618,
+    "psnr_min": 45.0761,
+    "ssim_mean": 0.9907
+   }
+  },
+  "h264_fixqp25": {
+   "open": {
+    "I_mean_B": 102237.35,
+    "P_mean_B": 11179.8143,
+    "P_over_I": 0.1094,
+    "kbps": 2066.5477,
+    "psnr_mean": 45.4209,
+    "psnr_min": 45.0906,
+    "ssim_mean": 0.9908
+   },
+   "vendor": {
+    "I_mean_B": 100417.25,
+    "P_mean_B": 10728.4786,
+    "P_over_I": 0.1068,
+    "kbps": 2000.8456,
+    "psnr_mean": 45.4705,
+    "psnr_min": 45.1502,
+    "ssim_mean": 0.9908
+   }
+  },
+  "h264_fixqp35": {
+   "open": {
+    "I_mean_B": 25265.45,
+    "P_mean_B": 357.6179,
+    "P_over_I": 0.0142,
+    "kbps": 241.8169,
+    "psnr_mean": 43.0687,
+    "psnr_min": 42.859,
+    "ssim_mean": 0.9892
+   },
+   "vendor": {
+    "I_mean_B": 25317.85,
+    "P_mean_B": 348.5536,
+    "P_over_I": 0.0138,
+    "kbps": 241.1493,
+    "psnr_mean": 43.0606,
+    "psnr_min": 42.8871,
+    "ssim_mean": 0.9892
+   }
+  }
+ },
+ "gate": {
+  "accepted": 0,
+  "better": 6,
+  "beyond": 1,
+  "equal": 134,
+  "info": 90,
+  "invalid": 0,
+  "invalid_rows": [],
+  "na": 3,
+  "passed": true,
+  "unref": 0,
+  "worse": [],
+  "worse_n": 0
+ },
+ "generated": "2026-12-01 09:19",
+ "generator": "lightbox_report.py",
+ "image": {
+  "BUILD_ID": null,
+  "build": "(HEAD+12ce53d, 2026-11-30 16:48:40 UTC",
+  "commits": {
+   "open-tx-isp": null,
+   "openimp": null
+  },
+  "name": "tplink_tapo_c500_t23n_sc2336p_atbm6012bx"
+ },
+ "lamp_ct": 3000.0,
+ "metrics": {
+  "ae_step.off.overshoot_pct": {
+   "better": "lower",
+   "open": 0.2695,
+   "unit": "%",
+   "vendor": 0.158
+  },
+  "ae_step.off.settle_s": {
+   "better": "lower",
+   "open": 1.1996,
+   "unit": "s",
+   "vendor": 1.0667
+  },
+  "ae_step.on.overshoot_pct": {
+   "better": "lower",
+   "open": 0.021,
+   "unit": "%",
+   "vendor": 0.0283
+  },
+  "ae_step.on.settle_s": {
+   "better": "lower",
+   "open": 4.9994,
+   "unit": "s",
+   "vendor": 4.7333
+  },
+  "colour.chroma_ratio": {
+   "better": "one",
+   "open": 0.7338,
+   "unit": "chroma / chart (1 = chart)",
+   "vendor": 0.7267
+  },
+  "colour.dE00_grey_normalised": {
+   "better": "lower",
+   "open": 6.5333,
+   "unit": "dE00",
+   "vendor": 6.8421
+  },
+  "colour.dE00_mean": {
+   "better": "lower",
+   "open": 9.5065,
+   "unit": "dE00",
+   "vendor": 9.7735
+  },
+  "colour.dE00_mean_unclipped": {
+   "better": "lower",
+   "open": 8.0586,
+   "unit": "dE00",
+   "vendor": 8.3642
+  },
+  "colour.dE00_open_vs_vendor": {
+   "better": "lower",
+   "unit": "dE00",
+   "value": 0.4463
+  },
+  "colour.saturation_open_over_vendor": {
+   "better": "one",
+   "unit": "ratio (1 = vendor)",
+   "value": 1.0098
+  },
+  "cpu.kernel_threads": {
+   "better": "lower",
+   "open": 0.0,
+   "unit": "%",
+   "vendor": 2.68
+  },
+  "cpu.streamer": {
+   "better": "lower",
+   "open": 1.23,
+   "unit": "% of all CPU",
+   "vendor": 3.76
+  },
+  "cpu.system_busy": {
+   "better": "lower",
+   "open": 10.1,
+   "unit": "%",
+   "vendor": 16.1
+  },
+  "enc.h264_cbr1000.psnr_mean": {
+   "better": "higher",
+   "open": 45.4747,
+   "unit": "dB",
+   "vendor": 45.4034
+  },
+  "enc.h264_cbr1000.ssim_mean": {
+   "better": "higher",
+   "open": 0.9919,
+   "unit": "SSIM",
+   "vendor": 0.9918
+  },
+  "enc.h264_cbr2000.psnr_mean": {
+   "better": "higher",
+   "open": 45.4304,
+   "unit": "dB",
+   "vendor": 45.3618
+  },
+  "enc.h264_cbr2000.ssim_mean": {
+   "better": "higher",
+   "open": 0.9909,
+   "unit": "SSIM",
+   "vendor": 0.9907
+  },
+  "enc.h264_fixqp25.I_mean_B": {
+   "better": "lower",
+   "open": 102237.35,
+   "unit": "bytes",
+   "vendor": 100417.25
+  },
+  "enc.h264_fixqp25.P_mean_B": {
+   "better": "lower",
+   "open": 11179.8143,
+   "unit": "bytes",
+   "vendor": 10728.4786
+  },
+  "enc.h264_fixqp25.P_over_I": {
+   "better": "lower",
+   "open": 0.1094,
+   "unit": "ratio",
+   "vendor": 0.1068
+  },
+  "enc.h264_fixqp25.psnr_mean": {
+   "better": "higher",
+   "open": 45.4209,
+   "unit": "dB",
+   "vendor": 45.4705
+  },
+  "enc.h264_fixqp25.ssim_mean": {
+   "better": "higher",
+   "open": 0.9908,
+   "unit": "SSIM",
+   "vendor": 0.9908
+  },
+  "enc.h264_fixqp35.I_mean_B": {
+   "better": "lower",
+   "open": 25265.45,
+   "unit": "bytes",
+   "vendor": 25317.85
+  },
+  "enc.h264_fixqp35.P_mean_B": {
+   "better": "lower",
+   "open": 357.6179,
+   "unit": "bytes",
+   "vendor": 348.5536
+  },
+  "enc.h264_fixqp35.P_over_I": {
+   "better": "lower",
+   "open": 0.0142,
+   "unit": "ratio",
+   "vendor": 0.0138
+  },
+  "enc.h264_fixqp35.psnr_mean": {
+   "better": "higher",
+   "open": 43.0687,
+   "unit": "dB",
+   "vendor": 43.0606
+  },
+  "enc.h264_fixqp35.ssim_mean": {
+   "better": "higher",
+   "open": 0.9892,
+   "unit": "SSIM",
+   "vendor": 0.9892
+  },
+  "noise_gain.1.Yrel_pct": {
+   "better": "lower",
+   "open": 0.4566,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.4594
+  },
+  "noise_gain.1.Ytemporal": {
+   "better": "lower",
+   "open": 0.679,
+   "unit": "temporal std",
+   "vendor": 0.685
+  },
+  "noise_gain.16.Yrel_pct": {
+   "better": "lower",
+   "open": 0.5572,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.567
+  },
+  "noise_gain.16.Ytemporal": {
+   "better": "lower",
+   "open": 0.816,
+   "unit": "temporal std",
+   "vendor": 0.831
+  },
+  "noise_gain.2.Yrel_pct": {
+   "better": "lower",
+   "open": 0.5831,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.5873
+  },
+  "noise_gain.2.Ytemporal": {
+   "better": "lower",
+   "open": 0.866,
+   "unit": "temporal std",
+   "vendor": 0.873
+  },
+  "noise_gain.4.Yrel_pct": {
+   "better": "lower",
+   "open": 0.5583,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.5685
+  },
+  "noise_gain.4.Ytemporal": {
+   "better": "lower",
+   "open": 0.825,
+   "unit": "temporal std",
+   "vendor": 0.841
+  },
+  "noise_gain.8.Yrel_pct": {
+   "better": "lower",
+   "open": 0.706,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.7138
+  },
+  "noise_gain.8.Ytemporal": {
+   "better": "lower",
+   "open": 1.038,
+   "unit": "temporal std",
+   "vendor": 1.05
+  },
+  "noise_gain.max.Yrel_pct": {
+   "better": "lower",
+   "open": 0.6124,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.6158
+  },
+  "noise_gain.max.Ytemporal": {
+   "better": "lower",
+   "open": 0.89,
+   "unit": "temporal std",
+   "vendor": 0.895
+  },
+  "p1.day.luma": {
+   "better": "",
+   "open": 122.4,
+   "unit": "Y 0..255",
+   "vendor": 122.7
+  },
+  "p1.night.luma": {
+   "better": "",
+   "open": 96.5,
+   "unit": "Y 0..255",
+   "vendor": 94.9
+  },
+  "reload.ok_cycles": {
+   "better": "higher",
+   "open": 10,
+   "unit": "of 10 cycles",
+   "vendor": null
+  },
+  "sharpness.mtf50": {
+   "better": "higher",
+   "open": 0.0916,
+   "unit": "cycles/pixel",
+   "vendor": 0.0922
+  },
+  "sharpness.rise_10_90": {
+   "better": "lower",
+   "open": 4.9041,
+   "unit": "px",
+   "vendor": 4.9772
+  },
+  "startup.first_rtsp_s": {
+   "better": "lower",
+   "open": 2.95,
+   "unit": "s",
+   "vendor": 3.0
+  },
+  "startup.first_snapshot_s": {
+   "better": "lower",
+   "open": 0.51,
+   "unit": "s",
+   "vendor": 0.57
+  }
+ },
+ "noise_curve": {
+  "open": [
+   {
+    "Yrel_pct": 0.4566,
+    "Ytemporal": 0.679,
+    "gain_req": "1",
+    "gain_x": 1.0
+   },
+   {
+    "Yrel_pct": 0.5831,
+    "Ytemporal": 0.866,
+    "gain_req": "2",
+    "gain_x": 2.0
+   },
+   {
+    "Yrel_pct": 0.5583,
+    "Ytemporal": 0.825,
+    "gain_req": "4",
+    "gain_x": 3.914
+   },
+   {
+    "Yrel_pct": 0.706,
+    "Ytemporal": 1.038,
+    "gain_req": "8",
+    "gain_x": 7.829
+   },
+   {
+    "Yrel_pct": 0.5572,
+    "Ytemporal": 0.816,
+    "gain_req": "16",
+    "gain_x": 15.322
+   },
+   {
+    "Yrel_pct": 0.6124,
+    "Ytemporal": 0.89,
+    "gain_req": "max",
+    "gain_x": 27.498
+   }
+  ],
+  "vendor": [
+   {
+    "Yrel_pct": 0.4594,
+    "Ytemporal": 0.685,
+    "gain_req": "1",
+    "gain_x": 1.0
+   },
+   {
+    "Yrel_pct": 0.5873,
+    "Ytemporal": 0.873,
+    "gain_req": "2",
+    "gain_x": 2.0
+   },
+   {
+    "Yrel_pct": 0.5685,
+    "Ytemporal": 0.841,
+    "gain_req": "4",
+    "gain_x": 3.914
+   },
+   {
+    "Yrel_pct": 0.7138,
+    "Ytemporal": 1.05,
+    "gain_req": "8",
+    "gain_x": 7.829
+   },
+   {
+    "Yrel_pct": 0.567,
+    "Ytemporal": 0.831,
+    "gain_req": "16",
+    "gain_x": 15.322
+   },
+   {
+    "Yrel_pct": 0.6158,
+    "Ytemporal": 0.895,
+    "gain_req": "max",
+    "gain_x": 27.498
+   }
+  ]
+ },
+ "reload": {
+  "open": {
+   "i2c_released": {
+    "n": 10,
+    "of": 10
+   },
+   "ok_cycles": {
+    "n": 10,
+    "of": 10
+   },
+   "oops_cycles": 0.0
+  }
+ },
+ "runs": [
+  "run-t23-1130b-a3000",
+  "run-t23-1130b-b3000"
+ ],
+ "schema": 1,
+ "sensor": "sc2336p",
+ "soc": "T23",
+ "stack": {
+  "open": {
+   "desc": "T23 Tapo C500 image t23g1130b stack (open-tx-isp ba31c9c48 incl. #1061 + #1062, ko 587a7dde): open-tx-isp tx_isp_t23 (flashed module, booted fresh: no reload, direct_mode=0 isp_memopt=1) + OpenIMP libimp 8b2e9b11 (b80e7773) (LD_LIBRARY_PATH /tmp/olib) + streamer 904d24b under LD_PRELOAD fair_preload_t23.so",
+   "ko": "tx_isp_t23 md5=587a7dde libimp=8b2e9b11",
+   "pieces_md5": [],
+   "streamer": "streamer bin_md5=0cec4b1e version=v1.13.1",
+   "streamer": "v1.13.1"
+  },
+  "vendor": {
+   "desc": "Ingenic pike SDK T23 1.3.0 tx-isp-t23.ko (7695c89c) + sensor_sc2336p_t23.ko (63f23293) + vendor libimp 1.3.0 (8cd60494) + streamer 904d24b USE_OPENIMP=0; ends with a reboot",
+   "ko": "tx_isp_t23 md5=587a7dde libimp=8cd60494",
+   "pieces_md5": [],
+   "streamer": "streamer bin_md5=cba18f39 version=0.00",
+   "streamer": "lb-vendor-t23-904d24b"
+  }
+ },
+ "stacks": [
+  "open",
+  "vendor"
+ ],
+ "time": "22:52",
+ "versions": {
+  "generator": "2026.11.25.2",
+  "mixed_runner": true,
+  "runner": [
+   "2026.11.25.2 (md5 set 43149b64)"
+  ],
+  "tolerances": "2 interim (user OK 2026-11-23)"
+ }
+}
