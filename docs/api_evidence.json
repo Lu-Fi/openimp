@@ -7137,7 +7137,7 @@
         "T30": "host test; vendor 1.0.5 behaviour matched (apitest expectation is the T20 stored value)",
         "T10": "changeref 2026-11-02 .31: per-picture structure vs the vendor library on the same camera (SMART H1M_FALSE / H1M_TRUE, flag on and off, CBR): 7 / 8 list modifications against 7 / 8 (H1M_FALSE), 9+12 against 9+12 (H1M_TRUE); strict ffmpeg decode clean (the vendor streams decode with 4 to 16 errors), 0 oopses",
         "T20": "changeref 2026-11-02 .107: per-picture structure vs the vendor library on the same camera (SMART H1M_FALSE / H1M_TRUE, flag on and off, CBR): flag off and CBR identical, flag on: the kept second try carries no list modification (9 to 10 of 21 base pictures against 21 of 21 of the vendor: the second try must be smaller, the picture sizes differ); strict ffmpeg and VA-API decode clean, real picture, 0 oopses",
-        "T33": "QEMU 0731 trace_sample A/B 2026-11-25 (#784 batch 3, audit/issue784/qx v*/q*/r*): vendor 2.0.2.1 vs OpenIMP, change at picture 4, CBR and FIXQP",
+        "T33": "T33L device A/B 2026-11-28 (audit t33-final1128 c1/d1, #788, user OK option b 2026-12-01): 720p buffered open U=V=128.0 / vendor 127.0, 1080p IVDC vendor stalls 61/90, open 90/90 without effect; earlier QEMU 0731 trace_sample A/B 2026-11-25 (#784 batch 3, audit/issue784/qx v*/q*/r*): vendor 2.0.2.1 vs OpenIMP, change at picture 4, CBR and FIXQP",
         "T32": "QEMU -M ingenic-t32, vendor libimp 2.2.0 vs OpenIMP, same module (audit t32-gap-1128 encab.sh / enc.sh, 2026-11-28, #99): HERA register capture of every picture equal at FIXQP 640x368 (H.264, one setter per 3 pictures); CBR QP sequence equal for the setters that restart the controller"
       }
     },

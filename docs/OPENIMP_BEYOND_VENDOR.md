@@ -586,7 +586,9 @@ switches (`P1_*`, `P2_*`, ...) are not described anywhere; treat them as interna
 A firmware package passes the same variable to the build (`OPENIMP_DEBUG=1` in the package's make environment),
 for a debug image; the default image carries the release build.
 
-## 7a. T33 Color2Grey: a real grey chroma plane (#788)
+## 7a. T33 Color2Grey: a real grey chroma plane (#788; approved by the user 2026-12-01)
+
+Status: user decision 2026-12-01 = option (b): keep the OpenIMP behaviour (grey DMA chroma plane in buffered mode; under IVDC direct mode Color2Grey has no effect and the stream keeps running, where the vendor encoder stalls). Beyond vendor only under IVDC; buffered mode is vendor-equal (the vendor greys too).
 
 Vendor 2.0.2.1 `IMP_Encoder_SetChnColor2Grey(chn, {1})` (setter 0xf80bc -> `i264e_set_param` 0 -> `i264e_reconfig_color2gray_set` 0x823e0) switches the HERA chroma source register EFE_RAWC (0x20010) of every following picture from the IVDC chroma (0x81000000) to a user-space virtual address of the process (0x77726d00 H.264 / 0x774d8d00 H.265, QEMU T33 HERA capture, audit t33-cache `vfx`/`v265`). The engine then reads chroma from wherever that number points as a physical address, so the picture is not reliably grey. OpenIMP does not copy that: the encoder owns one DMA plane of `0x80` (neutral chroma, `stride x height/2`, allocated at the first grey picture, freed with the channel) and writes its physical address into EFE_RAWC while Color2Grey is on, for H.264 and H.265 (the vendor list changes on both). Switching off restores the source chroma at the next picture.
 
