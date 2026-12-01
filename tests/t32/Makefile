@@ -7,6 +7,12 @@ CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Werror
 PROJECT_DIR := ../..
 BUILD := $(PROJECT_DIR)/build/tests
 TEST_BIN := $(BUILD)/t32-ioctl-abi-test
+# SetH264Vui / SetH265Vui -> SPS (#1105): needs the vendor 2.x encoder header layouts (T32 2.2.0 / T33 2.0.2.1 en)
+VUI_HDR = $(lastword $(sort $(wildcard $(PROJECT_DIR)/../../thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/$(1)/en $(HOME)/thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/$(1)/en /mnt/NVMe/git/thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/$(1)/en)))
+T32_VUI_HEADERS := $(or $(T32_HEADERS),$(call VUI_HDR,T32/2.2.0))
+T33_VUI_HEADERS := $(or $(T33_HEADERS),$(call VUI_HDR,T33/2.0.2.1))
+VUI_SRC := vui_test.c $(PROJECT_DIR)/src/t32/openimp_t32_enc_e1.c $(PROJECT_DIR)/src/t32/openimp_t32_h264.c \
+	$(PROJECT_DIR)/src/t32/openimp_t32_h265.c $(PROJECT_DIR)/src/t30/radix/t30_radix_hevc.c
 HERA_BIN := $(BUILD)/t32-hera-list-test
 HERA_SRC := hera_list_test.c $(PROJECT_DIR)/src/t32/openimp_t32_hera.c $(PROJECT_DIR)/src/t32/openimp_t32_h264.c \
 	$(PROJECT_DIR)/src/t30/h264enc/cabac.c $(PROJECT_DIR)/src/t30/h264enc/common.c \
@@ -75,7 +81,7 @@ AUDIO_DEPS := audio2x_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c \
 ENCQ_BIN := $(BUILD)/t32-encq-test
 ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 
-.PHONY: check check-drv
+.PHONY: check check-drv vui
 check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
@@ -85,6 +91,7 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(R
 	sh check_vpu_fill_wb.sh
 	$(ENCQ_BIN)
 	$(TEST_BIN)
+	$(MAKE) vui
 	# T32 offline LDC parameter file guard (#978, beyond vendor): checks + mutants + wiring in the job code
 	sh ./ldc_par_mut.sh $(PROJECT_DIR)/src/t32/openimp_t32_ldc_par.h ldc_par_test.c $(PROJECT_DIR)/src
 	grep -q 'ldc_par_check(buf, n, sizeof(buf), j->w, j->h)' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
@@ -213,3 +220,21 @@ check-drv:
 			git -C "$(OPEN_TX_ISP)" show "$(DRV_REF):driver/t32/$$f" > "$$dir/$$f" || exit 1; done; \
 	else echo "check-drv: skipped (no DRV_T32_DIR, no $(DRV_REF) in $(OPEN_TX_ISP))"; exit 0; fi; \
 	$(CC) $(CFLAGS) $(INC) -DOI_T32_DRV_CROSSCHECK -I"$$dir" -o $(DRV_BIN) ioctl_abi_test.c && $(DRV_BIN)
+
+# #1105: SetH264Vui / SetH265Vui into the next IDR's SPS, vendor 2.2.0 (T32) / 2.0.2.1 (T33) bytes
+vui: $(VUI_SRC) vui_test_expect.h
+ifneq ($(T32_VUI_HEADERS),)
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T32 -I$(T32_VUI_HEADERS) -I$(PROJECT_DIR)/src -I. \
+		-o $(BUILD)/t32-vui-test $(VUI_SRC) -lpthread
+	$(BUILD)/t32-vui-test
+else
+	@echo "WARNING: t32 VUI test SKIPPED (set T32_HEADERS to the vendor T32 2.2.0 en headers)"
+endif
+ifneq ($(T33_VUI_HEADERS),)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T32 -DPLATFORM_T33 -I$(T33_VUI_HEADERS) -I$(PROJECT_DIR)/src -I. \
+		-o $(BUILD)/t33-vui-test $(VUI_SRC) -lpthread
+	$(BUILD)/t33-vui-test
+else
+	@echo "WARNING: t33 VUI test SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
+endif

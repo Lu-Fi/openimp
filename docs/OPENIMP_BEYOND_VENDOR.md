@@ -89,6 +89,18 @@ CU8 444 / CU16 809 (= 3680 8x8 units of 640x368), QP 20/20/23; JPEG 40209 bytes 
 
 `OpenIMP_Encoder_GetTelemetry(chn, &t)` (`include/openimp/openimp_encoder_telemetry.h`, weak-link it): set `t.size = sizeof(t)` first (versioned ABI: the library fills at most `size` bytes, writes back the filled size and `version`, fields are only appended); frames, bytes, IDR count, last frame size, encode time last/avg/max (microseconds, source frame to stream back), delivered fps x100 and average kbit/s since CreateChn, and whether a picture is in the codec right now. The vendor library has only `IMP_Encoder_Query` (6 words). Device-tested on T41 (.34): matches the consumer's own count exactly, fps 15.02 at 15, 2073 kbit/s at CBR 2000. Merged into next; `IMP_Encoder_Query` on T41 now also reports real values (`work_done` 0 for 38.7 % of the samples = the measured encode time of 25.9 ms average, polled-not-fetched stream shows frames=1) instead of the constant `leftPics=1`. T40 follows the same rule since the evening of 2026-10-24 (Eufy T40XP: `work_done` 0 in 17.5 % of the samples at 20 fps = 8.7 ms encode time per frame, before always idle; `OpenIMP_Encoder_GetTelemetry` counted 139 frames = the consumer's count at 20.02 fps, 2099 kbit/s; `GetChnAveBitrate` 1920 against 2033 kbit/s measured).
 
+### 1.0a T32/T33 SetH265Vui without timing: conforming SPS, frame rate kept (2026-12-01, #1105)
+
+A SetH265Vui block with num_units_in_tick or time_scale 0 switches the SPS VUI timing off, as in vendor 2.2.0 / 2.0.2.1
+(I265eReconfig::ReconfigIdrFrame: timing = both non-zero; the present flag is not read). Two vendor effects are not
+copied: (1) without timing the vendor still writes `vui_hrd_parameters_present_flag` (Entropy::codeVUI 0x895a0 writes the
+flag outside the timing block), one extra bit that makes the SPS non-conforming (FFmpeg cbs: "rbsp_stop_one_bit out of
+range"; with bitstream_restriction 1 a decoder would misread the restriction fields); OpenIMP writes the H.265 syntax
+(vendor `...4930880040`, OpenIMP `...4930880080` for the PRJ007 1080p SPS). (2) The vendor also makes the VUI timing the
+encoder's frame rate (0 -> 25000/1000 in I265e_configure), its CBR output grew ~7x on the T32 module; OpenIMP keeps
+the channel frame rate. The VUI getter shows the vendor's values (timing 0, 1000 / 25000). Every other field and all
+H.264 bytes are vendor-equal (host test tests/t32/vui_test.c, device A/B on the PRJ007 module and the T33L module).
+
 ### 1.1 Encoder ROI (region QP) and the valid-H.264 rules (agg-34)
 
 | Feature | SoC | API / param / env | Default | How a streamer uses it | Detect / disable | Status |

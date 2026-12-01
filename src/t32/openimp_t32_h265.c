@@ -26,23 +26,27 @@ static void params(const T32H265Seq *s, T30HevcVps *vps, T30HevcSps *sps, T30Hev
     sps->max_dec_pic_buffering = 2;
     sps->sao = 0;
     sps->hrd_flag_written = 0;          /* vui_hrd_parameters_present_flag 0 */
+    sps->hrd_in_timing = 1;
     memset(&sps->vui, 0, sizeof(sps->vui));
-    sps->vui.num_units_in_tick = s->fps_den ? s->fps_den : 1u;
-    sps->vui.time_scale = s->fps_num ? s->fps_num : 25u;
+    /* timing: the VUI's num_units_in_tick / time_scale as given, off when one is 0 (vendor
+     * I265eReconfig::ReconfigIdrFrame, openimp_t32_enc_e1.c), else the frame rate */
+    sps->timing_info = !s->vui.no_timing;
+    sps->vui.num_units_in_tick = s->vui.units ? s->vui.units : s->fps_den ? s->fps_den : 1u;
+    sps->vui.time_scale = s->vui.scale ? s->vui.scale : s->fps_num ? s->fps_num : 25u;
     sps->vui.video_format = 5;          /* written only with the signal type (#480) */
     sps->vui.colour_primaries = sps->vui.transfer_characteristics = sps->vui.matrix_coeffs = 2;
+    sps->vui.overscan_info_present = s->vui.overscan ? 1 : 0;
+    sps->vui.overscan_appropriate = s->vui.overscan_ok ? 1 : 0;
     if (s->vui.signal) {
         sps->vui.video_signal_type_present = 1;
         sps->vui.video_format = s->vui.format;
         sps->vui.video_full_range = s->vui.full ? 1 : 0;
-#if !defined(PLATFORM_T33)
-        if (s->vui.desc) {              /* T32 2.2.0 writes the colour description (#930) */
+        if (s->vui.desc) {              /* T32 2.2.0 (#930); never set on T33 */
             sps->vui.colour_description_present = 1;
             sps->vui.colour_primaries = s->vui.prim;
             sps->vui.transfer_characteristics = s->vui.trans;
             sps->vui.matrix_coeffs = s->vui.matrix;
         }
-#endif
     }
     if (s->vui.aspect) {
         sps->vui.aspect_ratio_info_present = 1;

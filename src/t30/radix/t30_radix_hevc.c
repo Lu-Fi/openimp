@@ -197,7 +197,9 @@ static void put_vui(T30HevcBits *b, const T30HevcSps *s)
         t30_hevc_put(b, v->time_scale, 32);
         t30_hevc_put(b, 0, 1);                  /* poc_proportional_to_timing */
     }
-    if (s->hrd_flag_written) {
+    if (s->hrd_in_timing && !s->timing_info) {
+        /* no HRD flag (H.265 E.2.1); the vendor's extra 0 bit here makes the SPS non-conforming (#1105) */
+    } else if (s->hrd_flag_written) {
         t30_hevc_put(b, v->hrd_present, 1);
         if (v->hrd_present)
             put_hrd(b, &v->hrd, s->max_sub_layers);

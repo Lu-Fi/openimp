@@ -179,6 +179,30 @@ static void stream_dump(int n, const IMPEncoderStream *st)
     }
     if (f)
         fflush(f);
+    /* #1105: every new SPS (H.264 NAL 7, H.265 NAL 33) as "T32P <n> SPS <hex>" (start code off) */
+    for (p = 0; p < st->packCount; p++) {
+        static char last[512];
+        char hx[512];
+        const uint8_t *b = (const uint8_t *)(uintptr_t)st->pack[p].virAddr;
+        uint32_t len = st->pack[p].length, k, o;
+
+        for (o = 0; o + 4 < len; o++) {
+            uint32_t e;
+            if (b[o] || b[o + 1] || b[o + 2] != 1 || ((b[o + 3] & 0x1f) != 7 && ((b[o + 3] >> 1) & 0x3f) != 33))
+                continue;
+            for (e = o + 3; e + 3 < len && !(b[e] == 0 && b[e + 1] == 0 && (b[e + 2] == 1 || (b[e + 2] == 0 && b[e + 3] == 1))); e++)
+                ;
+            if (e + 3 >= len)
+                e = len;
+            for (k = o + 3; k < e && 2 * (k - o - 3) + 3 < sizeof(hx); k++)
+                sprintf(hx + 2 * (k - o - 3), "%02x", b[k]);
+            if (strcmp(hx, last)) {
+                strcpy(last, hx);
+                printf("T32P %d SPS %s\n", n, hx);
+            }
+            break;
+        }
+    }
     /* pa 0: the stream buffer is process memory (T33 #391, T32 #743) */
     printf("T32J %d %u packs %u seq %u pa 0x%08x\n", n, total, st->packCount, st->seq,
            st->packCount ? st->pack[0].phyAddr : 0u);
@@ -1182,6 +1206,17 @@ again:
                             /* #976: SetH264Vui / SetH265Vui with an all-zero VUI block (every present flag 0) */
                             { "vui0", "IMP_Encoder_SetH264Vui", 9, { 0 } },
                             { "vui0h", "IMP_Encoder_SetH265Vui", 9, { 0 } },
+                            /* #1105: vui1 = every flag set (SAR 4:3 as idc 255, overscan 1/1, timing 1001/60000 fixed,
+                             * signal 2/full/colour 1/1/1, restriction); vui2 = every present flag 0 with values (SAR 16:11
+                             * idc 255, overscan appropriate, timing 1/50, format 1, colour 6/6/6); the H.265 twins use
+                             * timing 2/30, vui2h idc 14, full range + colour flag 1 with signal 0; vuig / vuigh print the
+                             * getter block */
+                            { "vui1", "IMP_Encoder_SetH264Vui", 9, { 1 } },
+                            { "vui2", "IMP_Encoder_SetH264Vui", 9, { 2 } },
+                            { "vui1h", "IMP_Encoder_SetH265Vui", 9, { 1 } },
+                            { "vui2h", "IMP_Encoder_SetH265Vui", 9, { 2 } },
+                            { "vuig", "IMP_Encoder_GetH264Vui", 9, { 3 } },
+                            { "vuigh", "IMP_Encoder_GetH265Vui", 9, { 3 } },
                         };
                         unsigned xi;
                         for (xi = 0; xi < sizeof(xt) / sizeof(xt[0]); xi++) {
@@ -1249,8 +1284,36 @@ again:
                                 printf("T32C %d ldcj OfflineInit(0) = 0x%x SetMode(0) = 0x%x\n", i, (unsigned)rd, (unsigned)(sm ? sm(0) : -999));
                             } else if (xt[xi].kind == 9) {
                                 static uint32_t vz[64];
+                                uint8_t *vb = (uint8_t *)vz;
+                                int h5 = strstr(xt[xi].sym, "265") != NULL;
                                 memset(vz, 0, sizeof(vz));
+                                if (w[0] == 1) {            /* IMPEncoderVuiAspectRatio, time info, video signal, restriction */
+                                    vb[0] = 1; vb[1] = 255; vb[2] = 1; vb[3] = 1; vb[4] = 4; vb[6] = 3;
+                                    vb[8] = 1;
+                                    if (h5) {
+                                        vz[3] = 2; vz[4] = 30;
+                                        memcpy(vb + 0x18, "\x01\x02\x01\x01\x01\x01\x01\x01", 8);
+                                    } else {
+                                        vb[9] = 1; vz[3] = 1001; vz[4] = 60000;
+                                        memcpy(vb + 0x14, "\x01\x02\x01\x01\x01\x01\x01\x01", 8);
+                                    }
+                                } else if (w[0] == 2) {
+                                    vb[3] = 1;
+                                    if (h5) {
+                                        vb[1] = 14; vz[3] = 2; vz[4] = 30;
+                                        memcpy(vb + 0x18, "\x00\x01\x01\x01\x06\x00\x00\x00", 8);
+                                    } else {
+                                        vb[1] = 255; vb[4] = 16; vb[6] = 11; vz[3] = 1; vz[4] = 50;
+                                        memcpy(vb + 0x14, "\x00\x01\x00\x00\x06\x06\x06\x00", 8);
+                                    }
+                                }
                                 r = ((int (*)(int, void *))fp)(0, vz);
+                                if (w[0] == 3) {
+                                    printf("T32C %d X %s block", i, nm);
+                                    for (int k = 0; k < (h5 ? 32 : 28); k++)
+                                        printf("%s%02x", k % 4 ? "" : " ", vb[k]);
+                                    printf("\n");
+                                }
                             } else if (xt[xi].kind == 2)
                                 r = ((int (*)(int, uint32_t, int))fp)(0, (uint32_t)w[0], w[1]);
                             else

@@ -111,6 +111,8 @@ typedef struct {
     uint8_t amp, sao, long_term_refs, temporal_mvp, strong_intra_smoothing;
     uint8_t timing_info;                      /* vui_timing_info_present_flag */
     uint8_t hrd_flag_written;                 /* write vui_hrd_parameters_present */
+    uint8_t hrd_in_timing;                    /* T32/T33 (#1105): the HRD flag only with timing (H.265 syntax);
+                                               * the vendor writes it without timing too */
     T30HevcVui vui;
 } T30HevcSps;
 

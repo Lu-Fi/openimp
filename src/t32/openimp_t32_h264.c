@@ -72,35 +72,42 @@ static size_t nal(uint8_t *out, unsigned ref_idc, unsigned type, const T32Bits *
     return 5u + t32_h264_escape(out + 5, b->buf, b->bits / 8u, esc ? esc : &zeros);
 }
 
-/* aspect_ratio_info: none without a SAR; the table index of the reduced SAR (H.264 Table E-1), else 255
- * (Extended_SAR) and the SAR itself */
-static void put_aspect(T32Bits *b, uint32_t w, uint32_t h)
+/* the SAR reduced in place and its aspect_ratio_idc: the H.264 Table E-1 index, else 255 (Extended_SAR); 0 = no SAR */
+uint32_t t32_h264_sar_idc(uint32_t *w, uint32_t *h)
 {
     static const uint8_t tab[16][2] = { { 1, 1 }, { 12, 11 }, { 10, 11 }, { 16, 11 }, { 40, 33 }, { 24, 11 }, { 20, 11 },
                                         { 32, 11 }, { 80, 33 }, { 18, 11 }, { 15, 11 }, { 64, 33 }, { 160, 99 }, { 4, 3 },
                                         { 3, 2 }, { 2, 1 } };
-    uint32_t x = w, y = h, t, i;
+    uint32_t x = *w, y = *h, t, i;
 
-    if (!w || !h) {
-        put(b, 1, 0);
-        return;
-    }
+    if (!*w || !*h)
+        return 0;
     while (y) {
         t = x % y;
         x = y;
         y = t;
     }
-    w /= x;
-    h /= x;
-    put(b, 1, 1);
+    *w /= x;
+    *h /= x;
     for (i = 0; i < 16; i++)
-        if (tab[i][0] == w && tab[i][1] == h) {
-            put(b, 8, i + 1u);
-            return;
-        }
-    put(b, 8, 255);
-    put(b, 16, w);
-    put(b, 16, h);
+        if (tab[i][0] == *w && tab[i][1] == *h)
+            return i + 1u;
+    return 255;
+}
+
+/* aspect_ratio_info: none without a SAR, else the idc of the reduced SAR and with 255 the SAR itself */
+static void put_aspect(T32Bits *b, uint32_t w, uint32_t h)
+{
+    uint32_t idc = t32_h264_sar_idc(&w, &h);
+
+    put(b, 1, idc ? 1u : 0u);
+    if (!idc)
+        return;
+    put(b, 8, idc);
+    if (idc == 255) {
+        put(b, 16, w);
+        put(b, 16, h);
+    }
 }
 
 /*
@@ -143,6 +150,7 @@ size_t t32_h264_sps(const T32H264Seq *s, uint8_t *out)
     T32Bits b;
     uint32_t w16 = (s->width + 15u) & ~15u, h16 = (s->height + 15u) & ~15u;
     int crop = w16 != s->width || h16 != s->height;
+    uint32_t tb_num, tb_den, x, y, t;
 
     memset(&b, 0, sizeof(b));
     /* High; Main for the stand-alone encoder (vendor 2.0.2.1 YuvInit 0x1040c4: i264e profile 0x4d, its
@@ -184,27 +192,35 @@ size_t t32_h264_sps(const T32H264Seq *s, uint8_t *out)
     }
     put(&b, 1, 1);                      /* VUI */
     put_aspect(&b, s->vui.sar_w, s->vui.sar_h);
-    put(&b, 1, 0);                      /* overscan */
+    put(&b, 1, s->vui.overscan ? 1u : 0u);
+    if (s->vui.overscan)
+        put(&b, 1, s->vui.overscan_ok ? 1u : 0u);
     put(&b, 1, s->vui.signal);
     if (s->vui.signal) {
         put(&b, 3, s->vui.format);
         put(&b, 1, s->vui.full ? 1u : 0u);
-#if defined(PLATFORM_T33)
-        put(&b, 1, 0);                  /* no colour description (the T33 2.0.2.1 vendor does not pass it on) */
-#else
-        put(&b, 1, s->vui.desc ? 1u : 0u);      /* T32 2.2.0: written (QEMU SPS of the vendor library, #930) */
+        put(&b, 1, s->vui.desc ? 1u : 0u);      /* T33 2.0.2.1: never set (openimp_t32_enc_e1.c) */
         if (s->vui.desc) {
             put(&b, 8, s->vui.prim);
             put(&b, 8, s->vui.trans);
             put(&b, 8, s->vui.matrix);
         }
-#endif
     }
     put(&b, 1, 0);                      /* chroma loc */
-    put(&b, 1, 1);                      /* timing */
-    put(&b, 32, s->fps_den ? s->fps_den : 1u);
-    put(&b, 32, 2u * (s->fps_num ? s->fps_num : 25u));
-    put(&b, 1, 1);                      /* fixed frame rate */
+    /* timing: the vendor's timebase (i264e_validate_parameters: the VUI's num_units_in_tick and time_scale / 2, the
+     * frame rate when one is 0, reduced) as num_units_in_tick = num, time_scale = 2 den (i264e_sps_init) */
+    tb_num = s->vui.units;
+    tb_den = s->vui.scale >> 1;
+    if (!tb_num || !tb_den) {
+        tb_num = s->fps_den ? s->fps_den : 1u;
+        tb_den = s->fps_num ? s->fps_num : 25u;
+    }
+    for (x = tb_num, y = tb_den; y; t = x % y, x = y, y = t)
+        ;
+    put(&b, 1, 1);
+    put(&b, 32, tb_num / x);
+    put(&b, 32, 2u * (tb_den / x));
+    put(&b, 1, s->vui.vfr ? 0u : 1u);  /* fixed_frame_rate_flag */
     put(&b, 3, 0);                      /* no HRD, no pic_struct */
     put(&b, 1, s->vui.restriction ? 1u : 0u);
     if (s->vui.restriction) {           /* vendor 2.0.2.1 values */

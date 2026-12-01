@@ -16,17 +16,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* VUI fields an application can set (IMP_Encoder_SetH264Vui / SetH265Vui, #480): what vendor libimp 2.0.2.1
- * writes of them (QEMU -M ingenic-t33 streams): the video signal type (format, full range; no colour
- * description), the aspect ratio (H.264: from the SAR, H.265: as given) and the bitstream restriction;
- * all zero = the default parameter sets */
+/* VUI fields an application can set (IMP_Encoder_SetH264Vui / SetH265Vui, #480, #1105) as the vendor's IDR
+ * reconfiguration leaves them (the per-SoC / per-codec rules with the vendor addresses: openimp_t32_enc_e1.c);
+ * the SPS writers put them in as they are.  All zero = the default parameter sets. */
 typedef struct {
     uint8_t signal, format, full;       /* video_signal_type_present, video_format, video_full_range */
-    uint8_t desc, prim, trans, matrix;  /* T32 2.2.0: colour_description_present + primaries / transfer / matrix (the
-                                         * T33 2.0.2.1 vendor library does not write them) */
+    uint8_t desc, prim, trans, matrix;  /* colour_description_present + primaries / transfer / matrix */
     uint8_t restriction;                /* bitstream_restriction_flag */
     uint8_t aspect, aspect_idc;         /* H.265: aspect_ratio_info_present, aspect_ratio_idc */
     uint16_t sar_w, sar_h;              /* H.264: written when both are set; H.265: with idc 255 */
+    uint8_t overscan, overscan_ok;      /* overscan_info_present, overscan_appropriate */
+    uint8_t vfr;                        /* H.264: fixed_frame_rate_flag 0 */
+    uint8_t no_timing;                  /* H.265: vui_timing_info_present_flag 0 */
+    uint32_t units, scale;              /* num_units_in_tick / time_scale of the VUI, 0 = from the frame rate */
 } T32Vui;
 
 typedef struct {
@@ -54,6 +56,9 @@ typedef struct {
 /* vendor i264e auto level_idc for the size and frame rate (#502) */
 uint32_t t32_h264_level(uint32_t width, uint32_t height, uint32_t fps_num, uint32_t fps_den);
 size_t t32_h264_sps(const T32H264Seq *s, uint8_t *out);
+
+/* reduce the SAR *w:*h in place: its aspect_ratio_idc (Table E-1 index, 255 = Extended_SAR, 0 = no SAR) */
+uint32_t t32_h264_sar_idc(uint32_t *w, uint32_t *h);
 size_t t32_h264_pps(const T32H264Seq *s, uint8_t *out);
 
 /* start code, NAL header and the slice header up to its CABAC alignment,

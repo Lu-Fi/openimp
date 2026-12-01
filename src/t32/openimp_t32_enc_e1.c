@@ -4,8 +4,9 @@
  * Return codes, argument checks and read-backs are those of vendor libimp 2.0.2.1 on the T33 (QEMU
  * -M ingenic-t33, apitest case t33e1, audit issue480/runs); the T32 2.2.0 entry points are the same.
  * What reaches the stream:
- *   - SetH264Vui / SetH265Vui: video signal type, aspect ratio and bitstream restriction in the next
- *     IDR's SPS, byte for byte as the vendor writes them; the getters show the new values from that IDR on
+ *   - SetH264Vui / SetH265Vui: aspect ratio, overscan, video signal type, colour description, timing and
+ *     bitstream restriction in the next IDR's SPS as the vendor writes them (rules and addresses at the setters,
+ *     #1105); the getters show the new values from that IDR on
  *   - InsertUserData: SEI user_data_unregistered NAL with the vendor's UUID before the slice of the next
  *     pictures, one per picture, at most maxUserDataCnt queued of at most maxUserDataSize bytes
  *   - T33 (#784): Crop as SPS frame cropping / H.265 conformance window and H264TransCfg as PPS + HERA chroma
@@ -248,10 +249,29 @@ size_t OpenIMP_T32_E1Sei(int encChn, int hevc, uint8_t *out, size_t cap)
 
 /* ---- VUI (GOP: openimp_t32_encoder.c) ---------------------------------------------------------- */
 
+/*
+ * SetH264Vui (#1105, vendor binaries): IMP_Encoder_SetH264Vui (2.2.0 0xf0178, 2.0.2.1 0xf743c) copies the block to
+ * i264e_reconfig_vui_set (0x719bc / 0x7453c, h+0x2c5c, flag 0x400000); i264e_idr_reconfig (0x6efac / 0x71b1c) moves it
+ * into the x264-style parameters at the next IDR, i264e_validate_parameters + i264e_sps_init (0x64a64 / 0x675a4) make
+ * the SPS from them, the present flags of the block are not read except where noted:
+ *   - SAR: 2.2.0 always taken, 2.0.2.1 only with aspect_ratio_info_present_flag (else none); written when both are
+ *     non-zero, reduced, idc from Table E-1 or 255 (aspect_ratio_idc of the block ignored)
+ *   - overscan: present ? appropriate + 1 : 0, written for 1 / 2 (overscan_appropriate = 2)
+ *   - video signal: 2.2.0 always takes format (> 5: 5), full range (> 1: 0) and primaries / transfer / matrix (> 9 /
+ *     > 15 / > 10: 2); colour_description_present = any of them != 2, video_signal_type_present = format != 5 ||
+ *     full || colour description.  2.0.2.1 takes format / full only with video_signal_type_present_flag (else the
+ *     earlier values) and never the colour fields (its SetH264Vui clears them, they stay 2: no description)
+ *   - timing: always present; timebase = num_units_in_tick / (time_scale / 2), the frame rate when one is 0, reduced;
+ *     fixed_frame_rate_flag as given (b_vfr_input = !fixed)
+ *   - bitstream_restriction_flag as given
+ * The getter (i264e_reconfig_vui_get 0x71aa0 / 0x74620) reads the parameters back the same way (from that IDR on).
+ */
 int IMP_Encoder_SetH264Vui(int encChn, const IMPEncoderH264Vui *v)
 {
     T32EncChnInfo ci;
     struct t32_e1 *x;
+    IMPEncoderH264Vui *g;
+    uint32_t w, h, n, d, a, b, t, ovs;
     int rc;
 
     if (encChn < 0 || encChn > 15)
@@ -266,45 +286,64 @@ int IMP_Encoder_SetH264Vui(int encChn, const IMPEncoderH264Vui *v)
             x->v4_pend = x->v4;
             x->v5_pend = x->v5;
         }
-        /* vendor: the SAR (no idc), the video signal fields only while its flag is set, the restriction */
+        g = &x->v4_pend;
+#if defined(PLATFORM_T33)
+        x->vui.sar_w = v->vuiAspectRatio.aspect_ratio_info_present_flag ? v->vuiAspectRatio.sar_width : 0;
+        x->vui.sar_h = v->vuiAspectRatio.aspect_ratio_info_present_flag ? v->vuiAspectRatio.sar_height : 0;
+        if (v->vuiVideoSignal.video_signal_type_present_flag) {
+            x->vui.format = v->vuiVideoSignal.video_format > 5 ? 5 : v->vuiVideoSignal.video_format;
+            x->vui.full = v->vuiVideoSignal.video_full_range_flag > 1 ? 0 : v->vuiVideoSignal.video_full_range_flag;
+        }
+        x->vui.desc = 0;
+#else
         x->vui.sar_w = v->vuiAspectRatio.sar_width;
         x->vui.sar_h = v->vuiAspectRatio.sar_height;
-        if (v->vuiVideoSignal.video_signal_type_present_flag) {
-            x->vui.format = v->vuiVideoSignal.video_format & 7u;
-            x->vui.full = v->vuiVideoSignal.video_full_range_flag ? 1 : 0;
-#if !defined(PLATFORM_T33)
-            x->vui.desc = v->vuiVideoSignal.colour_description_present_flag ? 1 : 0;
-            x->vui.prim = v->vuiVideoSignal.colour_primaries;
-            x->vui.trans = v->vuiVideoSignal.transfer_characteristics;
-            x->vui.matrix = v->vuiVideoSignal.matrix_coefficients;
+        x->vui.format = v->vuiVideoSignal.video_format > 5 ? 5 : v->vuiVideoSignal.video_format;
+        x->vui.full = v->vuiVideoSignal.video_full_range_flag > 1 ? 0 : v->vuiVideoSignal.video_full_range_flag;
+        x->vui.prim = v->vuiVideoSignal.colour_primaries > 9 ? 2 : v->vuiVideoSignal.colour_primaries;
+        x->vui.trans = v->vuiVideoSignal.transfer_characteristics > 15 ? 2 : v->vuiVideoSignal.transfer_characteristics;
+        x->vui.matrix = v->vuiVideoSignal.matrix_coefficients > 10 ? 2 : v->vuiVideoSignal.matrix_coefficients;
+        x->vui.desc = x->vui.prim != 2 || x->vui.trans != 2 || x->vui.matrix != 2;
 #endif
-        }
-#if !defined(PLATFORM_T33)
-        else {
-            /* vendor 2.2.0 (QEMU A/B apitest t33e1, #99): a signal flag of 0 returns the SPS to the default (no video signal
-             * type, no colour description) instead of keeping the fields an earlier call set */
-            x->vui.format = 5;
-            x->vui.full = 0;
-            x->vui.desc = x->vui.prim = x->vui.trans = x->vui.matrix = 0;
-        }
-#endif
-        x->vui.signal = x->vui.format != 5 || x->vui.full;
+        x->vui.signal = x->vui.format != 5 || x->vui.full || x->vui.desc;
+        ovs = v->vuiAspectRatio.overscan_info_present_flag ? v->vuiAspectRatio.overscan_appropriate_flag + 1u : 0u;
+        x->vui.overscan = ovs == 1 || ovs == 2;
+        x->vui.overscan_ok = ovs == 2;
+        x->vui.units = v->vuiTimeInfo.num_units_in_tick;
+        x->vui.scale = v->vuiTimeInfo.time_scale;
+        x->vui.vfr = !v->vuiTimeInfo.fixed_frame_rate_flag;
         x->vui.restriction = v->vuiBitstreamRestric.bitstream_restriction_flag ? 1 : 0;
-        x->v4_pend.vuiVideoSignal.video_signal_type_present_flag = x->vui.signal;
-        x->v4_pend.vuiVideoSignal.video_format = x->vui.format ? x->vui.format : 5;
-        x->v4_pend.vuiVideoSignal.video_full_range_flag = x->vui.full;
-#if !defined(PLATFORM_T33)
-        if (x->vui.desc) {
-            x->v4_pend.vuiVideoSignal.colour_description_present_flag = 1;
-            x->v4_pend.vuiVideoSignal.colour_primaries = x->vui.prim;
-            x->v4_pend.vuiVideoSignal.transfer_characteristics = x->vui.trans;
-            x->v4_pend.vuiVideoSignal.matrix_coefficients = x->vui.matrix;
-        } else {
-            x->v4_pend.vuiVideoSignal.colour_description_present_flag = 0;
+        /* the getter image from the next IDR on */
+        w = x->vui.sar_w;
+        h = x->vui.sar_h;
+        a = t32_h264_sar_idc(&w, &h);
+        g->vuiAspectRatio.aspect_ratio_info_present_flag = a != 0;
+        g->vuiAspectRatio.aspect_ratio_idc = a ? (uint8_t)a : 0;
+        g->vuiAspectRatio.sar_width = a ? (uint16_t)w : 0;
+        g->vuiAspectRatio.sar_height = a ? (uint16_t)h : 0;
+        g->vuiAspectRatio.overscan_info_present_flag = x->vui.overscan;
+        g->vuiAspectRatio.overscan_appropriate_flag = x->vui.overscan_ok;
+        n = x->vui.units;
+        d = x->vui.scale >> 1;
+        if (!n || !d) {
+            n = ci.fps_den ? ci.fps_den : 1u;
+            d = ci.fps_num ? ci.fps_num : 25u;
         }
+        for (a = n, b = d; b; t = a % b, a = b, b = t)
+            ;
+        g->vuiTimeInfo.timing_info_present_flag = 1;
+        g->vuiTimeInfo.fixed_frame_rate_flag = !x->vui.vfr;
+        g->vuiTimeInfo.num_units_in_tick = n / a;
+        g->vuiTimeInfo.time_scale = 2u * (d / a);
+        g->vuiVideoSignal.video_signal_type_present_flag = x->vui.signal;
+        g->vuiVideoSignal.video_format = x->vui.format;
+        g->vuiVideoSignal.video_full_range_flag = x->vui.full;
+        g->vuiVideoSignal.colour_description_present_flag = x->vui.desc;
+#if !defined(PLATFORM_T33)
+        g->vuiVideoSignal.colour_primaries = x->vui.prim;
+        g->vuiVideoSignal.transfer_characteristics = x->vui.trans;
+        g->vuiVideoSignal.matrix_coefficients = x->vui.matrix;
 #endif
-        x->v4_pend.vuiAspectRatio.sar_width = x->vui.sar_w;
-        x->v4_pend.vuiAspectRatio.sar_height = x->vui.sar_h;
         x->vui_pend = 1;
     }
     pthread_mutex_unlock(&e1_lock);
@@ -401,10 +440,33 @@ int IMP_Encoder_GetH264Vui(int encChn, IMPEncoderH264Vui *v)
     return rc;
 }
 
+/*
+ * SetH265Vui (#1105, vendor binaries): IMP_Encoder_SetH265Vui (2.2.0 0xf080c, 2.0.2.1 0xf7afc) -> I265eReconfig setVui
+ * (0x876e8 / 0x8ad9c, +0x1f0, flag 0x800000) -> ReconfigIdrFrame (0x85110 / 0x88628) at the next IDR, I265e initSPS
+ * (0x7ff30 / 0x82b88) and Entropy codeVUI (0x895a0 / 0x8ccac) write:
+ *   - aspect: 2.2.0 idc as given (aspect_ratio_info_present = idc != 0, the flag is not read), 2.0.2.1 idc only with the
+ *     flag (else none); SAR only with idc 255
+ *   - overscan_info_present / overscan_appropriate as given
+ *   - timing: num_units_in_tick / time_scale as given, vui_timing_info_present = both non-zero (the flag and
+ *     num_ticks_poc_diff_one_minus1 are not read).  Not copied: the vendor also makes them the encoder's frame rate
+ *     (rate control: 7x the CBR bytes after an all-zero block) and with timing off writes vui_hrd_parameters_present
+ *     anyway (one extra bit, a non-conforming SPS); OpenIMP writes the H.265 syntax
+ *   - I265e_configure (0x7e840) checks them: idc > 16 other than 255 -> 16, a SAR of 0 with 255 -> 1, format > 5 -> 5,
+ *     primaries outside 1, 2, 4..12, 22 / transfer outside 1, 2, 4..18 / matrix 3 or > 14 -> 2, a frame rate with a
+ *     0 -> 25000 / 1000 (what the getter shows after timing 0)
+ *   - video signal: present, format, full range as given; 2.2.0 also colour_description_present and the three
+ *     colour values, 2.0.2.1 never (they stay off)
+ *   - bitstream_restriction_flag as given
+ * The getter (getVui 0x87a1c / 0x8b0e0) reads them back from that IDR on (num_ticks_poc_diff_one_minus1 0).
+ */
 int IMP_Encoder_SetH265Vui(int encChn, const IMPEncoderH265Vui *v)
 {
     T32EncChnInfo ci;
     struct t32_e1 *x;
+    IMPEncoderH265Vui *g;
+#if !defined(PLATFORM_T33)
+    unsigned a;
+#endif
     int rc;
 
     if (encChn < 0 || encChn > 15)
@@ -419,28 +481,53 @@ int IMP_Encoder_SetH265Vui(int encChn, const IMPEncoderH265Vui *v)
             x->v4_pend = x->v4;
             x->v5_pend = x->v5;
         }
-        x->vui.aspect = v->vuiAspectRatio.aspect_ratio_info_present_flag ? 1 : 0;
+        g = &x->v5_pend;
+#if defined(PLATFORM_T33)
+        x->vui.aspect_idc = v->vuiAspectRatio.aspect_ratio_info_present_flag ? v->vuiAspectRatio.aspect_ratio_idc : 0;
+#else
         x->vui.aspect_idc = v->vuiAspectRatio.aspect_ratio_idc;
-        x->vui.sar_w = v->vuiAspectRatio.sar_width;
-        x->vui.sar_h = v->vuiAspectRatio.sar_height;
+#endif
+        if (x->vui.aspect_idc > 16 && x->vui.aspect_idc != 255)
+            x->vui.aspect_idc = 16;
+        x->vui.aspect = x->vui.aspect_idc != 0;
+        x->vui.sar_w = x->vui.aspect_idc != 255 ? 0 : v->vuiAspectRatio.sar_width ? v->vuiAspectRatio.sar_width : 1;
+        x->vui.sar_h = x->vui.aspect_idc != 255 ? 0 : v->vuiAspectRatio.sar_height ? v->vuiAspectRatio.sar_height : 1;
+        x->vui.overscan = v->vuiAspectRatio.overscan_info_present_flag ? 1 : 0;
+        x->vui.overscan_ok = v->vuiAspectRatio.overscan_appropriate_flag ? 1 : 0;
+        x->vui.units = v->vuiTimeInfo.num_units_in_tick;
+        x->vui.scale = v->vuiTimeInfo.time_scale;
+        x->vui.no_timing = !x->vui.units || !x->vui.scale;
         x->vui.signal = v->vuiVideoSignal.video_signal_type_present_flag ? 1 : 0;
-        x->vui.format = v->vuiVideoSignal.video_format & 7u;
+        x->vui.format = v->vuiVideoSignal.video_format > 5 ? 5 : v->vuiVideoSignal.video_format;
         x->vui.full = v->vuiVideoSignal.video_full_range_flag ? 1 : 0;
 #if !defined(PLATFORM_T33)
         x->vui.desc = v->vuiVideoSignal.colour_description_present_flag ? 1 : 0;
-        x->vui.prim = v->vuiVideoSignal.colour_primaries;
-        x->vui.trans = v->vuiVideoSignal.transfer_characteristics;
-        x->vui.matrix = v->vuiVideoSignal.matrix_coefficients;
-        x->v5_pend.vuiVideoSignal.colour_description_present_flag = x->vui.desc;
-        x->v5_pend.vuiVideoSignal.colour_primaries = x->vui.prim;
-        x->v5_pend.vuiVideoSignal.transfer_characteristics = x->vui.trans;
-        x->v5_pend.vuiVideoSignal.matrix_coefficients = x->vui.matrix;
+        a = v->vuiVideoSignal.colour_primaries;
+        x->vui.prim = a >= 1 && a <= 22 && a != 3 && (a < 13 || a > 21) ? (uint8_t)a : 2;
+        a = v->vuiVideoSignal.transfer_characteristics;
+        x->vui.trans = a >= 1 && a <= 18 && a != 3 ? (uint8_t)a : 2;
+        a = v->vuiVideoSignal.matrix_coefficients;
+        x->vui.matrix = a <= 14 && a != 3 ? (uint8_t)a : 2;
+        g->vuiVideoSignal.colour_description_present_flag = x->vui.desc;
+        g->vuiVideoSignal.colour_primaries = x->vui.prim;
+        g->vuiVideoSignal.transfer_characteristics = x->vui.trans;
+        g->vuiVideoSignal.matrix_coefficients = x->vui.matrix;
 #endif
         x->vui.restriction = v->vuiBitstreamRestric.bitstream_restriction_flag ? 1 : 0;
-        x->v5_pend.vuiAspectRatio = v->vuiAspectRatio;
-        x->v5_pend.vuiVideoSignal.video_signal_type_present_flag = x->vui.signal;
-        x->v5_pend.vuiVideoSignal.video_format = x->vui.format;
-        x->v5_pend.vuiVideoSignal.video_full_range_flag = x->vui.full;
+        g->vuiAspectRatio.aspect_ratio_info_present_flag = x->vui.aspect;
+        g->vuiAspectRatio.aspect_ratio_idc = x->vui.aspect_idc;
+        g->vuiAspectRatio.overscan_info_present_flag = x->vui.overscan;
+        g->vuiAspectRatio.overscan_appropriate_flag = x->vui.overscan_ok;
+        g->vuiAspectRatio.sar_width = x->vui.sar_w;
+        g->vuiAspectRatio.sar_height = x->vui.sar_h;
+        g->vuiTimeInfo.timing_info_present_flag = !x->vui.no_timing;
+        g->vuiTimeInfo.num_units_in_tick = x->vui.no_timing ? 1000u : x->vui.units;    /* I265e_configure: 0 -> 25 fps */
+        g->vuiTimeInfo.time_scale = x->vui.no_timing ? 25000u : x->vui.scale;
+        g->vuiTimeInfo.num_ticks_poc_diff_one_minus1 = 0;
+        g->vuiVideoSignal.video_signal_type_present_flag = x->vui.signal;
+        g->vuiVideoSignal.video_format = x->vui.format;
+        g->vuiVideoSignal.video_full_range_flag = x->vui.full;
+        g->vuiBitstreamRestric.bitstream_restriction_flag = x->vui.restriction;
         x->vui_pend = 1;
     }
     pthread_mutex_unlock(&e1_lock);
