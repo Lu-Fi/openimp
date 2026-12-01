@@ -740,9 +740,20 @@ int IMP_AI_DisableChn(int device, int channel)
 
 int IMP_AI_SetChnParam(int device, int channel, IMPAudioIChnParam *parameter)
 {
+#if defined(PLATFORM_T32)
+    /* vendor T32 2.0.0/2.2.0 and T33 2.0.2.1 IMP_AI_SetChnParam (#931 A11):
+     * device < 2, channel < 1, aecChn < 2 (unsigned), the AI device enabled,
+     * 2 <= usrFrmDepth <= frmNum, else -1 (T33 log lines 0xd39..0xd4e) */
+    if (device < 0 || device >= 2 || channel != 0 || !parameter ||
+        (unsigned int)parameter->aecChn >= 2U || !p3_audio.ai_enabled ||
+        parameter->usrFrmDepth < 2 ||
+        parameter->usrFrmDepth > p3_audio.ai_attr.frmNum)
+        return -1;
+#else
     (void)device;
     if (channel != 0 || !parameter)
         return -1;
+#endif
     p3_audio.ai_channel = *parameter;
     return 0;
 }

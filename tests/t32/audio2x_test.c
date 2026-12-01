@@ -129,8 +129,18 @@ static void test_ai(void)
     assert(count_request(AMIC_AI_SET_PARAM) == 1 &&
            count_request(AMIC_AI_ENABLE_STREAM) == 1);
     memset(&cp, 0, sizeof cp);
-    assert(IMP_AI_SetChnParam(0, 0, &cp) == 0);
-    assert(IMP_AI_EnableChn(0, 0) == -1);           /* usrFrmDepth 0 */
+    /* vendor SetChnParam (#931 A11): 2 <= usrFrmDepth <= frmNum, aecChn < 2 */
+    assert(IMP_AI_SetChnParam(0, 0, &cp) == -1);    /* usrFrmDepth 0 */
+    cp.usrFrmDepth = 1;
+    assert(IMP_AI_SetChnParam(0, 0, &cp) == -1);
+    cp.usrFrmDepth = 21;
+    assert(IMP_AI_SetChnParam(0, 0, &cp) == -1);    /* > frmNum 20 */
+    cp.usrFrmDepth = 20; cp.aecChn = 2;
+    assert(IMP_AI_SetChnParam(0, 0, &cp) == -1);
+    assert(IMP_AI_SetChnParam(2, 0, &cp) == -1);
+    cp.aecChn = 0;
+    assert(IMP_AI_SetChnParam(0, 1, &cp) == -1);
+    assert(IMP_AI_EnableChn(0, 0) == -1);           /* no depth accepted yet */
     cp.usrFrmDepth = 20;
     assert(IMP_AI_SetChnParam(0, 0, &cp) == 0);
     assert(IMP_AI_EnableChn(0, 0) == 0);

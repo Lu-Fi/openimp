@@ -785,6 +785,16 @@ int IMP_AI_GetFrameAndRef(int device, int channel, IMPAudioFrame *frame,
     if (p3_audio.ref_valid) {
         *reference = *frame;
         reference->virAddr = (uint32_t *)(void *)p3_audio.ref_buffer;
+    } else if (p3_audio.cap_ref && p3_audio.ref_buffer &&
+               p3_audio.ref_capacity >= (size_t)frame->len) {
+        /* reference ring on, but this frame was recorded before
+         * EnableAecRefFrame: the vendor still hands out the ring slot with
+         * the frame's length (T33 2.0.2.1 GetFrameAndRef 0x161efc: ref
+         * virAddr = ring + index * size, len = chn +0x268), so give a zeroed
+         * reference of the same length (#931 A11) */
+        memset(p3_audio.ref_buffer, 0, (size_t)frame->len);
+        *reference = *frame;
+        reference->virAddr = (uint32_t *)(void *)p3_audio.ref_buffer;
     } else {
         memset(reference, 0, sizeof(*reference));
     }
