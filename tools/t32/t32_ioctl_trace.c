@@ -261,6 +261,138 @@ static void dump_tuning(unsigned long s, const char *tag, const void *arg, unsig
     fputc('\n', log_file);
 }
 
+/*
+ * T32_TRACE_ODMA=1 (gtxaspec/qemu#80, T33 HERA v1.6 ODMA write position), diagnostic only:
+ * per HERA list (CHANNEL_RUN / START) the ODMA words it writes
+ *   Q <seq> <pairs> 10004=<v> 10008=<v> 1000c=<v> 10020=.. 10024=.. 10028=.. 1002c=.. 28014=.. 28018=.. blk=<n>
+ * (blk = pairs for 0x10170..0x10188), and after each CHANNEL_WAIT_COMPLETE / WAIT_BSFULL_COMPLETE the
+ * ODMA registers read through the driver's own register ioctl (WOR_VPU_REG, as libimp reads them):
+ *   O <seq> <0x13210168> <0x1321016c> [T32_TRACE_ODMA=2: 0x13210004 and 0x13210170..0x13210188]
+ * T32_TRACE_ODMA_GATE (experiment; patches the list in memory after libimp flushed it, before the driver
+ * takes it; checksums redone), comma list of:
+ *   b30   clear bit 30 of 0x10004
+ *   blk   the pairs 0x10170..0x10188 become a repeat of the last kept pair (no write to the block)
+ *   blk0  the block written as 0
+ *   hdr   the pairs 0x10020..0x1002c become a repeat of the last kept pair
+ * T32_TRACE_RAM_END bounds the list read (default 0x8000000; T33L 64 MiB: 0x4000000).
+ */
+static int odma_level = -1, gate_b30, gate_blk, gate_blk0, gate_hdr;
+
+static unsigned hera_csum(unsigned v, unsigned reg)
+{
+    return ((v & 0xffu) + (v >> 8 & 0xffu) + (v >> 16 & 0xffu) + (v >> 24) + (reg & 0xffu) + (reg >> 8 & 0xffu)) & 0x3ffu;
+}
+
+static void odma_init(void)
+{
+    const char *e = getenv("T32_TRACE_ODMA"), *g = getenv("T32_TRACE_ODMA_GATE");
+
+    odma_level = e ? atoi(e) : 0;
+    if (g) {
+        gate_b30 = strstr(g, "b30") != NULL;
+        gate_blk0 = strstr(g, "blk0") != NULL;
+        gate_blk = !gate_blk0 && strstr(g, "blk") != NULL;
+        gate_hdr = strstr(g, "hdr") != NULL;
+    }
+}
+
+static void odma_list(unsigned long s, const void *arg)
+{
+    unsigned char node[64];
+    unsigned pa, want, off, i, npairs = 0, blk = 0, keep_v = 0, keep_c = 0, have_keep = 0;
+    unsigned vals[10] = { 0 };
+    static const unsigned regs[10] = { 0x10004, 0x10008, 0x1000c, 0x10020, 0x10024, 0x10028, 0x1002c,
+                                       0x28014, 0x28018, 0 };
+    const char *ram = getenv("T32_TRACE_RAM_END");
+    unsigned long end = ram ? strtoul(ram, NULL, 0) : 0x8000000UL;
+    int patch = gate_b30 || gate_blk || gate_blk0 || gate_hdr, fd;
+    volatile unsigned *w;
+    void *m;
+
+    if ((unsigned long)arg < 0x1000 || safe_copy(node, arg, sizeof node))
+        return;
+    memcpy(&pa, node + 36, 4);
+    if (pa >= end)
+        return;
+    want = 16384;
+    if (pa + want > end)
+        want = (unsigned)(end - pa);
+    fd = open("/dev/mem", (patch ? O_RDWR : O_RDONLY) | O_SYNC);
+    if (fd < 0)
+        return;
+    off = pa & 4095u;
+    m = mmap(NULL, off + want, PROT_READ | (patch ? PROT_WRITE : 0), MAP_SHARED, fd, (off_t)(pa - off));
+    if (m == MAP_FAILED) {
+        close(fd);
+        return;
+    }
+    w = (volatile unsigned *)((unsigned char *)m + off);
+    for (i = 0; i + 1 < want / 4; i += 2) {
+        unsigned v = w[i], c = w[i + 1], reg = c & 0xfffffu, term = c & (1u << 30), k;
+        int drop = 0;
+
+        npairs++;
+        if (reg >= 0x10170 && reg <= 0x10188) {
+            blk++;
+            if (gate_blk0 && v) {
+                v = 0;
+                c = (c & ~(0x3ffu << 20)) | hera_csum(v, reg) << 20;
+                w[i] = v;
+                w[i + 1] = c;
+            }
+            drop = gate_blk;
+        }
+        if (reg >= 0x10020 && reg <= 0x1002c && gate_hdr)
+            drop = 1;
+        if (reg == 0x10004 && gate_b30 && (v & (1u << 30))) {
+            v &= ~(1u << 30);
+            c = (c & ~(0x3ffu << 20)) | hera_csum(v, reg) << 20;
+            w[i] = v;
+            w[i + 1] = c;
+        }
+        if (drop && have_keep && !term) {
+            w[i] = keep_v;
+            w[i + 1] = keep_c;
+        } else {
+            for (k = 0; regs[k]; k++)
+                if (regs[k] == reg)
+                    vals[k] = v;
+            if (!term) {
+                keep_v = v;
+                keep_c = c;
+                have_keep = 1;
+            }
+        }
+        if (term)
+            break;
+    }
+    munmap(m, off + want);
+    close(fd);
+    fprintf(log_file, "Q %lu %u 10004=%08x 10008=%08x 1000c=%08x 10020=%08x 10024=%08x 10028=%08x 1002c=%08x "
+            "28014=%08x 28018=%08x blk=%u\n", s, npairs, vals[0], vals[1], vals[2], vals[3], vals[4], vals[5],
+            vals[6], vals[7], vals[8], blk);
+}
+
+static void odma_read(unsigned long s, int fd)
+{
+    static const unsigned regs[] = { 0x13210168, 0x1321016c, 0x13210004, 0x13210170, 0x13210174, 0x13210178,
+                                     0x1321017c, 0x13210180, 0x13210184, 0x13210188 };
+    unsigned i, n = odma_level >= 2 ? sizeof regs / sizeof regs[0] : 2;
+
+    fprintf(log_file, "O %lu", s);
+    for (i = 0; i < n; i++) {
+        unsigned a[16];
+
+        memset(a, 0, sizeof a);
+        a[0] = regs[i];
+        if (real_ioctl(fd, 0xc0406307UL, a) != 0)
+            fprintf(log_file, " -");
+        else
+            fprintf(log_file, " %08x", a[1]);
+    }
+    fputc('\n', log_file);
+}
+
 int ioctl(int fd, unsigned long req, ...)
 {
     int co;
@@ -310,6 +442,11 @@ int ioctl(int fd, unsigned long req, ...)
             dump_words(s, "in", arg, n);
         if (ldc_trace && req == 2UL && !strcmp(path, "/dev/offline_ldc"))
             dump_ldc(s, arg);
+        if (odma_level < 0)
+            odma_init();
+        if ((odma_level > 0 || gate_b30 || gate_blk || gate_blk0 || gate_hdr) &&
+            (req == 0xc0406302UL || req == 0xc0406303UL))
+            odma_list(s, arg);
         if (vpu_bytes && (req == 0xc0406302UL || req == 0xc0406303UL))
             dump_vpu_job(s, arg);
         if (req == 0xc0105467UL && !tuning_bytes && osd_ids)
@@ -329,6 +466,8 @@ int ioctl(int fd, unsigned long req, ...)
         fprintf(log_file, "I %lu %ld %s %08lx %d %d\n", s, (long)syscall(SYS_gettid),
                 path, req, rc, rc < 0 ? err : 0);
         dump_words(s, "out", arg, n);    /* _IOW requests are written back too */
+        if (odma_level > 0 && rc == 0 && (req == 0xc0406304UL || req == 0xc040630bUL) && strstr(path, "vpu"))
+            odma_read(s, fd);
         if (tun)
             dump_tuning(s, "out", arg, tun);
         TUNLOCK(co);
