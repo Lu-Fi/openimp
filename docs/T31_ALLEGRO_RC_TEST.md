@@ -131,3 +131,25 @@ pads to the target there).  QP steps of at most 4 per picture (more only
 for a mostly-intra P picture larger than 3/4 of the buffer level), a P
 picture right after an I picture keeps the QP.  Legacy: the former
 closed-loop result as reference.
+
+## HWRC EP3 base: uMaxPictureSize floor (2026-12-01, #604)
+
+The hardware rate-control tables (EP3) take `pMaxPictureSize[I] =
+uMaxPictureSize * 1000` as their base in CBR, VBR, capped VBR and capped
+quality (vendor 1.1.6 `channel_encoder_set_rc_param` 0x7e430,
+`PreprocessHwRateCtrl` 0x59d64: IDR row 0 = base * 95 % * 150 %, P rows 5/7).
+Before that, the vendor `IMP_Encoder_CreateChn` (0x836e0) raises
+uMaxPictureSize of its channel copy to a resolution floor (area = width *
+height):
+
+| area | floor (kbit) | examples |
+|---|---|---|
+| > 921600 | `(log10f(area / 921600) + 1) * 1000` | 1080p 1352, 1440p 1602 |
+| <= 921600 | `1000 / (log10f(921600 / area) + 1)` | 720p 1000, 640x480 676, 640x360 624 |
+
+GetChnAttr reads the raised value back. OpenIMP does the same since #604
+(`p2_t31_raise_max_picture`); the caller's struct stays as given. Device
+check 2026-12-01 (T31X 1080p, vendor vs OpenIMP, EP3 capture per push):
+CBR 500 / 250 vendor read-back 1352 and IDR row 0 1926600; VBR 1000 row 0
+2850000 (OpenIMP had 1425000 in both before the fix). Host test:
+tests/t31/p2_rc_mode_test.c.

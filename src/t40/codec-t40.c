@@ -1680,8 +1680,9 @@ static size_t avpu_t40_init_ep3_ring(ALAvpuContext *ctx)
     /* #604 (vendor 1.1.6 PreprocessHwRateCtrl 0x59d64, T31L capture CBR
      * 1000 / 384 kbit): a set pMaxPictureSize replaces GetTargetSize as the
      * table base: IDR row 0 = 2000000 * 95 % * 150 % (uMaxPictureSize
-     * default 2 x bit rate), P 5/7 of it. */
-    if (ctx->rc_mode == HW_RC_MODE_CBR && ctx->t31_max_picture_bits)
+     * default 2 x bit rate), P 5/7 of it.  VBR / capped the same (#604,
+     * device 2026-12-01); the IMP layer sets the value only for these. */
+    if (ctx->rc_mode != HW_RC_MODE_FIXQP && ctx->t31_max_picture_bits)
         bitrate = ctx->t31_max_picture_bits;
 #endif
     memset(base, 0,

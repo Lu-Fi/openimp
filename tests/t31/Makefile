@@ -435,7 +435,7 @@ $(P2_RC_MODE_TEST_BIN): p2_rc_mode_test.c \
 		$(PROJECT_DIR)/src/t40/openimp_p2_encoder.c \
 		$(PROJECT_DIR)/src/openimp_profile.c \
 		$(PROJECT_DIR)/src/t40/t31_stream_layout.c \
-		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o $@
+		-no-pie -lpthread -lm $(PROJECT_DIR)/src/core/imp_log_emit.c -o $@
 
 # IMP_Encoder_SetbufshareChn: the vendor's argument checks and return codes,
 # the stored value over CreateChn / DestroyChn (the same source is built for

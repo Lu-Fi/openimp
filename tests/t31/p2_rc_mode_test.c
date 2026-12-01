@@ -251,7 +251,8 @@ int AL_Codec_Encode_SetQpIPDelta(void *c, int a)
     return 0;
 }
 #if defined(PLATFORM_T31)
-int AL_Codec_Encode_SetMaxPictureSizeT31(void *c, uint32_t b) { (void)c; (void)b; return 0; }
+static uint32_t maxpic_bits;
+int AL_Codec_Encode_SetMaxPictureSizeT31(void *c, uint32_t b) { (void)c; maxpic_bits = b; return 0; }
 #endif
 int AL_Codec_Encode_SetRcParam(void *c, void *p)
 {
@@ -454,6 +455,65 @@ int main(void)
               "SetDefaultParam CBR qp %d/%d/%d pb %d opt %u pic %u",
               c->iInitialQP, c->iMinQP, c->iMaxQP, c->iPBDelta,
               c->eRcOptions, c->uMaxPictureSize);
+    }
+
+    /* #604: CreateChn raises uMaxPictureSize to the vendor 1.1.6 resolution
+     * floor (0x83890/0x83de4): 1080p 1352, 1440p 1602, 720p 1000, 360p 624;
+     * GetChnAttr reads it back, the EP3 base gets it * 1000, the caller's
+     * struct stays as given.  Device 2026-12-01 (vendor GetChnAttr): CBR 500
+     * and 250 at 1080p -> 1352, VBR 1000 -> 2000 (above the floor). */
+    {
+        static const struct {
+            IMPEncoderRcMode mode;
+            uint16_t w, h;
+            uint32_t rate, want;
+        } fl[] = {
+            { IMP_ENC_RC_MODE_CBR, 1920, 1080, 500, 1352 },
+            { IMP_ENC_RC_MODE_CBR, 1920, 1080, 250, 1352 },
+            { IMP_ENC_RC_MODE_CBR, 1920, 1080, 1000, 2000 },
+            { IMP_ENC_RC_MODE_CBR, 2560, 1440, 500, 1602 },
+            { IMP_ENC_RC_MODE_CBR, 1280, 720, 300, 1000 },
+            { IMP_ENC_RC_MODE_CBR, 640, 360, 200, 624 },
+            { IMP_ENC_RC_MODE_VBR, 1920, 1080, 500, 1352 },
+            { IMP_ENC_RC_MODE_VBR, 1920, 1080, 1000, 2000 },
+            { IMP_ENC_RC_MODE_CAPPED_VBR, 1920, 1080, 400, 1352 },
+            { IMP_ENC_RC_MODE_CAPPED_QUALITY, 640, 480, 200, 676 },
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof(fl) / sizeof(fl[0]); i++) {
+            IMPEncoderCHNAttr got;
+            uint32_t given;
+
+            CHECK(IMP_Encoder_SetDefaultParam(&attr, IMP_ENC_PROFILE_AVC_HIGH,
+                                              fl[i].mode, fl[i].w, fl[i].h,
+                                              15, 1, 15, 1, -1,
+                                              fl[i].rate) == 0,
+                  "floor %zu SetDefaultParam", i);
+            given = fl[i].mode == IMP_ENC_RC_MODE_CBR ?
+                        attr.rcAttr.attrRcMode.attrCbr.uMaxPictureSize :
+                        attr.rcAttr.attrRcMode.attrVbr.uMaxPictureSize;
+            maxpic_bits = 0;
+            CHECK(IMP_Encoder_CreateChn(5, &attr) == 0, "floor %zu CreateChn", i);
+            memset(&got, 0, sizeof(got));
+            CHECK(IMP_Encoder_GetChnAttr(5, (IMPEncoderChnAttr *)&got) == 0, "floor %zu GetChnAttr", i);
+            {
+                uint32_t rb = fl[i].mode == IMP_ENC_RC_MODE_CBR ?
+                                  got.rcAttr.attrRcMode.attrCbr.uMaxPictureSize :
+                                  got.rcAttr.attrRcMode.attrVbr.uMaxPictureSize;
+                uint32_t now = fl[i].mode == IMP_ENC_RC_MODE_CBR ?
+                                   attr.rcAttr.attrRcMode.attrCbr.uMaxPictureSize :
+                                   attr.rcAttr.attrRcMode.attrVbr.uMaxPictureSize;
+
+                CHECK(rb == fl[i].want && maxpic_bits == fl[i].want * 1000u &&
+                      now == given,
+                      "floor %zu: %ux%u mode %d rate %u: read-back %u EP3 base %u "
+                      "(want %u), caller %u -> %u", i, fl[i].w, fl[i].h,
+                      (int)fl[i].mode, fl[i].rate, rb, maxpic_bits,
+                      fl[i].want, given, now);
+            }
+            CHECK(IMP_Encoder_DestroyChn(5) == 0, "floor %zu DestroyChn", i);
+        }
     }
 
     /* API boundary: a bad handle or NULL pointer is -1 (one limited log

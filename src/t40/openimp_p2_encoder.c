@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -2868,11 +2869,60 @@ static void p2_t30_hs_created(P2EncoderChannel *ch, const IMPEncoderCHNAttr *att
 }
 #endif
 
+#if defined(PLATFORM_T31)
+/* #604: vendor 1.1.6 IMP_Encoder_CreateChn (0x836e0, block 0x83890..0x83924
+ * and 0x83de4) raises uMaxPictureSize (kbit) of its channel copy to a
+ * resolution floor before channel_encoder_init: area = uWidth * uHeight,
+ *   area >  921600: f = (log10f(area / 921600.0) + 1.0f) * 1000.0f
+ *   area <= 921600: f = 1.0 / (log10f(921600.0 / area) + 1.0f) * 1000.0
+ * (log10f argument as float, the second form in double), and stores
+ * trunc(f) when (float)uMaxPictureSize < f.  CBR (attrCbr, chn +220) and
+ * VBR / capped VBR / capped quality (attrVbr layout, chn +224).  1080p:
+ * 1352, 2560x1440: 1602, 720p: 1000, 640x360: 624.  GetChnAttr reads the
+ * raised value back (device 2026-12-01: CBR 500 and 250 at 1080p -> 1352)
+ * and it is the EP3 base (pMaxPictureSize[I] = uMaxPictureSize * 1000). */
+static float p2_t31_max_picture_floor(uint32_t area)
+{
+    if (area == 0u)
+        return 0.0f;
+    if (area > 921600u)
+        return (log10f((float)((double)area / 921600.0)) + 1.0f) * 1000.0f;
+    return (float)(1.0 / (double)(log10f((float)(921600.0 / (double)area)) +
+                                  1.0f) * 1000.0);
+}
+
+static void p2_t31_raise_max_picture(IMPEncoderCHNAttr *attr)
+{
+    IMPEncoderAttrRcMode *rc = &attr->rcAttr.attrRcMode;
+    float f = p2_t31_max_picture_floor((uint32_t)attr->encAttr.uWidth *
+                                       (uint32_t)attr->encAttr.uHeight);
+    uint32_t *size;
+
+    if (rc->rcMode == IMP_ENC_RC_MODE_CBR)
+        size = &rc->attrCbr.uMaxPictureSize;
+    else if (rc->rcMode == IMP_ENC_RC_MODE_VBR ||
+             rc->rcMode == IMP_ENC_RC_MODE_CAPPED_VBR ||
+             rc->rcMode == IMP_ENC_RC_MODE_CAPPED_QUALITY)
+        size = &rc->attrVbr.uMaxPictureSize;
+    else
+        return;
+    if ((float)*size < f && f < 2147483648.0f)
+        *size = (uint32_t)f;
+}
+#endif
+
 static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
 {
     P2EncoderChannel *ch;
     unsigned char params[P2_PARAM_SIZE];
     int hw_rc_mode;
+#if defined(PLATFORM_T31)
+    IMPEncoderCHNAttr t31_attr = *attr;
+
+    /* the vendor raises its own copy; the caller's struct stays as given */
+    p2_t31_raise_max_picture(&t31_attr);
+    attr = &t31_attr;
+#endif
 
 #if !defined(PLATFORM_T31) && !defined(PLATFORM_T40) && \
     !defined(PLATFORM_T41)
@@ -3078,11 +3128,25 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
             ch->codec, attr->rcAttr.attrRcMode.attrVbr.uMaxPictureSize * 1000u,
             0u, 0);
 #elif defined(PLATFORM_T31)
-    /* #604: vendor 1.1.6 CBR EP3 targets from uMaxPictureSize */
+    /* #604: vendor 1.1.6 EP3 targets from uMaxPictureSize (already raised to
+     * the resolution floor above).  channel_encoder_set_rc_param (0x7e430)
+     * stores uMaxPictureSize * 1000 at pMaxPictureSize[I] for CBR (attr
+     * +24) and VBR / capped VBR / capped quality (attr +28), and
+     * PreprocessHwRateCtrl (0x59d64) takes it as the table base for every
+     * mode but 3.  Device 2026-12-01 VBR 1000 at 1080p: vendor IDR row 0
+     * 2850000 (2000 kbit * 95 % * 150 %), OpenIMP 1425000 from the bit rate. */
     if (attr->rcAttr.attrRcMode.rcMode == IMP_ENC_RC_MODE_CBR &&
         attr->rcAttr.attrRcMode.attrCbr.uMaxPictureSize <= 0xffffffffu / 1000u)
         AL_Codec_Encode_SetMaxPictureSizeT31(
             ch->codec, attr->rcAttr.attrRcMode.attrCbr.uMaxPictureSize * 1000u);
+    else if ((attr->rcAttr.attrRcMode.rcMode == IMP_ENC_RC_MODE_VBR ||
+              attr->rcAttr.attrRcMode.rcMode == IMP_ENC_RC_MODE_CAPPED_VBR ||
+              attr->rcAttr.attrRcMode.rcMode ==
+                  IMP_ENC_RC_MODE_CAPPED_QUALITY) &&
+             attr->rcAttr.attrRcMode.attrVbr.uMaxPictureSize <=
+                 0xffffffffu / 1000u)
+        AL_Codec_Encode_SetMaxPictureSizeT31(
+            ch->codec, attr->rcAttr.attrRcMode.attrVbr.uMaxPictureSize * 1000u);
 #elif defined(PLATFORM_T40)
     /* #556: vendor 1.3.1 HEVC CBR EP3 targets from uMaxPictureSize */
     if (attr->rcAttr.attrRcMode.rcMode == IMP_ENC_RC_MODE_CBR &&
