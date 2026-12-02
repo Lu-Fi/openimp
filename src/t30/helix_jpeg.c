@@ -625,11 +625,16 @@ _Static_assert(sizeof(HelixJpegChannel) == 56, "soc_vpu channel ABI");
 /* #954: one job only while the last picture of that size and tables took
  * at most 1 / HELIX_ONE_JOB_SHARE of the bitstream capacity */
 #define HELIX_ONE_JOB_SHARE     3u
-#if defined(PLATFORM_T20) && !defined(PLATFORM_T23)
-#define HELIX_ONE_JOB_DEFAULT   1u  /* T10/T20: one job as the stock library */
+#if (defined(PLATFORM_T20) || defined(PLATFORM_T21)) && !defined(PLATFORM_T23)
+/* T10/T20: one job as the stock library.  T21 (#1072): libimp 1.0.33
+ * ijpege_encode 0x4a914 runs the picture as one ijpege_icodec_enc 0x4ac88 ->
+ * hwicodec_process job under bsbufsem; the 12 worst-case stripes took
+ * 48.6 ms per 1080p picture on the VPU every channel shares, so the other
+ * channel's next picture waited past its frame interval and lost a frame. */
+#define HELIX_ONE_JOB_DEFAULT   1u
 #else
-#define HELIX_ONE_JOB_DEFAULT   0u  /* T21/T30: not checked against their
-                                     * libraries yet (cross-SoC follow-up) */
+#define HELIX_ONE_JOB_DEFAULT   0u  /* T30: not checked against its library
+                                     * yet (cross-SoC follow-up) */
 #endif
 
 static struct {

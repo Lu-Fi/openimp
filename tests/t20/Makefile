@@ -36,7 +36,7 @@ $(BYPASS_TEST): bypass_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c
 		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -o $@
 
 # #954 guard (replaces the #939 copy default): T10/T20 Helix JPEG runs one VPU job by default
-# (HELIX_ONE_JOB_DEFAULT 1 only on PLATFORM_T20), the encoder lends the capture frame when
+# (HELIX_ONE_JOB_DEFAULT 1 on PLATFORM_T20 and, since #1072, PLATFORM_T21), the encoder lends the capture frame when
 # OpenIMP_HelixJpeg_OneJobNext() says one job and copies otherwise; SRC_COPY=1 is opt-in again
 onejob-check:
 	@mkdir -p $(BUILD)
@@ -46,7 +46,7 @@ onejob-check:
 	 grep -q "forced = value && value\[0\] == '1'" $(BUILD)/srccopy.txt && \
 	 ! grep -q 'PLATFORM_T20' $(BUILD)/srccopy.txt && \
 	 grep -q 'OpenIMP_HelixJpeg_OneJobNext(width, height)' $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c && \
-	 grep -A1 '^#if defined(PLATFORM_T20) && !defined(PLATFORM_T23)' $(PROJECT_DIR)/src/t30/helix_jpeg.c | grep -q 'HELIX_ONE_JOB_DEFAULT   1u' && \
+	 grep -A6 '^#if (defined(PLATFORM_T20) || defined(PLATFORM_T21)) && !defined(PLATFORM_T23)' $(PROJECT_DIR)/src/t30/helix_jpeg.c | grep -q 'HELIX_ONE_JOB_DEFAULT   1u' && \
 	 echo "onejob-check: ok"
 
 
