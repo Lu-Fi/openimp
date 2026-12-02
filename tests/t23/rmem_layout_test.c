@@ -509,6 +509,22 @@ int main(void)
                    orders[o][0] ? "sub" : "main", enc_bytes >> 10,
                    OpenIMP_T23_HelixBs_Size() >> 10,
                    (arena.size - arena.used) >> 10);
+            /* #767/#799 vendor budget (QEMU 2026-11-22 IMP_Alloc trace of
+             * vendor 1.3.0, audit/issue799/FINDINGS.md): video ch0 1896832
+             * + ch1 613760 + vpuBs 2073600 = 4584192 bytes for both H.264
+             * channels; OEM total with its OSD pools 7513344.  The encoder
+             * side must stay at or below the vendor, and with the QC3
+             * image's IVDC ring (ivdc_mem_line=360: 691200) and the OSD
+             * measured in QEMU 2026-12-02 (207776) the total too. */
+            assert(enc_bytes <= 4584192u);
+            block_free(&ivdc);
+            block_free(&osdb);
+            block_alloc(&osdb, 207776u);        /* OSD, QC3 QEMU 12-02 */
+            block_alloc(&ivdc, 691200u);        /* IVDC ring, 360 lines */
+            printf("#767 QC3 rmem=8M budget: total %zu bytes (vendor OEM "
+                   "7513344), encoder %zu (vendor 4584192)\n",
+                   arena.used, enc_bytes);
+            assert(arena.used <= 7513344u);
             block_free(&vbm1);
             block_free(&ivdc);
             block_free(&osdb);
