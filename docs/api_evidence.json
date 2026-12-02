@@ -21034,7 +21034,7 @@
         "T23": "n.a.",
         "T30": "n.a.",
         "T31": "n.a.",
-        "T32": "qemu",
+        "T32": "dev",
         "T33": "n.a.",
         "T40": "n.a.",
         "T41": "n.a."
@@ -21042,9 +21042,9 @@
       "auto": true,
       "ref": {
         "T33": "not in the vendor T33 libimp 2.0.2.1 (exports and headers; SDK 2.0.0 T33_T32Pro / T32 2.2.0 line only) (#54-#60, 2026-11-13)",
-        "T32": "apitest t32rest 2026-11-28 QEMU -M ingenic-t32: vendor libimp 2.2.0 + open module vs OpenIMP + open module, fresh boot per run, lines identical (audit t32-gap-1128 g_t32rest)"
+        "T32": "apitest t32rest 2026-12-02 .136 (T32 PRJ007, open module): vendor libimp 2.2.0 vs OpenIMP, timpsd stopped per run, 2 runs each, all 37 case lines identical (audit t32-fs-expand-1202)"
       },
-      "note": "T32 2026-11-28 (#99, #975/#978): exported (vendor 2.2.0 0x0014dd38 / 0x0014dffc / 0x0014e2c0): read-back of the 140-byte attribute, argument codes 0x80010010 / 0x80010001."
+      "note": "T32 2026-11-28 (#99, #975/#978): exported (vendor 2.2.0 0x0014dd38 / 0x0014dffc / 0x0014e2c0): read-back of the 140-byte attribute, argument codes 0x80010010 / 0x80010001. | T32 2026-12-02 (#99): device A/B on .136 equal (codes 0x80010010 / 0x80010001 / 0, read-back, stored lut name); snapshot after the runs 2560x1440, luma/stddev as before (100.3/31.3 vs 98-100/31-32), 0 oops. The LDC data path (job, LUT file) is not exercised: no LDC channel enabled in the case."
     },
     "FrameSource_GetDirectMode": {
       "area": "FrameSource",
@@ -21137,7 +21137,7 @@
         "T23": "n.a.",
         "T30": "n.a.",
         "T31": "n.a.",
-        "T32": "qemu",
+        "T32": "dev",
         "T33": "n.a.",
         "T40": "n.a.",
         "T41": "n.a."
@@ -21145,9 +21145,9 @@
       "auto": true,
       "ref": {
         "T33": "not in the vendor T33 libimp 2.0.2.1 (exports and headers; SDK 2.0.0 T33_T32Pro / T32 2.2.0 line only) (#54-#60, 2026-11-13)",
-        "T32": "apitest t32rest 2026-11-28 QEMU -M ingenic-t32: vendor libimp 2.2.0 + open module vs OpenIMP + open module, fresh boot per run, lines identical (audit t32-gap-1128 g_t32rest)"
+        "T32": "apitest t32rest 2026-12-02 .136 (T32 PRJ007, open module): vendor libimp 2.2.0 vs OpenIMP, timpsd stopped per run, 2 runs each, all 37 case lines identical (audit t32-fs-expand-1202)"
       },
-      "note": "T32 2026-11-28 (#99, #975/#978): exported (vendor 2.2.0 0x0014dd38 / 0x0014dffc / 0x0014e2c0): the attribute is stored per channel; the vendor EnableChn turns it into an offline LDC job (not ported, #978)."
+      "note": "T32 2026-11-28 (#99, #975/#978): exported (vendor 2.2.0 0x0014dd38 / 0x0014dffc / 0x0014e2c0): the attribute is stored per channel; the vendor EnableChn turns it into an offline LDC job (not ported, #978). | T32 2026-12-02 (#99): device A/B on .136 equal (codes 0x80010010 / 0x80010001 / 0, read-back, stored lut name); snapshot after the runs 2560x1440, luma/stddev as before (100.3/31.3 vs 98-100/31-32), 0 oops. The LDC data path (job, LUT file) is not exercised: no LDC channel enabled in the case."
     },
     "FrameSource_SetDirectMode": {
       "area": "FrameSource",
@@ -21301,7 +21301,7 @@
         "T23": "n.a.",
         "T30": "n.a.",
         "T31": "n.a.",
-        "T32": "qemu",
+        "T32": "dev",
         "T33": "n.a.",
         "T40": "n.a.",
         "T41": "n.a."
@@ -21309,9 +21309,9 @@
       "auto": true,
       "ref": {
         "T33": "not in the vendor T33 libimp 2.0.2.1 (exports and headers; SDK 2.0.0 T33_T32Pro / T32 2.2.0 line only) (#54-#60, 2026-11-13)",
-        "T32": "apitest t32rest 2026-11-28 QEMU -M ingenic-t32: vendor libimp 2.2.0 + open module vs OpenIMP + open module, fresh boot per run, lines identical (audit t32-gap-1128 g_t32rest)"
+        "T32": "apitest t32rest 2026-12-02 .136 (T32 PRJ007, open module): vendor libimp 2.2.0 vs OpenIMP, timpsd stopped per run, 2 runs each, all 37 case lines identical (audit t32-fs-expand-1202)"
       },
-      "note": "T32 2026-11-28 (#99, #975/#978): exported (vendor 2.2.0 0x0014dd38 / 0x0014dffc / 0x0014e2c0): forwards the LUT name to OfflineUpdateLutToJob with the channel job handle (none here) and stores it; LDC data path not ported (#978)."
+      "note": "T32 2026-11-28 (#99, #975/#978): exported (vendor 2.2.0 0x0014dd38 / 0x0014dffc / 0x0014e2c0): forwards the LUT name to OfflineUpdateLutToJob with the channel job handle (none here) and stores it; LDC data path not ported (#978). | T32 2026-12-02 (#99): device A/B on .136 equal (codes 0x80010010 / 0x80010001 / 0, read-back, stored lut name); snapshot after the runs 2560x1440, luma/stddev as before (100.3/31.3 vs 98-100/31-32), 0 oops. The LDC data path (job, LUT file) is not exercised: no LDC channel enabled in the case."
     },
     "ISPOSD_Alloc": {
       "area": "System",
