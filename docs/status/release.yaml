@@ -84,7 +84,7 @@ gates:
           T21: docs/lightbox/victure-pc420-t21n-jxf23-kajplats-1123-2026-11-24-5000.html   # gate run 2026-11-23/24, 5000 K + 3000 K both GATE PASS (#230)
           T23: docs/lightbox/tapo-c500-t23-sc2336p-kajplats-gate-1130b-2026-11-30-5000.html   # gate rerun 2026-11-30/12-01 (cam .23, #1061/#1062 image), 5000 K + 3000 K both GATE PASS, worse 0 (#1047, #230)
           T30: null
-          T31: null
+          T31: docs/lightbox/wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000.html   # gate run 2026-12-01..03 (cam .21, Wuuk Y0510 sc4336p), 5000 K + 3000 K both GATE PASS, worse 0; noise rows with isp_memopt=0 on both stacks (#1154, #230)
           T40: null
           T41: null
       - id: release1.lightbox-soak
