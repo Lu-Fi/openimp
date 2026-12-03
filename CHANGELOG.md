@@ -103,6 +103,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-01: Light box, Wuuk Y0510, T31X sc4336p full run 5000 K (#230)
+
+- New report `docs/lightbox/wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000.html` (GATE PASS, better 14 (incl. 0 beyond vendor) / equal 109 / worse 0 / invalid 0; open-tx-isp 419f149ce + OpenIMP libimp 2c47a166), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
+
 ## 2026-12-01: T32 ExternInject with the open module kept as beyond vendor (#979)
 
 - Device run 2026-11-28 (T32 PRJ007 .136): vendor libimp 2.2.0 fails `ExternInject_EnableChn` (-1, 0 of 10 queued) with the open tx-isp module; OpenIMP enables the channel and encodes 10 of 10 injected frames. Kept (user OK 2026-12-01), docs/OPENIMP_BEYOND_VENDOR.md 6.25; ExternInject cells T32 dev with the device reference.
