@@ -1685,6 +1685,9 @@ static size_t avpu_t40_init_ep3_ring(ALAvpuContext *ctx)
     if (ctx->rc_mode != HW_RC_MODE_FIXQP && ctx->t31_max_picture_bits)
         bitrate = ctx->t31_max_picture_bits;
 #endif
+#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
+    ctx->ep3_dirty = 0u;
+#endif
     memset(base, 0,
            AVPU_T40_EP3_SLOT_SIZE * AVPU_T40_EP3_SLOT_COUNT);
 
@@ -1714,6 +1717,28 @@ static size_t avpu_t40_init_ep3_ring(ALAvpuContext *ctx)
 
     return AVPU_T40_EP3_DATA_SIZE * AVPU_T40_EP3_SLOT_COUNT;
 }
+
+#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
+/* #604: run-time RC change -> rebuild the EP3 tables before the next
+ * picture.  Vendor T31 1.1.6: the per-picture encode path (0x6ad38..0x6ad58)
+ * takes a pending GOP / RC parameter record and calls
+ * AL_ApplyNewGOPAndRCParams (0x6fe40), which runs PreprocessHwRateCtrl
+ * (0x59d64) at 0x6ff08 when HWRC is on; T40 1.3.1 the same
+ * (DynamicCommand.c AL_ApplyNewGOPAndRCParams +0x2c8).  OpenIMP built the
+ * ring only once at the lazy context init, so a run-time bit rate or max
+ * picture size never reached EP3.  Returns 1 when the ring was rebuilt. */
+static int avpu_t40_ep3_refresh(ALAvpuContext *ctx, int fd)
+{
+    if (!ctx || !ctx->ep3_dirty || !ctx->rec_trace_buf.map)
+        return 0;
+    if (!avpu_t40_init_ep3_ring(ctx))
+        return 0;
+    (void)avpu_flush_dma_buf(fd, "ep3_ring", &ctx->rec_trace_buf,
+                             ctx->rec_trace_buf.size);
+    LOG_CODEC("AVPU: EP3 tables rebuilt after a run-time RC change (#604)");
+    return 1;
+}
+#endif
 
 static int avpu_t40_init_ep2(ALAvpuContext *ctx)
 {
@@ -14231,6 +14256,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
 #if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
                 avpu_t31_roi_apply(ctx);
                 avpu_watermark(ctx, virt_addr, is_idr);
+                (void)avpu_t40_ep3_refresh(ctx, fd);	/* #604 */
 #endif
                 fill_cmd_regs_enc1(ctx, cmd, buf_idx, phys_addr, hdr_offset,
                                    is_idr, ref_phys);
@@ -15315,6 +15341,8 @@ int AL_Codec_Encode_SetMaxPictureSizeT31(void *codec, uint32_t i_bits)
 {
     if (codec == NULL)
         return -1;
+    if (((AL_CodecEncode *)codec)->avpu.t31_max_picture_bits != i_bits)
+        ((AL_CodecEncode *)codec)->avpu.ep3_dirty = 1u;	/* #604 */
     ((AL_CodecEncode *)codec)->avpu.t31_max_picture_bits = i_bits;
     return 0;
 }
@@ -15326,6 +15354,8 @@ int AL_Codec_Encode_SetMaxPictureSizeT40(void *codec, uint32_t i_bits)
 {
     if (codec == NULL)
         return -1;
+    if (((AL_CodecEncode *)codec)->avpu.t40_max_picture_bits != i_bits)
+        ((AL_CodecEncode *)codec)->avpu.ep3_dirty = 1u;	/* #604 */
     ((AL_CodecEncode *)codec)->avpu.t40_max_picture_bits = i_bits;
     return 0;
 }
@@ -15360,6 +15390,10 @@ int AL_Codec_Encode_SetBitRate(void *codec, int targetBitrate, int maxBitrate)
     enc = (AL_CodecEncode *)codec;
     bitrate_bps = (uint32_t)(targetBitrate > 0 ? targetBitrate : maxBitrate);
     /* T30/T21 Helix adopts hw_params on its encoding thread (Process). */
+#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
+    if (enc->avpu.bitrate != bitrate_bps)
+        enc->avpu.ep3_dirty = 1u;	/* #604: EP3 base without max picture size */
+#endif
     enc->hw_params.bitrate = bitrate_bps;
     enc->avpu.bitrate = bitrate_bps;
     codec_param_write_bitrate_bps(enc->codec_param, bitrate_bps);
@@ -15504,6 +15538,12 @@ int AL_Codec_Encode_SetRcParam(void *codec, void *rcAttr)
                                 enc->hw_params.qp,
                                 enc->hw_params.min_qp,
                                 enc->hw_params.max_qp);
+#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
+    /* #604: new RC parameters -> EP3 tables rebuilt before the next picture */
+    if (enc->avpu.bitrate != enc->hw_params.bitrate ||
+        enc->avpu.rc_mode != enc->hw_params.rc_mode)
+        enc->avpu.ep3_dirty = 1u;
+#endif
     enc->avpu.bitrate = enc->hw_params.bitrate;
     enc->avpu.rc_mode = enc->hw_params.rc_mode;
     enc->avpu.qp = enc->hw_params.qp;

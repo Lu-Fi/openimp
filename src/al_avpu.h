@@ -337,6 +337,14 @@ typedef struct ALAvpuContext {
     /* #1020 FixQP: picture type whose lambda words EP1 holds (0 = not yet). */
     uint32_t t31_ep1_lambda_type;
 #endif
+#if defined(PLATFORM_T31) || (defined(PLATFORM_T40) && !defined(PLATFORM_T41))
+    /* #604: a run-time RC change (SetRcParam / SetBitRate / max picture
+     * size) is pending for the EP3 HWRC tables: the next picture rebuilds
+     * them first, as the vendor AL_ApplyNewGOPAndRCParams ->
+     * PreprocessHwRateCtrl (T31 1.1.6 0x6fe40 / 0x6ff08, T40 1.3.1
+     * DynamicCommand.c +0x2c8). */
+    volatile uint32_t ep3_dirty;
+#endif
 #if defined(PLATFORM_T40) && !defined(PLATFORM_T41)
     /* FixQP: picture type whose lambda words EP1 holds (0 = not yet). */
     uint32_t t40_ep1_lambda_type;

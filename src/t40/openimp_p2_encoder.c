@@ -7458,6 +7458,29 @@ int IMP_Encoder_SetChnAttrRcMode(int channel, IMPEncoderAttrRcMode *mode)
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
+#if defined(PLATFORM_T31)
+    /* #604: vendor 1.1.6 IMP_Encoder_SetChnAttrRcMode (0x86b64) calls
+     * channel_encoder_set_rc_param (0x7e430) at 0x86bfc: the new
+     * uMaxPictureSize * 1000 becomes the EP3 base (CBR / VBR / capped modes;
+     * no CreateChn resolution floor at run time); the next picture rebuilds
+     * the tables (codec ep3_dirty). */
+    if (mode->rcMode == IMP_ENC_RC_MODE_CBR &&
+        mode->attrCbr.uMaxPictureSize <= 0xffffffffu / 1000u)
+        AL_Codec_Encode_SetMaxPictureSizeT31(
+            ch->codec, mode->attrCbr.uMaxPictureSize * 1000u);
+    else if ((mode->rcMode == IMP_ENC_RC_MODE_VBR ||
+              mode->rcMode == IMP_ENC_RC_MODE_CAPPED_VBR ||
+              mode->rcMode == IMP_ENC_RC_MODE_CAPPED_QUALITY) &&
+             mode->attrVbr.uMaxPictureSize <= 0xffffffffu / 1000u)
+        AL_Codec_Encode_SetMaxPictureSizeT31(
+            ch->codec, mode->attrVbr.uMaxPictureSize * 1000u);
+#elif defined(PLATFORM_T40) && !defined(PLATFORM_T41)
+    /* #604: CBR max picture size at run time as at CreateChn (#556) */
+    if (mode->rcMode == IMP_ENC_RC_MODE_CBR &&
+        mode->attrCbr.uMaxPictureSize <= 0xffffffffu / 1000u)
+        AL_Codec_Encode_SetMaxPictureSizeT40(
+            ch->codec, mode->attrCbr.uMaxPictureSize * 1000u);
+#endif
 #if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
     (void)AL_Codec_Encode_SetRcQualityCap(ch->codec, (int)mode->rcMode,
                                           mode->attrCappedVbr.uMaxPSNR);

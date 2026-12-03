@@ -65,6 +65,7 @@ check: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) \
 	for bin in $(DMIC_SWITCH_TEST_BINS); do $$bin || exit 1; done
 	$(AL_RC_TRACE_TEST_BIN) traces
 	$(AL_RC_OVERLOAD_TEST_BIN)
+	sh ./ep3_runtime_guard.sh $(PROJECT_DIR)
 	$(RATE_CONTROL_TEST_BIN)
 	$(READY_EVENT_TEST_BIN)
 	$(ACODEC_TEST_BIN)
