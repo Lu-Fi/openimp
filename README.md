@@ -90,6 +90,7 @@ Other points, all device-tested:
 - Controls and noise reduction that the vendor ignores act on T10/T20/T21; real motion detection on T20/T21/T30; HEVC fails cleanly on SoCs without HEVC hardware.
 - Motion detection v2 (per-cell background model, suppression after IR/gain jumps, bounding boxes and strength through the versioned `OpenIMP_IVS_MoveGetResultEx` API) is on by default; `OPENIMP_MOTION_V2=0` restores the vendor algorithm. Device-tested on T20 and T23 over one night.
 - Memory diagnostics: rmem peak logging and a shortfall message with a concrete `rmem=<n>M` suggestion instead of silent degradation (see the wiki page Memory).
+- T23 kernel fast start (`fast_start=1` in open-tx-isp, default off): the library reserves the kernel-primed channel 0 buffers and adopts them as its first pool like the vendor RVBMPool0; first snapshot about 120 ms earlier on a T23 test camera. User page: [T23_FAST_START.md](https://github.com/Lu-Fi/open-tx-isp/blob/next/docs/T23_FAST_START.md)
 
 Integration notes for application authors, env switches and defaults:
 [OPENIMP_BEYOND_VENDOR](docs/OPENIMP_BEYOND_VENDOR.md).
