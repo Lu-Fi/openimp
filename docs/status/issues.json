@@ -5092,7 +5092,7 @@
   {
    "number": 479,
    "title": "[T32/T33] Streamer-used functions still open (device proof excluded)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/479",
    "labels": [
     "soc:T32",
@@ -5105,7 +5105,7 @@
   {
    "number": 480,
    "title": "[T32/T33] Backlog API functions (no streamer use): batches E1-E3, F1, L1, S*",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/480",
    "labels": [
     "soc:T32",
@@ -5297,7 +5297,7 @@
   {
    "number": 507,
    "title": "T33: bin switch residual night list differences (BCSH, CLM, CDNS, CSCCR UV clip, DG) vs vendor",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/507",
    "labels": [
     "area:ISP",
@@ -5571,7 +5571,7 @@
   {
    "number": 525,
    "title": "[T40] Eufy speaker audible in the box but mic level flat during AO playback (both stacks)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/525",
    "labels": [
     "area:Audio",
@@ -5719,7 +5719,7 @@
   {
    "number": 534,
    "title": "T32: no day/night IQ bin switch while streaming (vendor lib_tisp_refresh_para), only the T33 build has it",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/534",
    "labels": [
     "area:ISP",
@@ -5944,7 +5944,7 @@
   {
    "number": 559,
    "title": "[T31] tisp_ae_s_comp reprograms the whole AE1 block (0xa800 enable 1) where the vendor writes only 0xa828",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/559",
    "labels": [
     "area:AE-AWB",
@@ -6228,7 +6228,7 @@
   {
    "number": 593,
    "title": "[T33 + all SoCs] Vendor PC ISP tuning tool support (/dev/tisp node + libimp tunning_tool_server) - not provided",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/593",
    "labels": [
     "area:ISP",
@@ -6555,7 +6555,7 @@
   {
    "number": 619,
    "title": "[T33L module .122] IR-cut filter GPIOs probably wrong in the thingino profile (no visible effect of gpio 66/67/73)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/619",
    "labels": [
     "area:System",
@@ -7504,7 +7504,7 @@
   {
    "number": 749,
    "title": "T40: manual AE (AeFreeze/SetAeExprInfo) survives a timps restart -> white picture until fair auto",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/749",
    "labels": [],
    "created": "2026-11-21T08:18:15Z",
@@ -7587,7 +7587,7 @@
   {
    "number": 765,
    "title": "[T23DL] open-stack image for 32 MB boards (A12/QC3), QEMU proof",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/765",
    "labels": [
     "area:System",
@@ -7602,7 +7602,7 @@
   {
    "number": 767,
    "title": "[T23] OpenIMP has no IVDC direct mode: H.264 does not fit into the vendor rmem=8M on 32 MB T23DL boards",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/767",
    "labels": [
     "area:Encoder",
@@ -7631,7 +7631,7 @@
   {
    "number": 784,
    "title": "T33: close the 49 cache + 2 err API cells (vendor 2.0.2.1 apply-or-store audit)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/784",
    "labels": [
     "area:Encoder",
@@ -7646,7 +7646,7 @@
   {
    "number": 785,
    "title": "[T23N] QC6 32 MB board: open-stack image",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/785",
    "labels": [
     "area:System",
@@ -7661,7 +7661,7 @@
   {
    "number": 788,
    "title": "T33: vendor 2.0.2.1 Color2Grey writes a user-space address as the HERA chroma source (EFE_RAWC)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/788",
    "labels": [
     "area:Encoder",
@@ -7690,7 +7690,7 @@
   {
    "number": 798,
    "title": "[T41] MSCA flip update: per-channel 0xf0010 requests back-to-back, may be dropped like #795 (unverified)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/798",
    "labels": [
     "area:ISP",
@@ -7706,7 +7706,7 @@
   {
    "number": 799,
    "title": "[T23] rmem: main+sub H.264 do not fit in rmem=8M (OEM runs both in 7.5M); second channel to start fails",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/799",
    "labels": [
     "area:Encoder",
@@ -7722,7 +7722,7 @@
   {
    "number": 800,
    "title": "[T23] QC3 32 MB: silent WDT resets (preview, RTSP churn, timps restart, thrash)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/800",
    "labels": [
     "area:System",
@@ -7811,7 +7811,7 @@
   {
    "number": 835,
    "title": "WHEP sub stream (chn=1): video stalls while audio keeps flowing (QC3, host client)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/835",
    "labels": [
     "repo:openimp",
@@ -7826,7 +7826,7 @@
   {
    "number": 844,
    "title": "[T23] QC3: sub channel drops ~1.4 s of frames at the day->night running-mode switch after a timps restart",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/844",
    "labels": [
     "area:System",
@@ -7842,7 +7842,7 @@
   {
    "number": 848,
    "title": "T23 QC3 (gc1084, IVDC direct mode): encoder test patterns 1-3 do not reach the main stream; sensor pattern (mode 4) missing for gc1084",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/848",
    "labels": [
     "area:System",
@@ -7902,7 +7902,7 @@
   {
    "number": 891,
    "title": "T30: device check of the AHB1 gate hold during an IPU op (kernel patch 0011, follow-up of #875)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/891",
    "labels": [
     "area:OSD",
@@ -7918,7 +7918,7 @@
   {
    "number": 907,
    "title": "[T23] Snapshot 503: JPEG jobs wait up to 6 s for the shared Helix bitstream area (H.264 channels win the mutex)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/907",
    "labels": [
     "area:Encoder",
@@ -7934,7 +7934,7 @@
   {
    "number": 909,
    "title": "neo-sysutils su_key: key ranges parsed wrongly; 4.4.94 gpio_keys refuses every disabled_keys write",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/909",
    "labels": [],
    "created": "2026-11-25T18:18:04Z",
@@ -7961,7 +7961,7 @@
   {
    "number": 915,
    "title": "[T32] VIC error restart has no stream-state gate (vendor vic_start_ok), VIC can restart after stream-off",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/915",
    "labels": [
     "repo:open-tx-isp",
@@ -8009,7 +8009,7 @@
   {
    "number": 923,
    "title": "[T32] gc4653 sensor port never stops streaming: stream-on/off lists empty, vendor PRJ007 stops MIPI at stream-off",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/923",
    "labels": [
     "area:Driver",
@@ -8025,7 +8025,7 @@
   {
    "number": 924,
    "title": "[T32] gc4653 sensor port exposure/gain limits differ from vendor PRJ007: max integration vts-1 (vendor vts-8), digital gain above 32x (vendor analog to 75.8x)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/924",
    "labels": [
     "area:AE-AWB",
@@ -8041,7 +8041,7 @@
   {
    "number": 925,
    "title": "[T33] cv2005 vendor sensor ko: again table codes 0x0d-0x0f out of order (SDK 2.1.0 fixed), non-monotonic gain near 1.05x",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/925",
    "labels": [
     "area:Driver",
@@ -8057,7 +8057,7 @@
   {
    "number": 926,
    "title": "[T32/T33] online-LDC mode stays latched after the client dies; SDK 2.1.0 tx_isp_release resets it (tx_isp_ldc_online_reset)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/926",
    "labels": [
     "area:ISP",
@@ -8074,7 +8074,7 @@
   {
    "number": 927,
    "title": "[T33] stream-on register-list wait bounded to ~1 ms and ISP started on timeout; SDK 2.1.0 waits up to 5 s (msleep 5) and skips 0x1040",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/927",
    "labels": [
     "area:ISP",
@@ -8090,7 +8090,7 @@
   {
    "number": 928,
    "title": "[T32/T33] SDK 2.1.0 ISP driver deltas to decide: clock defaults, T33 MEMORY_MALLOC slot reuse, T33 TMO flip at frame done, T32 SDNS ratio",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/928",
    "labels": [
     "area:ISP",
@@ -8107,7 +8107,7 @@
   {
    "number": 931,
    "title": "apitest/runner: cover the vendor reference-app (carrier-server, SDK 2.1.0) usage patterns",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/931",
    "labels": [
     "repo:openimp",
@@ -8140,7 +8140,7 @@
   {
    "number": 935,
    "title": "[T33] QEMU: vendor libimp 2.0.2.1 hangs the guest in AddSensor with an online LDC LUT file (no vendor A/B for the online LDC setters)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/935",
    "labels": [
     "area:ISP",
@@ -8326,7 +8326,7 @@
   {
    "number": 949,
    "title": "[T41] .34 (Cinnado T41NQ, open stack image ap1126) rebooted 3x unplanned in 14 h",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/949",
    "labels": [
     "repo:openimp",
@@ -8341,7 +8341,7 @@
   {
    "number": 950,
    "title": "[T41] kernel slab (SUnreclaim) leak ~2 KB/s on 4.4.94 image ap1126 -> OOM after ~4 h, then reset (#949 cause)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/950",
    "labels": [
     "repo:open-tx-isp",
@@ -8356,7 +8356,7 @@
   {
    "number": 951,
    "title": "[T41] mmc0 (ingenic_sdhci_sdio) IRQ storm ~47/s and SDIO init retry loop with no card on Cinnado .34 (4.4.94)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/951",
    "labels": [
     "repo:open-tx-isp",
@@ -8371,7 +8371,7 @@
   {
    "number": 952,
    "title": "[T41] no reset-surviving diagnostics (lastpanic/ramoops/sled) on T41 4.4.94 image",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/952",
    "labels": [
     "repo:open-tx-isp",
@@ -8492,7 +8492,7 @@
   {
    "number": 965,
    "title": "[T30] encoder rate drop: vendor keep mask from the frame's sensor rate (encoder_get_fps_mask 0xb6524), OpenIMP paces by wall clock (cross-SoC of #921)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/965",
    "labels": [
     "area:Encoder",
@@ -8508,7 +8508,7 @@
   {
    "number": 967,
    "title": "[T40] encoder source rate: vendor takes the frame's sensor rate (on_encoder_group_data_update 0x74ae0), OpenIMP paces by wall clock (cross-SoC of #921)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/967",
    "labels": [
     "area:Encoder",
@@ -8524,7 +8524,7 @@
   {
    "number": 968,
    "title": "[T41] encoder source rate: vendor takes the frame's sensor rate (FUN_0004272c), OpenIMP paces by wall clock (cross-SoC of #921)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/968",
    "labels": [
     "area:Encoder",
@@ -8540,7 +8540,7 @@
   {
    "number": 969,
    "title": "T32: CSCCR stream-on init refused section modes above 2 (PRJ007 day bin, mode 3)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/969",
    "labels": [
     "area:ISP",
@@ -8557,7 +8557,7 @@
   {
    "number": 970,
    "title": "T32: DECMP block not programmed at stream-on (vendor lib_tisp_init runs tisp_decmp_init)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/970",
    "labels": [
     "area:ISP",
@@ -8574,7 +8574,7 @@
   {
    "number": 972,
    "title": "T33: encoder takes a FrameSource channel of another size (CPU scaling like vendor c_resize_c)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/972",
    "labels": [
     "area:Encoder",
@@ -8590,7 +8590,7 @@
   {
    "number": 973,
    "title": "T33: PadFrame with pad frames on: vendor answers 0x80044000 and stops the encoder",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/973",
    "labels": [
     "area:Encoder",
@@ -8606,7 +8606,7 @@
   {
    "number": 974,
    "title": "[T31] main stream loses one frame per 30 s run in the 2-channel push case (vendor none)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/974",
    "labels": [
     "area:Encoder",
@@ -8622,7 +8622,7 @@
   {
    "number": 975,
    "title": "T32: PM mode, FrameSource_PM_Resume, WDR_OPEN took the wrong chip-class path vs vendor 2.2.0; LDC CreateJobExt and the FrameSource LDC attribute calls were missing (QEMU A/B, #99)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/975",
    "labels": [
     "area:ISP",
@@ -8639,7 +8639,7 @@
   {
    "number": 976,
    "title": "T32: SetChnCrop, H.264/H.265 TransCfg and the RC setters were stored only; CBR restart, VUI reset and H.265 chroma words differ from vendor 2.2.0 (QEMU A/B, #99)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/976",
    "labels": [
     "area:Encoder",
@@ -8656,7 +8656,7 @@
   {
    "number": 977,
    "title": "T32 encoder: RequestPskip, MapRoi, QpgMode ROWRC + RcTrigLevel and the H.265 first-IDR word differ from vendor 2.2.0 in QEMU (#99)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/977",
    "labels": [
     "area:Encoder",
@@ -8673,7 +8673,7 @@
   {
    "number": 978,
    "title": "T32: FrameSource LDC channel attribute (Expand / UpdateChnLut) is stored only, the EnableChn LDC job and the per-frame submit are not ported (#99)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/978",
    "labels": [
     "area:FrameSource",
@@ -8690,7 +8690,7 @@
   {
    "number": 979,
    "title": "T32: ExternInject_EnableChn fails on the vendor library with the open module in QEMU (Failed to get format of fr), OpenIMP succeeds (#99)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/979",
    "labels": [
     "area:FrameSource",
@@ -8707,7 +8707,7 @@
   {
    "number": 980,
    "title": "T32: IMP_Encoder_SetRdBufShare(0) is ignored, lists keep BUF_SHARE (cross-SoC of #736)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/980",
    "labels": [
     "severity:low",
@@ -8720,7 +8720,7 @@
   {
    "number": 981,
    "title": "T32: IMP_Encoder_Query words and the JPEG stream buffer size differ from vendor 2.2.0 (cross-SoC of #738 / #740 / #741)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/981",
    "labels": [
     "severity:low",
@@ -8733,13 +8733,405 @@
   {
    "number": 982,
    "title": "T32: SetChnROI takes effect one picture earlier than vendor 2.2.0 (QEMU)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/982",
    "labels": [
     "severity:low",
     "soc:T32"
    ],
    "created": "2026-11-28T01:37:10Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1083,
+   "title": "[T21] Soak: silent WDT resets, CPU spinning in __delay (2 in 10 h on rl1b image)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1083",
+   "labels": [
+    "area:Driver",
+    "prio:release-gate",
+    "severity:high",
+    "soc:T21",
+    "type:bug"
+   ],
+   "created": "2026-12-01T07:05:22Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1099,
+   "title": "[T31/T41] mainline V4L2 sensor bridge: take the exposure limit and applied VBLANK from the sensor driver",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1099",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T31",
+    "soc:T41",
+    "type:bug"
+   ],
+   "created": "2026-12-01T11:45:13Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1102,
+   "title": "[T10] Feasibility study: can the T10 chain be made drastically better than the vendor (CPU/memory/latency), incl. a driver rewrite?",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1102",
+   "labels": [
+    "prio:long-term",
+    "soc:T10",
+    "type:gap"
+   ],
+   "created": "2026-12-01T14:55:15Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1103,
+   "title": "[T20/T21/T23/T40/T41] /proc/jz/isp debug files (isp-fs, isp-w00) may still have empty fops like T21 isp-fs (#1088) and T30 (#464)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1103",
+   "labels": [
+    "area:ISP",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "type:bug"
+   ],
+   "created": "2026-12-01T14:57:49Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1104,
+   "title": "AE lamp-on settle: T20/T21/T23 2-3x slower than T40 - cause and switchable faster AE step set (P1, beyond vendor)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1104",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T20",
+    "soc:T21",
+    "soc:T23",
+    "soc:T31",
+    "type:gap"
+   ],
+   "created": "2026-12-01T16:30:20Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1126,
+   "title": "[T31] ae_speed=2 (fast AE set): 17x EV overshoot on AE comp rise and IT ringing on the fall",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1126",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T31",
+    "type:bug"
+   ],
+   "created": "2026-12-02T08:13:57Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1127,
+   "title": "[T21/T23/T40/T41/T32/T33] Light-box P1 (ae_speed) run on every SoC to decide the per-SoC default",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1127",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T21",
+    "soc:T23",
+    "soc:T32",
+    "soc:T33",
+    "soc:T40",
+    "soc:T41",
+    "type:gap"
+   ],
+   "created": "2026-12-02T09:28:32Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1133,
+   "title": "[T31/T23/T21/T10/T20/T30] AWB better than vendor: gray-world / hold on a failed CT detection, EV-blended prior, saturation weight (plan + prototype)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1133",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "soc:T10",
+    "soc:T20",
+    "soc:T21",
+    "soc:T23",
+    "soc:T30",
+    "soc:T31",
+    "type:gap"
+   ],
+   "created": "2026-12-02T11:02:50Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1142,
+   "title": "[T20] Soak: unplanned kernel restart after 33.9 h (PC __delay, panic path, no lastpanic) on rl1b image",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1142",
+   "labels": [
+    "area:Driver",
+    "prio:release-gate",
+    "severity:high",
+    "soc:T20",
+    "type:bug"
+   ],
+   "created": "2026-12-02T14:23:57Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1147,
+   "title": "[T21] ch0 loses 2-3 frames after some IDR pictures (3x+ gaps) under soak load",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1147",
+   "labels": [
+    "area:FrameSource",
+    "repo:openimp",
+    "severity:medium",
+    "soc:T21",
+    "type:bug"
+   ],
+   "created": "2026-12-02T20:09:22Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1155,
+   "title": "[T31/T23/T21] oimp_ae_plus sets 1/2: no T40 per-run factor clamp 0.5..1.5 and no rise words (overshoot after a darkening, slow rise tail)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1155",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T21",
+    "soc:T23",
+    "soc:T31",
+    "type:gap"
+   ],
+   "created": "2026-12-03T09:12:48Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1156,
+   "title": "[T31/T23/T21] oimp_ae_plus sets 1/2: luma history 1 may pump under mains flicker / low-light noise (history-1 guard)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1156",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T21",
+    "soc:T23",
+    "soc:T31",
+    "type:gap"
+   ],
+   "created": "2026-12-03T09:14:36Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1158,
+   "title": "[T31] oimp_ae_plus ae_speed=4: latency-compensated AE step law (vendor ev0_cache / EffectFrame), beyond vendor",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1158",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T31",
+    "type:gap"
+   ],
+   "created": "2026-12-03T09:16:08Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1161,
+   "title": "[OIMP Plus] oimp_flicker_plus: mains-flicker detection + antiflicker AUTO on the old SoCs",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1161",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T21",
+    "soc:T23",
+    "soc:T31",
+    "type:gap"
+   ],
+   "created": "2026-12-03T09:21:55Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1162,
+   "title": "[OIMP Plus] oimp_dn_plus: robust day/night switching (luma hysteresis, anti-pumping)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1162",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T21",
+    "soc:T23",
+    "soc:T31",
+    "soc:T40",
+    "soc:T41",
+    "type:gap"
+   ],
+   "created": "2026-12-03T09:21:56Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1164,
+   "title": "[OIMP Plus] oimp_mix_plus: mixed-light AWB (ranked illuminants) on the old SoCs",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1164",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T23",
+    "soc:T31",
+    "type:gap"
+   ],
+   "created": "2026-12-03T09:21:59Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1168,
+   "title": "[T31] .21 did not come back after a planned sysrq-b restart (one-off boot hang, cause unknown; the oops_in_irq record was power-on garbage)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1168",
+   "labels": [
+    "area:Driver",
+    "prio:release-gate",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T31",
+    "type:bug"
+   ],
+   "created": "2026-12-03T12:22:28Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1170,
+   "title": "[T30] optional kernel fast start (first frame on battery wake earlier than ABUS stock), default off",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1170",
+   "labels": [
+    "area:Driver",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T30",
+    "type:gap"
+   ],
+   "created": "2026-12-03T16:49:48Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1179,
+   "title": "FrameSource EnableChn: fixed 25 ms usleep per channel not in the vendor libimp (start time)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1179",
+   "labels": [
+    "area:FrameSource",
+    "prio:long-term",
+    "repo:openimp",
+    "severity:low",
+    "soc:T30",
+    "type:gap"
+   ],
+   "created": "2026-12-04T17:00:21Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1181,
+   "title": "[T41] tisp_msca_scaling_algorithm RMWs 0xf002c from the read-back, bypassing the staged MSCA shadow (can revert a flip)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1181",
+   "labels": [
+    "type:bug"
+   ],
+   "created": "2026-12-04T18:27:35Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1182,
+   "title": "[T23] msca_flip_skip_noop compares against the 0xd050 read-back (active value), wrong #787 comment",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1182",
+   "labels": [
+    "type:bug"
+   ],
+   "created": "2026-12-04T18:27:37Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1183,
+   "title": "[T21] possible boot-flip loss: 0x2318 RMW from read-back at channel start, s_ctrl ignores same-value re-sends",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1183",
+   "labels": [
+    "prio:long-term",
+    "type:bug"
+   ],
+   "created": "2026-12-04T18:27:39Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1184,
+   "title": "[T40] tisp_get_antiflicker_step drops its table/step arguments and returns the getter result (isp info antiflicker table never shown)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1184",
+   "labels": [
+    "area:Driver",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T40",
+    "type:bug"
+   ],
+   "created": "2026-12-04T20:40:10Z",
    "closed": null,
    "milestone": null
   }
