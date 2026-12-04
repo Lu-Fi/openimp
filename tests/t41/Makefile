@@ -41,7 +41,7 @@ P3_CONTROLS_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-p3-controls-test
 P2_BUFSHARE_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-p2-bufshare-test
 YUV_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-yuv-encode-test
 YUV_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-yuv-encode-test
-.PHONY: check clean rawvic p3-controls p3-ao-mute audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts
+.PHONY: check clean rawvic p3-controls p3-ao-mute p3-gain audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts
 
 check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN)
 	$(YUV_TEST_BIN)
@@ -58,6 +58,7 @@ check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN)
 	# CappedVBR/CappedQuality run the Allegro core (tests/t40 frame-rc)
 	grep -q 't31_hevc_headers t31_al_rc' $(PROJECT_DIR)/build-t41.sh
 	$(MAKE) p3-ao-mute
+	$(MAKE) p3-gain
 	$(RMEM_FIT_TEST_BIN)
 	$(RMEM_FIT_T40_TEST_BIN)
 	$(IVS_FRAMEWORK_TEST_BIN)
@@ -354,6 +355,17 @@ p3-ao-mute: p3_ao_mute_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
 		p3_ao_mute_test.c $(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl -o "$(PROJECT_DIR)/build/tests/t41-p3-ao-mute-test"
 	$(PROJECT_DIR)/build/tests/t41-p3-ao-mute-test
+
+# IMP_AO/AI_SetGain + GetGain: vendor clamp, codec ioctl, kept read-back (#1175)
+p3-gain: p3_gain_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c
+	mkdir -p "$(PROJECT_DIR)/build/tests"
+	@for soc in T40 T41; do \
+		$(CC) -std=gnu99 -O1 -g -Wall -Wextra -Wno-unused-function -DPLATFORM_$$soc \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+			p3_gain_test.c $(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl \
+			-o "$(PROJECT_DIR)/build/tests/p3-gain-test-$$soc" && \
+		"$(PROJECT_DIR)/build/tests/p3-gain-test-$$soc" || exit 1; \
+	done
 
 # T41 media memory pools: the P2 ledger (pool carve, buffers, release, no leak)
 # and IMP_FrameSource_SetPool/GetPool + the capture allocation routing

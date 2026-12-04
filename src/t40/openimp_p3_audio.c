@@ -955,20 +955,8 @@ static int p3_set_volume(int command, int channel, int value)
 }
 
 #if !defined(PLATFORM_T32)
-static int p3_get_volume(int command, int channel, int *value)
-{
-    P3AudioVolume volume;
-
-    if (!value || p3_audio_open() != 0)
-        return -1;
-    memset(&volume, 0, sizeof(volume));
-    volume.channel = (uint32_t)channel + 1U;
-    if (ioctl(p3_audio.fd, command, &volume) != 0)
-        return -1;
-    *value = (int)volume.gain[0];
-    return 0;
-}
-
+/* no codec read-back: the AMIC_*_GET_* ioctls do not fill the request on
+ * T40/T41; the vendor Get* calls answer the kept value (#1175) */
 #if defined(PLATFORM_T41)
 /* T41 1.2.5 (ai.c.o IMP_AI_SetVol 0x6e98, IMP_AI_GetVol 0x70cc): the same
  * software volume as T40 (pow(10, (0.5 * vol - 30) / 20), clamp -30..120,
@@ -1000,24 +988,29 @@ int IMP_AI_GetVol(int device, int channel, int *value)
     return 0;
 }
 
+/* T41 1.2.x IMP_AI_SetGain (libimp.so 0x9c074): device < 2, channel 0,
+ * clamp 0..31, codec ioctl, value kept; IMP_AI_GetGain (0x9c254) reads the
+ * kept value (+388) back without an ioctl, as on T40 (#1175). */
 int IMP_AI_SetGain(int device, int channel, int value)
 {
-    int result;
-    (void)device;
-    result = p3_set_volume(AMIC_AI_SET_GAIN, channel, value);
-    if (result == 0)
-        p3_audio.ai_gain = value;
-    return result;
+    if (!p3_ai_args(device, channel))
+        return -1;
+    if (value < 0)
+        value = 0;
+    else if (value > 31)
+        value = 31;
+    if (p3_set_volume(AMIC_AI_SET_GAIN, channel, value) != 0)
+        IMP_LOG_LIMITED(LOG_ERR, "AI", "IMP_AI_SetGain: set gain %d failed", value);
+    p3_audio.ai_gain = value;
+    return 0;
 }
 
 int IMP_AI_GetGain(int device, int channel, int *value)
 {
-    int result;
-    (void)device;
-    result = p3_get_volume(AMIC_AI_GET_GAIN, channel, value);
-    if (result == 0)
-        p3_audio.ai_gain = *value;
-    return result;
+    if (!value || !p3_ai_args(device, channel))
+        return -1;
+    *value = p3_audio.ai_gain;
+    return 0;
 }
 
 #else
@@ -1546,24 +1539,33 @@ int IMP_AO_GetVol(int device, int channel, int *value)
     return 0;
 }
 
+/* vendor T41 1.2.x IMP_AO_SetGain (libimp.so 0xa15bc) / T40 1.3.1 (ao.c.o):
+ * device 0, AO enabled, channel 0, else -1; gain clamped to 0..31, sent with
+ * __ao_dev_set_gain (0x9d3e4: ioctl 0x400c5058 = AMIC_SPK_SET_GAIN,
+ * {1, gain, gain}); a failing ioctl is only logged; the value is kept in the
+ * device (+192) and returned 0.  IMP_AO_GetGain (0xa17f8) reads that kept
+ * value back and issues no ioctl: the AMIC_SPK_GET_GAIN ioctl does not fill
+ * the request, the old read-back returned stack garbage on T41 (#1175). */
 int IMP_AO_SetGain(int device, int channel, int value)
 {
-    int result;
-    (void)device;
-    result = p3_set_volume(AMIC_SPK_SET_GAIN, channel, value);
-    if (result == 0)
-        p3_audio.ao_gain = value;
-    return result;
+    if (device != 0 || !p3_audio.ao_enabled || channel != 0)
+        return -1;
+    if (value < 0)
+        value = 0;
+    else if (value > 31)
+        value = 31;
+    if (p3_set_volume(AMIC_SPK_SET_GAIN, 0, value) != 0)
+        IMP_LOG_LIMITED(LOG_ERR, "AO", "IMP_AO_SetGain: set gain %d failed", value);
+    p3_audio.ao_gain = value;
+    return 0;
 }
 
 int IMP_AO_GetGain(int device, int channel, int *value)
 {
-    int result;
-    (void)device;
-    result = p3_get_volume(AMIC_SPK_GET_GAIN, channel, value);
-    if (result == 0)
-        p3_audio.ao_gain = *value;
-    return result;
+    if (device != 0 || !p3_audio.ao_enabled || channel != 0 || !value)
+        return -1;
+    *value = p3_audio.ao_gain;
+    return 0;
 }
 
 /* Software mute as in the vendor T41 libimp: while set, IMP_AO_SendFrame sends
