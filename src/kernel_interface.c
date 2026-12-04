@@ -1574,6 +1574,15 @@ static int vbm_create_pool(int chn, void *fmt, void *ops, void *priv) {
         ret = 0;
     } else
 #endif
+#if defined(PLATFORM_T23)
+    if (chn == 0 && pool->pool_id < 0 &&
+        DMA_FastStartTakePool0(pool->frame_size, frame_count, &alloc_info) == 0) {
+        /* T23 fast start (#1173): the kernel-primed buffers, like the vendor RVBMPool0 */
+        fprintf(stderr, "[VBM] CreatePool: chn=0 adopts the kernel fast-start "
+                "buffers 0x%08x\n", alloc_info.phys_addr);
+        ret = 0;
+    } else
+#endif
     if (pool->pool_id < 0 &&
         vbm_take_parked(chn, total_size, &alloc_info) == 0) {
         fprintf(stderr, "[VBM] CreatePool: chn=%d reuses its parked rmem "

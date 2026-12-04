@@ -136,6 +136,13 @@ int DMA_PoolAllocDescriptor(int pool, IMPDMABufferInfo *info, int size,
     return dma_alloc(info, size);
 }
 
+/* T23 fast start (#1173): no kernel-primed channel 0 in this test */
+int DMA_FastStartTakePool0(int frame_size, int count, IMPDMABufferInfo *info)
+{
+    (void)frame_size; (void)count; (void)info;
+    return -1;
+}
+
 int DMA_FreePhys(uint32_t phys)
 {
     int i;

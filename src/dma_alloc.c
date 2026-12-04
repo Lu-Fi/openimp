@@ -676,6 +676,99 @@ static void rmem_log_alloc_failed(const RmemArena *a, size_t req,
                 new_size >> 20);
 }
 
+#if defined(PLATFORM_T23)
+/*
+ * openimp #1173 stage 4: T23 kernel fast start (tx_isp_t23 fast_start=1, the vendor Zeratul K_MODE prime).
+ * The kernel took the rmem head for its NCU buffer and primed frame channel 0 with nrvbs NV12 buffers of
+ * init_vw * align16(init_vh) * 3/2 bytes right after it (vendor tx-isp-fast.c frame_channel0_fast_start).
+ * Like the vendor libimp's RVBMPool0, the library reserves exactly that region before any other rmem
+ * allocation, so the ISP never writes into foreign buffers, and VBMCreatePool(0) adopts the primed buffers
+ * (the kernel ignores the first user setup of the channel and keeps them queued, so the frames captured
+ * before the streamer started are delivered).  The driver reports the layout in its read-only module
+ * parameters (no bootarg change needed); without fast start nothing changes.
+ */
+static int g_fs_checked;
+static IMPDMABufferInfo g_fs_pool0;
+static uint32_t g_fs_frame, g_fs_nrvbs;
+
+static int dma_fs_param(const char *name, uint32_t *v)
+{
+    char path[96], b[32];
+    int fd, n;
+
+    snprintf(path, sizeof(path), "/sys/module/tx_isp_t23/parameters/%s", name);
+    fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    n = (int)read(fd, b, sizeof(b) - 1);
+    close(fd);
+    if (n <= 0)
+        return -1;
+    b[n] = 0;
+    *v = (uint32_t)strtoul(b, NULL, 0);
+    return 0;
+}
+
+static int dma_alloc_descriptor_internal(int pool_id, IMPDMABufferInfo *info_out, int size, const char *tag, int top);
+
+static void dma_fast_start_reserve(void)
+{
+    IMPDMABufferInfo head;
+    uint32_t paddr, w, h, n, frame;
+
+    if (g_fs_checked)
+        return;
+    g_fs_checked = 1;
+    if (!g_is_rmem || dma_fs_param("fs_chn0_paddr", &paddr) != 0 || paddr == 0)
+        return;
+    if (dma_fs_param("init_vw", &w) != 0 || dma_fs_param("init_vh", &h) != 0 ||
+        dma_fs_param("nrvbs", &n) != 0 || !w || !h || !n)
+        return;
+    frame = w * ((h + 15) & ~15u) * 3 / 2;
+    if (paddr <= g_rmem_base_phys || (paddr & 0xfff) != 0 ||
+        (uint64_t)paddr + (uint64_t)n * frame > (uint64_t)g_rmem_base_phys + g_rmem_size) {
+        IMP_LOG_ERR("DMA", "fast start: ch0 buffers 0x%08x x%u outside rmem, not adopted", paddr, n);
+        return;
+    }
+    memset(&head, 0, sizeof(head));
+    if (dma_alloc_descriptor_internal(-1, &head, (int)(paddr - g_rmem_base_phys), "fastncu", 0) < 0)
+        return;
+    if (head.phys_addr != g_rmem_base_phys ||
+        dma_alloc_descriptor_internal(-1, &g_fs_pool0, (int)(n * frame), "RVBMPool0", 0) < 0 ||
+        g_fs_pool0.phys_addr != paddr) {
+        /* not at the rmem head (an allocation came first): keep what we got, the ISP may write there */
+        IMP_LOG_ERR("DMA", "fast start: RVBMPool0 not at the kernel buffers (0x%08x != 0x%08x), not adopted",
+                    g_fs_pool0.phys_addr, paddr);
+        memset(&g_fs_pool0, 0, sizeof(g_fs_pool0));
+        return;
+    }
+    g_fs_frame = frame;
+    g_fs_nrvbs = n;
+    LOG_DMA("fast start: RVBMPool0 %ux%u x%u at 0x%08x (kernel-primed channel 0)", w, h, n, paddr);
+}
+
+int DMA_FastStartTakePool0(int frame_size, int count, IMPDMABufferInfo *info)
+{
+    if (info == NULL || g_fs_pool0.phys_addr == 0)
+        return -1;
+    if ((uint32_t)frame_size != g_fs_frame || (uint32_t)count != g_fs_nrvbs) {
+        /* stays reserved: the ISP keeps writing the primed buffers until the user buffers take over */
+        IMP_LOG_ERR("DMA", "fast start: channel 0 pool %d x %d != kernel prime %u x %u (init_vw/init_vh/nrvbs), not adopted",
+                    count, frame_size, g_fs_nrvbs, g_fs_frame);
+        return -1;
+    }
+    *info = g_fs_pool0;
+    memset(&g_fs_pool0, 0, sizeof(g_fs_pool0));
+    return 0;
+}
+#else
+int DMA_FastStartTakePool0(int frame_size, int count, IMPDMABufferInfo *info)
+{
+    (void)frame_size; (void)count; (void)info;
+    return -1;
+}
+#endif
+
 static int dma_alloc_descriptor_internal(int pool_id, IMPDMABufferInfo *info_out, int size, const char *tag, int top)
 {
     if (info_out == NULL || size <= 0) {
@@ -687,6 +780,9 @@ static int dma_alloc_descriptor_internal(int pool_id, IMPDMABufferInfo *info_out
         LOG_DMA("Alloc: initialization failed");
         return -1;
     }
+#if defined(PLATFORM_T23)
+    dma_fast_start_reserve();    /* first rmem user: reserve the kernel fast-start head (#1173) */
+#endif
 
     int log_map = 0;
     size_t log_peak = 0, log_peak_size = 0;
