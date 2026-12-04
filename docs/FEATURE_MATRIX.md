@@ -421,6 +421,13 @@ Not adopted: OSD edge flush, reference sharing on T10/T20/T31 (not in that SoC's
 | 45 | [Encoder ROI (region QP)](#45-encoder-roi-region-qp) | ✅ | ✅ | ✅+ | ✅ | ✅ | ✅+ | 📋 | ✅ | ✅ | ✅+ |
 |  | **Stability, helper libraries, telemetry** |  |  |  |  |  |  |  |  |  |  |
 | 46 | [Vendor PC ISP tuning tool support](#46-vendor-pc-isp-tuning-tool-support) | — | — | — | — | — | — | — | — | — | — |
+|  | **OIMP Plus (beyond vendor 3A, switchable)** |  |  |  |  |  |  |  |  |  |  |
+| 47 | [oimp_ae_plus: AE speed switch (ae_speed)](#47-oimp_ae_plus-ae-speed-switch-ae_speed) | 📋 | 📋 | 🔧 | 🔧 | 📋 | ✅+ | 📋 | 📋 | 🔧 | 🔧 |
+| 48 | [oimp_awb_plus: AWB switches (awb_gw_fallback, awb_hold_last, awb_ev_blend, awb_sat_weight)](#48-oimp_awb_plus-awb-switches-awb_gw_fallback-awb_hold_last-awb_ev_blend-awb_sat_weight) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 🔧 | 🔧 | 🔧 | 🔧 |
+| 49 | [oimp_flicker_plus: mains-flicker detection + antiflicker AUTO](#49-oimp_flicker_plus-mains-flicker-detection--antiflicker-auto) | 📋 | 📋 | 🔧 | 🔧 | 📋 | 🔧 | 🔧 | 🔧 | ? | 🔧 |
+| 50 | [oimp_dn_plus: IR-corrected visible-light figure for day/night (dn_vis)](#50-oimp_dn_plus-ir-corrected-visible-light-figure-for-daynight-dn_vis) | 📋 | 📋 | 📋 | 📋 | 📋 | 🔧 | 📋 | 📋 | 📋 | 📋 |
+| 51 | [oimp_gamma_plus: EV-driven gamma strength (gamma_ev_*)](#51-oimp_gamma_plus-ev-driven-gamma-strength-gamma_ev_) | 📋 | 📋 | 🔧 | 🔧 | 📋 | 🔧 | ? | ? | ✅ | ✅ |
+| 52 | [oimp_mix_plus: mixed-light AWB (ranked illuminants)](#52-oimp_mix_plus-mixed-light-awb-ranked-illuminants) | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 |
 
 Columns T10..T41 (T30 and T40 added 2026-10-10): one status symbol per SoC (legend above). The number and the feature name link to the detail section below, which holds the full per-SoC text and the vendor-stack behaviour.
 
@@ -1108,6 +1115,92 @@ Per feature: the vendor-stack behaviour and the full per-SoC cell text (chronolo
 - **T33:** — not provided by decision (user 2026-11-15, low priority; neutral symbol, not counted in the gates; vendor PC tuning tool only): the PC tool is not public (NDA) and no streamer uses it; normal tuning goes through /dev/isp-m0 (IMP_ISP_Tuning_*), which works. Effort if wanted: about 25 per-block param get/set plus an OpenIMP server with the reverse-engineered protocol, testable only with the PC tool. Low priority, revisit when someone can provide the PC tool.
 - **T40:** — not provided by decision (user 2026-11-15, low priority; neutral symbol, not counted in the gates; vendor PC tuning tool only): the PC tool is not public (NDA) and no streamer uses it; normal tuning goes through /dev/isp-m0 (IMP_ISP_Tuning_*), which works. Effort if wanted: about 25 per-block param get/set plus an OpenIMP server with the reverse-engineered protocol, testable only with the PC tool. Low priority, revisit when someone can provide the PC tool.
 - **T41:** — not provided by decision (user 2026-11-15, low priority; neutral symbol, not counted in the gates; vendor PC tuning tool only): the PC tool is not public (NDA) and no streamer uses it; normal tuning goes through /dev/isp-m0 (IMP_ISP_Tuning_*), which works. Effort if wanted: about 25 per-block param get/set plus an OpenIMP server with the reverse-engineered protocol, testable only with the PC tool. Low priority, revisit when someone can provide the PC tool.
+
+#### OIMP Plus (beyond vendor 3A, switchable)
+
+##### 47. oimp_ae_plus: AE speed switch (ae_speed)
+
+- **Vendor stack:** vendor AE step words from the bin (ae_speed=0)
+- **T10:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical ae_balanced PI law (T20 source), port planned as a fall-only step boost
+- **T20:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical ae_balanced PI law (ae_calculate_exposure), port planned
+- **T21:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): module parameter ae_speed (tx_isp_t21_recovered.c:29115), default 0, host-tested; no box run
+- **T23:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): module parameter ae_speed (tx_isp_t23_ae_oem_glue.inc:950), default 0, host test + device smoke
+- **T30:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; same Apical law as T20 (tx_isp_t30_recovered.c ae_calculate_exposure), port planned
+- **T31:** ✅+ audit 2026-12-05 (open-tx-isp next 13b31d7dc): ae_speed default 1 (user OK 2026-12-02), light box: fall 1.04 s vs vendor 3.34 s, 0 % overshoot
+- **T32:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing: AE of driver/t32 not wired
+- **T33:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing: AE of driver/t32 not wired
+- **T40:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): module parameter ae_speed (tx_isp_t40_recovered.c:648), default 0; no box run
+- **T41:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): module parameter ae_speed (tx_isp_t41_recovered.c:848), default 0, set 2 runs as set 1 (#1157); no box run
+
+##### 48. oimp_awb_plus: AWB switches (awb_gw_fallback, awb_hold_last, awb_ev_blend, awb_sat_weight)
+
+- **Vendor stack:** vendor AWB (all switches 0)
+- **T10:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (T20 source); gray-world fallback and saturation weight missing
+- **T20:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (tx_isp_t20_firmware.c:899); gray-world fallback and saturation weight missing
+- **T21:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_ev_blend, awb_sat_weight (tx_isp_t21_awb_x.c), default 0, host; gw/hold fallback missing
+- **T23:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_ev_blend (mesh blend), awb_sat_weight (tx_isp_t23_awb_x.c), default 0, host; gw/hold fallback missing
+- **T30:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (tx_isp_t30_awb_x.c); gray-world fallback and saturation weight missing
+- **T31:** ✅+ audit 2026-12-05 (open-tx-isp next 13b31d7dc): all four switches (tx_isp_t31_awb_gwfb.c), default 0; light box 2026-12-03: settle and EV step equal for every mode, dimming excursion evb/gw equal, sat1 worse
+- **T32:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold and saturation weight (tx_isp_t32_awblong.h, t32_awb_sat_weight); gray-world mode missing
+- **T33:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): as T32 (shared driver/t32); gray-world mode missing
+- **T40:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native saturation weight (tisp_awb_sat_weight); hold / EV blend to be checked against the vendor ko; gray-world mode missing
+- **T41:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold (t41_awb_long_history), EV prior blend (t41_awb_prior_prepare), saturation scaling (t41_awb_detect); gray-world mode missing
+
+##### 49. oimp_flicker_plus: mains-flicker detection + antiflicker AUTO
+
+- **Vendor stack:** vendor anti-flicker grid (no detection on the old SoCs)
+- **T10:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; needs an Apical zone-mean source for the T41 detector
+- **T20:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; needs an Apical zone-mean source for the T41 detector
+- **T21:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): ae_flicker_detect / antiflicker_auto (common/tx_isp_flicker.h), default off, host oracle
+- **T23:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): ae_flicker_detect / antiflicker_auto (common/tx_isp_flicker.h), default off, host oracle
+- **T30:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; needs an Apical zone-mean source for the T41 detector
+- **T31:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): ae_flicker_detect / antiflicker_auto (common/tx_isp_flicker.h), default off, host oracle
+- **T32:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): detector vendor-native (tx_isp_t32_aefu.h); AUTO gate missing
+- **T33:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): detector vendor-native (tx_isp_t32_aefu.h); AUTO gate missing
+- **T40:** ? audit 2026-12-05 (open-tx-isp next 13b31d7dc): no flicker detector found in the open module; vendor T40 ko to be checked
+- **T41:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): detector vendor-native (tisp_ae_fliker_detect); AUTO gate missing
+
+##### 50. oimp_dn_plus: IR-corrected visible-light figure for day/night (dn_vis)
+
+- **Vendor stack:** vendor day/night by AE luma / gain only
+- **T10:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T20:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T21:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T23:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T30:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T31:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): dn_vis (common/tx_isp_dn_vis.h, tx_isp_tuning.c:20139), default off; box row dn.vis_dim 2026-12-03
+- **T32:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T33:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T40:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T41:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+
+##### 51. oimp_gamma_plus: EV-driven gamma strength (gamma_ev_*)
+
+- **Vendor stack:** static gamma LUT from the bin (old SoCs); EV gamma law in the T40/T41 vendor
+- **T10:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical gamma LUT, port of the T41 law planned
+- **T20:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical gamma LUT, port of the T41 law planned
+- **T21:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma_ev_* (common/tx_isp_gamma_plus.h), default = vendor LUT, host oracle 22 000 cases
+- **T23:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma_ev_* (common/tx_isp_gamma_plus.h), default = vendor LUT, host oracle 22 000 cases
+- **T30:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical gamma LUT, port of the T41 law planned
+- **T31:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma_ev_* (common/tx_isp_gamma_plus.h), default = vendor LUT, host oracle 22 000 cases
+- **T32:** ? audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma strength code present in driver/t32; vendor-native or not to be checked
+- **T33:** ? audit 2026-12-05 (open-tx-isp next 13b31d7dc): as T32
+- **T40:** ✅ audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native EV gamma law (the model of the port)
+- **T41:** ✅ audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native tisp_gamma_interp_by_ev (0x43490)
+
+##### 52. oimp_mix_plus: mixed-light AWB (ranked illuminants)
+
+- **Vendor stack:** vendor AWB (one illuminant)
+- **T10:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
+- **T20:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
+- **T21:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
+- **T23:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
+- **T30:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
+- **T31:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
+- **T32:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
+- **T33:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
+- **T40:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
+- **T41:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing (plan only, #1164)
 
 ## API coverage per function
 

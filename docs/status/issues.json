@@ -8867,7 +8867,7 @@
   },
   {
    "number": 1133,
-   "title": "[T31/T23/T21/T10/T20/T30] AWB better than vendor: gray-world / hold on a failed CT detection, EV-blended prior, saturation weight (plan + prototype)",
+   "title": "[OIMP Plus] oimp_awb_plus: all SoCs (gray-world / hold on a failed CT detection, EV-blended prior, saturation weight)",
    "state": "open",
    "url": "https://github.com/Lu-Fi/openimp/issues/1133",
    "labels": [
@@ -8880,6 +8880,10 @@
     "soc:T23",
     "soc:T30",
     "soc:T31",
+    "soc:T32",
+    "soc:T33",
+    "soc:T40",
+    "soc:T41",
     "type:gap"
    ],
    "created": "2026-12-02T11:02:50Z",
@@ -8975,7 +8979,7 @@
   },
   {
    "number": 1161,
-   "title": "[OIMP Plus] oimp_flicker_plus: mains-flicker detection + antiflicker AUTO on the old SoCs",
+   "title": "[OIMP Plus] oimp_flicker_plus: mains-flicker detection + antiflicker AUTO on the old SoCs (all SoCs)",
    "state": "open",
    "url": "https://github.com/Lu-Fi/openimp/issues/1161",
    "labels": [
@@ -8983,9 +8987,16 @@
     "prio:long-term",
     "repo:open-tx-isp",
     "severity:low",
+    "soc:T10",
+    "soc:T20",
     "soc:T21",
     "soc:T23",
+    "soc:T30",
     "soc:T31",
+    "soc:T32",
+    "soc:T33",
+    "soc:T40",
+    "soc:T41",
     "type:gap"
    ],
    "created": "2026-12-03T09:21:55Z",
@@ -8994,7 +9005,7 @@
   },
   {
    "number": 1162,
-   "title": "[OIMP Plus] oimp_dn_plus: robust day/night switching (luma hysteresis, anti-pumping)",
+   "title": "[OIMP Plus] oimp_dn_plus: robust day/night switching (luma hysteresis, anti-pumping) (all SoCs)",
    "state": "open",
    "url": "https://github.com/Lu-Fi/openimp/issues/1162",
    "labels": [
@@ -9002,9 +9013,14 @@
     "prio:long-term",
     "repo:open-tx-isp",
     "severity:low",
+    "soc:T10",
+    "soc:T20",
     "soc:T21",
     "soc:T23",
+    "soc:T30",
     "soc:T31",
+    "soc:T32",
+    "soc:T33",
     "soc:T40",
     "soc:T41",
     "type:gap"
@@ -9015,7 +9031,7 @@
   },
   {
    "number": 1164,
-   "title": "[OIMP Plus] oimp_mix_plus: mixed-light AWB (ranked illuminants) on the old SoCs",
+   "title": "[OIMP Plus] oimp_mix_plus: mixed-light AWB (ranked illuminants) on the old SoCs (all SoCs)",
    "state": "open",
    "url": "https://github.com/Lu-Fi/openimp/issues/1164",
    "labels": [
@@ -9023,8 +9039,16 @@
     "prio:long-term",
     "repo:open-tx-isp",
     "severity:low",
+    "soc:T10",
+    "soc:T20",
+    "soc:T21",
     "soc:T23",
+    "soc:T30",
     "soc:T31",
+    "soc:T32",
+    "soc:T33",
+    "soc:T40",
+    "soc:T41",
     "type:gap"
    ],
    "created": "2026-12-03T09:21:59Z",
@@ -9132,6 +9156,96 @@
     "type:bug"
    ],
    "created": "2026-12-04T20:40:10Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1185,
+   "title": "[T40] lift bugs left in uncalled lifted functions (gamma_dn x4 bin offset, sensor_set_mode lost core callback, wdr_output_mode stack buffer, ...)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1185",
+   "labels": [
+    "area:Driver",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T40",
+    "type:bug"
+   ],
+   "created": "2026-12-04T21:19:44Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1186,
+   "title": "[T41] tisp_long_tgain_update: bypass bits skip the following blocks (lost delay-slot mask) and GIB gets gain 0",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1186",
+   "labels": [
+    "area:Driver",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T41",
+    "type:bug"
+   ],
+   "created": "2026-12-04T23:29:15Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1187,
+   "title": "[T41] tisp_params_copy: one clear module bit in 17..24 skips all following parameter blocks (lost delay-slot mask)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1187",
+   "labels": [
+    "area:Driver",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T41",
+    "type:bug"
+   ],
+   "created": "2026-12-04T23:31:44Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1188,
+   "title": "[OIMP Plus] oimp_ae_plus: all SoCs",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1188",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T10",
+    "soc:T20",
+    "soc:T30",
+    "soc:T32",
+    "soc:T33",
+    "type:gap"
+   ],
+   "created": "2026-12-04T23:39:22Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1189,
+   "title": "[OIMP Plus] oimp_gamma_plus: all SoCs",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1189",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T10",
+    "soc:T20",
+    "soc:T30",
+    "soc:T32",
+    "soc:T33",
+    "type:gap"
+   ],
+   "created": "2026-12-04T23:39:53Z",
    "closed": null,
    "milestone": null
   }
