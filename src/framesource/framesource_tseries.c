@@ -2725,14 +2725,12 @@ int IMP_FrameSource_EnableChn(int chnNum)
         }
         fs_trace("libimp/FS: enable pthread-create-ok ch=%d tid=%p arg=%p\n",
                  chnNum, (void *)ctx->thread, &chn_id_storage[chnNum]);
-        usleep(20000);
         fs_trace("libimp/FS: enable thread-probe ch=%d entered=%d kill0=%d errno=%d\n",
                  chnNum, FS_FLAG_LOAD(g_fs_thread_entered[chnNum]), pthread_kill(ctx->thread, 0), errno);
     }
 
     fs_trace("libimp/FS: enable thread-ready-skip ch=%d fd=%d\n", chnNum, ctx->fd);
 
-    usleep(5000);
     ISP_EnsureLinkStreamOn(0);
 
     if (fs_stream_on(ctx->fd) < 0) {
