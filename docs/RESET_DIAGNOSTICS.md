@@ -63,6 +63,41 @@ Untested next step (if needed): flash the image with the low ramoops window (dia
 - Recovery without UART: FAT32 SD with the full image as `autoupdate-full.bin` in the root, power cycle (proven on the T31L; U-Boot writes `autoupdate-full.done`). Not available on the Eufy T40.
 - Reading a gated peripheral register can stall the bus: do not read ISP registers after `rmmod`.
 
+## "RESET ERROR PC = __delay" is the restart path, not a cause (#1083, #1142, #1228)
+Every Ingenic 3.10 restart ends in `jz_wdt_restart()`: it arms the hardware watchdog (`wdt_start_count(4)` on T20/T21/T31,
+`wdt_start_count(500)` on T32/PRJ007) and then waits in `mdelay()` until the reset hits, so the CPU0 ErrorEPC printed at the
+next boot is `__delay` or `__delay+4` for EVERY kernel restart: `reboot`, sysrq-b, and `panic()` with `panic=N`
+(build trees: `arch/mips/xburst/soc-t20/common/reset.c` T21, `soc-4780/common/reset.c` T20, `soc-PRJ007/common/reset.c` T32).
+Measured on T32: planned reboot `801970E4`, a forced panic `801970E0`, the #1228 reset `801970E4` (`__delay` = 0x801970e0).
+A hardware watchdog bite while a driver spins in `udelay()` with interrupts off also lands in `__delay`, so the PC alone
+cannot tell a panic from a WDT starvation: use the sled (T20/T21/T23/T31), `/proc/diag_lastpanic`, or rstdiag below.
+Panic sources on these kernels: `panic_on_oops` (T20/T21/T31: on; T32: off), `hung_task_panic` (T20/T21/T31: 120 s; T32: no
+hung-task detector), `softlockup_panic` (all: on), an oops in interrupt context ("Fatal exception in interrupt", always),
+and direct `panic()` calls (TLB machine check, OOM without a victim, dmmu_v2pfn, dwc2 host, ...).
+
+## rstdiag.ko: full panic text without a new image (T32/PRJ007 proven, #1228)
+`tools/rstdiag/` is a small runtime module (insmod, no flash): a kmsg dumper copies the last 16 KB of the kernel log, the
+`die()` registers (epc, ra, badvaddr, cause) and the current task into a DRAM window at panic/oops time (uncached KSEG1
+stores, no cache flush needed), and on T32 it arms the CPM scratch register CPSPR.
+- Build: `tools/rstdiag/build.sh <thingino-out dir of the image> <outdir>` (vermagic must match the running kernel).
+- Load: `insmod rstdiag.ko [phys=0x...] [cpspr=0]` after every boot (the record of the previous reset must be read FIRST,
+  insmod clears its magic). Default window `phys=0x047f0000` = top 64 KB of `mem=72M` (T32 PRJ007). For other boards use
+  the top of the kernel memory (`mem=` minus 0x10000) and prove survival first (below). T20/T21: `cpspr=0`.
+- Read after a reset: `devmem 0x10000034` (T32) and `dd if=/dev/mem bs=4096 skip=$((PHYS/4096)) count=4 > rec.bin`, then
+  `tools/rstdiag/rstdiag_read.py rec.bin <cpspr-hex>`.
+- CPSPR on T32 (0x10000034, unlock 0x5a5a at 0x10000038) survives the watchdog reset and `jz_wdt_restart()` writes
+  REBOOT_SIGNATURE 0x3535 there. rstdiag writes 0xa5000001 at load: after a reset `0xa5000001` = no kernel restart path ran
+  (hardware watchdog bite: CPU or bus stuck), `0x3535` = kernel restart (reboot or panic; the DRAM record tells which).
+  On T20/T21/T31/T23 CPSPR does not help (T31/T23: reset to 0x0101; T20/T21: the restart does not write it).
+- Survival on T32 PRJ007 (2026-12-05): DRAM at 0x02000000, 0x047f0000, 0x06000000 survives a reboot and a panic restart
+  (U-Boot there does not wipe it); the rmem tail 0x07ff0000-0x07ffffff and 0x05000000 are reused at boot (not usable).
+  Proof: forced panic (`panic_on_oops=1`, sysrq-c) -> record PANIC, comm "sh", epc 0x801c182c (sysrq_handle_crash), full
+  oops text and "Kernel panic - not syncing: Fatal exception" read back after the restart.
+- `rsthang.ko` (TEST=1 build) is a test module only: it spins in `udelay()` with IRQs off until the watchdog bites.
+  Proof on T32 (2026-12-05): the bite came ~45 s after the insmod (busybox `watchdog -T 60`), the next boot showed
+  `RESET ERROR PC:801970E4` (`__delay+4`, the same PC as a reboot and as #1228), CPSPR still `0xa5000001` and no DRAM
+  record: the CPSPR mark separates a watchdog bite from a kernel restart where the PC cannot.
+
 ## How to read a reset
 1. Syslog host: kernel boot lines `RESET ERROR PC` and the `resetcause` lines (`PANIC`, `RESTART`, `SLED`, `NORECORD`).
 2. On the camera: `dmesg | grep "RESET ERROR"`, `/proc/diag_lastpanic`.
