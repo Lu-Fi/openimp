@@ -116,6 +116,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-05: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-05: T30 encoder buffers at CreateChn, no 1 s create retry loop (#1215)
 
 - Found on an ABUS T30N (rmem=28M): chn1 (640x360) streamed first, then chn0 (1080p H.264) started for the first time and its encoder, made at the first picture, did not fit (`t30-helix-ref` 3060 KB, free 4164 KB, largest block 2400 KB); the codec retried the create once per second forever and the application saw "encoder emits no frames". Cause: the shared Helix bitstream buffer grows to the 1080p size when chn0's encoder is made (beyond vendor, #697) and leaves its old 2400 KB block between the other long-lived buffers; after chn1's pool had come and gone the two 1080p reconstruction pictures no longer found a block. Not the HSkip third picture (no HSkip on that camera).
