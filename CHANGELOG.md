@@ -116,6 +116,14 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-05: T32 OSD pictures at the vendor width, no black strip at the frame edge (#1224)
+
+- Found on the T32 PRJ007 module (ch1 640x360): a black strip right of the logo and the logo 2 px too far left; black boxes behind the OSD texts.
+- Vendor 2.2.0 (`OSD_Draw_Layer_Cover_Pic_RectLine` 0x17793c..0x177958, 0x177a1c..0x177a40): the IPU gets src_w = x1 - x0 + 1 and the given position; the T32 kernel programs the line stride src_w * 4. OpenIMP T32 kept the T23 16-pixel picture pitch and moved a padded picture left at the right frame edge; under `gAlphaEn` (global-only alpha in the 2.x libs) the transparent padding was drawn opaque.
+- OpenIMP T32 now uses the picture width as pitch and src_w and keeps the position (the kernel clips at the edge). T23 keeps its 16-pixel pitch. T33 draws OSD on the CPU from the caller's buffer (no pitch, not affected).
+- The text boxes are vendor behaviour: with `gAlphaEn=1` vendor 2.2.0 (`_ipu_set_osdx_para` 0x174c20, para bits 0x3 = CH_BK_GLOBAL_ALPHA) and T33 2.0.2.1 (`osd_draw_pic_rgb`) ignore the pixel alpha; vendor libimp 2.2.0 shows the same boxes on the camera. Fixed in timps (gAlphaEn=0 on T32/T33, transparency folded into the pixel alpha).
+- Device proof (T32 .136, runtime libimp from /tmp): strip gone (Y right of the logo 66..75 = scene, was 16), logo at x 530 like the vendor; with the timps fix no boxes at transparency 255 and half-transparent text at 128. which libimp ran: /tmp/lfix/libimp.so md5 84c4496a (OpenIMP, maps checked); vendor run /tmp/vlib/libimp.so md5 98071ecd (i264e lines).
+
 ## 2026-12-05: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.

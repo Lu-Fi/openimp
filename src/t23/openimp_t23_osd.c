@@ -28,6 +28,19 @@
 #include "t23/openimp_t23_osd.h"
 #include "t23/openimp_t23_osd_abi.h"
 #include "t23/openimp_t23_osd_pack.h"
+
+#if defined(PLATFORM_T32)
+/* T32/T33 2.x: the vendor 2.2.0 hands the IPU src_w = x1 - x0 + 1
+ * (OSD_Draw_Layer_Cover_Pic_RectLine 0x17793c..0x177958) and the kernel
+ * programs the line stride src_w * 4; no 16-pixel pitch as on the T23.
+ * A padded pitch is drawn opaque under gAlphaEn (global-only alpha) and
+ * showed as a black strip (#1224). */
+#define OSD_PIC_PADDED 0
+#define osd_pic_pitch(w) (w)
+#else
+#define OSD_PIC_PADDED 1
+#define osd_pic_pitch(w) t23_osd_pic_pitch(w)
+#endif
 #if defined(PLATFORM_T32)
 #include "t32/openimp_t32_abi.h"
 #include "t32/openimp_t32_fs.h"
@@ -403,7 +416,7 @@ static void load_region(struct t23_osd_region *r)
         } else {
             src = (const uint8_t *)p;
         }
-        if (fmt == T23_OSD_PIX_BGRA && t23_osd_pic_pitch(w) == w) {
+        if (fmt == T23_OSD_PIX_BGRA && (!OSD_PIC_PADDED || t23_osd_pic_pitch(w) == w)) {
             r->pic_phys = DMA_VirtToPhys(src);
             if (r->pic_phys && r->pic_phys != (uint32_t)(uintptr_t)src) {
                 /* make CPU writes of the caller visible to the IPU */
@@ -422,7 +435,7 @@ static void load_region(struct t23_osd_region *r)
     if (!src)
         return;
 
-    pitch = t23_osd_pic_pitch(w);
+    pitch = osd_pic_pitch(w);
     size = pitch * h * 4u;
     next = r->last == 0 ? 1 : 0;
     b = &r->bitmap[next];
@@ -914,7 +927,8 @@ static void osd_apply_draw(int group, void *frame)
              *          (aw & 0xff) << 3 | fmt bits | (aw & 0x100 ? 5 : 3),
              *          fmt bits 0x02034000 for BGRA, 0x02002800 for 2-bit
              *          (with the bitAttr colours and mask in the channel).
-             * The 16-pixel picture pitch of the T23 path is kept (same IPU).
+             * Pictures keep their own width as src_w and the given position
+             * (no T23 16-pixel pitch, #1224).
              */
             if (r->attr.type == OSD_REG_COVER) {
                 uint32_t word = r->cover_word, a = word >> 24;
@@ -939,12 +953,12 @@ static void osd_apply_draw(int group, void *frame)
                 } else {
                     c->para = (aw & 0xffu) << 3 | 0x02034000u | low;
                 }
+                /* vendor: position as given, the kernel clips at the frame edge */
                 c->buf_p = r->pic_phys;
                 c->src_w = r->pic_pitch;
-                if (c->pos_x + c->src_w > width)
-                    c->pos_x = width - c->src_w;
             }
             (void)alpha;
+            (void)width;
 #else
             if (r->attr.type == OSD_REG_COVER) {
                 /* stock _ipu_set_osdx_mask */
