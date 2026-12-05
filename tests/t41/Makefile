@@ -295,7 +295,7 @@ $(P2_BUFSHARE_TEST_BIN): ../t31/p2_bufshare_test.c \
 		'-D_Static_assert(c,m)=' -Wno-unused-result \
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
 		-I$(PROJECT_DIR)/src/t40 ../t31/p2_bufshare_test.c \
-		$(PROJECT_DIR)/src/openimp_profile.c \
+		$(PROJECT_DIR)/src/openimp_profile.c $(PROJECT_DIR)/src/t40/openimp_t41_ivdc.c \
 		$(PROJECT_DIR)/src/t40/t31_stream_layout.c \
 		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o $@
 
@@ -312,7 +312,7 @@ $(YUV_TEST_BIN): $(YUV_DEPS)
 	mkdir -p "$(dir $@)"
 	$(CC) $(YUV_FLAGS) -DPLATFORM_T41 yuv_encode_test.c \
 		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(PROJECT_DIR)/src/hw_encoder.c \
-		$(YUV_LIBS) -o $@
+		$(PROJECT_DIR)/src/t40/openimp_t41_ivdc.c $(YUV_LIBS) -o $@
 $(YUV_T40_TEST_BIN): $(YUV_DEPS)
 	mkdir -p "$(dir $@)"
 	$(CC) $(YUV_FLAGS) -DPLATFORM_T40 yuv_encode_test.c \
@@ -337,7 +337,7 @@ bin-path: bin_path_test.c $(PROJECT_DIR)/src/t40/openimp_p1.c
 		$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_$$soc \
 			'-D_Static_assert(c,m)=' -no-pie \
 			-I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include bin_path_test.c \
-			$(PROJECT_DIR)/src/openimp_testpattern.c \
+			$(PROJECT_DIR)/src/openimp_testpattern.c $(PROJECT_DIR)/src/t40/openimp_t41_ivdc.c \
 			$(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread \
 			-o "$(PROJECT_DIR)/build/tests/bin-path-test-$$soc" && \
 		"$(PROJECT_DIR)/build/tests/bin-path-test-$$soc" || exit 1; \
@@ -385,7 +385,7 @@ fs-pool: mempool_ledger_test.c fs_pool_test.c $(PROJECT_DIR)/src/t40/openimp_p2_
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T41 \
 		'-D_Static_assert(c,m)=' -no-pie \
 		-I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include fs_pool_test.c \
-		$(PROJECT_DIR)/src/openimp_testpattern.c \
+		$(PROJECT_DIR)/src/openimp_testpattern.c $(PROJECT_DIR)/src/t40/openimp_t41_ivdc.c \
 		$(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread \
 		-o "$(PROJECT_DIR)/build/tests/t41-fs-pool-test"
 	"$(PROJECT_DIR)/build/tests/t41-fs-pool-test"
