@@ -117,6 +117,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-05: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-05: T32 OSD pictures at the vendor width, no black strip at the frame edge (#1224)
 
 - Found on the T32 PRJ007 module (ch1 640x360): a black strip right of the logo and the logo 2 px too far left; black boxes behind the OSD texts.
