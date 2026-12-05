@@ -28,6 +28,20 @@ On T31 the RTCSAR channel gives the same record (`/proc/diag_lastpanic`, `resetc
 
 Since 2026-12-02 (firmware, local diagnostics options): the T21 (#1083) and T20 (#1142) kernels carry the same hooks, and boards whose Linux RAM ends below the sled area (T23DL with a 25 MB kernel) use a compact layout: the "other" sleds drop the uptime bucket so reboot/restart/lockup land inside RAM, and the steps are 16 bytes with 6-bit upper-case comm characters, because ErrorEPC reads back the sled address + 8 (#1145). Only a real reset proves the chain on T20/T21; the soak is still waiting for one.
 
+### Sled layouts per SoC (class "other")
+All layouts share the oops/lockup classes (phys `0x0000000-0x17fffff`, exact code address in 4-byte steps) and put class "other" at phys `0x1800000-0x1bffffc` (below the low ramoops window at `0x1c00000`). `Q = (phys - 0x1800000) >> step`:
+
+| layout | SoCs | step | fields of Q |
+|---|---|---|---|
+| T23/T31 | T23, T31 (Linux RAM >= 28 MB) | 4 bytes (`>> 2`) | `[19:16]` reason, `[15:14]` uptime `<10m / 10m-1h / 1h-24h / >=24h`, `[13:7] [6:0]` two 7-bit comm chars |
+| compact (#1145) | T23 / T31 with Linux RAM < 28 MB (QC3 T23DL mem=25M) | 16 bytes (`>> 4`) | `[15:12]` reason, `[11:6] [5:0]` two 6-bit upper-case comm chars (+0x20), no uptime |
+| T21/T20 (#1083, #1142) | T21, T20 | 16 bytes (`>> 4`) | `Q[17]=0`: `[16:14]` reason (selftest 8 stored as 0), `[13:7] [6:0]` two 7-bit comm chars, no uptime. `Q[17]=1` (firmware patch 0117, 2026-12-05): reason panic, `[16:0]` = (panic() call site - `_text`) >> 5 |
+
+Reason codes: 1 oops, 2 panic, 3 hung_task, 4 lockup, 5 reboot, 6 restart, 7 oops_in_irq, 8 selftest. The comm is the current task (hung_task: the blocked task).
+- 16-byte steps on the T21: after the WDT reset ErrorEPC reads the sled address A or A+4 / A+8 / A+12 (measured on the PC420 .27, 2026-12-01), so 4-byte steps would garble the second comm char. Example: the .24 reset of 2026-12-05 read `CPU0 RESET ERROR PC:A18BA68C`: phys 0x18BA68C, Q = 0xBA68, reason 2 = panic, comm "th", low nibble 0xC = A+12.
+- Panic caller (T21/T20, patch 0117, #1083): `panic()` passes `__builtin_return_address(0)` to the diag code; the call site is ra - 8 (jal + delay slot). A direct `panic()` (not after an oops, hung task or lockup record) with a call site in kernel text stores the 32-byte bucket of that call site instead of the comm (kernel text is 0x36e928 bytes on the T21, 112k buckets < 2^17). Panics from modules (only fat/exfat import `panic`) keep the reason/comm form. `/proc/diag_lastpanic` prints `sled class=other reason=panic caller=0x8xxxxxxx-0x8xxxxxxx text_off=0x...`; our kernels have no KALLSYMS, so map it with the `System.map` of the image that crashed: `python3 tools/sled_decode.py --layout t21 <errorepc> --map System.map` (also decodes all other forms; `--selftest`). An older kernel without 0117 misreads a caller sled as reason/comm garbage: decode with the layout of the kernel that wrote it.
+- The T21/T20 RTC is not writable on the PC420 / Wyze boards (WENR unlock accepted, WRDY never returns): `/proc/diag_lastpanic` says `record none (rtc not writable ...)` and the sled is the only record; `S02resetcause` logs that as `NORECORD ... rtc=not-writable` plus the `SLED` line.
+
 ## Why the memory layout would have to change (and why we did not do it)
 To keep the FULL panic text we would put ramoops in DRAM, which only works if (a) the kernel never uses that window and (b) the boot chain does not wipe it:
 - U-Boot 2013.07 zeroes its 32 MB malloc area at the TOP of the 64 MB on every boot (`memset` in `mem_malloc_init`, about physical 0x1f40000-0x3f50000). SPL does a full DDR init but no RAM clear. Everything above about 0x1e00000 is wiped; our early DRAM test patterns (0x29c8000, 0x29d8000) lay inside that area, so "DRAM does not survive a reset" is NOT proven, only "the wiped area is wiped".
@@ -53,5 +67,5 @@ Untested next step (if needed): flash the image with the low ramoops window (dia
 1. Syslog host: kernel boot lines `RESET ERROR PC` and the `resetcause` lines (`PANIC`, `RESTART`, `SLED`, `NORECORD`).
 2. On the camera: `dmesg | grep "RESET ERROR"`, `/proc/diag_lastpanic`.
 3. SD ring log (if installed): `/mnt/mmcblk0p1/flashlog.*`, a line every 5 s (uptime, load, memory, ISP interrupts, last kernel line); it stops at the freeze.
-4. Resolve a kernel address with `mipsel-linux-nm -n vmlinux` of the build (`thingino-out/<profile>-<tag>-<ip>/build/linux-3.10.14/`); module addresses: subtract the module load base.
+4. Resolve a kernel address with `mipsel-linux-nm -n vmlinux` of the build (`thingino-out/<profile>-<tag>-<ip>/build/linux-3.10.14/`); module addresses: subtract the module load base. A sled ErrorEPC (`0xa0xxxxxx`) of any layout: `python3 tools/sled_decode.py --layout t21|t23|compact <errorepc> [--map System.map]`.
 5. A power-on reset (`rsr=0x1`, no WDT bit 1) carries no record: the cameras have no RTC backup supply, so after a power cycle RTCSAR and ErrorEPC hold power-on garbage (Wuuk T31X: rtcsar `0x?bd25e8?`, errorepc `0xcb?8eb1?`, seen on 5 power-on boots). Before the firmware fix of #1168 the decoder turned that into `oops_in_irq epc=0xc1497a10`, `lockup` or `reboot`; now `resetcause` logs `POWERON ... record lost`. A hang that ended with a power cycle therefore leaves no cause at all: only the serial console or the SD ring log can show it.
