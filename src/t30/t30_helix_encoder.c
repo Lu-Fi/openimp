@@ -352,6 +352,10 @@ struct T30HelixEncoder {
     HSkipPic hs_pic;
     int hs_on;
     uint32_t hs_type, hs_m, hs_n, hs_same, hs_gop, hs_scenecut;
+    /* #1215: the third reconstruction picture of the requested structure did not fit in rmem: the plain GOP
+     * runs and the same structure is not tried again (no allocation attempt and error line at every IDR); a
+     * new SetChnHSkip value (t20_hs_differs) clears it */
+    int hs_nomem;
     unsigned int ref_sel;               /* reference buffer of the P picture in hand */
     uint32_t hs_black_pics;
     uint32_t hs_idr_pics;
@@ -4174,8 +4178,21 @@ static int t20_hs_apply(T30HelixEncoder *e)
         refs3 = hskip_buffers(a.type) != 2u;
 #endif
         if (refs3 && t20_hs_alloc3(e) != 0) {
-            IMP_LOG_ERR("Encoder", "Helix: no memory for the third reference picture of HSkip type %u; "
-                        "the plain GOP is kept", a.type);
+            size_t used = 0, total = 0, largest = 0;
+
+            (void)DMA_RmemStats(&used, &total, &largest);
+            IMP_LOG_ERR("Encoder", "Helix: no memory for the third reference picture of HSkip type %u "
+                        "(rmem used %zu of %zu, largest free block %zu); the plain GOP is kept, the structure "
+                        "is not tried again until SetChnHSkip changes it", a.type, used, total, largest);
+            /* remember the refused structure: t20_hs_differs is then false and the plain GOP does not try it
+             * again at every IDR (the vendor refuses such a type once, i264e_reconfig_hskip_set) */
+            e->hs_type = a.type;
+            e->hs_m = a.m;
+            e->hs_n = a.n;
+            e->hs_same = a.same;
+            e->hs_gop = hp->gop_length;
+            e->hs_scenecut = a.scenecut;
+            e->hs_nomem = 1;
             e->hs_on = 0;
             return -1;
         }
@@ -4198,6 +4215,7 @@ static int t20_hs_apply(T30HelixEncoder *e)
         e->hs_same = a.same;
         e->hs_gop = hp->gop_length;
         e->hs_scenecut = a.scenecut;
+        e->hs_nomem = 0;
         e->hs_on = 1;
         IMP_LOG_INFO("Encoder", "Helix: HSkip structure type %u m %u n %u same %u gop %u (%u buffers)",
                      a.type, a.m, a.n, a.same, hp->gop_length, e->hs.buffers);
@@ -4295,7 +4313,11 @@ static int t20_hs_idr(T30HelixEncoder *e, int extra_force)
     int force = e->force_idr || !e->have_reference || extra_force;
     uint32_t period = e->params.gop_length;
     int legacy;
-    int pending = t20_hs_differs(e) || (e->hs_on != t20_hs_wanted(&e->params));
+    int pending;
+
+    if (e->hs_nomem && t20_hs_differs(e))
+        e->hs_nomem = 0;
+    pending = t20_hs_differs(e) || (!e->hs_nomem && e->hs_on != t20_hs_wanted(&e->params));
 
 #if defined(HELIX_T21_SYNTAX)
     if (e->eprc_on && e->eprc_idr_gops)

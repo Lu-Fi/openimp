@@ -8847,10 +8847,6 @@ typedef struct AL_CodecEncode AL_CodecEncode;
  * stops (with the OEM's 20 s soc_vpu wait: about one minute per round). */
 #define T30_HELIX_MAX_FAILURES 3u
 #define T30_HELIX_MAX_RESTARTS 2u
-/* A failed create (typically rmem exhausted) allocates and frees about
- * 10 MB of rmem; the next attempt waits this long instead of coming with
- * the next picture. */
-#define T30_HELIX_RETRY_MS 1000u
 #endif
 
 struct AL_CodecEncode {
@@ -8978,7 +8974,6 @@ struct AL_CodecEncode {
     uint32_t t30_helix_height;
     uint32_t t30_helix_restarts;   /* re-creations without a good picture */
     int t30_helix_stopped;         /* H.264 output given up */
-    uint64_t t30_helix_retry_ms;   /* no create before (CLOCK_MONOTONIC) */
     /* #1001: the rate of CreateChn.  The vendor makes i264e / i265e with it;
      * the channel thread then moves it to min(sensor, output) before the
      * first picture and the glue rescales the GOP from it.  A Helix / Radix
@@ -8990,7 +8985,6 @@ struct AL_CodecEncode {
     uint32_t t30_radix_width, t30_radix_height;
     uint32_t t30_radix_restarts;
     int t30_radix_stopped;
-    uint64_t t30_radix_retry_ms;
     /* SetH265TransCfg before the encoder exists (codec_lock-free: API thread
      * under the channel lock, encoder thread reads at creation) */
     int h265_cr_qp, h265_cb_qp, h265_qp_set;
@@ -10909,43 +10903,82 @@ static int codec_t30_helix_create(AL_CodecEncode *enc, uint32_t width,
  * so every channel's buffers are taken at start-up, in channel order,
  * before the FrameSource pools start coming and going.  Do the same
  * instead of waiting for the first picture: a channel that first streams
- * while the other channel's pool is live then needs no new rmem.  If it
- * fails here the first picture tries again.  OPENIMP_HELIX_LAZY_CREATE=1
- * always waits for the first picture; T20/T30 do unless
- * OPENIMP_HELIX_EARLY_CREATE=1. */
-static void codec_t30_helix_precreate(AL_CodecEncode *enc)
+ * while the other channel's pool is live then needs no new rmem.
+ *
+ * T30 (#1215): vendor libimp 1.0.5 IMP_Encoder_CreateChn (0xab100) ->
+ * channel_i264e_encoder_init (0xa7f40) -> i264e_init ->
+ * hwicodec_pf_h264e_t30_init -> hwicodec_pf_h264e_init_bpool (0x2c250):
+ * the whole H.264 buffer pool is one allocation at CreateChn, and a failed
+ * allocation makes CreateChn return -1.  OpenIMP's T30 build does the same
+ * by default now: created at CreateChn, CreateChn fails (with the rmem
+ * numbers) when it does not fit.  A late first start of a big channel
+ * (ABUS T30N: chn0 1080p after chn1 and JPEG had streamed) used to find
+ * the rmem cut up by then and looped "encoder dead" at runtime.
+ * T21: created at CreateChn; if it does not fit the first picture tries
+ * once more.  T10/T20: at the first picture unless
+ * OPENIMP_HELIX_EARLY_CREATE=1 (T10 measurement: the encoders (~6 MB for
+ * two channels) are then held from start-up on, 10.7 MB used with both
+ * pools against 9.1 MB while the second channel's encoder did not exist).
+ * OPENIMP_HELIX_LAZY_CREATE=1 always waits for the first picture.
+ * Returns -1 only when CreateChn must fail (T30). */
+static int codec_t30_helix_precreate(AL_CodecEncode *enc)
 {
     const char *lazy = getenv("OPENIMP_HELIX_LAZY_CREATE");
     size_t used = 0, total = 0, largest = 0;
 
     if (lazy && lazy[0] == '1')
-        return;
-#if !defined(PLATFORM_T21) || defined(PLATFORM_T20)
-    /* T20/T30: opt-in only.  T10 measurement: the encoders (~6 MB for
-     * two channels) are then held from start-up on, so the rmem peak while
-     * streaming is reached at once and stays (10.7 MB used with both pools,
-     * against 9.1 MB while the second channel's encoder did not exist
-     * yet); nothing is saved.  OPENIMP_HELIX_EARLY_CREATE=1 allocates them
-     * at CreateChn anyway. */
+        return 0;
+#if defined(PLATFORM_T20)
     {
         const char *early = getenv("OPENIMP_HELIX_EARLY_CREATE");
 
         if (!early || early[0] != '1')
-            return;
+            return 0;
     }
 #endif
     if (codec_param_read_codec_type(enc->codec_param) != IMP_ENC_TYPE_AVC ||
         !enc->hw_params.width || !enc->hw_params.height)
-        return;
+        return 0;
     if (codec_t30_helix_create(enc, enc->hw_params.width,
                                enc->hw_params.height) == 0)
-        return;
+        return 0;
     (void)DMA_RmemStats(&used, &total, &largest);
+#if !defined(PLATFORM_T21)
+    IMP_LOG_ERR("Encoder", "Helix encoder for %ux%u does not fit in rmem at "
+                "channel creation (used %zu KB of %zu KB, largest free block "
+                "%zu KB): CreateChn fails, as the vendor library does; raise "
+                "rmem (see the [DMA] line above for the size)",
+                enc->hw_params.width, enc->hw_params.height, used / 1024u,
+                total / 1024u, largest / 1024u);
+    return -1;
+#else
     IMP_LOG_WARN("Encoder", "Helix encoder for %ux%u not created at channel "
                  "creation (rmem used %zu of %zu, largest free block %zu); "
-                 "retrying at the first picture",
+                 "trying once more at the first picture",
                  enc->hw_params.width, enc->hw_params.height, used, total,
                  largest);
+    return 0;
+#endif
+}
+
+/* #1215: an encoder that cannot be made at the first picture (rmem used up
+ * or cut up) is not tried again every second: one error line with the
+ * numbers, then this channel's output stops at once on every picture until
+ * DestroyChn (a new CreateChn tries again). */
+static void codec_t30_late_create_failed(AL_CodecEncode *enc, const char *what,
+                                         uint32_t width, uint32_t height)
+{
+    size_t used = 0, total = 0, largest = 0;
+
+    (void)DMA_RmemStats(&used, &total, &largest);
+    IMP_LOG_ERR("Encoder", "channel %d: %s encoder for %ux%u could not be "
+                "created at its first picture (rmem used %zu KB of %zu KB, "
+                "largest free block %zu KB); this channel's output stops "
+                "until DestroyChn.  Create the channel's encoder at CreateChn "
+                "(default on T30/T21, OPENIMP_HELIX_EARLY_CREATE=1 on T10/T20)"
+                " or raise rmem (see the [DMA] line above)",
+                enc->channel_id - 1, what, width, height, used / 1024u,
+                total / 1024u, largest / 1024u);
 }
 #endif
 
@@ -11199,7 +11232,16 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
 
     codec_sync_rc_cache(enc);
 #if defined(PLATFORM_T30)
-    codec_t30_helix_precreate(enc);
+    if (codec_t30_helix_precreate(enc) != 0) {
+        if (enc->event)
+            close((int)(uintptr_t)enc->event);
+        Fifo_Deinit(enc->fifo_frames);
+        Fifo_Deinit(enc->fifo_streams);
+        free(enc->fifo_frames);
+        free(enc->fifo_streams);
+        free(enc);
+        return -1;
+    }
 #endif
 #if defined(PLATFORM_T23)
     if (t23_native_precreate(enc) != 0) {
@@ -12532,13 +12574,8 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
             enc->t30_radix = NULL;
         }
         if (!enc->t30_radix) {
-            struct timespec ts;
-            uint64_t now_ms;
             HWEncoderParams hp = enc->hw_params;
 
-            clock_gettime(CLOCK_MONOTONIC, &ts);
-            now_ms = (uint64_t)ts.tv_sec * 1000u +
-                     (uint64_t)ts.tv_nsec / 1000000u;
             hp.width = width;
             hp.height = height;
             if (enc->create_fps_num && enc->create_fps_den) {
@@ -12546,11 +12583,10 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                 hp.fps_num = enc->create_fps_num;
                 hp.fps_den = enc->create_fps_den;
             }
-            if (now_ms < enc->t30_radix_retry_ms ||
-                OpenIMP_T30_RadixCreate(&enc->t30_radix, &hp) != 0) {
+            if (OpenIMP_T30_RadixCreate(&enc->t30_radix, &hp) != 0) {
                 enc->t30_radix = NULL;
-                if (now_ms >= enc->t30_radix_retry_ms)
-                    enc->t30_radix_retry_ms = now_ms + T30_HELIX_RETRY_MS;
+                enc->t30_radix_stopped = 1;
+                codec_t30_late_create_failed(enc, "H.265", width, height);
                 codec_set_error(enc, -1);
                 return -1;
             }
@@ -12617,16 +12653,9 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
             enc->t30_helix = NULL;
         }
         if (!enc->t30_helix) {
-            struct timespec ts;
-            uint64_t now_ms;
-
-            clock_gettime(CLOCK_MONOTONIC, &ts);
-            now_ms = (uint64_t)ts.tv_sec * 1000u +
-                     (uint64_t)ts.tv_nsec / 1000000u;
-            if (now_ms < enc->t30_helix_retry_ms ||
-                codec_t30_helix_create(enc, width, height) != 0) {
-                if (now_ms >= enc->t30_helix_retry_ms)
-                    enc->t30_helix_retry_ms = now_ms + T30_HELIX_RETRY_MS;
+            if (codec_t30_helix_create(enc, width, height) != 0) {
+                enc->t30_helix_stopped = 1;
+                codec_t30_late_create_failed(enc, "H.264", width, height);
                 codec_set_error(enc, -1);
                 return -1;
             }

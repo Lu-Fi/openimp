@@ -195,8 +195,8 @@ the debug-level log messages in.
 
 | Variable | Values / default | Effect | SoC | Class |
 |---|---|---|---|---|
-| `OPENIMP_HELIX_EARLY_CREATE` | `1` | Create the Helix encoder early (bring-up). | Helix SoCs | internal |
-| `OPENIMP_HELIX_LAZY_CREATE` | `1` | Create the Helix encoder at the first picture instead of at CreateChn (T21, T23 since #799; bring-up). | Helix SoCs | internal |
+| `OPENIMP_HELIX_EARLY_CREATE` | `1` | T10/T20: create the Helix encoder at CreateChn instead of the first picture (T21/T23/T30 do it by default). | T10, T20 | internal |
+| `OPENIMP_HELIX_LAZY_CREATE` | `1` | Create the Helix encoder at the first picture instead of at CreateChn (T21, T23 since #799, T30 since #1215; bring-up). A first-picture create that fails is not retried until DestroyChn (#1215). | Helix SoCs | internal |
 | `OPENIMP_HELIX_SOC` | `t10` / `t20` | Override the SoC probe of the combined T10/T20 build. | T10, T20 | debug only |
 | `OPENIMP_T23_HELIX_TIMEOUT_MS` | 100..20000; default 20000 (OEM) | Shorter Helix wait, for testing the failure limit. | T23 | debug only |
 | `OPENIMP_T30_FSC` | hex word | Replaces the REG_MCE_FSC word of the P-picture command list (#236 debug). | T30 | internal |

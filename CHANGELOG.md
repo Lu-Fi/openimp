@@ -116,6 +116,15 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-05: T30 encoder buffers at CreateChn, no 1 s create retry loop (#1215)
+
+- Found on an ABUS T30N (rmem=28M): chn1 (640x360) streamed first, then chn0 (1080p H.264) started for the first time and its encoder, made at the first picture, did not fit (`t30-helix-ref` 3060 KB, free 4164 KB, largest block 2400 KB); the codec retried the create once per second forever and the application saw "encoder emits no frames". Cause: the shared Helix bitstream buffer grows to the 1080p size when chn0's encoder is made (beyond vendor, #697) and leaves its old 2400 KB block between the other long-lived buffers; after chn1's pool had come and gone the two 1080p reconstruction pictures no longer found a block. Not the HSkip third picture (no HSkip on that camera).
+- Vendor (T30 libimp 1.0.5): `IMP_Encoder_CreateChn` (0xab100) -> `channel_i264e_encoder_init` (0xa7f40) -> `i264e_init` -> `hwicodec_pf_h264e_t30_init` -> `hwicodec_pf_h264e_init_bpool` (0x2c250): the whole H.264 buffer pool is one allocation at CreateChn, and a failed allocation makes CreateChn return -1. The HSkip buffer count is fixed when the encoder is made (`i264e_reconfig_hskip_set` refuses a three-buffer type on a two-buffer encoder).
+- OpenIMP T30 now does the same by default: the Helix encoder is made at `CreateChn` (as on T21/T23 already); if it does not fit, `CreateChn` fails once with the rmem numbers (vendor behaviour) instead of a channel that never streams. `OPENIMP_HELIX_LAZY_CREATE=1` keeps the old first-picture creation. T10/T20 keep the first-picture default (`OPENIMP_HELIX_EARLY_CREATE=1` opts in, T10 rmem measurement).
+- T10/T20/T21/T30: an encoder (H.264 Helix or H.265 Radix) that cannot be made at its first picture is no longer retried every second: one error line with used/free/largest block and the remedy (create at CreateChn or raise rmem), then the channel fails every picture at once until `DestroyChn`.
+- T10/T20/T30 HSkip: when the third reconstruction picture of a three-buffer skip type does not fit, the plain GOP runs (as before) but the allocation and its error line are no longer repeated at every IDR; a new `SetChnHSkip` value tries again once.
+- Tests: `tests/t30/t30_rmem_layout_test` (new; real T30 encoder and allocator in a 28 MiB arena: the camera's late order fails on the same block as on the camera, largest free 2400 KiB; creation at CreateChn fits and survives 13200 random pool re-creations), `helix_encoder_test` `test_t30_hskip_nomem` (third picture refused: plain GOP, one attempt, one more after a new type).
+
 ## 2026-12-05: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.

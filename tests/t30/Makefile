@@ -74,6 +74,18 @@ t21_rmem_layout_test: $(T21_RMEM_SOURCES) $(ROOT)/src/rmem_arena.h \
 		-Wl,--wrap=open,--wrap=close,--wrap=ioctl \
 	 $(ROOT)/src/core/imp_log_emit.c	-o $@ $(T21_RMEM_SOURCES) -pthread -lm
 
+# T30 reserved-memory layout (#1215): late encoder creation in the ABUS
+# camera's order fails, creation at CreateChn fits through pool cycles.
+T30_RMEM_SOURCES := t30_rmem_layout_test.c \
+	$(filter-out helix_encoder_test.c,$(HELIX_SOURCES))
+
+t30_rmem_layout_test: $(T30_RMEM_SOURCES) $(ROOT)/src/rmem_arena.h \
+	$(ROOT)/src/t30/helix_bitstream.h $(ROOT)/src/t30/t30_helix_encoder.h
+	$(CC) $(CFLAGS) -DPLATFORM_T30 -fno-pie -no-pie \
+		-I$(ROOT)/include -I$(ROOT)/src $(INCLUDES) \
+		-Wl,--wrap=open,--wrap=close,--wrap=ioctl \
+	 $(ROOT)/src/core/imp_log_emit.c	-o $@ $(T30_RMEM_SOURCES) -pthread -lm
+
 rmem_highwater_test: rmem_highwater_test.c $(ROOT)/src/dma_alloc.c \
 	$(ROOT)/src/dma_alloc.h $(ROOT)/src/rmem_arena.h
 	$(CC) $(CFLAGS) -Wno-unused-function -I$(ROOT)/include -I$(ROOT)/src \
@@ -393,7 +405,7 @@ radix-smoke:
 		-lpthread -lm -o radix_smoke
 
 check: p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test ref_ring_test ref_ring_test_t23 descriptor_test annexb_test level_test nv12_compact_test helix_encoder_test \
-	helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t23_ring_layout_test \
+	helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
 	t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23 \
 	ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
 	fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31 \
@@ -431,6 +443,7 @@ check: p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 
 	./helix_encoder_test t30_gop_vectors_src.txt
 	./helix_encoder_test_t21 t21_gop_vectors.txt
 	./t21_rmem_layout_test
+	./t30_rmem_layout_test
 	./t23_ring_layout_test
 	./t21_sinter_map_test
 	./t21_front_crop_test
@@ -550,7 +563,7 @@ clean:
 	$(RM) isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test isp_t1x_test_t20 isp_t1x_test_t21 p2_t1x_test_t20 p2_t1x_test_t21
 	$(RM) descriptor_test annexb_test level_test helix_encoder_test \
 		rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
-		helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t23_ring_layout_test \
+		helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
 		t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23 \
 		ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
 		fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31 \

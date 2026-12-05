@@ -197,11 +197,27 @@ static void fake_rmem_unmap(void *mapping, size_t size)
 
 /* ---- fakes for the rmem allocator ---- */
 
+/* #1215: refuse a third live reconstruction picture (the HSkip structures
+ * with three buffers) to test the fallback; counts the refusals */
+static int fail_third_ref;
+static unsigned int third_ref_refusals;
+
 int DMA_AllocDescriptor(IMPDMABufferInfo *info, int size, const char *tag)
 {
     unsigned int i;
     void *mapping;
 
+    if (fail_third_ref && (!strcmp(tag, "t30-helix-ref") || !strcmp(tag, "t10-nvpu-ref"))) {
+        unsigned int refs = 0;
+
+        for (i = 0; i < 16u; i++)
+            if (allocations[i].mapping && !strcmp(allocations[i].tag, tag))
+                refs++;
+        if (refs >= 2u) {
+            third_ref_refusals++;
+            return -1;
+        }
+    }
     mapping = fake_rmem_map((size_t)size);
     for (i = 0; i < 16u; i++) {
         if (!allocations[i].mapping) {
@@ -1101,6 +1117,49 @@ static void t30_hs_mn(unsigned int gop, unsigned int type, unsigned int *m, unsi
     case 3: case 4: *m = 1; *n = gop - 1u; break;
     default: *m = gop - 1u; *n = 1; break;
     }
+}
+
+/* #1215: a three-buffer structure whose third reconstruction picture does not fit in rmem: the plain GOP runs
+ * (every picture coded, no long-term structure) and the allocation is tried once, not at every IDR; a new
+ * SetChnHSkip value tries again */
+static void test_t30_hskip_nomem(void)
+{
+    HWEncoderParams params;
+    T30HelixEncoder *encoder = NULL;
+    PictureInfo info;
+    unsigned int frame;
+
+    unsetenv("OPENIMP_T30_EPRC");
+    t30_hs_params(&params, 8u, 2);
+    params.hskip_type = 5;
+    params.hskip_m = 7;
+    params.hskip_n = 1;
+    params.hskip_flags = HW_HSKIP_SET;
+    fail_third_ref = 1;
+    third_ref_refusals = 0;
+    assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+    for (frame = 0; frame < 40u; frame++) {
+        fill_payload(400u + frame, 20u);
+        assert(encode(encoder, &info) == 0);
+        assert(info.idr == (frame % 8u == 0u) && info.frame_num == frame % 8u);
+        assert(!info.reorder && !info.mmco && !info.ltr && info.slice_bytes > 200u);
+    }
+    assert(third_ref_refusals == 1u);
+    /* another three-buffer type: one new attempt at the next IDR */
+    params.hskip_type = 6;
+    params.hskip_m = 4;
+    params.hskip_n = 2;
+    assert(OpenIMP_T30_HelixUpdateParams(encoder, &params) == 0);
+    for (frame = 40; frame < 64u; frame++) {
+        fill_payload(400u + frame, 20u);
+        assert(encode(encoder, &info) == 0);
+        assert(!info.reorder && !info.mmco && !info.ltr);
+    }
+    assert(third_ref_refusals == 2u);
+    OpenIMP_T30_HelixDestroy(encoder);
+    fail_third_ref = 0;
+    printf("T30 HSkip without rmem for the third picture: plain GOP, %u allocation attempts\n",
+           third_ref_refusals);
 }
 
 static void test_t30_hskip(void)
@@ -3647,6 +3706,7 @@ int main(int argc, char **argv)
 #endif
 #if defined(PLATFORM_T30)
     test_t30_hskip();
+    test_t30_hskip_nomem();
     test_t30_fixqp();
     test_t30_short_gop();
 #else
