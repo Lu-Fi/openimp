@@ -14,7 +14,7 @@
 [![status](https://img.shields.io/badge/open%20stack-device%20tested-30a46c)](#status)
 [![branch aperto](https://img.shields.io/badge/branch-aperto-e5484d)](https://github.com/opensensor/openimp/tree/aperto)
 [![thingino](https://img.shields.io/badge/thingino-integrated-orange)](https://github.com/themactep/thingino-firmware)
-[![platform](https://img.shields.io/badge/platform-MIPS%20%C2%B7%20Linux%203.10%20%26%204.4-lightgrey)](#build)
+[![platform](https://img.shields.io/badge/platform-MIPS%20%C2%B7%20Linux%203.10%20%C2%B7%204.4%20%C2%B7%207.x%20(experimental)-lightgrey)](#build)
 [![last commit (next)](https://img.shields.io/github/last-commit/Lu-Fi/openimp/next?label=last%20commit%20(next))](https://github.com/Lu-Fi/openimp/commits/next)
 [![latest tag](https://img.shields.io/github/v/tag/Lu-Fi/openimp?label=latest%20tag)](https://github.com/Lu-Fi/openimp/tags)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/opensensor/openimp/pulls)
