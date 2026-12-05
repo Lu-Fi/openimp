@@ -2353,12 +2353,12 @@ features:
       - 1133
     T21:
       sym: 🔧
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_ev_blend, awb_sat_weight (tx_isp_t21_awb_x.c), default 0, host; gw/hold fallback missing'
+      text: '2026-12-05 (open-tx-isp next 24444852d, #1133): awb_gw_fallback (1 gray world / 2 hold / 3 both on a failed CT detection) through the T31 adapter, fed from the lifted Tiziano_Awb_Ct_Detect arguments (t21_awb_ctdet_post), default 0 = vendor; host awb_gwfb_t2x_host, check_awb_gwfb_t21_t23 (lifted offsets pinned); device test owed (.24 after the soak). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_ev_blend, awb_sat_weight (tx_isp_t21_awb_x.c), default 0, host; gw/hold fallback missing'
       issues:
       - 1133
     T23:
       sym: 🔧
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_ev_blend (mesh blend), awb_sat_weight (tx_isp_t23_awb_x.c), default 0, host; gw/hold fallback missing'
+      text: '2026-12-05 (open-tx-isp next 24444852d, #1133): awb_gw_fallback (1 gray world / 2 hold / 3 both) in the no_usable_zone exit of regtrace_t23_awb_hlil_calculate, T31 adapter, default 0 = vendor; host awb_gwfb_t2x_host; device sanity T23 Jooan (runtime ko, IR night: gray world 496 frames, hold 302, 0 oops); no box row yet. Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_ev_blend (mesh blend), awb_sat_weight (tx_isp_t23_awb_x.c), default 0, host; gw/hold fallback missing'
       issues:
       - 1133
     T30:
@@ -2383,12 +2383,12 @@ features:
       - 1133
     T40:
       sym: 🔧
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native saturation weight (tisp_awb_sat_weight); hold / EV blend to be checked against the vendor ko; gray-world mode missing'
+      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native saturation weight (tisp_awb_sat_weight); hold / EV blend to be checked against the vendor ko; gray world is vendor-native gray world: tx_isp_t40_awb_ctd.inc:247 Tiziano_Awb_Ct_Detect_GrayWorld (OEM 0x1888c), called at :261 (2026-12-05 check, open-tx-isp next 24444852d)'
       issues:
       - 1133
     T41:
       sym: 🔧
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold (t41_awb_long_history), EV prior blend (t41_awb_prior_prepare), saturation scaling (t41_awb_detect); gray-world mode missing'
+      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold (t41_awb_long_history), EV prior blend (t41_awb_prior_prepare), saturation scaling (t41_awb_detect); gray world is vendor-native gray world: Tiziano_Awb_Ct_Detect_GrayWorld tx_isp_t41_recovered.c:37876, called at :38170 (2026-12-05 check, open-tx-isp next 24444852d)'
       issues:
       - 1133
 - n: 49
@@ -2462,13 +2462,13 @@ features:
       issues:
       - 1162
     T21:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned'
+      sym: 🔧
+      text: '2026-12-05 (open-tx-isp next 24444852d, #1162): dn_vis figure (T31 sysfs names / defaults, common/tx_isp_dn_vis_mod.h) on the AWB zone sums, also during the IR freeze, default 0 = off, figure only; host dn_vis_mod_host, check_dn_vis_t2x; device test owed (.24 after the soak). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned'
       issues:
       - 1162
     T23:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned'
+      sym: 🔧
+      text: '2026-12-05 (open-tx-isp next 24444852d, #1162): dn_vis figure on the AWB snapshot sums (common/tx_isp_dn_vis_mod.h), default 0 = off, figure only; host dn_vis_mod_host; device sanity T23 Jooan (IR night: figure 11, 165 zones, 0 oops). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned'
       issues:
       - 1162
     T30:
