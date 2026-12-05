@@ -115,6 +115,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-05: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-05: README badges and intro refreshed
 
 SoC badge now lists T32 and T33, the last-commit badge follows Lu-Fi `next` (the release branch `aperto` stays at RC3), a latest-tag badge was added, the API coverage table matches the FEATURE_MATRIX coverage summary, and the intro names current development on `next`. The platform badge (Linux 3.10 and 4.4) was verified against the thingino configs: T10-T31 cameras pin 3.10.14, T40/T41 and the unpinned boards use 4.4.94.
