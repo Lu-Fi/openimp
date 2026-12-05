@@ -37,6 +37,12 @@
 #if defined(PLATFORM_T23)
 #include "t23/openimp_t23_ivdc.h"
 #endif
+#if defined(PLATFORM_T41)
+#include "t40/openimp_t41_ivdc.h"
+/* #1221: pictures coded per channel from IVDC frames (vendor enc_chn +0x78,
+ * which gates the 3-frame skip before the first picture) */
+static uint64_t p2_t41_ivdc_pics[32];
+#endif
 #include "trace_control.h"
 #include "openimp_mono_cond.h"
 #include "p2_rc_readback.h"
@@ -3110,6 +3116,16 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     hw_rc_mode = p2_codec_rc_mode(attr, channel);
     if (hw_rc_mode < 0)
         return -1;
+#if defined(PLATFORM_T41)
+    /* vendor IMP_Encoder_CreateChn 0x6174: bEnableIvdc asks misc-ivdc
+     * GET_DIRECT; no device or a failed ioctl fails the channel (#1221) */
+    if (attr->bEnableIvdc &&
+        OpenIMP_T41_IvdcEncCreate(channel, (uint32_t)p2_attr_profile(attr),
+                                  (uint32_t)p2_attr_height(attr)) < 0)
+        return -1;
+    if ((unsigned int)channel < 32u)
+        p2_t41_ivdc_pics[channel] = 0;
+#endif
     P2_STARTUP_MARKER("openimp/P2 marker C1 args valid\n");
     EncoderInit();
     p2_bufshare_check(channel, attr);
@@ -3831,9 +3847,20 @@ static int p2_destroy_chn(int channel);
 
 int IMP_Encoder_DestroyChn(int channel)
 {
+#if defined(PLATFORM_T41)
+    int ret;
+#endif
+
     if (!p2_valid_channel(channel))
         return -1;
+#if defined(PLATFORM_T41)
+    ret = p2_destroy_chn(channel);
+    if (ret == 0)
+        OpenIMP_T41_IvdcEncDestroy(channel);
+    return ret;
+#else
     return p2_destroy_chn(channel);
+#endif
 }
 
 static int p2_destroy_chn(int channel)
@@ -4091,6 +4118,9 @@ int IMP_Encoder_StartRecvPic(int channel)
 #if defined(PLATFORM_T41)
     if (mark_src >= 0 && OpenIMP_P1_StartMark)
         OpenIMP_P1_StartMark(mark_src);     /* outside ch->lock: takes the P1 lock */
+    /* vendor StartRecvPic 0x7ac8: channel 0 in direct mode primes the run
+     * FIFO (#1221) */
+    OpenIMP_T41_IvdcEncStart(channel);
 #endif
     p2_trace("openimp/P2: StartRecv ch=%d source=%d%s\n",
              channel, ch->source_channel,
@@ -4135,6 +4165,11 @@ int IMP_Encoder_StopRecvPic(int channel)
 #endif
     pthread_mutex_unlock(&ch->lock);
     p2_drop_unread_stream(ch);
+#if defined(PLATFORM_T41)
+    /* vendor StopRecvPic 0x88d0: channel 0 in direct mode stops VPU0's
+     * IVDC reader after the drain (#1221) */
+    OpenIMP_T41_IvdcEncStop(channel);
+#endif
     return 0;
 }
 
@@ -5309,6 +5344,11 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     int fanout_after_picture = 0;   /* #1072 */
     int result = -1;
     int osd_withhold_jpeg = 0;
+#if defined(PLATFORM_T41)
+    int ivdc_frame = 0;     /* #1221: this picture comes over IVDC */
+#else
+    const int ivdc_frame = 0;
+#endif
     int fps_mask = 0;
     int process_result;
     OpenIMPProfileStamp poll_profile;
@@ -5598,6 +5638,36 @@ p2_fps_mask_next:
                 goto done;
             goto p2_fps_mask_next;
         }
+#if defined(PLATFORM_T41)
+        /* #1221, vendor on_encoder_group_data_update 0x3488: an IVDC frame
+         * is coded only by VPU0 at its own size (no encoder scaler, JPEG
+         * runs on VPU1, which OpenIMP's CPU JPEG cannot read), and 3 of
+         * them are skipped before a channel's first picture */
+        if (frame && OpenIMP_T41_IvdcFrame(frame)) {
+            const P2SyntheticFrame *sf = (const P2SyntheticFrame *)frame;
+            const char *why = NULL;
+
+            if (ch->codec_type == IMP_ENC_TYPE_JPEG)
+                why = "JPEG over IVDC (VPU1) is not supported";
+            else if (sf->width != (uint32_t)p2_attr_width(&ch->attr) ||
+                     sf->height != (uint32_t)p2_attr_height(&ch->attr))
+                why = "IVDC Unsupport Encoder Scaler";
+            else if (OpenIMP_T41_IvdcSkipStart(
+                         (unsigned int)channel < 32u ?
+                         p2_t41_ivdc_pics[channel] : 1u))
+                why = "";
+            if (why) {
+                static unsigned int ivdc_logs;
+
+                if (*why && ivdc_logs++ < 8u)
+                    IMP_LOG_ERR("Encoder", "ch %d: %s\n", channel, why);
+                (void)p2_release_source_frame(ch->source_channel, frame);
+                frame = NULL;
+                goto done;
+            }
+            ivdc_frame = 1;
+        }
+#endif
 #if defined(PLATFORM_T23)
         pace_got_us = p2_monotonic_us();
 #endif
@@ -5638,7 +5708,8 @@ p2_fps_mask_next:
          * (T41/T40: the same IPU and OSD ABI family, see openimp_t23_osd.c;
          * the vendor T40 1.3.1 ipu_osd/_ipu_set_osdx_para/osd_update are the
          * T41 ones) */
-        if (ch->osd_group >= 0)
+        /* an IVDC frame has no memory to draw in (#1221) */
+        if (ch->osd_group >= 0 && !ivdc_frame)
             openimp_t23_osd_apply(ch->osd_group, frame);
 #endif
     }
@@ -5665,7 +5736,7 @@ p2_fps_mask_next:
         fanout_after_picture = p2_helix_jpeg_in_order();
 #endif
         if (!fanout_after_picture) {
-            if (!osd_withhold_jpeg)
+            if (!osd_withhold_jpeg && !ivdc_frame)
                 (void)p2_copy_requested_jpeg_frames(
                     ch->source_channel, (const P2SyntheticFrame *)frame);
             __atomic_sub_fetch(&ch->frame_readers, 1, __ATOMIC_RELEASE);
@@ -5820,6 +5891,23 @@ p2_fps_mask_next:
     }
     if (!stream)
         goto done;
+#if defined(PLATFORM_T41)
+    if (ivdc_frame) {
+        /* vendor update_one_frmstrm 0x51b4: an IVDC overflow (0x7c bits
+         * 31:30) spoilt the picture: drop it and restart the GOP */
+        if ((unsigned int)channel < 32u)
+            p2_t41_ivdc_pics[channel]++;
+        if (OpenIMP_T41_IvdcPictureBroken()) {
+            static unsigned int broken_logs;
+
+            if (broken_logs++ < 8u)
+                IMP_LOG_ERR("Encoder", "ch %d: IVDC overflow, picture "
+                            "dropped\n", channel);
+            __atomic_store_n(&ch->gop_restart, 1, __ATOMIC_RELEASE);
+            goto done;
+        }
+    }
+#endif
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
     if (ch->codec_type == IMP_ENC_TYPE_AVC && t23_avc_trace_count <= 16u)
         p2_trace("openimp/P2: stream dequeued frame=%u stream=%p user=%p\n",

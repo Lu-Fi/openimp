@@ -23,6 +23,9 @@
 #include "openimp_mono_cond.h"
 #include "trace_control.h"
 #include "dma_alloc.h"
+#if defined(PLATFORM_T41)
+#include "t40/openimp_t41_ivdc.h"
+#endif
 /* T41 and T40 share the frame-channel front end: no capture thread, frames
  * leave the driver when a consumer dequeues them.  The IVS frame feeder and
  * the SnapFrame frame lend (t41_snap.h) therefore work the same on both. */
@@ -310,7 +313,19 @@ struct openimp_fs_buffer {
     uint32_t i2d_physical;          /* I2D output paired with this buffer */
     void *i2d_virtual;
     uint32_t app_held;              /* T41: handed out by IMP_FrameSource_GetFrame (counts against the frame depth) */
+    uint32_t ivdc;                  /* T41 direct mode (#1221): no memory, the frames come over IVDC */
 };
+
+/* QBUF address of a buffer: an IVDC buffer queues the IVDC source, as the
+ * vendor release_Frame queues +0x20 of a direct channel's frame (#1221) */
+static inline uint32_t p1_qbuf_phys(const struct openimp_fs_buffer *b)
+{
+#if defined(PLATFORM_T41)
+    if (b->ivdc)
+        return T41_IVDC_SRC_Y;
+#endif
+    return b->physical;
+}
 
 static inline void p1_mark_queued(struct openimp_fs_buffer *b)
 {
@@ -1569,6 +1584,10 @@ int IMP_FrameSource_CreateChn(int channel, IMPFSChnAttr *attr)
     chn->created = 1;
     chn->attr = *attr;
     unlock_p1();
+#if defined(PLATFORM_T41)
+    /* vendor CreateChn 0x5d44: channel 0 asks misc-ivdc GET_DIRECT (#1221) */
+    (void)OpenIMP_T41_IvdcFsCreate(channel);
+#endif
     return 0;
 }
 
@@ -2510,6 +2529,48 @@ int openimp_fs_video_demand(void)
     return enabled && reader && p1_now_ms() - reader < 1500u;
 }
 
+#if defined(PLATFORM_T41)
+/* #1221: the IVDC DDR ring of FrameSource channel 0 in direct mode (vendor
+ * IMP_FrameSource_EnableChn 0x9318: GET_MEM_LINE, align256(width) * lines
+ * * 3 / 2, SET_PADDR, all before REQBUFS); kept until DestroyChn */
+static uint32_t p1_ivdc_ring_phys;
+static void *p1_ivdc_ring_virt;
+static uint32_t p1_ivdc_ring_size;
+
+static void p1_ivdc_ring_free(void)
+{
+    if (p1_ivdc_ring_phys && DMA_FreePhys(p1_ivdc_ring_phys) == 0) {
+        p1_ivdc_ring_phys = 0;
+        p1_ivdc_ring_virt = NULL;
+        p1_ivdc_ring_size = 0;
+    }
+}
+
+/* P1 lock held */
+static int p1_ivdc_ring_arm(int channel, const struct openimp_fs_channel *chn)
+{
+    uint32_t lines = 0, size;
+
+    if (OpenIMP_T41_IvdcFsMemLine(channel, &lines) < 0)
+        return -1;
+    size = OpenIMP_T41_IvdcRingSize((uint32_t)chn->attr.picWidth,
+                                    (uint32_t)chn->attr.picHeight, lines);
+    if (p1_ivdc_ring_phys && p1_ivdc_ring_size != size)
+        p1_ivdc_ring_free();
+    if (!p1_ivdc_ring_phys &&
+        dma_alloc(size, "ivdc", &p1_ivdc_ring_phys, &p1_ivdc_ring_virt) < 0) {
+        syslog(LOG_ERR, "openimp-p1: chn=%d ivdc ring %u bytes: alloc failed",
+               channel, size);
+        return -1;
+    }
+    p1_ivdc_ring_size = size;
+    syslog(LOG_INFO, "openimp-p1: chn=%d IVDC direct mode, mem_line %u, "
+           "ring %u bytes at 0x%08x, no frame memory", channel, lines, size,
+           p1_ivdc_ring_phys);
+    return OpenIMP_T41_IvdcFsSetRing(channel, p1_ivdc_ring_phys);
+}
+#endif
+
 int IMP_FrameSource_EnableChn(int channel)
 {
     struct openimp_fs_channel *chn;
@@ -2521,6 +2582,9 @@ int IMP_FrameSource_EnableChn(int channel)
     uint32_t i;
     int result = -1;
     char capture_tag[16];
+#if defined(PLATFORM_T41)
+    int ivdc = 0;
+#endif
 
     if (channel < 0 || channel >= OPENIMP_FS_CHANNELS)
         return -1;
@@ -2566,6 +2630,20 @@ int IMP_FrameSource_EnableChn(int channel)
                channel);
         goto done;
     }
+#if defined(PLATFORM_T41)
+    ivdc = OpenIMP_T41_IvdcFsDirect(channel);
+    if (ivdc && p1_i2d_active(chn->attr.i2dattr.i2d_enable,
+                              chn->attr.i2dattr.flip_enable,
+                              chn->attr.i2dattr.mirr_enable,
+                              chn->attr.i2dattr.rotate_enable,
+                              chn->attr.i2dattr.rotate_angle)) {
+        syslog(LOG_ERR, "openimp-p1: chn=%d IVDC direct mode has no frame "
+               "memory for I2D", channel);
+        goto done;
+    }
+    if (ivdc && p1_ivdc_ring_arm(channel, chn) < 0)
+        goto done;
+#endif
     memset(request, 0, sizeof(request));
     count = chn->attr.nrVBs > 0 ? (uint32_t)chn->attr.nrVBs : 2U;
     if (count < 2U)
@@ -2591,6 +2669,20 @@ int IMP_FrameSource_EnableChn(int channel)
     for (i = 0; i < count; i++) {
         struct openimp_fs_buffer *buffer = &chn->buffers[i];
 
+#if defined(PLATFORM_T41)
+        if (ivdc) {
+            /* vendor VBMCreatePool: no memory, QBUF of the IVDC source */
+            buffer->physical = 0;
+            buffer->virtual_address = NULL;
+            buffer->ivdc = 1;
+            buffer->size = chn->sizeimage;
+            fill_qbuf(words, i, p1_qbuf_phys(buffer), buffer->size);
+            if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words) < 0)
+                goto done;
+            p1_mark_queued(buffer);
+            continue;
+        }
+#endif
         trace_p1("P1_INNER ALLOC_BEGIN\n");
         if (p1_capture_alloc(channel, chn->sizeimage, capture_tag,
                              &buffer->physical,
@@ -2894,7 +2986,7 @@ again:
             (p1_start_mark_us[channel] && done_us < p1_start_mark_us[channel])) {
             uint32_t qwords[TISP_BUFFER_WORDS];
 
-            fill_qbuf(qwords, index, buffer->physical, buffer->size);
+            fill_qbuf(qwords, index, p1_qbuf_phys(buffer), buffer->size);
             if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, qwords) >= 0) {
                 stale_drops++;
                 if (stale_drops == 1u)
@@ -2950,7 +3042,7 @@ again:
              buffer->queued_us < flush_from_us)) {
             uint32_t qwords[TISP_BUFFER_WORDS];
 
-            fill_qbuf(qwords, index, buffer->physical, buffer->size);
+            fill_qbuf(qwords, index, p1_qbuf_phys(buffer), buffer->size);
             if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, qwords) >= 0) {
                 int64_t queued_ago_ms = (now_us - buffer->queued_us) / 1000;
 
@@ -3016,7 +3108,7 @@ again:
             if (chn->i2d_errors++ < 5U || !(chn->i2d_errors & 1023U))
                 syslog(LOG_ERR, "openimp-p1: chn%d i2d_start err (%u): %s",
                        channel, chn->i2d_errors, strerror(errno));
-            fill_qbuf(words, index, buffer->physical, buffer->size);
+            fill_qbuf(words, index, p1_qbuf_phys(buffer), buffer->size);
             if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words) >= 0)
                 p1_mark_queued(buffer);
             unlock_p1();
@@ -3042,7 +3134,7 @@ again:
     buffer->frame.phyAddr = buffer->physical;
     buffer->frame.virAddr = (uint32_t)(uintptr_t)buffer->virtual_address;
 #if defined(PLATFORM_T41)
-    buffer->frame.direct_phyAddr = buffer->physical;
+    buffer->frame.direct_phyAddr = p1_qbuf_phys(buffer);
 #endif
     buffer->frame.pool = chn;
     if (chn->i2d_on) {
@@ -3088,7 +3180,7 @@ again:
     unlock_p1();
     if (fb_back >= 0)
         p1_fb_log_back(channel, fb_back);
-    if (delay_cache > 0)
+    if (delay_cache > 0 && cache_frame.virAddr)
         fs_delay_store(channel, (uint32_t)delay_cache, &cache_frame,
                        (const void *)(uintptr_t)cache_frame.virAddr,
                        cache_frame.size);
@@ -3098,7 +3190,8 @@ again:
     /* T41 has no capture thread: IVS sees each frame as its consumer
      * dequeues it, as the T31 capture thread hands it every frame
      * (openimp_t31_ivs.c copies or pre-processes it synchronously). */
-    openimp_t31_ivs_capture(channel, &buffer->frame);
+    if (buffer->frame.virAddr)      /* an IVDC frame has no picture (#1221) */
+        openimp_t31_ivs_capture(channel, &buffer->frame);
 #endif
     openimp_profile_end(OPENIMP_PROFILE_FRAME_SOURCE_WAIT, wait_profile);
     return 0;
@@ -3255,7 +3348,7 @@ int IMP_FrameSource_ReleaseFrame(int channel, IMPFrameInfo *frame)
         return result < 0 ? -1 : 0;
     }
 #endif
-    fill_qbuf(words, index, buffer->physical, buffer->size);
+    fill_qbuf(words, index, p1_qbuf_phys(buffer), buffer->size);
     result = record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words);
     if (result >= 0)
         p1_mark_queued(buffer);
@@ -3363,7 +3456,8 @@ int IMP_FrameSource_SnapFrame(int channel, int fmt, int width, int height,
 
     /* ISP DMA wrote the pixels: drop stale cache lines of this buffer
      * (page aligned rmem, so no neighbour shares a line). */
-    if (DMA_RmemFlushCache((void *)source, source_size, 2) == 0 &&
+    /* an IVDC frame (#1221) has no picture in memory: no copy */
+    if (source && DMA_RmemFlushCache((void *)source, source_size, 2) == 0 &&
         t41_snap_copy_nv12_pitch(framedata, source, source_size,
                                  (uint32_t)width, (uint32_t)height,
                                  record.index >= 0 && chn->i2d_on ?
@@ -3373,7 +3467,7 @@ int IMP_FrameSource_SnapFrame(int channel, int fmt, int width, int height,
     lock_p1();
     requeue = t41_snap_finish(&chn->snap);
     if (requeue && chn->enabled) {
-        fill_qbuf(words, (uint32_t)record.index, buffer->physical,
+        fill_qbuf(words, (uint32_t)record.index, p1_qbuf_phys(buffer),
                   buffer->size);
         if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words) >= 0)
             p1_mark_queued(buffer);
@@ -3562,7 +3656,14 @@ int IMP_FrameSource_DestroyChn(int channel)
     memset(chn, 0, sizeof(*chn));
     chn->fd = -1;
     chn->pool_id = -1;
+#if defined(PLATFORM_T41)
+    if (channel == 0)
+        p1_ivdc_ring_free();
+#endif
     unlock_p1();
+#if defined(PLATFORM_T41)
+    OpenIMP_T41_IvdcFsDestroy(channel);
+#endif
     fs_delay_free(channel);
     return 0;
 }

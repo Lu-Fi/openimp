@@ -279,6 +279,41 @@ differs from the vendor any more except the picture QP (word 24, rate
 control, #610) and buffer addresses; decode clean, IDR-vs-previous MSE 0.63
 (H.264 0.57), no drift.
 
+## IVDC direct mode (#1221, 2026-12-05)
+
+Off by default, as with the vendor (tx-isp-t41 `direct_mode=0`, no
+`bEnableIvdc`). With `direct_mode=1` and `IMPEncoderChnAttr.bEnableIvdc = 1`
+OpenIMP follows the vendor libimp T41 1.2.5 flow (src/t40/openimp_t41_ivdc.c
+lists the object offsets):
+
+- IMP_System_Init maps the IVDC (0x13200000) and resets it (0x84 = 0,
+  0x00 = 3); the vendor does this in every System_Init, OpenIMP only when
+  `/dev/misc-ivdc` GET_DIRECT answers a direct mode.
+- FrameSource channel 0 asks GET_DIRECT at CreateChn; EnableChn asks
+  GET_MEM_LINE, allocates the DDR ring (align256(width) x lines x 3/2, or
+  width x height x 3/8 without a line count) and passes it with SET_PADDR
+  before REQBUFS. Its buffers have no memory: QBUF queues 0x80000000, the
+  frame record has phys 0, virt 0, `direct_phyAddr` 0x80000000. IVS, OSD,
+  snapshot copies, the delay cache and I2D skip such frames (no picture in
+  memory).
+- Encoder: CreateChn with bEnableIvdc asks GET_DIRECT and writes the
+  bottom-padding word (0xc0) and the VPU0 reader enable (0x08 = 0x24);
+  StartRecvPic of channel 0 primes the run FIFO, StopRecvPic stops VPU0's
+  reader (0x74). Each VPU0 job takes Y 0x80000000 / UV 0x81000000 and kicks
+  the run FIFO (0x78) and start (0x70) after the command list is armed;
+  3 frames are skipped before a channel's first picture, a different encoder
+  size is refused ("IVDC Unsupport Encoder Scaler") and a picture with an
+  IVDC overflow (0x7c bits 31:30) is dropped with a GOP restart.
+
+Limits: JPEG over IVDC (vendor VPU1) is not available, OpenIMP's T41 JPEG
+is a CPU encoder (#1238); sub streams stay in DDR; ISP vflip is not
+available on channel 0 in direct mode (vendor imp_isp.h). Host test:
+tests/t41/ivdc_test.c. QEMU (2026-12-05): GET_DIRECT / MEM_LINE / SET_PADDR
+/ QBUF 0x80000000 / encoder setup run, memory mode unchanged; frames over
+IVDC wait for the driver (#1237: REQBUFS never reaches the IVDC pad, DQBUF
+on channel 0 never completes). The driver's rmem QBUF guard lets the IVDC
+address through in direct mode (open-tx-isp claude/t41-ivdc-qbuf).
+
 ## Remaining work
 
 The zero-copy Raptor path is not yet correctness-safe. Raptor's reference-mode

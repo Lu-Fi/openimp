@@ -59,6 +59,7 @@ static pthread_mutex_t codec_crop_lock = PTHREAD_MUTEX_INITIALIZER;
 #endif
 #include "kernel_interface.h"
 #include "openimp_profile.h"
+#include "t40/openimp_t41_ivdc.h"
 #if defined(PLATFORM_T40)
 #include "t40_stream_layout.h"
 #include "t31_hevc_headers.h"
@@ -4811,9 +4812,10 @@ static int avpu_t41_fill_command(ALAvpuContext *ctx, void *slot,
 
     params.source_y = src_phys;
     params.source_pitch = avpu_src_pitch_hint(src_phys);
-    params.source_uv = src_phys + (params.source_pitch ?
+    params.source_uv = OpenIMP_T41_IvdcSourceUv(src_phys,
+        src_phys + (params.source_pitch ?
         params.source_pitch * avpu_get_nv12_luma_lines(ctx->enc_h) :
-        avpu_get_nv12_src_uv_offset(ctx->enc_w, ctx->enc_h));
+        avpu_get_nv12_src_uv_offset(ctx->enc_w, ctx->enc_h)));
 
     params.reference_y = ctx->rec_buf.phy_addr;
     params.reference_uv = ctx->rec_buf.phy_addr + luma_size;
@@ -5338,9 +5340,10 @@ static void fill_cmd_regs_enc1(const ALAvpuContext* ctx, uint32_t* cmd,
         /* Source frame */
         if (src_phys) {
             cmd[0x20] = src_phys;                     /* src Y */
-            cmd[0x21] = src_phys + (src_hint ?        /* src UV */
+            cmd[0x21] = OpenIMP_T41_IvdcSourceUv(src_phys, /* src UV */
+                src_phys + (src_hint ?
                 src_hint * avpu_get_nv12_luma_lines(ctx->enc_h) :
-                avpu_get_nv12_src_uv_offset(ctx->enc_w, ctx->enc_h));
+                avpu_get_nv12_src_uv_offset(ctx->enc_w, ctx->enc_h)));
             cmd[0x22] = src_pitch & 0x3ffffu;         /* src pitch */
         }
 
@@ -5646,9 +5649,9 @@ static void fill_cmd_regs_enc1(const ALAvpuContext* ctx, uint32_t* cmd,
             uint32_t src_hint = avpu_src_pitch_hint(src_phys);
 
             cmd[0x20] = src_phys;
-            cmd[0x21] = src_phys + (src_hint ?
+            cmd[0x21] = OpenIMP_T41_IvdcSourceUv(src_phys, src_phys + (src_hint ?
                 src_hint * avpu_get_nv12_luma_lines(height) :
-                avpu_get_nv12_src_uv_offset(width, height));
+                avpu_get_nv12_src_uv_offset(width, height)));
             cmd[0x22] = src_hint ? src_hint :
                 avpu_get_enc1_src_pitch(width, ctx->format_word);
         }
@@ -12388,6 +12391,15 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
     memcpy(&size, frame_bytes + 0x14, sizeof(uint32_t));
     memcpy(&phys_addr, frame_bytes + 0x18, sizeof(uint32_t));
     memcpy(&virt_addr, frame_bytes + 0x1c, sizeof(uint32_t));
+#if defined(PLATFORM_T41)
+    /* #1221: an IVDC frame has no memory; VPU0 reads it from the IVDC
+     * (vendor AL_Common_Encoder_Process: source = frame +0x20) */
+    if (OpenIMP_T41_IvdcFrame(frame)) {
+        if (codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_JPEG)
+            return -1;
+        memcpy(&phys_addr, frame_bytes + 0x20, sizeof(uint32_t));
+    }
+#endif
 
 #if defined(PLATFORM_T40) || defined(PLATFORM_T31)
     /* The ISP has just DMA-written this rmem buffer.  Drop any cached CPU
@@ -14537,6 +14549,11 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
 #if defined(PLATFORM_T41)
             avpu_t41_program_command_slot(fd, 0, cl_phys);
             cl_addr_ret = 0;
+            /* #1221: vendor StartEnc1WithCommandList calls the frame's
+             * ivdc_write_runfifo / ivdc_write_start after arming the
+             * command list, before the 0x1018 push */
+            if (phys_addr & T41_IVDC_SRC_Y)
+                OpenIMP_T41_IvdcKick();
 #else
             cl_addr_ret = avpu_write_reg(fd, AVPU_REG_CL_ADDR, cl_phys);
 #endif

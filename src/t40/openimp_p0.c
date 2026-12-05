@@ -9,6 +9,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#if defined(PLATFORM_T41)
+#include "t40/openimp_t41_ivdc.h"
+#endif
 #include "trace_control.h"
 
 #if defined(PLATFORM_T21) || (defined(PLATFORM_T30) && !defined(PLATFORM_T23))
@@ -416,6 +419,10 @@ int IMP_System_Init(void)
     state.generation++;
     state.initialized = 1;
     unlock_state();
+#if defined(PLATFORM_T41)
+    /* vendor EncoderInit: IVDC map + reset (direct mode only, #1221) */
+    OpenIMP_T41_IvdcSystemInit();
+#endif
     return 0;
 }
 
@@ -430,6 +437,9 @@ int IMP_System_Exit(void)
     }
     for (root = OPENIMP_ROOT_COUNT - 1; root >= 0; root--)
         root_exit((enum openimp_root_id)root);
+#if defined(PLATFORM_T41)
+    OpenIMP_T41_IvdcSystemExit();
+#endif
     state.main_process = 0;
     state.initialized = 0;
     unlock_state();
