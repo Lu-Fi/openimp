@@ -1,6 +1,9 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- rstdiag on T21/T20 (2026-12-06, #1083 #1142): record window `phys=0x8000` (hole below the kernel image, survives U-Boot and
+  the next boot; lowmem windows are reused at boot); rstdiag accepts phys >= 0x1000. Proven on a T21 PC420: panic record read back
+  after the restart, WDT bite leaves no record. docs/RESET_DIAGNOSTICS.md.
 - Reset diagnostics (2026-12-05, #1228 #1083 #1142): `tools/rstdiag/` runtime module (no new image) keeps the last 16 KB of the kernel log, the die() registers and the task in a DRAM window over a panic restart and, on T32, marks CPSPR so a hardware watchdog bite (0xa5000001) is told apart from a kernel restart (0x3535); proven on the T32 PRJ007 module. docs/RESET_DIAGNOSTICS.md: `RESET ERROR PC = __delay` is the jz_wdt_restart() wait of every kernel restart (reboot, sysrq-b, panic), not a cause.
 - docs/RESET_DIAGNOSTICS.md + tools/sled_decode.py (2026-12-05, #1083): sled layouts per SoC (T23/T31, compact #1145, T21/T20 with 16-byte steps and two 7-bit comm chars, which the doc did not describe); new T21/T20 panic-caller form (Lu-Fi thingino-firmware kernel patch 0117, branch `claude/1083-panic-caller`): a direct `panic()` now stores the 32-byte bucket of its call site, decoded offline with `tools/sled_decode.py --map System.map` (no KALLSYMS); `S02resetcause` logs a non-writable RTC as `NORECORD ... rtc=not-writable` instead of `PANIC reason=  up=`. No OpenIMP / open-tx-isp code change.
 - OIMP Plus on T21 / T23 (open-tx-isp, 2026-12-05, #1133 #1162): `awb_gw_fallback` (gray world / hold / both on a failed CT detection, T31 adapter; T21 reads the lifted detector arguments) and the `dn_vis` figure (T31 sysfs names, figure only); default 0 = vendor / off; host tests, T23 device sanity (0 oops); T40 / T41 run the vendor gray world natively. docs/OPENIMP_BEYOND_VENDOR.md 6.27, matrix rows 48 / 50.

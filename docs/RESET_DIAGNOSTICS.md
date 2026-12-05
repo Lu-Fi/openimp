@@ -89,6 +89,14 @@ stores, no cache flush needed), and on T32 it arms the CPM scratch register CPSP
   REBOOT_SIGNATURE 0x3535 there. rstdiag writes 0xa5000001 at load: after a reset `0xa5000001` = no kernel restart path ran
   (hardware watchdog bite: CPU or bus stuck), `0x3535` = kernel restart (reboot or panic; the DRAM record tells which).
   On T20/T21/T31/T23 CPSPR does not help (T31/T23: reset to 0x0101; T20/T21: the restart does not write it).
+- Survival on T21 (PC420, 64 MB, `mem=41M`, 2026-12-06, #1083): U-Boot wipes its 32 MB malloc area at the top of RAM and the
+  kernel reuses lowmem at boot: a record at 0x01d00000 was overwritten by slab data of the next boot, 0x01000000 holds a boot
+  hash table. The 44 KB hole below the kernel image (0x5000-0x10000, kernel code starts at 0x10000) still shows the power-on
+  DRAM pattern after many reboots (never written by U-Boot or the kernel): use `phys=0x8000 cpspr=0` (rstdiag accepts
+  phys >= 0x1000 since this change). Proof on .27: sysrq-c panic -> record PANIC, comm "sh", die epc 0x801d1e8c
+  (sysrq_handle_crash+0x10), full oops text + "Kernel panic - not syncing: Fatal exception" read back after the restart;
+  rsthang WDT bite -> `RESET ERROR PC:801A46E4` (`__delay+4`) and no record (magic 0 from the insmod intact). T20 (Wyze,
+  `mem=95M`) uses the same kernel layout (code at 0x10000): same window, survival not yet proven on a T20.
 - Survival on T32 PRJ007 (2026-12-05): DRAM at 0x02000000, 0x047f0000, 0x06000000 survives a reboot and a panic restart
   (U-Boot there does not wipe it); the rmem tail 0x07ff0000-0x07ffffff and 0x05000000 are reused at boot (not usable).
   Proof: forced panic (`panic_on_oops=1`, sysrq-c) -> record PANIC, comm "sh", epc 0x801c182c (sysrq_handle_crash), full

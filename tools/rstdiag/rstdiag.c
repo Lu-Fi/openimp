@@ -97,7 +97,9 @@ static int __init rd_init(void)
 {
 	int ret;
 
-	if (phys < 0x01000000 || phys + size > 0x20000000 || size < 512)
+	/* phys >= 0x1000 keeps page 0 (exception vectors) safe; the T20/T21 window lies in the never-written
+	 * hole below the kernel image (0x5000-0x10000, power-on DRAM pattern there over many reboots, #1083) */
+	if (phys < 0x1000 || phys + size > 0x20000000 || size < 512)
 		return -EINVAL;
 	ret = kmsg_dump_register(&dumper);
 	if (ret)
