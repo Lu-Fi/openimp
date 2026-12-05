@@ -2957,9 +2957,9 @@ again:
      * T41 IVS feeder racing a stream stop) may have released the queue
      * meanwhile. Only a buffer of a still enabled channel that was queued
      * to the driver is a frame; anything else would hand the IVS and the
-     * encoder a zeroed record (virAddr 0). */
+     * encoder a zeroed record (virAddr 0); an IVDC buffer has no memory by design (#1221). */
     if (!chn->enabled || index >= chn->buffer_count ||
-        !chn->buffers[index].queued || !chn->buffers[index].physical) {
+        !chn->buffers[index].queued || (!chn->buffers[index].physical && !chn->buffers[index].ivdc)) {
         unlock_p1();
         openimp_profile_end(OPENIMP_PROFILE_FRAME_SOURCE_WAIT, wait_profile);
         return -1;

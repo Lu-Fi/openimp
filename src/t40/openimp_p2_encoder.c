@@ -5646,6 +5646,7 @@ p2_fps_mask_next:
         if (frame && OpenIMP_T41_IvdcFrame(frame)) {
             const P2SyntheticFrame *sf = (const P2SyntheticFrame *)frame;
             const char *why = NULL;
+            static unsigned int seen_logs;
 
             if (ch->codec_type == IMP_ENC_TYPE_JPEG)
                 why = "JPEG over IVDC (VPU1) is not supported";
@@ -5666,6 +5667,11 @@ p2_fps_mask_next:
                 goto done;
             }
             ivdc_frame = 1;
+            if (seen_logs < 3u) {
+                seen_logs++;
+                IMP_LOG_INFO("Encoder", "ch %d: IVDC frame %ux%u to VPU0\n",
+                             channel, sf->width, sf->height);
+            }
         }
 #endif
 #if defined(PLATFORM_T23)

@@ -374,6 +374,13 @@ int OpenIMP_T41_IvdcSkipStart(uint64_t channel_pictures)
 
 void OpenIMP_T41_IvdcKick(void)
 {
+    static unsigned int kick_logs;
+
+    if (kick_logs < 3u) {
+        kick_logs++;
+        IMP_LOG_INFO(TAG, "VPU0 job %u over IVDC (mapped %d)\n",
+                     iv.runfifo_num, iv.regs != NULL);
+    }
     pthread_mutex_lock(&iv.lock);
     ivdc_w(IVDC_RUN_FIFO, OpenIMP_T41_IvdcRunFifoWord(iv.runfifo_num));
     iv.runfifo_num++;

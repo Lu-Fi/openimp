@@ -308,11 +308,11 @@ lists the object offsets):
 Limits: JPEG over IVDC (vendor VPU1) is not available, OpenIMP's T41 JPEG
 is a CPU encoder (#1238); sub streams stay in DDR; ISP vflip is not
 available on channel 0 in direct mode (vendor imp_isp.h). Host test:
-tests/t41/ivdc_test.c. QEMU (2026-12-05): GET_DIRECT / MEM_LINE / SET_PADDR
-/ QBUF 0x80000000 / encoder setup run, memory mode unchanged; frames over
-IVDC wait for the driver (#1237: REQBUFS never reaches the IVDC pad, DQBUF
-on channel 0 never completes). The driver's rmem QBUF guard lets the IVDC
-address through in direct mode (open-tx-isp claude/t41-ivdc-qbuf).
+tests/t41/ivdc_test.c. QEMU (2026-12-06, open-tx-isp with #1237): three
+sessions in a row, 37 of 40 H.264 pictures each over IVDC (the 3 vendor start
+skips), decoding to the same scene as memory mode, 0 oops; memory mode
+unchanged. The driver's rmem QBUF guard lets the IVDC address through in
+direct mode. Device proof on a T41 owed.
 
 ## Remaining work
 
