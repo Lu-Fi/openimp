@@ -117,6 +117,12 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-05: T21 push model like vendor 1.0.33 (#1147, branch claude/1147-t21-idr-gaps)
+
+- Cause studied: on T21 the encode ran only inside the application's `PollingStream` (pull model), so while the streamer sent a large picture no capture frame was taken. Vendor libimp 1.0.33 encodes in the Encoder-N group thread (`on_encoder_group_data_update` 0x41004) and `IMP_Encoder_PollingStream` only waits on a semaphore.
+- Change: the #896 T10/T20 push model now also runs on T21 (`P2_PUSH`); `OPENIMP_T20_PUSH=0` keeps the pull model. `OPENIMP_P2_LOCKSTAT=1` also logs the IDR vs P encode time. `p2_lock_order_t21_test` runs push and pull, with and without an application that holds a stream (pull reproduces the double-frame losses).
+- Device (PC420 .27, ABBA, 15 + 30 + 15 + 15 min, runab load): the 3x+ gaps after IDR pictures go away (pull 11 of 57 per 30 min after an IDR, push 1 of 39), ch0 3x+ gaps 57 -> 39 per 30 min, but ch1 3x+ gaps 6 -> 15 per 30 min. The vendor has ch0 0 / ch1 5, so neither model is vendor-equal yet. The IDR encode is not longer than P (IDR avg 23-27 ms, P avg 28.6 ms, P max 78-158 ms). The remaining gaps come from capture holds > 80 ms (encode time plus core-lock waits), not from IDR pictures.
+
 ## 2026-12-05: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
