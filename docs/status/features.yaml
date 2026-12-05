@@ -2278,13 +2278,13 @@ features:
   cells:
     T10:
       sym: 🔧
-      text: '2026-12-05 (open-tx-isp claude/oimp-plus-old-isp, #1188): ae_speed on the Apical AE (common/tx_isp_ae_speed_apical.h): fall-only step boost by the clipped share, one stop per run at most, default 0 = vendor; host closed loop +5 stops vendor 67 / set 1 51 / set 2 24 frames; same source as T20 (driver/t10 includes it), device test owed (T10 .31 after the soak). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical ae_balanced PI law (T20 source), port planned as a fall-only step boost'
+      text: '2026-12-05 (open-tx-isp next f02b6ad27, #1188): ae_speed on the Apical AE (common/tx_isp_ae_speed_apical.h): fall-only step boost by the clipped share, one stop per run at most, default 0 = vendor; host closed loop +5 stops vendor 67 / set 1 51 / set 2 24 frames; same source as T20 (driver/t10 includes it), device test owed (T10 .31 after the soak). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical ae_balanced PI law (T20 source), port planned as a fall-only step boost'
       issues:
       - 1188
       - 1104
     T20:
       sym: 🔧
-      text: '2026-12-05 (open-tx-isp claude/oimp-plus-old-isp, #1188): ae_speed on the Apical AE (common/tx_isp_ae_speed_apical.h): fall-only step boost by the clipped share, one stop per run at most, default 0 = vendor; host closed loop +5 stops vendor 67 / set 1 51 / set 2 24 frames; device smoke on the T20 Wyze (runtime ko, sets 1/2 at runtime, 0 oops, snapshot 200). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical ae_balanced PI law (ae_calculate_exposure), port planned'
+      text: '2026-12-05 (open-tx-isp next f02b6ad27, #1188): ae_speed on the Apical AE (common/tx_isp_ae_speed_apical.h): fall-only step boost by the clipped share, one stop per run at most, default 0 = vendor; host closed loop +5 stops vendor 67 / set 1 51 / set 2 24 frames; device smoke on the T20 Wyze (runtime ko, sets 1/2 at runtime, 0 oops, snapshot 200). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical ae_balanced PI law (ae_calculate_exposure), port planned'
       issues:
       - 1188
       - 1104
@@ -2302,7 +2302,7 @@ features:
       - 1104
     T30:
       sym: 🔧
-      text: '2026-12-05 (open-tx-isp claude/oimp-plus-old-isp, #1188): ae_speed on the Apical AE (common/tx_isp_ae_speed_apical.h): fall-only step boost by the clipped share, one stop per run at most, default 0 = vendor; host closed loop +5 stops vendor 67 / set 1 51 / set 2 24 frames; device test owed (ABUS cam 3 / remote T30X lab cam). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; same Apical law as T20 (tx_isp_t30_recovered.c ae_calculate_exposure), port planned'
+      text: '2026-12-05 (open-tx-isp next f02b6ad27, #1188): ae_speed on the Apical AE (common/tx_isp_ae_speed_apical.h): fall-only step boost by the clipped share, one stop per run at most, default 0 = vendor; host closed loop +5 stops vendor 67 / set 1 51 / set 2 24 frames; device test owed (ABUS cam 3 / remote T30X lab cam). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; same Apical law as T20 (tx_isp_t30_recovered.c ae_calculate_exposure), port planned'
       issues:
       - 1188
       - 1104
@@ -2343,12 +2343,12 @@ features:
   cells:
     T10:
       sym: 🔧
-      text: '2026-12-05 (open-tx-isp claude/oimp-plus-old-isp, #1133): awb_hold_last, awb_gw_fallback (gray world / hold / both) and awb_sat_weight (T32 factor) on the Apical AWB (common/tx_isp_awb_apical.h), default 0 = vendor, host test awb_apical_host; same source as T20 (driver/t10 includes it), device test owed (T10 .31 after the soak); ev_blend: no EV-picked CT table in the Apical AWB (one mesh), not applicable. Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (T20 source); gray-world fallback and saturation weight missing'
+      text: '2026-12-05 (open-tx-isp next f02b6ad27, #1133): awb_hold_last, awb_gw_fallback (gray world / hold / both) and awb_sat_weight (T32 factor) on the Apical AWB (common/tx_isp_awb_apical.h), default 0 = vendor, host test awb_apical_host; same source as T20 (driver/t10 includes it), device test owed (T10 .31 after the soak); ev_blend: no EV-picked CT table in the Apical AWB (one mesh), not applicable. Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (T20 source); gray-world fallback and saturation weight missing'
       issues:
       - 1133
     T20:
       sym: 🔧
-      text: '2026-12-05 (open-tx-isp claude/oimp-plus-old-isp, #1133): awb_hold_last, awb_gw_fallback (gray world / hold / both) and awb_sat_weight (T32 factor) on the Apical AWB (common/tx_isp_awb_apical.h), default 0 = vendor, host test awb_apical_host; device smoke on the T20 Wyze (runtime ko, sets 1/2 at runtime, 0 oops, snapshot 200); ev_blend: no EV-picked CT table in the Apical AWB (one mesh), not applicable. Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (tx_isp_t20_firmware.c:899); gray-world fallback and saturation weight missing'
+      text: '2026-12-05 (open-tx-isp next f02b6ad27, #1133): awb_hold_last, awb_gw_fallback (gray world / hold / both) and awb_sat_weight (T32 factor) on the Apical AWB (common/tx_isp_awb_apical.h), default 0 = vendor, host test awb_apical_host; device smoke on the T20 Wyze (runtime ko, sets 1/2 at runtime, 0 oops, snapshot 200); ev_blend: no EV-picked CT table in the Apical AWB (one mesh), not applicable. Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (tx_isp_t20_firmware.c:899); gray-world fallback and saturation weight missing'
       issues:
       - 1133
     T21:
@@ -2363,7 +2363,7 @@ features:
       - 1133
     T30:
       sym: 🔧
-      text: '2026-12-05 (open-tx-isp claude/oimp-plus-old-isp, #1133): awb_hold_last, awb_gw_fallback (gray world / hold / both) and awb_sat_weight (T32 factor) on the Apical AWB (common/tx_isp_awb_apical.h), default 0 = vendor, host test awb_apical_host; device test owed (ABUS cam 3 / remote T30X lab cam); ev_blend: no EV-picked CT table in the Apical AWB (one mesh), not applicable. Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (tx_isp_t30_awb_x.c); gray-world fallback and saturation weight missing'
+      text: '2026-12-05 (open-tx-isp next f02b6ad27, #1133): awb_hold_last, awb_gw_fallback (gray world / hold / both) and awb_sat_weight (T32 factor) on the Apical AWB (common/tx_isp_awb_apical.h), default 0 = vendor, host test awb_apical_host; device test owed (ABUS cam 3 / remote T30X lab cam); ev_blend: no EV-picked CT table in the Apical AWB (one mesh), not applicable. Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (tx_isp_t30_awb_x.c); gray-world fallback and saturation weight missing'
       issues:
       - 1133
     T31:
