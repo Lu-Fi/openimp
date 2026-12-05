@@ -104,6 +104,8 @@ compile audio_codec src/audio/openimp_audio_codec.c -Werror
 compile audio_enc_dec src/audio/openimp_audio_enc_dec.c -Werror
 compile t31_dmic src/t31/openimp_t31_dmic.c -Werror
 compile t31_extras src/t31/openimp_t31_extras.c -Werror
+# ipu_csc_nv12_to_rgba, imported by the vendor IVS plugin libpersonDet_inf.so (#1193)
+compile t31_ipu_csc src/t31/openimp_t31_ipu_csc.c -Werror
 
 # IMP_Encoder_SetFisheyeEnableStatus picture part: the vendor luma watermark
 # (src/watermark), without floating-point contraction like the vendor code
@@ -148,6 +150,7 @@ compile watermark src/watermark/watermark.c -Werror -ffp-contract=off
     "$output_dir/isp_mid_ref.o" \
     "$output_dir/t31_compat.o" \
     "$output_dir/t31_state.o" \
+    "$output_dir/t31_ipu_csc.o" \
     "$output_dir/t31_services.o" \
     "$output_dir/t31_ivs.o" \
     "$output_dir/t31_ivs_move.o" \

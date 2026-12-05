@@ -25,6 +25,8 @@
         OpenIMP_P2_DMAUsage;
         OpenIMP_P2_PoolRange;
         OpenIMP_IVS_Move*;
+        is_support_simd128;
+        ipu_csc_nv12_to_rgba;
         SU_Base_Shutdown;
         SU_Base_SetWkupMode;
         SU_Base_*;

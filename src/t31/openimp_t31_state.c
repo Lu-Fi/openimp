@@ -7,14 +7,17 @@
  */
 
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 #include <time.h>
+#include <unistd.h>
 #if defined(PLATFORM_T20)
 #include <fcntl.h>
 #include <sys/mman.h>
-#include <unistd.h>
 #endif
 
 #include "core/globals.h"
+#include "openimp_simd128.h"
 
 FrameSourceState *gFrameSource;
 ISPDevice *gISP;
@@ -98,4 +101,39 @@ int32_t get_cpu_id(void)
 int32_t is_has_simd128(void)
 {
     return 0;
+}
+
+/* vendor is_video_has_simd128_proc (T10..T31 libimp alike, e.g. T31 1.1.6
+ * 0x1b890): "ASEs implemented" line of /proc/cpuinfo that lists mxu_v2. */
+static int video_has_simd128_proc(void)
+{
+    char line[0x204];
+    FILE *f = fopen("/proc/cpuinfo", "r");
+
+    if (!f)
+        return 0;
+    while (fgets(line, 0x200, f)) {
+        char *field;
+
+        if (strlen(line) < 0x18)
+            continue;
+        field = strstr(line, "ASEs implemented");
+        if (field && strstr(field + 0x11, "mxu_v2")) {
+            fclose(f);
+            return 1;
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
+/* is_support_simd128: imported by the vendor IVS plugin libpersonDet_inf.so
+ * (T10/T20/T21/T23/T30/T31, #1193); decision logic per SoC in
+ * openimp_simd128.h. get_cpu_id is only read when mxu_v2 is absent. */
+int32_t is_support_simd128(void)
+{
+    int has = video_has_simd128_proc();
+    int32_t id = has ? 0 : get_cpu_id();
+
+    return openimp_simd128_decide(has, id, access("/tmp/closesimd", 0) == 0);
 }

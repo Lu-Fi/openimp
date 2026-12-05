@@ -163,6 +163,10 @@ case " $platform_cppflags " in
     *)
         compile fisheye src/fisheye/fisheye.c -Werror
         rc_t20_objects="$rc_t20_objects $output_dir/fisheye.o"
+        # ipu_csc_nv12_to_rgba: defined by the vendor T21 libimp only (not T10/T20),
+        # imported by the vendor IVS plugin libpersonDet_inf.so (#1193)
+        compile t21_ipu_csc src/t31/openimp_t31_ipu_csc.c -Werror
+        rc_t20_objects="$rc_t20_objects $output_dir/t21_ipu_csc.o"
         ;;
 esac
 # T21 only: the Helix eprc controllers (HELIX_T21_SYNTAX in

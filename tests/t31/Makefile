@@ -18,6 +18,9 @@ AI_STALE_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-ai-stale-test
 HEVC_HEADERS_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-hevc-headers-test
 AEC_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-aec-test
 NV12_ROTATE_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-nv12-rotate-test
+# #1193: vendor-oracle vectors for is_support_simd128 (per SoC) and ipu_csc_nv12_to_rgba
+SIMD128_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-simd128-test
+IPU_CSC_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-ipu-csc-test
 LAMBDA_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-lambda-test
 HWRC_TARGET_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-hwrc-target-test
 AI_LIFECYCLE_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-ai-lifecycle-test
@@ -55,7 +58,7 @@ DMIC_SWITCH_TEST_BINS := $(PROJECT_DIR)/build/tests/dmic-switch-test-t31 \
 check: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) \
 	$(READY_EVENT_TEST_BIN) $(ACODEC_TEST_BIN) $(ACODEC_SOC_TEST_BINS) \
 	$(FRAME_PIN_TEST_BIN) \
-	$(AO_SENDFRAME_TEST_BIN) $(AO_CACHE_TEST_BIN) $(AI_STALE_TEST_BIN) $(HEVC_HEADERS_TEST_BIN) $(AEC_TEST_BIN) $(NV12_ROTATE_TEST_BIN) \
+	$(AO_SENDFRAME_TEST_BIN) $(AO_CACHE_TEST_BIN) $(AI_STALE_TEST_BIN) $(HEVC_HEADERS_TEST_BIN) $(AEC_TEST_BIN) $(NV12_ROTATE_TEST_BIN) $(SIMD128_TEST_BIN) $(IPU_CSC_TEST_BIN) \
 	$(LAMBDA_TEST_BIN) $(HWRC_TARGET_TEST_BIN) $(AI_LIFECYCLE_TEST_BIN) $(ALSA_PCM_TEST_BIN) $(FAKE_AUDIO_PROCESS) $(OSD_DRAW_TEST_BIN) $(P2_JPEG_SOURCE_TEST_BIN) \
 	$(P2_RC_MODE_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HOLD_TEST_BIN) $(MASK_RGB2YUV_TEST_BIN) $(AL_RC_TRACE_TEST_BIN) $(AL_RC_OVERLOAD_TEST_BIN) \
 	$(LOG_LIMIT_TEST_BIN) $(LOG_LEVEL_TEST_BIN) $(LOG_LEVEL_DBG_TEST_BIN) $(ISP_AE_ATTR_TEST_BIN) $(VIDEO_DROP_TEST_BIN) $(VBM_DELAY_TEST_BIN) $(ROI_CLAMP_TEST_BIN) \
@@ -463,3 +466,33 @@ $(P2_HOLD_TEST_BIN): p2_hold_test.c \
 		$(PROJECT_DIR)/src/openimp_profile.c \
 		$(PROJECT_DIR)/src/t40/t31_stream_layout.c \
 		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -lm -o $@
+
+# #1193: is_support_simd128 per SoC (T10 shares the T20 mask) and the IPU CSC
+# call against the vendor oracle vectors; the mutation runs must FAIL.
+$(SIMD128_TEST_BIN): simd128_test.c simd128_vectors.txt \
+	$(PROJECT_DIR)/src/t31/openimp_simd128.h
+	mkdir -p "$(dir $@)"
+	set -e; for v in "T10 T20:PLATFORM_T20" "T21:PLATFORM_T21" "T23:PLATFORM_T23" "T30:PLATFORM_T30" "T31:PLATFORM_T31"; do \
+		socs=$${v%%:*}; plat=$${v##*:}; \
+		$(CC) -std=gnu99 -O1 -Wall -Wextra -Werror -D$$plat -I$(PROJECT_DIR)/src/t31 simd128_test.c -o "$@"; \
+		"$@" simd128_vectors.txt "$$socs"; \
+	done
+	mkdir -p "$(dir $@)/mut_simd"
+	sed 's/0x789ull/0x709ull/' $(PROJECT_DIR)/src/t31/openimp_simd128.h > "$(dir $@)/mut_simd/openimp_simd128.h"
+	$(CC) -std=gnu99 -O1 -DPLATFORM_T21 -I"$(dir $@)/mut_simd" simd128_test.c -o "$(dir $@)/mut_simd/t"
+	if "$(dir $@)/mut_simd/t" simd128_vectors.txt T21 >/dev/null 2>&1; then echo "mutation survived"; exit 1; fi
+
+$(IPU_CSC_TEST_BIN): ipu_csc_test.c ipu_csc_vectors.txt \
+	$(PROJECT_DIR)/src/t31/openimp_t31_ipu_csc.c
+	mkdir -p "$(dir $@)"
+	$(CC) -std=gnu99 -O1 -Wall -Wextra -Werror -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+		ipu_csc_test.c $(PROJECT_DIR)/src/core/imp_log_emit.c -no-pie -lpthread -o "$@"
+	"$@" ipu_csc_vectors.txt
+	mkdir -p "$(dir $@)/mut_csc"
+	for m in 's/IPU_FMT_RGBA        1u/IPU_FMT_RGBA        2u/' 's/p.bg_w = w;/p.bg_w = h;/' 's/p.ch\[0\].buf_p = dst_phys/p.ch[0].buf_p = src_phys/'; do \
+		sed "$$m" $(PROJECT_DIR)/src/t31/openimp_t31_ipu_csc.c > "$(dir $@)/mut_csc/mut_csc.c"; \
+		sed 's|../../src/t31/openimp_t31_ipu_csc.c|mut_csc.c|' ipu_csc_test.c > "$(dir $@)/mut_csc/mut_test.c"; \
+		$(CC) -std=gnu99 -O1 -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src -I"$(dir $@)/mut_csc" "$(dir $@)/mut_csc/mut_test.c" \
+			$(PROJECT_DIR)/src/core/imp_log_emit.c -no-pie -lpthread -o "$(dir $@)/mut_csc/mut"; \
+		if "$(dir $@)/mut_csc/mut" ipu_csc_vectors.txt >/dev/null 2>&1; then echo "mutation survived: $$m"; exit 1; fi; \
+	done
