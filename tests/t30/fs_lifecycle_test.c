@@ -2815,6 +2815,16 @@ static void test_depth_copy_pull(void)
     g0 = __atomic_load_n(&dp_gf, __ATOMIC_RELAXED);
     sleep_ms(1000);
     made = frames_done() - f0;
+    if (made < 30u) {
+        /* guard (#1215, 2026-12-05): a loaded host (parallel cross builds)
+         * gave 27 frames in the 1 s window; measure one more window and
+         * judge that one before failing */
+        f0 = frames_done();
+        e0 = __atomic_load_n(&dp_enc, __ATOMIC_RELAXED);
+        g0 = __atomic_load_n(&dp_gf, __ATOMIC_RELAXED);
+        sleep_ms(1000);
+        made = frames_done() - f0;
+    }
     e0 = __atomic_load_n(&dp_enc, __ATOMIC_RELAXED) - e0;
     g0 = __atomic_load_n(&dp_gf, __ATOMIC_RELAXED) - g0;
     __atomic_store_n(&dp_stop, 1, __ATOMIC_RELAXED);
