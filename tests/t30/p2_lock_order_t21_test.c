@@ -17,6 +17,15 @@
  * Pass (vendor libimp 1.0.33 order): channel 1 loses no frame, channel 0
  * at most one frame in a row.  Old code (JPEG outside p2_core_lock, plain
  * mutex): channel 1 loses frames and channel 0 loses two in a row.
+ *
+ * #1147: runs on both encode models.  Push (default, vendor 1.0.33
+ * module_thread: the capture worker kicks Encoder-N, PollingStream only
+ * waits): isp_frame() calls OpenIMP_FS_PushEncode() like the capture
+ * worker.  Pull: OPENIMP_T20_PUSH=0.  P2_APP_HOLD_US=n makes the channel-0
+ * application hold every 10th stream for n us (sending an IDR picture
+ * over the network): push must still lose at most one frame in a row,
+ * pull loses two or more (the #1147 gaps; checked, so the test notices
+ * when the reproduction stops working).
  */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -156,6 +165,10 @@ static uint64_t t_start;
 
 /* frame end of source s: the filled buffer goes to the ready queue, the
  * next frame needs a buffer queued to the driver */
+extern int OpenIMP_FS_PushEncode(int source_channel);
+static int push_mode = 1;           /* OPENIMP_T20_PUSH != 0, as the library */
+static uint64_t app_hold_us;        /* P2_APP_HOLD_US */
+
 static void isp_frame(int s, int64_t ts)
 {
     int b;
@@ -184,6 +197,8 @@ static void isp_frame(int s, int64_t ts)
         }
     pthread_cond_broadcast(&vcond);
     pthread_mutex_unlock(&vq);
+    if (push_mode)          /* framesource_tseries.c: after the publish */
+        (void)OpenIMP_FS_PushEncode(s);
 }
 
 int VBMGetFrame(int chn, void **frame)
@@ -348,10 +363,13 @@ static void *video_thread(void *arg)
 {
     int ch = (int)(intptr_t)arg;
     IMPEncoderStream st;
+    unsigned int n = 0;
 
     while (running) {
         if (IMP_Encoder_PollingStream(ch, 100) != 0)
             continue;
+        if (ch == 0 && app_hold_us && (n++ % 10u) == 0u)
+            usleep((useconds_t)app_hold_us);    /* a big picture on the wire */
         memset(&st, 0, sizeof(st));
         (void)IMP_Encoder_ReleaseStream(ch, &st);
     }
@@ -407,6 +425,13 @@ int main(void)
     int s, b, i;
 
     trace = getenv("P2_LOCK_ORDER_TRACE") != NULL;
+    {
+        const char *e = getenv("OPENIMP_T20_PUSH");
+        const char *h = getenv("P2_APP_HOLD_US");
+
+        push_mode = !(e && e[0] == '0');
+        app_hold_us = h ? strtoull(h, NULL, 10) : 0u;
+    }
     t_start = mono_us();
     for (s = 0; s < SRCS; s++) {
         filling[s] = 0;
@@ -453,10 +478,10 @@ int main(void)
     for (i = 0; i < 3; i++)
         pthread_join(th[i], NULL);
 
-    fprintf(stderr, "p2_lock_order_t21_test: ch0 captured %d lost %d (max run %d), "
+    fprintf(stderr, "p2_lock_order_t21_test (%s, app hold %llu us): ch0 captured %d lost %d (max run %d), "
             "ch1 captured %d lost %d (max run %d), encoded %d/%d/%d, snapshots %d, "
             "hold max %llu/%llu ms\n",
-            captured[0], lost[0], lost_run_max[0], captured[1], lost[1],
+            push_mode ? "push" : "pull", (unsigned long long)app_hold_us, captured[0], lost[0], lost_run_max[0], captured[1], lost[1],
             lost_run_max[1], encoded[0], encoded[1], encoded[2], snapshots,
             (unsigned long long)hold_max_us[0] / 1000u,
             (unsigned long long)hold_max_us[1] / 1000u);
@@ -464,7 +489,10 @@ int main(void)
     CHECK(encoded[2] >= RUN_FRAMES / 5 / 2);
     CHECK(lost[1] == 0);                         /* sub stream: no loss */
     CHECK(hold_max_us[1] < PERIOD_US);           /* its buffer came back in time */
-    CHECK(lost_run_max[0] <= 1);                 /* main: one per JPEG */
+    if (app_hold_us && !push_mode)
+        CHECK(lost_run_max[0] >= 2);             /* #1147 reproduced on pull */
+    else
+        CHECK(lost_run_max[0] <= 1);             /* main: one per JPEG */
     /* everything captured was encoded (no post-capture loss) */
     CHECK(encoded[0] >= captured[0] - 2);
     CHECK(encoded[1] >= captured[1] - 2);

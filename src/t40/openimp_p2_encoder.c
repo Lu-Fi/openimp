@@ -211,7 +211,13 @@ extern int OpenIMP_T40_FrameSource_WaitFrame(int channel, void **frame,
 #else
 #define P2_DEFAULT_STREAM_COUNT 4
 #endif
-#if defined(PLATFORM_T20)
+/* #896 push model: T10/T20 (vendor 3.12.0) and, #1147, T21 (vendor 1.0.33
+ * module_thread per group: Encoder-N encodes, PollingStream only waits).
+ * The T10/T20 builds define PLATFORM_T21 too. */
+#if defined(PLATFORM_T21)
+#define P2_PUSH 1
+#endif
+#if defined(P2_PUSH)
 #define P2_PUSH_RING_MAX 15  /* stream count limit 16, one held by the application */
 static int p2_push_env_on(void);
 #endif
@@ -467,7 +473,7 @@ typedef struct {
     uint64_t tel_first_us, tel_last_us;
     int closing;                    /* teardown waits: refuse new polls */
     pthread_cond_t poll_idle;       /* signalled when in_poll drops to 0 */
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     int push_rel_pending;           /* #934: frames queued for the release thread */
 #endif
     pthread_mutex_t poll_serial;    /* one PollingStream encodes at a time */
@@ -496,7 +502,7 @@ typedef struct {
     int gop_restart;
     int dn_is_day;
 #endif
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     /* #896 push model (T10/T20, vendor libimp 3.12.0): the FrameSource
      * capture worker encodes a bound channel's picture right after its
      * DQBUF and gives the capture buffer back at once; finished streams wait
@@ -709,6 +715,10 @@ typedef struct {
     uint64_t hold_sum_us;
     uint64_t hold_max_us;
     uint64_t next_log_us;
+    /* #1147: Process..GetStream time of IDR (frame_type 0) and P pictures */
+    uint32_t enc_n[2];
+    uint64_t enc_sum_us[2];
+    uint64_t enc_max_us[2];
 } P2LockStat;
 static P2LockStat p2_lockstat[P2_ALL_CHANNELS];
 
@@ -775,13 +785,18 @@ static void p2_lockstat_done(int channel, uint64_t got_us, int encoded)
     s->next_log_us = now + 10000000u;
     IMP_LOG(LOG_NOTICE, "Encoder",
             "lockstat ch %d: got %u enc %u unenc %u lock n %u avg %llu "
-            "max %llu >40ms %u hold avg %llu max %llu >40ms %u >80ms %u",
+            "max %llu >40ms %u hold avg %llu max %llu >40ms %u >80ms %u "
+            "enc I n %u avg %llu max %llu P n %u avg %llu max %llu",
             channel, s->got, s->encoded, s->unencoded, s->lock_n,
             (unsigned long long)(s->lock_n ? s->lock_sum_us / s->lock_n : 0u),
             (unsigned long long)s->lock_max_us, s->lock_over40,
             (unsigned long long)(s->got ? s->hold_sum_us / s->got : 0u),
             (unsigned long long)s->hold_max_us, s->hold_over40,
-            s->hold_over80);
+            s->hold_over80,
+            s->enc_n[0], (unsigned long long)(s->enc_n[0] ? s->enc_sum_us[0] / s->enc_n[0] : 0u),
+            (unsigned long long)s->enc_max_us[0],
+            s->enc_n[1], (unsigned long long)(s->enc_n[1] ? s->enc_sum_us[1] / s->enc_n[1] : 0u),
+            (unsigned long long)s->enc_max_us[1]);
 }
 
 #if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
@@ -2606,7 +2621,7 @@ int EncoderInit(void)
     return 0;
 }
 
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
 static void p2_push_quiesce(void);
 #endif
 
@@ -2619,7 +2634,7 @@ int EncoderExit(void)
     for (i = P2_ALL_CHANNELS - 1; i >= 0; i--)
         if (p2_channels[i].created)
             return -1;
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     /* #920 L1: the detached Encoder-N threads touch ch->lock after a kick;
      * let the kicks in flight finish before the locks go */
     p2_push_quiesce();
@@ -3797,10 +3812,10 @@ static void p2_fd_stop(P2EncoderChannel *ch)
 static void p2_wait_poll_idle(P2EncoderChannel *ch)
 {
     ch->closing++;
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     pthread_cond_broadcast(&ch->push_cond);
 #endif
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     /* #934: and the capture frames its release thread still has to give
      * back (they belong to the source channel that is about to stop) */
     while (ch->in_poll > 0 || ch->push_rel_pending > 0)
@@ -4067,7 +4082,7 @@ int IMP_Encoder_StartRecvPic(int channel)
     }
 #endif
     ch->receiving = 1;
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     __atomic_store_n(&ch->push_on,
                      ch->codec_type != IMP_ENC_TYPE_JPEG && p2_push_env_on(),
                      __ATOMIC_RELEASE);
@@ -4115,7 +4130,7 @@ int IMP_Encoder_StopRecvPic(int channel)
      * this the first GetStream after StartRecvPic returned that old picture.
      * With receiving cleared the GetFd pump starts no new encode. */
     p2_wait_poll_idle(ch);
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     __atomic_store_n(&ch->push_on, 0, __ATOMIC_RELEASE);
 #endif
     pthread_mutex_unlock(&ch->lock);
@@ -4124,10 +4139,10 @@ int IMP_Encoder_StopRecvPic(int channel)
 }
 
 static int p2_polling_stream(int channel, uint32_t timeout_ms, int push);
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
 static int p2_push_release_async(P2EncoderChannel *ch, int channel, void *frame);
 #endif
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
 /* Finished streams the push model may keep: the codec's stream buffers
  * less the one the application holds. */
 static unsigned int p2_push_cap(const P2EncoderChannel *ch)
@@ -4918,7 +4933,7 @@ int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
         return -1;
     }
     __atomic_add_fetch(&ch->in_poll, 1, __ATOMIC_RELEASE);
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     if (ch->push_on) {
         ret = p2_push_wait(ch, timeout_ms);
         __atomic_store_n(&ch->last_poll_us, p2_monotonic_us(), __ATOMIC_RELEASE);
@@ -5356,7 +5371,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
         openimp_profile_end(OPENIMP_PROFILE_ENCODER_POLL, poll_profile);
         return 0;
     }
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     /* Push: every stream slot is taken (one by the application, the rest
      * finished and unread). The picture stays in the ready queue, which
      * hands it back to the driver (VBM_READY_MAX_AGE_MS). */
@@ -5500,7 +5515,7 @@ p2_fps_mask_next:
             /* the pull stays non-blocking here: the public GetFrame of
              * T31 waits up to 2 s like libimp, this loop has its own
              * deadline and StopRecvPic check */
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
             if (!push)      /* #918: a pull reader next to a push encoder */
                 VBMNoteFrameReader(ch->source_channel);
 #endif
@@ -5812,7 +5827,7 @@ p2_fps_mask_next:
 #endif
     openimp_profile_count(OPENIMP_PROFILE_GETSTREAM_RETRIES,
                           (uint64_t)retry);
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     /* #934: the push model gives the picture back in the channel's release
      * thread (vendor update_one_frmstrm), not in the encode thread */
     if (push && frame && frame != &ch->synthetic_frame &&
@@ -5856,7 +5871,7 @@ p2_fps_mask_next:
             memcpy(ch->eval_info, rec, sizeof(rec));
     }
 #endif
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     if (push) {
         unsigned int slot = (ch->push_head + ch->push_count) % P2_PUSH_RING_MAX;
         ch->push_ring[slot].stream = stream;
@@ -5882,6 +5897,15 @@ p2_fps_mask_next:
         if ((uint32_t)d > ch->tel_enc_us_max)
             ch->tel_enc_us_max = (uint32_t)d;
         ch->tel_enc_us_sum += d;
+        if (p2_lockstat_on() && stream) {   /* #1147: IDR vs P */
+            P2LockStat *ls = &p2_lockstat[channel];
+            int k = ((const P2HWStream *)stream)->frame_type != 0u;
+
+            ls->enc_n[k]++;
+            ls->enc_sum_us[k] += d;
+            if (d > ls->enc_max_us[k])
+                ls->enc_max_us[k] = d;
+        }
     }
     pthread_mutex_unlock(&ch->lock);
 #if defined(PLATFORM_T23)
@@ -6463,7 +6487,7 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
         stat->leftStreamBytes = ((const P2HWStream *)ch->raw_stream)->length;
         stat->curPacks = 1u;
     }
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     {
         unsigned int k;
 
@@ -6926,7 +6950,7 @@ static void p2_drop_unread_stream(P2EncoderChannel *ch)
                  channel);
         (void)p2_return_stream(ch, raw, user, frame);
     }
-#if defined(PLATFORM_T20)
+#if defined(P2_PUSH)
     for (;;) {
         unsigned int slot;
 

@@ -83,7 +83,7 @@ extern void   *video_vbm_malloc(int32_t size, int32_t align);
 
 /* Module/system helpers */
 extern int32_t notify_observers(Module *module, void *frame);
-#if defined(PLATFORM_T20)
+#if defined(PLATFORM_T21)   /* T10/T20 (#896) and T21 (#1147): their builds define PLATFORM_T21 */
 extern int OpenIMP_FS_PushEncode(int source_channel) __attribute__((weak));
 #endif
 extern int     add_observer_to_module(void *module, Observer *observer);
@@ -1562,6 +1562,13 @@ t20_listen:
                      * frame. */
                     if (OpenIMP_FS_PushEncode)
                         push_kicked = OpenIMP_FS_PushEncode(chn) > 0;
+#elif defined(PLATFORM_T21)
+                    /* #1147: T21 vendor 1.0.33 the same way (the Encoder-N
+                     * group thread encodes, PollingStream only waits); the
+                     * frame stays in the ready queue for that thread, the
+                     * #420 ready-age give-back is unchanged. */
+                    if (OpenIMP_FS_PushEncode)
+                        (void)OpenIMP_FS_PushEncode(chn);
 #endif
                     if (*(int32_t *)((char *)m + 0x3c) == 0) {
                         fs_trace("libimp/FS: pooling ch=%d fd=%d module=%p frame=%p notify-empty direct-enc\n",
