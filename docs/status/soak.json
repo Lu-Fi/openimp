@@ -1,7 +1,7 @@
 {
  "_comment": "Daily soak summary per fleet camera. Written by tools/status_soak.py on the host from the soak sampler logs and the camera STATUS files (not in CI); read by tools/release_gates.py. Do not edit by hand. Rules: docs/status/release.yaml.",
  "image": "fleet",
- "asof": "2026-12-05 18:02",
+ "asof": "2026-12-05 21:03",
  "sources": {
   "sampler_logs": [
    "logsdocker/soak-fleet.log"
@@ -14,9 +14,9 @@
    "soc": "T31",
    "image": "fleet",
    "first_seen": "2026-11-25 19:43",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 179926,
+   "uptime_s": 190784,
    "unplanned_reboots": 24,
    "oops": 0,
    "last_reset": {
@@ -26,7 +26,7 @@
     "reason": "no STATUS entry (boot time derived from uptime, seen 2026-12-03 16:08)"
    },
    "stable_since": "2026-12-03 16:04",
-   "stable_days": 2.08,
+   "stable_days": 2.21,
    "events": [
     {
      "time": "2026-11-28 20:32",
@@ -179,9 +179,9 @@
    "soc": "T23",
    "image": "fleet",
    "first_seen": "2026-11-28 09:23",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 197025,
+   "uptime_s": 207883,
    "unplanned_reboots": 1,
    "oops": 0,
    "last_reset": {
@@ -191,7 +191,7 @@
     "reason": "no STATUS entry (boot time derived from uptime, seen 2026-12-03 11:21)"
    },
    "stable_since": "2026-12-03 11:19",
-   "stable_days": 2.28,
+   "stable_days": 2.41,
    "events": [
     {
      "time": "2026-12-03 11:19",
@@ -206,9 +206,9 @@
    "soc": "T21",
    "image": "fleet",
    "first_seen": "2026-11-28 10:20",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 18976,
+   "uptime_s": 29834,
    "unplanned_reboots": 6,
    "oops": 0,
    "last_reset": {
@@ -218,7 +218,7 @@
     "reason": "no STATUS entry (boot time derived from uptime, seen 2026-12-05 12:50)"
    },
    "stable_since": "2026-12-05 12:46",
-   "stable_days": 0.22,
+   "stable_days": 0.35,
    "events": [
     {
      "time": "2026-11-30 15:46",
@@ -263,14 +263,14 @@
    "soc": "T31",
    "image": "fleet",
    "first_seen": "2026-11-07 21:34",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 2406496,
+   "uptime_s": 2417354,
    "unplanned_reboots": 0,
    "oops": 0,
    "last_reset": null,
    "stable_since": "2026-11-07 21:34",
-   "stable_days": 27.85,
+   "stable_days": 27.98,
    "events": []
   },
   {
@@ -293,14 +293,14 @@
    "soc": "T23",
    "image": "fleet",
    "first_seen": "2026-11-12 17:54",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 1987721,
+   "uptime_s": 1998579,
    "unplanned_reboots": 0,
    "oops": 0,
    "last_reset": null,
    "stable_since": "2026-11-12 17:54",
-   "stable_days": 23.01,
+   "stable_days": 23.13,
    "events": []
   },
   {
@@ -308,14 +308,14 @@
    "soc": "T31",
    "image": "fleet",
    "first_seen": "2026-11-07 21:28",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 2406858,
+   "uptime_s": 2417716,
    "unplanned_reboots": 0,
    "oops": 0,
    "last_reset": null,
    "stable_since": "2026-11-07 21:28",
-   "stable_days": 27.86,
+   "stable_days": 27.98,
    "events": []
   },
   {
@@ -386,9 +386,9 @@
    "soc": "T10",
    "image": "fleet",
    "first_seen": "2026-11-26 07:49",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 248770,
+   "uptime_s": 259628,
    "unplanned_reboots": 3,
    "oops": 0,
    "last_reset": {
@@ -398,7 +398,7 @@
     "reason": "no STATUS entry (boot time derived from uptime, seen 2026-11-30 19:01)"
    },
    "stable_since": "2026-11-30 18:50",
-   "stable_days": 4.97,
+   "stable_days": 5.09,
    "events": [
     {
      "time": "2026-11-28 10:13",
@@ -452,14 +452,14 @@
    "soc": "T31",
    "image": "fleet",
    "first_seen": "2026-11-07 21:40",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 2406118,
+   "uptime_s": 2416977,
    "unplanned_reboots": 0,
    "oops": 0,
    "last_reset": null,
    "stable_since": "2026-11-07 21:40",
-   "stable_days": 27.85,
+   "stable_days": 27.97,
    "events": []
   },
   {
@@ -482,9 +482,9 @@
    "soc": "T20",
    "image": "fleet",
    "first_seen": "2026-11-28 10:18",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 249026,
+   "uptime_s": 259884,
    "unplanned_reboots": 4,
    "oops": 0,
    "last_reset": {
@@ -494,7 +494,7 @@
     "reason": "no STATUS entry (boot time derived from uptime, seen 2026-12-02 06:24)"
    },
    "stable_since": "2026-12-02 06:19",
-   "stable_days": 3.49,
+   "stable_days": 3.61,
    "events": [
     {
      "time": "2026-11-30 15:46",
@@ -542,14 +542,14 @@
    "soc": "T23",
    "image": "fleet",
    "first_seen": "2026-11-07 23:30",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 2399516,
+   "uptime_s": 2410374,
    "unplanned_reboots": 0,
    "oops": 0,
    "last_reset": null,
    "stable_since": "2026-11-07 23:30",
-   "stable_days": 27.77,
+   "stable_days": 27.9,
    "events": []
   },
   {
@@ -572,14 +572,14 @@
    "soc": "T31",
    "image": "fleet",
    "first_seen": "2026-11-07 23:33",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 2399332,
+   "uptime_s": 2410191,
    "unplanned_reboots": 0,
    "oops": 0,
    "last_reset": null,
    "stable_since": "2026-11-07 23:33",
-   "stable_days": 27.77,
+   "stable_days": 27.9,
    "events": []
   },
   {
@@ -587,14 +587,14 @@
    "soc": "T31",
    "image": "fleet",
    "first_seen": "2026-11-07 21:31",
-   "last_sample": "2026-12-05 18:02",
+   "last_sample": "2026-12-05 21:03",
    "online": true,
-   "uptime_s": 2406674,
+   "uptime_s": 2417531,
    "unplanned_reboots": 0,
    "oops": 0,
    "last_reset": null,
    "stable_since": "2026-11-07 21:31",
-   "stable_days": 27.86,
+   "stable_days": 27.98,
    "events": []
   },
   {
@@ -1320,92 +1320,92 @@
   },
   "2026-12-05": {
    ".21": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 179926,
+    "max_uptime_s": 190784,
     "max_oops": 0
    },
    ".23": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 197025,
+    "max_uptime_s": 207883,
     "max_oops": 0
    },
    ".24": {
-    "samples": 216,
+    "samples": 252,
     "offline": 1,
     "max_uptime_s": 194187,
     "max_oops": 0
    },
    ".25": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 2406496,
+    "max_uptime_s": 2417354,
     "max_oops": 0
    },
    ".28": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 1987721,
+    "max_uptime_s": 1998579,
     "max_oops": 0
    },
    ".29": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 2406858,
+    "max_uptime_s": 2417716,
     "max_oops": 0
    },
    ".30": {
-    "samples": 216,
-    "offline": 216,
+    "samples": 252,
+    "offline": 252,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".31": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 248770,
+    "max_uptime_s": 259628,
     "max_oops": 0
    },
    ".33": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 2406118,
+    "max_uptime_s": 2416977,
     "max_oops": 0
    },
    ".107": {
-    "samples": 216,
+    "samples": 252,
     "offline": 11,
-    "max_uptime_s": 249026,
+    "max_uptime_s": 259884,
     "max_oops": 0
    },
    ".124": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 2399516,
+    "max_uptime_s": 2410374,
     "max_oops": 0
    },
    ".145": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 2399332,
+    "max_uptime_s": 2410191,
     "max_oops": 0
    },
    ".151": {
-    "samples": 216,
+    "samples": 252,
     "offline": 0,
-    "max_uptime_s": 2406674,
+    "max_uptime_s": 2417531,
     "max_oops": 0
    },
    ".163": {
-    "samples": 216,
-    "offline": 216,
+    "samples": 252,
+    "offline": 252,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".184": {
-    "samples": 216,
-    "offline": 216,
+    "samples": 252,
+    "offline": 252,
     "max_uptime_s": 0,
     "max_oops": 0
    }
