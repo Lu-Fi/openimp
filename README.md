@@ -10,12 +10,13 @@
 <p align="center">
 
 [![license](https://img.shields.io/badge/license-per%20file-blue)](NOTICE)
-[![SoCs](https://img.shields.io/badge/SoC-T10%20%C2%B7%20T20%20%C2%B7%20T21%20%C2%B7%20T23%20%C2%B7%20T30%20%C2%B7%20T31%20%C2%B7%20T40%20%C2%B7%20T41-3e63dd)](#status)
+[![SoCs](https://img.shields.io/badge/SoC-T10%20%C2%B7%20T20%20%C2%B7%20T21%20%C2%B7%20T23%20%C2%B7%20T30%20%C2%B7%20T31%20%C2%B7%20T32%20%C2%B7%20T33%20%C2%B7%20T40%20%C2%B7%20T41-3e63dd)](#status)
 [![status](https://img.shields.io/badge/open%20stack-device%20tested-30a46c)](#status)
 [![branch aperto](https://img.shields.io/badge/branch-aperto-e5484d)](https://github.com/opensensor/openimp/tree/aperto)
 [![thingino](https://img.shields.io/badge/thingino-integrated-orange)](https://github.com/themactep/thingino-firmware)
 [![platform](https://img.shields.io/badge/platform-MIPS%20%C2%B7%20Linux%203.10%20%26%204.4-lightgrey)](#build)
-[![last commit](https://img.shields.io/github/last-commit/opensensor/openimp/aperto)](https://github.com/opensensor/openimp/commits/aperto)
+[![last commit (next)](https://img.shields.io/github/last-commit/Lu-Fi/openimp/next?label=last%20commit%20(next))](https://github.com/Lu-Fi/openimp/commits/next)
+[![latest tag](https://img.shields.io/github/v/tag/Lu-Fi/openimp?label=latest%20tag)](https://github.com/Lu-Fi/openimp/tags)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/opensensor/openimp/pulls)
 
 </p>
@@ -24,11 +25,12 @@ OpenIMP is an open replacement for Ingenic's closed `libimp.so` (the IMP video,
 encoder, OSD, IVS and audio API). Together with
 [open-tx-isp](https://github.com/opensensor/open-tx-isp) (the open ISP kernel driver) and
 a camera application it forms an open camera stack
-for Ingenic T10, T20, T21, T23, T30, T31, T40 and T41 SoCs. The public API is the
+for Ingenic T10, T20, T21, T23, T30, T31, T40 and T41 SoCs; T32 and T33 joined the Release 1 gate on 2026-11-25. The public API is the
 vendor IMP API, so existing camera applications link against it unchanged.
 
 The `aperto` branch carries the released open stack (RC3 `v2026.11.07-rc3`, device-tested on
-T10/T20/T21/T23/T30/T31/T40/T41) on top of the original `main` line; see [Branches and releases](#branches-and-releases).
+T10/T20/T21/T23/T30/T31/T40/T41; T32/T33 came after RC3) on top of the original `main` line; see [Branches and releases](#branches-and-releases).
+Current development happens daily on [Lu-Fi `next`](https://github.com/Lu-Fi/openimp/tree/next); since RC3 it gained light-box gate runs per SoC and a Release 1 soak, and the T32/T33 API now follows the vendor 2.2.0 library (QEMU, T33 also on the T33L module); details in [CHANGELOG.md](CHANGELOG.md).
 
 ## Status
 
@@ -58,11 +60,11 @@ Vendor IMP/SU functions per SoC on 2026-11-27, `next` after RC3 `v2026.11.07-rc3
 | T30 | 352 | 352 (100.0 %) | 0 | 0 | 0 | RC3 gate |
 | T31 | 401 | 401 (100.0 %) | 0 | 0 | 0 | RC3 gate |
 | T40 | 389 | 389 (100.0 %) | 0 | 0 | 0 | RC3 gate |
-| T41 | 427 | 417 (97.7 %) | 10 | 0 | 0 | RC3 gate |
-| T32 | 605 | 343 (56.7 %) | 253 | 9 | 0 | Release 1 gate (device: PRJ007 module; streamer functions 258/258; light box and 72 h open) |
-| T33 | 573 | 497 (86.7 %) | 67 | 9 | 0 | Release 1 gate (device: T33L module; streamer functions 258/258; light box and 72 h open) |
+| T41 | 427 | 427 (100.0 %) | 0 | 0 | 0 | RC3 gate |
+| T32 | 603 | 603 (100.0 %) | 0 | 0 | 0 | Release 1 gate (device: PRJ007 module; streamer functions 258/258; light box and 72 h open) |
+| T33 | 573 | 573 (100.0 %) | 0 | 0 | 0 | Release 1 gate (device: T33L module; streamer functions 258/258; light box and 72 h open) |
 
-T32 and T33 joined the Release 1 gate on 2026-11-25; the "implemented" cells are checked in QEMU against the vendor libraries. T32 runs the open stack on the PRJ007 module since 2026-11-24 (first device API test the same day, 64 of its 343 "works" cells API round trips only; bench, no light box yet). T33 runs the open stack on a T33L module since 2026-11-14; its 497 "works" cells are device-tested (first full device API test on the module 2026-11-17, plus the later device checks; 63 of them API round trips only) or vendor no-ops; the module is on the bench, not in the light box.
+T32 and T33 joined the Release 1 gate on 2026-11-25; cells not yet judged on a device were checked in QEMU against the vendor libraries. T32 runs the open stack on the PRJ007 module since 2026-11-24 (first device API test the same day; bench, no light box yet). T33 runs the open stack on a T33L module since 2026-11-14; its "works" cells are device-tested (first full device API test on the module 2026-11-17, plus the later device checks) or vendor no-ops; the module is on the bench, not in the light box.
 
 The counts follow `next` and are refreshed by hand after each merge round (the generated source is the FEATURE_MATRIX). Release notes (index: [docs/releases/](docs/releases/README.md)): [docs/releases/RC3.md](docs/releases/RC3.md) (RC3), [docs/RELEASE_NOTES_RC2.md](docs/RELEASE_NOTES_RC2.md) (RC2), [docs/RELEASE-v2026.10.11-rc1.md](docs/RELEASE-v2026.10.11-rc1.md) (RC1).
 

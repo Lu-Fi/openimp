@@ -115,6 +115,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-05: README badges and intro refreshed
+
+SoC badge now lists T32 and T33, the last-commit badge follows Lu-Fi `next` (the release branch `aperto` stays at RC3), a latest-tag badge was added, the API coverage table matches the FEATURE_MATRIX coverage summary, and the intro names current development on `next`. The platform badge (Linux 3.10 and 4.4) was verified against the thingino configs: T10-T31 cameras pin 3.10.14, T40/T41 and the unpinned boards use 4.4.94.
+
 ## 2026-12-02: Light box, Wuuk Y0510, T31X sc4336p full run 3000 K (#230)
 
 - New report `docs/lightbox/wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-3000.html` (GATE PASS, better 12 (incl. 1 beyond vendor) / equal 122 / worse 0 / invalid 0; open-tx-isp 419f149ce + OpenIMP libimp 2c47a166), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
