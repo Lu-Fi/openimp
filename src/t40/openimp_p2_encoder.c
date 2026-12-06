@@ -740,6 +740,14 @@ typedef struct {
     uint64_t chl_max_us, gs_max_us;    /* ch->lock wait at the ring insert; Process end -> there */
     uint32_t chl_over10;
     uint64_t get_max_us, get_retry_max; /* Process end -> GetStream got it */
+    /* #1147 step 2: the push wake split into its parts.  kick_idle: the
+     * kick found the thread asleep in its cond wait (else it was still busy
+     * with the previous picture: busy_n); woke_us: the cond wait returned. */
+    uint64_t kick_idle_us, woke_us;
+    uint64_t wk_sched_max_us, wk_busy_max_us, wk_lock_max_us, wk_pace_max_us;
+    uint64_t wk_sched_sum_us;
+    uint32_t wk_sched_n, wk_sched_over20, wk_busy_n, wk_busy_over20;
+    uint32_t wk_lock_over10, wk_pace_n, wk_pace_over10;
 } P2LockStat;
 static P2LockStat p2_lockstat[P2_ALL_CHANNELS];
 
@@ -753,6 +761,16 @@ static int p2_lockstat_on(void)
         on = env && env[0] == '1';
     }
     return on;
+}
+
+/* #1147: a push poll waited this long for ch->lock before its frame */
+static void p2_lockstat_wk_lock(int channel, uint64_t wait_us)
+{
+    P2LockStat *s = &p2_lockstat[channel];
+
+    if (wait_us > s->wk_lock_max_us)
+        s->wk_lock_max_us = wait_us;
+    s->wk_lock_over10 += wait_us > 10000u;
 }
 
 /* p2_core_lock_take() with the wait counted */
@@ -855,6 +873,16 @@ static void p2_lockstat_done(int channel, uint64_t got_us, int encoded)
             (unsigned long long)s->gs_max_us,
             (unsigned long long)s->get_max_us,
             (unsigned long long)s->get_retry_max);
+    if (s->wk_sched_n || s->wk_busy_n)
+        IMP_LOG(LOG_NOTICE, "Encoder", "pushwake ch %d: sched n %u avg %llu max %llu >20ms %u busy n %u max %llu >20ms %u lock max %llu >10ms %u pace n %u max %llu >10ms %u",
+                channel, s->wk_sched_n,
+                (unsigned long long)(s->wk_sched_n ? s->wk_sched_sum_us / s->wk_sched_n : 0u),
+                (unsigned long long)s->wk_sched_max_us, s->wk_sched_over20,
+                s->wk_busy_n, (unsigned long long)s->wk_busy_max_us,
+                s->wk_busy_over20,
+                (unsigned long long)s->wk_lock_max_us, s->wk_lock_over10,
+                s->wk_pace_n, (unsigned long long)s->wk_pace_max_us,
+                s->wk_pace_over10);
 }
 
 #if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
@@ -4416,6 +4444,7 @@ typedef struct {
     unsigned int pending;
     int source;
     int started;            /* 1 running, -1 could not start */
+    int asleep;             /* #1147: in the cond wait (lockstat only) */
 } P2PushThread;
 
 static P2PushThread p2_push_thr[P2_ALL_CHANNELS];
@@ -4459,10 +4488,36 @@ static void *p2_push_thread(void *arg)
         int source;
 
         pthread_mutex_lock(&t->mx);
-        while (!t->pending)
+        while (!t->pending) {
+            t->asleep = 1;
             pthread_cond_wait(&t->kick, &t->mx);
+            t->asleep = 0;
+        }
         t->pending--;
         source = t->source;
+        if (p2_lockstat_on()) {
+            P2LockStat *ls = &p2_lockstat[i];
+            uint64_t now = p2_monotonic_us();
+
+            ls->woke_us = now;
+            if (ls->kick_idle_us && now > ls->kick_idle_us) {
+                uint64_t w = now - ls->kick_idle_us;
+
+                ls->wk_sched_n++;
+                ls->wk_sched_sum_us += w;
+                if (w > ls->wk_sched_max_us)
+                    ls->wk_sched_max_us = w;
+                ls->wk_sched_over20 += w > 20000u;
+            } else if (ls->kick_us && now > ls->kick_us) {
+                uint64_t w = now - ls->kick_us;
+
+                ls->wk_busy_n++;
+                if (w > ls->wk_busy_max_us)
+                    ls->wk_busy_max_us = w;
+                ls->wk_busy_over20 += w > 20000u;
+            }
+            ls->kick_idle_us = 0;
+        }
         pthread_mutex_unlock(&t->mx);
         p2_push_encode_one(i, source);
         /* The capture worker does not poll for this frame (it waits in
@@ -4719,8 +4774,13 @@ int OpenIMP_FS_PushEncode(int source_channel)
                 if (ps)
                     ps->inflight++;
             }
-            if (p2_lockstat_on())
+            if (p2_lockstat_on()) {
                 p2_lockstat[i].kick_us = p2_monotonic_us();
+                /* the first kick of a sleep counts (a second one before
+                 * the wake would hide the first one's wait) */
+                if (t->asleep && !p2_lockstat[i].kick_idle_us)
+                    p2_lockstat[i].kick_idle_us = p2_lockstat[i].kick_us;
+            }
             pthread_cond_signal(&t->kick);
             kicked++;
         }
@@ -5522,7 +5582,14 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
         p2_trace("openimp/P2: PollingStream enter ch=%d timeout=%u\n",
                  channel, timeout_ms);
     ch = &p2_channels[channel];
-    pthread_mutex_lock(&ch->lock);
+    if (push && p2_lockstat_on()) {
+        uint64_t l0 = p2_monotonic_us();
+
+        pthread_mutex_lock(&ch->lock);
+        p2_lockstat_wk_lock(channel, p2_monotonic_us() - l0);
+    } else {
+        pthread_mutex_lock(&ch->lock);
+    }
 #if defined(PLATFORM_T31)
     /* #942: vendor 1.1.6 holds MaxStreamCnt streams (semaphore, see
      * P2EncoderChannel.held): a stream the application holds stays with it
@@ -5630,13 +5697,29 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
         openimp_profile_end(OPENIMP_PROFILE_ENCODER_POLL, poll_profile);
         return -1;
     }
-    if (wait_us)
+    if (wait_us) {
+        if (push && p2_lockstat_on()) {
+            P2LockStat *ls = &p2_lockstat[channel];
+
+            ls->wk_pace_n++;
+            if (wait_us > ls->wk_pace_max_us)
+                ls->wk_pace_max_us = wait_us;
+            ls->wk_pace_over10 += wait_us > 10000u;
+        }
         p2_sleep_us(wait_us);
+    }
 #if defined(PLATFORM_T23)
     pace_paced_us = p2_monotonic_us();
 #endif
 
-    pthread_mutex_lock(&ch->lock);
+    if (push && p2_lockstat_on()) {
+        uint64_t l0 = p2_monotonic_us();
+
+        pthread_mutex_lock(&ch->lock);
+        p2_lockstat_wk_lock(channel, p2_monotonic_us() - l0);
+    } else {
+        pthread_mutex_lock(&ch->lock);
+    }
     /* #917: push encodes into its stream ring while the application holds
      * a stream (only the ring limit above applies), like the vendor
      * stream queue; a pull poll returns the stream it already has. */
