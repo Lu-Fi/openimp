@@ -39,7 +39,7 @@ the debug-level log messages in.
 | `OPENIMP_LOG_FILE` | path; default `timp.log` in the working directory | File for the vendor-style log file sink. Ignored in a set-id process. | all | debug only |
 | `OPENIMP_LOG_LEVEL` | `0`..`7` (syslog priorities, one digit); default `5` | Log level of libimp. `OPENIMP_DEBUG_TRACE` forces debug. Debug-level messages exist only in a build with `OPENIMP_DEBUG=1`. | all | user |
 | `OPENIMP_LOG_SYSLOG` | `1` = on; default off | Also send libimp log lines to syslog (otherwise stderr of the application). | all | user |
-| `OPENIMP_P2_LOCKSTAT` | `1` | Per channel every 10 s: frames taken/encoded/given back unencoded, core-lock wait, capture-frame hold (#1072), IDR vs P encode time (#1147). | all p2 SoCs | debug only |
+| `OPENIMP_P2_LOCKSTAT` | `1` | Per channel every 10 s: frames taken/encoded/given back unencoded, core-lock wait, capture-frame hold (#1072), IDR vs P encode time (#1147); `lockheld` line: core-lock held time split before/in/after Process, push wake-up latency, GetStream wait; Helix `hx` line: shared-bitstream wait and CPU time before/after the soc_vpu RUN (#1147, T10/T20/T21/T30). | all p2 SoCs | debug only |
 | `OPENIMP_PROFILE` | set = on | Periodic profile report. | all | debug only |
 | `OPENIMP_PROFILE_INTERVAL` | number of completed frames | Interval of the profile report. | all | debug only |
 | `OPENIMP_STARTUP_TRACE` | set = on | Verbose start-up tracing. | all | debug only |
@@ -199,6 +199,7 @@ the debug-level log messages in.
 | `OPENIMP_HELIX_LAZY_CREATE` | `1` | Create the Helix encoder at the first picture instead of at CreateChn (T21, T23 since #799, T30 since #1215; bring-up). A first-picture create that fails is not retried until DestroyChn (#1215). | Helix SoCs | internal |
 | `OPENIMP_HELIX_SOC` | `t10` / `t20` | Override the SoC probe of the combined T10/T20 build. | T10, T20 | debug only |
 | `OPENIMP_T20_PUSH` | `0` = pull model; default on | Push model like the vendor (#896 T10/T20, #1147 T21): the capture worker kicks an Encoder-N thread per channel that encodes the frame, `PollingStream` only waits for a finished stream. `0` = the old pull model (the encode runs inside the application's `PollingStream`). | T10, T20, T21 | debug only |
+| `OPENIMP_T21_EARLY_UNLOCK` | `0` = off; default on | A video channel gives the shared core lock back as soon as its stream is taken, before the frame release and stream-ring bookkeeping that wait for the application's channel lock (#1147). `0` = hold it to the end of the poll (before 2026-12-06). | T21 | debug only |
 | `OPENIMP_T20_PUSH_THREAD` | `0` = encode in the capture worker; default on | Encoder-N thread of the push model (#896). | T10, T20, T21 | debug only |
 | `OPENIMP_T23_HELIX_TIMEOUT_MS` | 100..20000; default 20000 (OEM) | Shorter Helix wait, for testing the failure limit. | T23 | debug only |
 | `OPENIMP_T30_FSC` | hex word | Replaces the REG_MCE_FSC word of the P-picture command list (#236 debug). | T30 | internal |
