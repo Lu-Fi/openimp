@@ -36,6 +36,9 @@
 #include "imp_log_int.h"
 #if defined(PLATFORM_T23)
 #include "t23/openimp_t23_ivdc.h"
+/* #1241: pictures coded per channel from IVDC frames (vendor enc_chn +0x78,
+ * which gates the 3-frame start skip; T41 twin p2_t41_ivdc_pics) */
+static uint64_t p2_t23_ivdc_pics[32];
 #endif
 #if defined(PLATFORM_T41)
 #include "t40/openimp_t41_ivdc.h"
@@ -3236,6 +3239,10 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     if ((unsigned int)channel < 32u)
         p2_t41_ivdc_pics[channel] = 0;
 #endif
+#if defined(PLATFORM_T23)
+    if ((unsigned int)channel < 32u)
+        p2_t23_ivdc_pics[channel] = 0;      /* #1241 */
+#endif
     P2_STARTUP_MARKER("openimp/P2 marker C1 args valid\n");
     EncoderInit();
     p2_bufshare_check(channel, attr);
@@ -5479,6 +5486,9 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     int fanout_after_picture = 0;   /* #1072 */
     int result = -1;
     int osd_withhold_jpeg = 0;
+#if defined(PLATFORM_T23)
+    int t23_ivdc_pic = 0;   /* #1241: this picture comes over IVDC */
+#endif
 #if defined(PLATFORM_T41)
     int ivdc_frame = 0;     /* #1221: this picture comes over IVDC */
 #else
@@ -5818,6 +5828,25 @@ p2_fps_mask_next:
         }
 #endif
 #if defined(PLATFORM_T23)
+        /* #1241, vendor on_encoder_group_data_update @0x5b750
+         * (libimp_all.c:34516-34523): 3 IVDC frames are skipped before a
+         * channel's first picture.  The skip was taken inside the Helix
+         * encoder, so the poll returned -1 for each of them; the vendor
+         * channel thread just waits for the next frame (as on T41, #1239).
+         * JPEG channels skip in p2_copy_requested_jpeg_frames. */
+        if (frame && ch->codec_type != IMP_ENC_TYPE_JPEG &&
+            OpenIMP_T23_IvdcFrame(frame)) {
+            if (OpenIMP_T23_IvdcSkipStart((unsigned int)channel < 32u ?
+                                          p2_t23_ivdc_pics[channel] : 1u)) {
+                (void)p2_release_source_frame(ch->source_channel, frame);
+                frame = NULL;
+                if (!timeout_ms || p2_monotonic_us() >= frame_deadline_us ||
+                    !__atomic_load_n(&ch->receiving, __ATOMIC_RELAXED))
+                    goto done;
+                goto p2_fps_mask_next;
+            }
+            t23_ivdc_pic = 1;
+        }
         pace_got_us = p2_monotonic_us();
 #endif
         if (frame && p2_lockstat_on()) {
@@ -6065,6 +6094,10 @@ p2_fps_mask_next:
     }
     if (!stream)
         goto done;
+#if defined(PLATFORM_T23)
+    if (t23_ivdc_pic && (unsigned int)channel < 32u)
+        p2_t23_ivdc_pics[channel]++;        /* #1241 */
+#endif
 #if defined(PLATFORM_T41)
     if (ivdc_frame) {
         /* vendor update_one_frmstrm 0x51b4: an IVDC overflow (0x7c bits

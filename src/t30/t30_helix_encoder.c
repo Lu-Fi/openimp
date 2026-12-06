@@ -4704,9 +4704,8 @@ static int t30_helix_encode_job(T30HelixEncoder *encoder,
      * An IVDC frame has no memory: its picture comes over IVDC, unless the
      * ISP ran too far ahead (openimp_t23_ivdc.c, then it is dropped). */
     if (OpenIMP_T23_IvdcFrame(frame)) {
-        /* vendor: the first 3 IVDC frames of a channel are skipped */
-        if (OpenIMP_T23_IvdcSkipStart(encoder->frame_number))
-            return -1;
+        /* the vendor's 3-frame start skip happens before the encoder, in
+         * the p2 poll (#1241: here it failed PollingStream) */
         if (OpenIMP_T23_IvdcCheck(frame, &encoder->ivdc_overflow,
                                   &encoder->ivdc_mem_line,
                                   &encoder->ivdc_threshold,
