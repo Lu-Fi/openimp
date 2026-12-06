@@ -110,8 +110,8 @@ Per SoC, three stages (each as functions and as lines of C): readable C = recove
 | T31 | 1625/1706 (95.3 %), 51050 lines (93.2 %) | 1298/1706 (76.1 %), 39701 lines (72.5 %) | 145/1706 (8.5 %), 3424 lines (6.3 %) | `███████████████░░░░░` | inventory only; as of 2026-12-06; before: 794 proven, 25.1 % machine lines |
 | T32 | 2251/2469 (91.2 %), 29123 lines (67.8 %) | 2243/2469 (90.8 %), 29089 lines (67.7 %) | 0 (oracle not set up) | `██████████████████░░` | inventory only; as of 2026-12-06; before: 1959 proven, 34.6 % machine lines |
 | T33 | 2705/2953 (91.6 %), 35450 lines (71.0 %) | 2686/2953 (91.0 %), 35337 lines (70.8 %) | 9/2953 (0.3 %), 68 lines (0.1 %) | `██████████████████░░` | inventory only; as of 2026-12-06; before: 1848 proven, 33.3 % machine lines |
-| T40 | 1505/2353 (64.0 %), 33006 lines (29.6 %) | 1301/2353 (55.3 %), 30365 lines (27.2 %) | 11/2353 (0.5 %), 233 lines (0.2 %) | `███████████░░░░░░░░░` | inventory only; as of 2026-12-06; before: 1137 proven, 78.5 % machine lines |
-| T41 | 1488/2469 (60.3 %), 23519 lines (18.3 %) | 1109/2469 (44.9 %), 19908 lines (15.5 %) | 0 (oracle not set up) | `█████████░░░░░░░░░░░` | inventory only; as of 2026-12-06; before: 832 proven, 91.0 % machine lines |
+| T40 | 1535/2353 (65.2 %), 33362 lines (30.0 %) | 1317/2353 (56.0 %), 30573 lines (27.5 %) | 11/2353 (0.5 %), 233 lines (0.2 %) | `███████████░░░░░░░░░` | inventory only; as of 2026-12-06; before: 1137 proven, 78.5 % machine lines |
+| T41 | 1549/2470 (62.7 %), 24428 lines (19.4 %) | 1147/2470 (46.4 %), 20446 lines (16.2 %) | 0 (oracle not set up) | `█████████░░░░░░░░░░░` | inventory only; as of 2026-12-06; before: 832 proven, 91.0 % machine lines |
 
 Stages: 1. Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); includes SDK source and our own code. 2. Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code). 3. Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); the oracle is set up for T10, T20, T21, T23, T30, T31, T33, T40 so far.
 
