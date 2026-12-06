@@ -304,7 +304,16 @@ typedef struct {
 } T23RcStats;
 #endif
 
+static int t30_dbg_run(T30HelixEncoder *encoder, int ret);
+static uint64_t t30_dbg_now(void);
+static int t30_dbg_on(void);
 struct T30HelixEncoder {
+    /* #1147b OPENIMP_P2_LOCKSTAT=1: soc_vpu RUN time of the current picture */
+    uint64_t dbg_run_us;
+    uint32_t dbg_n, dbg_over20;
+    uint64_t dbg_wait_max, dbg_cpu_max, dbg_cpu_sum, dbg_next_log;
+    uint64_t dbg_first_run, dbg_last_end, dbg_run_t0, dbg_pre_max, dbg_post_max;
+    uint32_t dbg_pre20, dbg_post20;
     int fd;
     /* IMP_Encoder_InsertUserData: SEI payloads for the next access unit */
     uint32_t ud_count;
@@ -4485,15 +4494,89 @@ static void helix_stream_drop(HWStreamBuffer *stream, uint8_t *output)
 }
 #endif
 
+/* #1147b: OPENIMP_P2_LOCKSTAT=1 logs per channel every 10 s the wait for
+ * the shared bitstream buffer and the CPU time of a picture outside its
+ * soc_vpu RUN (job wall time less RUN time). */
+__attribute__((unused)) static int t30_dbg_on(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        const char *env = getenv("OPENIMP_P2_LOCKSTAT");
+
+        on = env && env[0] == '1';
+    }
+    return on;
+}
+__attribute__((unused)) static uint64_t t30_dbg_now(void)
+{
+    struct timespec ts;
+
+    (void)clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+__attribute__((unused)) static int t30_dbg_run(T30HelixEncoder *encoder, int ret)
+{
+    if (encoder->dbg_run_t0) {
+        uint64_t now = t30_dbg_now();
+
+        encoder->dbg_run_us += now - encoder->dbg_run_t0;
+        if (!encoder->dbg_first_run)
+            encoder->dbg_first_run = encoder->dbg_run_t0;
+        encoder->dbg_last_end = now;
+        encoder->dbg_run_t0 = 0;
+    }
+    return ret;
+}
+__attribute__((unused)) static void t30_dbg_job(T30HelixEncoder *encoder, uint64_t t0, uint64_t t1)
+{
+    uint64_t now = t30_dbg_now(), job = now - t1, cpu;
+
+    cpu = job > encoder->dbg_run_us ? job - encoder->dbg_run_us : 0u;
+    encoder->dbg_n++;
+    encoder->dbg_cpu_sum += cpu;
+    if (cpu > encoder->dbg_cpu_max)
+        encoder->dbg_cpu_max = cpu;
+    if (cpu > 20000u)
+        encoder->dbg_over20++;
+    if (t1 - t0 > encoder->dbg_wait_max)
+        encoder->dbg_wait_max = t1 - t0;
+    if (encoder->dbg_first_run) {
+        uint64_t pre = encoder->dbg_first_run - t1, post = now - encoder->dbg_last_end;
+
+        if (pre > encoder->dbg_pre_max)
+            encoder->dbg_pre_max = pre;
+        if (post > encoder->dbg_post_max)
+            encoder->dbg_post_max = post;
+        encoder->dbg_pre20 += pre > 20000u;
+        encoder->dbg_post20 += post > 20000u;
+    }
+    encoder->dbg_first_run = encoder->dbg_last_end = 0;
+    if (!encoder->dbg_next_log)
+        encoder->dbg_next_log = now + 10000000u;
+    if (now < encoder->dbg_next_log)
+        return;
+    encoder->dbg_next_log = now + 10000000u;
+    IMP_LOG(LOG_NOTICE, "Encoder", "hx %u: n %u bsw %llu pre %llu/%u post %llu/%u "
+            "cpu %llu/%llu/%u", (unsigned)encoder->params.width,
+            encoder->dbg_n, (unsigned long long)encoder->dbg_wait_max,
+            (unsigned long long)encoder->dbg_pre_max, encoder->dbg_pre20,
+            (unsigned long long)encoder->dbg_post_max, encoder->dbg_post20,
+            (unsigned long long)(encoder->dbg_cpu_sum / encoder->dbg_n),
+            (unsigned long long)encoder->dbg_cpu_max, encoder->dbg_over20);
+}
+
 int OpenIMP_T30_HelixEncode(T30HelixEncoder *encoder,
                             const IMPFrameInfo *frame,
                             HWStreamBuffer **stream_out)
 {
 #if defined(HELIX_SHARED_BITSTREAM)
     int ret;
+    uint64_t dbg_t0, dbg_t1 = 0;
 
     if (!encoder || !frame || !stream_out || !frame->phyAddr)
         return -1;
+    dbg_t0 = t30_dbg_on() ? t30_dbg_now() : 0u;
     /* The picture's bitstream goes to the shared buffer: hold it from the
      * slice header to the copy into the access unit. */
     if (OpenIMP_HelixBitstream_Lock(t30_bitstream_bytes(encoder),
@@ -4501,6 +4584,8 @@ int OpenIMP_T30_HelixEncode(T30HelixEncoder *encoder,
         LOG_CODEC("T30 Helix: no shared bitstream buffer");
         return -1;
     }
+    dbg_t1 = dbg_t0 ? t30_dbg_now() : 0u;
+    encoder->dbg_run_us = 0;
     /* this picture's part of the shared buffer: the slice header area and
      * the window, so cache maintenance and the length check cover the
      * window and not the whole (2 MB) buffer */
@@ -4533,6 +4618,8 @@ int OpenIMP_T30_HelixEncode(T30HelixEncoder *encoder,
 #endif
     memset(&encoder->temporary, 0, sizeof(encoder->temporary));
     OpenIMP_HelixBitstream_Unlock();
+    if (dbg_t0)
+        t30_dbg_job(encoder, dbg_t0, dbg_t1);
     return ret;
 #elif defined(PLATFORM_T23)
     if (encoder && encoder->shared_bs) {
@@ -5077,6 +5164,11 @@ again:
             run_ret = ioctl(encoder->fd, T30_CHANNEL_RUN, &encoder->channel);
             run_errno = errno;
             (void)clock_gettime(CLOCK_MONOTONIC, &t1);
+            encoder->dbg_run_us += (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000u +
+                                   (uint64_t)(t1.tv_nsec - t0.tv_nsec) / 1000u;
+            if (!encoder->dbg_first_run)
+                encoder->dbg_first_run = (uint64_t)t0.tv_sec * 1000000u + (uint64_t)t0.tv_nsec / 1000u;
+            encoder->dbg_last_end = (uint64_t)t1.tv_sec * 1000000u + (uint64_t)t1.tv_nsec / 1000u;
             run_ms = (uint32_t)((t1.tv_sec - t0.tv_sec) * 1000 +
                                 (t1.tv_nsec - t0.tv_nsec) / 1000000);
             status = encoder->channel.status;
@@ -5250,7 +5342,7 @@ again:
     if (encoder->eprc30_on)
         pthread_mutex_lock(&t30_run_lock);
 #endif
-    if (ioctl(encoder->fd, T30_CHANNEL_RUN, &encoder->channel) != 0 ||
+    if (t30_dbg_run(encoder, (encoder->dbg_run_t0 = t30_dbg_on() ? t30_dbg_now() : 0u, ioctl(encoder->fd, T30_CHANNEL_RUN, &encoder->channel))) != 0 ||
         !encoder->channel.output_len ||
         encoder->channel.output_len > encoder->temporary.size - T30_SLICE_OFFSET) {
         LOG_CODEC("T30 Helix: run failed frame=%u errno=%d status=0x%08x len=%u",

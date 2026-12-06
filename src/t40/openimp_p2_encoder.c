@@ -727,6 +727,16 @@ typedef struct {
     uint32_t enc_n[2];
     uint64_t enc_sum_us[2];
     uint64_t enc_max_us[2];
+    /* #1147b: p2_core_lock held time, split into before Process, Process
+     * and after Process (GetStream, stream queue, frame release) */
+    uint64_t t_locked, t_proc0, t_proc1;
+    uint32_t held_n, held_over40;
+    uint64_t held_max_us, pre_max_us, proc_max_us, post_max_us;
+    uint64_t kick_us, wake_max_us;     /* push: kick -> frame taken */
+    uint32_t wake_over20;
+    uint64_t chl_max_us, gs_max_us;    /* ch->lock wait at the ring insert; Process end -> there */
+    uint32_t chl_over10;
+    uint64_t get_max_us, get_retry_max; /* Process end -> GetStream got it */
 } P2LockStat;
 static P2LockStat p2_lockstat[P2_ALL_CHANNELS];
 
@@ -763,6 +773,33 @@ static void p2_core_lock_take_stat(int channel)
         s->lock_max_us = wait_us;
     if (wait_us > 40000u)
         s->lock_over40++;
+    s->t_locked = p2_monotonic_us();
+    s->t_proc0 = s->t_proc1 = 0;
+}
+
+/* #1147b: the lock is given back: count how long it was held and where */
+static void p2_lockstat_given(int channel)
+{
+    P2LockStat *s = &p2_lockstat[channel];
+    uint64_t now = p2_monotonic_us(), held;
+
+    if (!s->t_locked)
+        return;
+    held = now - s->t_locked;
+    s->held_n++;
+    if (held > s->held_max_us)
+        s->held_max_us = held;
+    if (held > 40000u)
+        s->held_over40++;
+    if (s->t_proc0 && s->t_proc1) {
+        if (s->t_proc0 - s->t_locked > s->pre_max_us)
+            s->pre_max_us = s->t_proc0 - s->t_locked;
+        if (s->t_proc1 - s->t_proc0 > s->proc_max_us)
+            s->proc_max_us = s->t_proc1 - s->t_proc0;
+        if (now - s->t_proc1 > s->post_max_us)
+            s->post_max_us = now - s->t_proc1;
+    }
+    s->t_locked = 0;
 }
 
 static void p2_lockstat_done(int channel, uint64_t got_us, int encoded)
@@ -805,6 +842,16 @@ static void p2_lockstat_done(int channel, uint64_t got_us, int encoded)
             (unsigned long long)s->enc_max_us[0],
             s->enc_n[1], (unsigned long long)(s->enc_n[1] ? s->enc_sum_us[1] / s->enc_n[1] : 0u),
             (unsigned long long)s->enc_max_us[1]);
+    IMP_LOG(LOG_NOTICE, "Encoder", "lockheld ch %d: n %u max %llu >40ms %u pre %llu proc %llu post %llu wake %llu/%u chl %llu/%u gs %llu get %llu/%llu",
+            channel, s->held_n, (unsigned long long)s->held_max_us, s->held_over40,
+            (unsigned long long)s->pre_max_us,
+            (unsigned long long)s->proc_max_us,
+            (unsigned long long)s->post_max_us,
+            (unsigned long long)s->wake_max_us, s->wake_over20,
+            (unsigned long long)s->chl_max_us, s->chl_over10,
+            (unsigned long long)s->gs_max_us,
+            (unsigned long long)s->get_max_us,
+            (unsigned long long)s->get_retry_max);
 }
 
 #if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
@@ -3897,7 +3944,8 @@ static void p2_wait_poll_idle(P2EncoderChannel *ch)
 #if defined(P2_PUSH)
     /* #934: and the capture frames its release thread still has to give
      * back (they belong to the source channel that is about to stop) */
-    while (ch->in_poll > 0 || ch->push_rel_pending > 0)
+    while (ch->in_poll > 0 ||
+           __atomic_load_n(&ch->push_rel_pending, __ATOMIC_ACQUIRE) > 0)
         pthread_cond_wait(&ch->poll_idle, &ch->lock);
 #else
     while (ch->in_poll > 0)
@@ -4254,6 +4302,21 @@ static unsigned int p2_push_cap(const P2EncoderChannel *ch)
     return (unsigned int)cap;
 }
 
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+/* #1147b: OPENIMP_T21_EARLY_UNLOCK=0 keeps p2_core_lock until the end of
+ * the poll (the behaviour before) */
+static int p2_t21_early_unlock_on(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        const char *e = getenv("OPENIMP_T21_EARLY_UNLOCK");
+
+        on = !(e && e[0] == '0');
+    }
+    return on;
+}
+#endif
 static int p2_push_env_on(void)
 {
     static int on = -1;
@@ -4493,7 +4556,8 @@ static void *p2_push_release_thread(void *arg)
         pthread_mutex_unlock(&r->mx);
         (void)p2_release_source_frame(source, frame);
         pthread_mutex_lock(&ch->lock);
-        if (--ch->push_rel_pending == 0 && ch->in_poll == 0)
+        if (__atomic_sub_fetch(&ch->push_rel_pending, 1, __ATOMIC_ACQ_REL) == 0 &&
+            ch->in_poll == 0)
             pthread_cond_broadcast(&ch->poll_idle);
         pthread_mutex_unlock(&ch->lock);
     }
@@ -4515,10 +4579,13 @@ static int p2_push_release_async(P2EncoderChannel *ch, int channel, void *frame)
     pthread_once(&p2_push_rel_once, p2_push_rel_init);
     r = &p2_push_rel[channel];
     /* counted before the thread can see the frame; ch->lock is never taken
-     * with r->mx held */
-    pthread_mutex_lock(&ch->lock);
-    ch->push_rel_pending++;
-    pthread_mutex_unlock(&ch->lock);
+     * with r->mx held.  #1147b: counted without ch->lock: this runs under
+     * p2_core_lock, and the application holds ch->lock in GetStream /
+     * ReleaseStream / PollingStream; waiting for it here kept the VPU idle
+     * for every channel (up to 38-66 ms on T21).  The count only rises
+     * while this poll is in flight (in_poll > 0), so p2_wait_poll_idle
+     * cannot miss it; it falls under ch->lock with the broadcast. */
+    __atomic_add_fetch(&ch->push_rel_pending, 1, __ATOMIC_ACQ_REL);
     pthread_mutex_lock(&r->mx);
     if (!r->started) {
         pthread_t th;
@@ -4547,7 +4614,8 @@ static int p2_push_release_async(P2EncoderChannel *ch, int channel, void *frame)
     pthread_mutex_unlock(&r->mx);
     if (!queued) {
         pthread_mutex_lock(&ch->lock);
-        if (--ch->push_rel_pending == 0 && ch->in_poll == 0)
+        if (__atomic_sub_fetch(&ch->push_rel_pending, 1, __ATOMIC_ACQ_REL) == 0 &&
+            ch->in_poll == 0)
             pthread_cond_broadcast(&ch->poll_idle);
         pthread_mutex_unlock(&ch->lock);
     }
@@ -4642,6 +4710,8 @@ int OpenIMP_FS_PushEncode(int source_channel)
                 if (ps)
                     ps->inflight++;
             }
+            if (p2_lockstat_on())
+                p2_lockstat[i].kick_us = p2_monotonic_us();
             pthread_cond_signal(&t->kick);
             kicked++;
         }
@@ -5748,8 +5818,18 @@ p2_fps_mask_next:
 #if defined(PLATFORM_T23)
         pace_got_us = p2_monotonic_us();
 #endif
-        if (frame && p2_lockstat_on())
+        if (frame && p2_lockstat_on()) {
+            P2LockStat *ls = &p2_lockstat[channel];
+
             stat_got_us = p2_monotonic_us();
+            if (push && ls->kick_us && stat_got_us > ls->kick_us) {
+                uint64_t w = stat_got_us - ls->kick_us;
+
+                if (w > ls->wake_max_us)
+                    ls->wake_max_us = w;
+                ls->wake_over20 += w > 20000u;
+            }
+        }
 #if defined(PLATFORM_T31) || defined(PLATFORM_T30)
         /* Overlay before the JPEG fan-out copy and the AVC encode, as the
          * stock OSD group sits between FrameSource and Encoder. The IPU
@@ -5896,7 +5976,11 @@ p2_fps_mask_next:
     if (ch->codec_type != IMP_ENC_TYPE_JPEG && frame)
         p2_t4x_restart_gop(channel, ch, frame);
 #endif
+    if (p2_lockstat_on() && core_locked)
+        p2_lockstat[channel].t_proc0 = p2_monotonic_us();
     process_result = AL_Codec_Encode_Process(ch->codec, frame, frame);
+    if (p2_lockstat_on() && core_locked)
+        p2_lockstat[channel].t_proc1 = p2_monotonic_us();
     stat_encoded = process_result == 0;
     if (fanout_after_picture) {
         /* #1072: the JPEG job asks for p2_core_lock only now, behind the
@@ -5968,6 +6052,15 @@ p2_fps_mask_next:
             goto done;
         usleep(1000);
     }
+    if (p2_lockstat_on() && p2_lockstat[channel].t_proc1) {
+        P2LockStat *ls = &p2_lockstat[channel];
+        uint64_t g = p2_monotonic_us() - ls->t_proc1;
+
+        if (g > ls->get_max_us)
+            ls->get_max_us = g;
+        if ((uint64_t)retry > ls->get_retry_max)
+            ls->get_retry_max = (uint64_t)retry;
+    }
     if (!stream)
         goto done;
 #if defined(PLATFORM_T41)
@@ -5985,6 +6078,22 @@ p2_fps_mask_next:
             __atomic_store_n(&ch->gop_restart, 1, __ATOMIC_RELEASE);
             goto done;
         }
+    }
+#endif
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+    /* #1147b: the picture is coded and its stream taken: the shared VPU
+     * work of this poll is over.  What follows (frame release, the stream
+     * ring, telemetry) is this channel's own and takes ch->lock, which the
+     * application holds in GetStream / ReleaseStream / PollingStream; doing
+     * it under p2_core_lock kept the next picture of every channel (and a
+     * waiting JPEG) away from an idle VPU.  Vendor 1.0.33 has no lock
+     * across encoder groups at all (#1072 analysis). */
+    if (core_locked && ch->codec_type == IMP_ENC_TYPE_AVC &&
+        p2_t21_early_unlock_on()) {
+        p2_core_lock_give();
+        core_locked = 0;
+        if (p2_lockstat_on())
+            p2_lockstat_given(channel);
     }
 #endif
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
@@ -6016,7 +6125,19 @@ p2_fps_mask_next:
         p2_trace("openimp/P2: capture released frame=%u remaining=%p\n",
                  t23_avc_trace_count - 1u, frame);
 #endif
-    pthread_mutex_lock(&ch->lock);
+    if (p2_lockstat_on()) {
+        P2LockStat *ls = &p2_lockstat[channel];
+        uint64_t t0 = p2_monotonic_us(), w;
+
+        pthread_mutex_lock(&ch->lock);
+        w = p2_monotonic_us() - t0;
+        if (w > ls->chl_max_us)
+            ls->chl_max_us = w;
+        ls->chl_over10 += w > 10000u;
+        if (ls->t_proc1 && t0 - ls->t_proc1 > ls->gs_max_us)
+            ls->gs_max_us = t0 - ls->t_proc1;
+    } else
+        pthread_mutex_lock(&ch->lock);
     if (ch->codec_type == IMP_ENC_TYPE_JPEG)
         p2_jpeg_keep_last(ch, (const P2HWStream *)stream);
 #if defined(PLATFORM_T31)
@@ -6098,8 +6219,11 @@ done:
     if (pad_pending)
         p2_pad_release(&pad);
 #endif
-    if (core_locked)
+    if (core_locked) {
         p2_core_lock_give();
+        if (p2_lockstat_on())
+            p2_lockstat_given(channel);
+    }
     if (p2_lockstat_on())
         p2_lockstat_done(channel, stat_got_us, stat_encoded);
     openimp_profile_end(OPENIMP_PROFILE_ENCODER_POLL, poll_profile);
