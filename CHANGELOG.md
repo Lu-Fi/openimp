@@ -123,6 +123,12 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-06: T21 encoder timing diagnostics, opt-in early core-lock give (#1147, branch claude/1147b-t21-jpeg-push)
+
+- `OPENIMP_P2_LOCKSTAT=1` adds a `lockheld` line per channel (core-lock held time split before / in / after Process, push wake-up latency kick -> frame, GetStream wait, ch->lock wait) and a Helix `hx` line (shared bitstream lock wait, CPU before / after the soc_vpu RUN).
+- Findings on PC420 .27 (push model, runab load): the Helix job is the RUN (CPU outside it 0.6 ms avg); the ch0 poll kept `p2_core_lock` up to 38-66 ms after its picture while it waited for its own channel lock held by the application; the push thread woke up to 62-78 ms after the capture kick.
+- `OPENIMP_T21_EARLY_UNLOCK=1` gives the core lock back right after GetStream (the per-channel release counter no longer takes ch->lock). It cut the lock-held tail (post-Process 66 -> 6 ms, held > 40 ms 23 -> 6 per 10 min), but the 4 x 30 min ABBA (lib 2a386958) did not lower the ch0 3x+ gaps: base 30 / 41, early 43 / 35; ch1 base 13 / 16, early 10 / 12; lost frames ch0 781 / 783 vs 763 / 749, ch1 144 / 164 vs 130 / 118. Off by default.
+
 ## 2026-12-05: T21 push model like vendor 1.0.33 (#1147, branch claude/1147-t21-idr-gaps)
 
 - Cause studied: on T21 the encode ran only inside the application's `PollingStream` (pull model), so while the streamer sent a large picture no capture frame was taken. Vendor libimp 1.0.33 encodes in the Encoder-N group thread (`on_encoder_group_data_update` 0x41004) and `IMP_Encoder_PollingStream` only waits on a semaphore.

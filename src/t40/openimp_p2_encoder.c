@@ -4303,8 +4303,10 @@ static unsigned int p2_push_cap(const P2EncoderChannel *ch)
 }
 
 #if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
-/* #1147b: OPENIMP_T21_EARLY_UNLOCK=0 keeps p2_core_lock until the end of
- * the poll (the behaviour before) */
+/* #1147b: OPENIMP_T21_EARLY_UNLOCK=1 gives p2_core_lock back right after
+ * GetStream.  Off by default: the 4 x 30 min ABBA on PC420 .27 (2026-12-06)
+ * gave fewer lost frames on both channels and fewer ch1 3x+ gaps (22 vs 29)
+ * but not fewer ch0 3x+ gaps (78 vs 71, within the run spread). */
 static int p2_t21_early_unlock_on(void)
 {
     static int on = -1;
@@ -4312,7 +4314,7 @@ static int p2_t21_early_unlock_on(void)
     if (on < 0) {
         const char *e = getenv("OPENIMP_T21_EARLY_UNLOCK");
 
-        on = !(e && e[0] == '0');
+        on = e && e[0] == '1';
     }
     return on;
 }
