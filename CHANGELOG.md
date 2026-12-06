@@ -124,7 +124,7 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
-## 2026-12-06: p2 encoder: unused `ivdc_frame` on the T10/T20 test build (build fix, no behaviour change)
+## 2026-12-06: p2 encoder: unused `ivdc_frame` on the T10/T20 test build (ca333bfce, build fix, no behaviour change)
 
 - `src/t40/openimp_p2_encoder.c`: `ivdc_frame` (added by the T41 JPEG-over-IVDC change, #1238) is only used on the IVDC builds; on the T10/T20 host test build the unused variable broke `make check`. Marked used, no behaviour change. Evidence: `make check` green.
 
