@@ -52,6 +52,10 @@ static int fs_gets[4];
 static int fs_outstanding[4];
 
 int IMP_FrameSource_GetFrame(int chn, void **frame);
+#if defined(PLATFORM_T41)
+/* #1238: JPEG over IVDC on VPU1 (helix_jpeg.c) is not linked here */
+int OpenIMP_HelixJpeg_Available(void) { return 0; }
+#endif
 int VBMGetFrame(int chn, void **frame) { return IMP_FrameSource_GetFrame(chn, frame); }
 int OpenIMP_T40_FrameSource_TryGetFrame(int chn, void **frame) { return IMP_FrameSource_GetFrame(chn, frame); }
 int OpenIMP_T40_FrameSource_WaitFrame(int chn, void **frame, uint32_t wait_ms) { (void)wait_ms; return IMP_FrameSource_GetFrame(chn, frame); }

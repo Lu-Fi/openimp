@@ -1,6 +1,7 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- T41 JPEG over IVDC on VPU1 (2026-12-06, #1238): a JPEG channel on an IVDC source (tx-isp-t41 `direct_mode=1`, FrameSource channel 0) codes the picture on the Helix JPEG path at 0x13280000 like the vendor libimp T41 1.2.5 (jpeg_frame_thread 0x28ac, hwicodec_pf_jpege_t10_enc, JPEGE_SliceInit): src/t30/helix_jpeg.c builds for T41 with the vendor list (units EFE 2 / JPGC 3 / TCSM 7 indexed 0x80000 above, EFE_CTRL bit 29 for an IVDC source with MCU columns not a multiple of 8), the 60-byte soc_vpu node with frame type 3 and the IVDC 0x94 bits 31:30 drop; the video channel hands the IVDC frame to the JPEG channel as a token before its VPU0 job. Memory pictures keep the software JPEG. IVDC start skips no longer fail PollingStream (the vendor waits for the next frame; the first 3 polls returned -1). The T41 libimp now links with `--no-undefined` (an undefined rmem call linked silently). Host test tests/t30/helix_jpeg_test.c (T41 list = vendor indexes/values); QEMU: H.264 + JPEG over IVDC 40/40 + 5/5, 60/60 + 15/15 twice, all JPEGs decode, 0 oops, memory mode unchanged. docs/T41_STATUS.md. Device proof owed.
 - rstdiag on T21/T20 (2026-12-06, #1083 #1142): record window `phys=0x8000` (hole below the kernel image, survives U-Boot and
   the next boot; lowmem windows are reused at boot); rstdiag accepts phys >= 0x1000. Proven on a T21 PC420: panic record read back
   after the restart, WDT bite leaves no record. docs/RESET_DIAGNOSTICS.md.

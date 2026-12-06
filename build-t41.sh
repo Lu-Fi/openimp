@@ -219,6 +219,12 @@ do
         -c "$source_path" -o "$output_dir/backend-$source.o"
 done
 
+# JPEG over IVDC on VPU1, the Helix JPEG path at 0x13280000 (#1238); memory
+# pictures keep the software JPEG encoder
+"$compiler" $strict_flags $repo_includes \
+    -c "$project_dir/src/t30/helix_jpeg.c" \
+    -o "$output_dir/helix_jpeg.o"
+
 # IMP_Encoder_SetFisheyeEnableStatus picture part: the vendor luma watermark
 # (src/watermark), without floating-point contraction like the vendor code
 "$compiler" $strict_flags $repo_includes -ffp-contract=off \
@@ -226,7 +232,7 @@ done
     -o "$output_dir/watermark.o"
 
 "$compiler" -shared -nostartfiles \
-    -Wl,-soname,libimp.so -Wl,--gc-sections \
+    -Wl,-soname,libimp.so -Wl,--gc-sections -Wl,--no-undefined \
     -Wl,--version-script="$project_dir/src/t40/libimp.map" \
     -o "$output_dir/libimp.so" \
     "$output_dir/openimp_p0.o" \
@@ -264,6 +270,7 @@ done
     "$output_dir/t4x_unbound.o" \
     "$output_dir/t4x_fs_inject.o" \
     "$output_dir/openimp_t41_ivdc.o" \
+    "$output_dir/helix_jpeg.o" \
     "$output_dir/t41_command_builder.o" \
     "$output_dir/t41_hw_rate_control.o" \
     "$output_dir/t41_rate_control.o" \

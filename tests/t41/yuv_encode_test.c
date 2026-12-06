@@ -226,6 +226,14 @@ int AL_Codec_Encode_SetJpegSrcPitch(void *codec, uint32_t pitch)
     return 0;
 }
 
+#if defined(PLATFORM_T41)
+/* #1238: JPEG over IVDC on VPU1 (helix_jpeg.c) is not linked here */
+int OpenIMP_HelixJpeg_Available(void)
+{
+    return 0;
+}
+#endif
+
 int AL_Codec_Encode_SetJpegSkip(void *codec, int allow)
 {
     StubCodec *c = codec;

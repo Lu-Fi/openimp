@@ -932,6 +932,54 @@ static void test_descriptor(void)
     assert(words[2 * (pairs - 1)] == 0x400fu);
     slice.raw_format = 3;
     assert(HelixJpeg_BuildDescriptor(&slice, words, 2u * 664u) < 0);
+
+    /* #1238: T41 VPU1, an IVDC source; the indexes and values of the vendor
+     * libimp T41 1.2.5 JPEGE_SliceInit (jzm_jpeg_enc.c.o: 0x800f0000 TCSM,
+     * 0x800b0004 GLBI, HUFE 0x4cac600 * 4, QMEM 0x4cac500 * 4, P0A
+     * 0x132f0000, GLBI 0xa0121, TRIG 7, EFE 0x800a00xx, CTRL 0xc00a0000) */
+    memset(&slice, 0, sizeof(slice));
+    slice.variant = HELIX_JPEG_T41;
+    slice.raw_y = 0x80000000u;
+    slice.raw_c = 0x81000000u;
+    slice.stride = 0x1000u;
+    slice.width = 1920u;
+    slice.mb_width = 120u;
+    slice.mb_height = 68u;
+    slice.raw_format = HELIX_JPEG_PLANE_NV12;
+    slice.bitstream = 0x03000000u;
+    slice.qt = qt;
+    pairs = HelixJpeg_BuildDescriptor(&slice, words,
+                                      sizeof(words) / sizeof(words[0]));
+    assert(pairs == 659);
+    assert(words[0] == 0 && words[1] == 0x800f0000u);
+    assert(words[2] == 1 && words[3] == 0x800b0004u);
+    assert(words[5] == 0x800b1800u && words[2 * 385 + 1] == 0x800b1dfcu);
+    assert(words[2 * 386 + 1] == 0x800b1400u);
+    assert(words[2 * 642] == 0 && words[2 * 642 + 1] == 0x800b0008u);
+    assert(words[2 * 643] == 0x03000000u && words[2 * 643 + 1] == 0x800b000cu);
+    assert(words[2 * 644] == 0x132f0000u && words[2 * 644 + 1] == 0x800b0010u);
+    assert(words[2 * 645] == 120u * 68u - 1u &&
+           words[2 * 645 + 1] == 0x800b0028u);
+    assert(words[2 * 646 + 1] == 0x800b002cu);
+    assert(words[2 * 647] == 0x30u && words[2 * 647 + 1] == 0x800b0030u);
+    assert(words[2 * 648] == 7u && words[2 * 649] == 7u);
+    assert(words[2 * 650] == 0xa0121u && words[2 * 650 + 1] == 0x800b0004u);
+    assert(words[2 * 651] == 7u && words[2 * 651 + 1] == 0x800b0000u);
+    assert(words[2 * 652] == ((67u << 16) | 119u) &&
+           words[2 * 652 + 1] == 0x800a0004u);
+    assert(words[2 * 653] == 0x80000000u && words[2 * 653 + 1] == 0x800a0010u);
+    assert(words[2 * 654] == 0x81000000u && words[2 * 654 + 1] == 0x800a0014u);
+    assert(words[2 * 655 + 1] == 0x800a0034u);
+    assert(words[2 * 656] == 0x10001000u && words[2 * 656 + 1] == 0x800a0038u);
+    assert(words[2 * 657] == 0x132f0000u && words[2 * 657 + 1] == 0x800a0030u);
+    assert(words[2 * 658] == 0x400bu && words[2 * 658 + 1] == 0xc00a0000u);
+    /* an IVDC source whose MCU columns are not a multiple of 8: bit 29 */
+    slice.mb_width = 81u;
+    pairs = HelixJpeg_BuildDescriptor(&slice, words, 2u * 664u);
+    assert(words[2 * (pairs - 1)] == 0x2000400bu);
+    slice.raw_y = 0x02000000u;
+    pairs = HelixJpeg_BuildDescriptor(&slice, words, 2u * 664u);
+    assert(words[2 * (pairs - 1)] == 0x400bu);
 }
 
 static void test_header(void)

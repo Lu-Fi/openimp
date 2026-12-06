@@ -35,9 +35,10 @@
  *    frame is +0x20 (Y) and +0x20 | 0x1000000 (UV), pitch as for memory.
  *  - update_one_frmstrm (0x51b4): after an IVDC picture 0x7c bits 31:30
  *    set = overflow: the stream is dropped and the GOP restarts.
- *  - JPEG over IVDC runs on VPU1 (jpeg_frame_thread, 0x3130 = 3, IVDC 0x94);
- *    OpenIMP's T41 JPEG is a CPU encoder, so a JPEG channel gets no IVDC
- *    frames (gap #1238, docs/T41_STATUS.md).
+ *  - JPEG over IVDC runs on VPU1, the Helix JPEG path at 0x13280000
+ *    (jpeg_frame_thread 0x28ac: ijpege_encode with node frame type 3, then
+ *    IVDC 0x94 bits 31:30 set = "v1 frame %d is bad", dropped); OpenIMP
+ *    codes such a picture with src/t30/helix_jpeg.c (#1238).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -63,6 +64,7 @@
 #define IVDC_RUN_FIFO   0x078u
 #define IVDC_OVERFLOW   0x07cu          /* bits 31:30: the picture overflowed */
 #define IVDC_REG_84     0x084u
+#define IVDC_VPU1_STAT  0x094u          /* bits 31:30: VPU1's picture bad */
 #define IVDC_VPU0_THR   0x0c0u
 
 #define IVDC_ENC_CHANNELS 8
@@ -394,6 +396,16 @@ int OpenIMP_T41_IvdcPictureBroken(void)
 
     pthread_mutex_lock(&iv.lock);
     v = ivdc_r(IVDC_OVERFLOW);
+    pthread_mutex_unlock(&iv.lock);
+    return (v & 0xc0000000u) != 0;
+}
+
+int OpenIMP_T41_IvdcJpegBroken(void)
+{
+    uint32_t v;
+
+    pthread_mutex_lock(&iv.lock);
+    v = ivdc_map_locked() == 0 ? ivdc_r(IVDC_VPU1_STAT) : 0u;
     pthread_mutex_unlock(&iv.lock);
     return (v & 0xc0000000u) != 0;
 }

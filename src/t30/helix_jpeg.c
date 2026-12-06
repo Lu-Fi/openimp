@@ -1,5 +1,6 @@
 /*
- * Hardware JPEG on the Ingenic Helix VPU (T20, T21, T23, T30).
+ * Hardware JPEG on the Ingenic Helix VPU (T20, T21, T23, T30; on T41 the
+ * JPEG-only Helix VPU1 for IVDC pictures, #1238).
  *
  * The stock libimp encodes JPEG on the VPU's JPGC block (ijpege ->
  * hwicodec_pf_jpege_t20 -> T20_JPEGE_SliceInit): a VDMA command list loads
@@ -46,6 +47,37 @@
 /* The picture being coded comes over IVDC (direct mode, channel 0): set by
  * helix_jpeg_run_locked under the lock for helix_jpeg_job_locked. */
 static int helix_jpeg_ivdc;
+#endif
+#if defined(PLATFORM_T41)
+/* T41 (#1238): only an IVDC picture (FrameSource channel 0 in direct mode)
+ * runs on VPU1; a picture in memory stays with the software encoder. */
+#include "t40/openimp_t41_ivdc.h"
+static int helix_jpeg_ivdc;
+#endif
+#if defined(PLATFORM_T23) || defined(PLATFORM_T41)
+#define HELIX_JPEG_IVDC 1
+#endif
+#if defined(PLATFORM_T41)
+/* The T41 rmem allocator (src/t40/openimp_p2_dma.c) has no top-down
+ * allocation and no statistics: the buffers come from DMA_AllocDescriptor
+ * and the budget check is left to it.  Only IVDC pictures come here, whose
+ * source is never in memory (helix_in_rmem is not asked for them). */
+static int helix_t41_no_stats(size_t *used, size_t *size, size_t *largest)
+{
+    (void)used;
+    (void)size;
+    (void)largest;
+    return -1;
+}
+
+static int helix_t41_no_base(uint32_t *base)
+{
+    (void)base;
+    return -1;
+}
+#define DMA_RmemStats          helix_t41_no_stats
+#define DMA_Get_RMEM_Base      helix_t41_no_base
+#define DMA_AllocDescriptorTop DMA_AllocDescriptor
 #endif
 
 #ifndef OPENIMP_SW_JPEG
@@ -94,6 +126,10 @@ static int helix_jpeg_ivdc;
  * (NV12 is 0x08, already part of 0x400b, NV21 0x0c). */
 #define EFE_CTRL_JPEG        0x400bu
 #define EFE_CTRL_T23_UNALIGNED (1u << 7)
+/* T41 JPEGE_SliceInit 0x26c-0x274: an IVDC source (RAWY bit 31) whose
+ * macroblock columns are not a multiple of 8 sets bit 29 */
+#define EFE_CTRL_T41_IVDC_UNALIGNED (1u << 29)
+#define HELIX_IVDC_SRC_Y     0x80000000u
 
 #define HELIX_SRAM_T21       0x132f0000u
 #define HELIX_SRAM_T23       0x131f0000u
@@ -303,11 +339,27 @@ typedef struct {
     uint32_t *words;
     size_t capacity;
     size_t pairs;
+    int t41;
 } HelixList;
+
+/* T41 VPU1 (kernel helix.h HID_EFE 0x2, HID_JPGC 0x3, HID_TCSM 0x7; the
+ * list indexes the low 20 bits of 0x13280000 + register): vendor
+ * JPEGE_SliceInit writes 0x800f0000 (TCSM), 0x800b0004 (JPGC GLBI),
+ * 0x800a0010 (EFE RAWY) ... */
+static uint32_t helix_t41_reg(uint32_t reg)
+{
+    uint32_t unit = reg >> 16;
+
+    unit = unit == 0x4u ? 0x2u : unit == 0xeu ? 0x3u : unit == 0xcu ? 0x7u
+                                                                   : unit;
+    return 0x80000u | (unit << 16) | (reg & 0xffffu);
+}
 
 static void helix_put(HelixList *list, uint32_t reg, uint32_t value,
                       uint32_t flags)
 {
+    if (list->t41)
+        reg = helix_t41_reg(reg);
     if ((list->pairs + 1u) * 2u <= list->capacity) {
         list->words[list->pairs * 2u] = value;
         list->words[list->pairs * 2u + 1u] =
@@ -327,7 +379,7 @@ int HelixJpeg_BuildDescriptor(const HelixJpegSlice *slice, uint32_t *words,
                               size_t capacity_words)
 {
     static pthread_once_t huffman_once = PTHREAD_ONCE_INIT;
-    HelixList list = { words, capacity_words, 0 };
+    HelixList list = { words, capacity_words, 0, 0 };
     uint32_t sram;
     uint32_t ctrl;
     unsigned int i;
@@ -338,9 +390,11 @@ int HelixJpeg_BuildDescriptor(const HelixJpegSlice *slice, uint32_t *words,
         (slice->raw_format != HELIX_JPEG_PLANE_NV12 &&
          slice->raw_format != HELIX_JPEG_PLANE_NV21) ||
         (slice->variant != HELIX_JPEG_T21 &&
-         slice->variant != HELIX_JPEG_T23) ||
+         slice->variant != HELIX_JPEG_T23 &&
+         slice->variant != HELIX_JPEG_T41) ||
         slice->bitstream_limit >= JPGC_MAX_BS_ENABLE)
         return -1;
+    list.t41 = slice->variant == HELIX_JPEG_T41;
     (void)pthread_once(&huffman_once, helix_huffman_init);
     sram = slice->variant == HELIX_JPEG_T23 ? HELIX_SRAM_T23
                                             : HELIX_SRAM_T21;
@@ -380,6 +434,9 @@ int HelixJpeg_BuildDescriptor(const HelixJpegSlice *slice, uint32_t *words,
     ctrl = EFE_CTRL_JPEG | slice->raw_format;
     if (slice->variant == HELIX_JPEG_T23 && (slice->width & 15u))
         ctrl |= EFE_CTRL_T23_UNALIGNED;
+    if (list.t41 && (slice->raw_y & HELIX_IVDC_SRC_Y) &&
+        (slice->mb_width & 7u))
+        ctrl |= EFE_CTRL_T41_IVDC_UNALIGNED;
     helix_put(&list, REG_EFE_CTRL, ctrl, VDMA_ACFG_TERM);
     if (list.pairs * 2u > capacity_words)
         return -1;
@@ -540,6 +597,12 @@ uint32_t HelixJpeg_McuWorstBytes(void)
 #define HELIX_CHANNEL_REQUEST 0xc0586300u
 #define HELIX_CHANNEL_RELEASE 0xc0586301u
 #define HELIX_CHANNEL_RUN     0xc0586302u
+#elif defined(PLATFORM_T41)
+/* the 60-byte T41 node (channel_vpu.h: + frame_type), vendor
+ * hwicodec_pf_jpege_t10_init 0x43c (0xc03c6300) / _enc 0x340 (0xc03c6302) */
+#define HELIX_CHANNEL_REQUEST 0xc03c6300u
+#define HELIX_CHANNEL_RELEASE 0xc03c6301u
+#define HELIX_CHANNEL_RUN     0xc03c6302u
 #else
 #define HELIX_CHANNEL_REQUEST 0xc0386300u
 #define HELIX_CHANNEL_RELEASE 0xc0386301u
@@ -552,8 +615,9 @@ uint32_t HelixJpeg_McuWorstBytes(void)
  * 1080p picture takes tens of milliseconds.  OPENIMP_HELIX_JPEG_TIMEOUT_MS
  * (T23 also OPENIMP_T23_HELIX_TIMEOUT_MS) overrides it. */
 #define HELIX_JPEG_TIMEOUT_MS 2000u
-#if defined(PLATFORM_T20)
-/* T20's JZ NVPU: the stock encoder passes RANDOM_ID, as for H.264. */
+#if defined(PLATFORM_T20) || defined(PLATFORM_T41)
+/* T20's JZ NVPU: the stock encoder passes RANDOM_ID, as for H.264; the
+ * T41 libimp too (hwicodec_pf_jpege_t10_enc 0x328: node +0x10 = -1). */
 #define HELIX_JPEG_CORE       0xffffffffu
 #else
 #define HELIX_JPEG_CORE       0x02000001u /* VPU_HELIX_ID | 1 */
@@ -595,11 +659,15 @@ typedef struct {
     uint32_t max_bs_act;
     uint32_t reserved;
     uint64_t time;
+#elif defined(PLATFORM_T41)
+    uint32_t frame_type;
 #endif
 } HelixJpegChannel;
 
 #if defined(PLATFORM_T23)
 _Static_assert(sizeof(HelixJpegChannel) == 88, "T23 soc_vpu channel ABI");
+#elif defined(PLATFORM_T41)
+_Static_assert(sizeof(HelixJpegChannel) == 60, "T41 soc_vpu channel ABI");
 #else
 _Static_assert(sizeof(HelixJpegChannel) == 56, "soc_vpu channel ABI");
 #endif
@@ -1174,6 +1242,12 @@ static int helix_jpeg_job_locked(HelixJpegSlice *slice, uint32_t capacity,
     helix_jpeg.channel.data_threshold = 0;
     helix_jpeg.channel.max_bs_act = 0;
     helix_jpeg.channel.time = 0;
+#elif defined(PLATFORM_T41)
+    /* vendor do_channel_process_jpege: node frame type 3 for an IVDC
+     * picture (ijpege +0x84 -> +0x3130 = 3); the kernel's vpu_start then
+     * writes IVDC 0x90 = 1 and 0x88 = 1 (VPU1 takes the frame) */
+    helix_jpeg.channel.frame_type = helix_jpeg_ivdc ? T41_IVDC_FRAME_TYPE
+                                                    : 0u;
 #endif
     helix_jpeg.active = buffer;
     errno = 0;
@@ -1208,6 +1282,11 @@ static int helix_jpeg_job_locked(HelixJpegSlice *slice, uint32_t capacity,
 #if defined(PLATFORM_T23)
     /* vendor do_channel_process_jpege: IVDC status bit 31 -> dropped */
     else if (helix_jpeg_ivdc && OpenIMP_T23_IvdcPictureBroken())
+        helix_jpeg.reason = "IVDC status";
+#elif defined(PLATFORM_T41)
+    /* vendor jpeg_frame_thread 0x12a2c: IVDC 0x94 bits 31:30 -> "v1 frame
+     * %d is bad", the picture is dropped */
+    else if (helix_jpeg_ivdc && OpenIMP_T41_IvdcJpegBroken())
         helix_jpeg.reason = "IVDC status";
 #endif
     else if (helix_limit_reached(capacity))
@@ -1996,18 +2075,18 @@ static int helix_jpeg_run_locked(const HelixJpegFrame *frame,
 
     memset(&slice, 0, sizeof(slice));
     slice.variant = HELIX_JPEG_VARIANT;
-#if defined(PLATFORM_T23)
+#if defined(HELIX_JPEG_IVDC)
     /* IVDC frame (FrameSource channel 0 in direct mode): no picture in
      * memory, the core reads it from the IVDC block, luma 0x80000000 and
      * chroma | 0x1000000 at stride 0x1000 (vendor do_channel_process_jpege
      * @0x59720, hwicodec_pf_jpege_t20_enc @0x3a948).  One job per picture:
      * the lines pass once, no stripes and no repeat. */
     helix_jpeg_ivdc = !frame->virt_addr &&
-                      (frame->phys_addr & T23_IVDC_SRC_Y) != 0;
+                      (frame->phys_addr & HELIX_IVDC_SRC_Y) != 0;
     if (helix_jpeg_ivdc) {
         *path = "ivdc";
         slice.raw_y = frame->phys_addr;
-        slice.raw_c = frame->phys_addr | T23_IVDC_SRC_UV_BIT;
+        slice.raw_c = frame->phys_addr | 0x01000000u;
         stride = 0x1000u;
         goto source_set;
     }
@@ -2055,7 +2134,7 @@ static int helix_jpeg_run_locked(const HelixJpegFrame *frame,
         slice.raw_y = helix_jpeg.source.phys_addr;
         slice.raw_c = slice.raw_y + stride * aligned_height;
     }
-#if defined(PLATFORM_T23)
+#if defined(HELIX_JPEG_IVDC)
 source_set:
 #endif
     slice.stride = stride;
@@ -2068,7 +2147,7 @@ source_set:
     slice.qt = qt;
 
     if (!helix_jpeg.max_bs && !helix_jpeg.probe_limit
-#if defined(PLATFORM_T23)
+#if defined(HELIX_JPEG_IVDC)
         && !helix_jpeg_ivdc
 #endif
         ) {
@@ -2093,7 +2172,7 @@ source_set:
      * quality by 5 for the following pictures. */
     for (attempt = 1; attempt <= 2 && ret == HELIX_RUN_FAILED && overflow &&
                       helix_jpeg.max_bs && !helix_jpeg.probe_limit
-#if defined(PLATFORM_T23)
+#if defined(HELIX_JPEG_IVDC)
                       && !helix_jpeg_ivdc
 #endif
                       ;
@@ -2149,7 +2228,7 @@ done:
     stream->frame_type = HW_FRAME_TYPE_I;
     helix_jpeg.pictures++;
     if (helix_jpeg.dump_dir && helix_jpeg.dumps < 4u
-#if defined(PLATFORM_T23)
+#if defined(HELIX_JPEG_IVDC)
         && !helix_jpeg_ivdc         /* nothing in memory to dump */
 #endif
         )
@@ -2196,9 +2275,9 @@ int OpenIMP_HelixJpeg_EncodeEx(const HelixJpegFrame *frame,
         *flags = 0;
     if (!frame || !qt || !stream ||
         (!frame->virt_addr
-#if defined(PLATFORM_T23)
+#if defined(HELIX_JPEG_IVDC)
          /* IVDC frame: no memory, the IVDC source (helix_jpeg_run_locked) */
-         && !(frame->phys_addr & T23_IVDC_SRC_Y)
+         && !(frame->phys_addr & HELIX_IVDC_SRC_Y)
 #endif
          ) ||
         frame->width < HELIX_JPEG_MIN_WIDTH || (frame->width & 15u) ||

@@ -107,6 +107,7 @@ static pthread_mutex_t codec_crop_lock = PTHREAD_MUTEX_INITIALIZER;
 #endif
 #include "t40_ep1.h"
 #if defined(PLATFORM_T41)
+#include "t30/helix_jpeg.h"     /* #1238: JPEG over IVDC on VPU1 */
 #include "t41_command_builder.h"
 #include "t41_hw_rate_control.h"
 #include "t41_rate_control.h"
@@ -9165,6 +9166,29 @@ static int codec_encode_jpeg_t41(AL_CodecEncode *enc, HWFrameBuffer *frame,
     if (user)
         memcpy(tables, enc->jpeg_tables, sizeof(tables));
     pthread_mutex_unlock(&jpeg_ql_lock);
+#if defined(PLATFORM_T41)
+    /* #1238: an IVDC picture (no memory, source 0x80000000) can only be
+     * coded by VPU1, the Helix JPEG path, as the vendor libimp T41 1.2.5
+     * does (jpeg_frame_thread 0x28ac -> ijpege_encode ->
+     * hwicodec_pf_jpege_t10_enc); a picture in memory keeps the software
+     * encoder. */
+    if (!frame->virt_addr && (frame->phys_addr & T41_IVDC_SRC_Y)) {
+        HelixJpegFrame picture;
+        uint32_t flags = 0;
+
+        if (!user)
+            HelixJpeg_QualityTables(codec_jpeg_quality(enc), tables);
+        memset(&picture, 0, sizeof(picture));
+        picture.virt_addr = 0;
+        picture.phys_addr = frame->phys_addr;
+        picture.size = frame->size;
+        picture.width = frame->width;
+        picture.height = frame->height;
+        picture.pixfmt = frame->pixfmt;
+        picture.timestamp = frame->timestamp;
+        return OpenIMP_HelixJpeg_EncodeEx(&picture, tables, stream, &flags);
+    }
+#endif
 #if OPENIMP_SW_JPEG
     return user ? HW_Encoder_Encode_NV12_JPEG_Tables(frame, stream,
                                                      codec_jpeg_quality(enc),
@@ -12395,7 +12419,9 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
     /* #1221: an IVDC frame has no memory; VPU0 reads it from the IVDC
      * (vendor AL_Common_Encoder_Process: source = frame +0x20) */
     if (OpenIMP_T41_IvdcFrame(frame)) {
-        if (codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_JPEG)
+        /* #1238: a JPEG of it runs on VPU1 (codec_encode_jpeg_t41) */
+        if (codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_JPEG &&
+            !OpenIMP_HelixJpeg_Available())
             return -1;
         memcpy(&phys_addr, frame_bytes + 0x20, sizeof(uint32_t));
     }

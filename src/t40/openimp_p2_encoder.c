@@ -42,6 +42,8 @@
 /* #1221: pictures coded per channel from IVDC frames (vendor enc_chn +0x78,
  * which gates the 3-frame skip before the first picture) */
 static uint64_t p2_t41_ivdc_pics[32];
+/* #1238: JPEG over IVDC on VPU1 (src/t30/helix_jpeg.c) */
+extern int OpenIMP_HelixJpeg_Available(void);
 #endif
 #include "trace_control.h"
 #include "openimp_mono_cond.h"
@@ -1153,6 +1155,10 @@ static void p2_jpeg_free_last(P2EncoderChannel *ch)
     ch->jpeg_reuse_log_us = 0;
 }
 
+#if defined(PLATFORM_T41)
+static uint32_t p2_attr_width(const IMPEncoderCHNAttr *attr);
+static uint32_t p2_attr_height(const IMPEncoderCHNAttr *attr);
+#endif
 static int p2_copy_requested_jpeg_frames(int source_channel,
                                          const P2SyntheticFrame *source)
 {
@@ -1174,8 +1180,19 @@ static int p2_copy_requested_jpeg_frames(int source_channel,
      * it can only be lent, with the IVDC source as its address
      * (openimp_t23_ivdc.c, helix_jpeg.c) */
     ivdc = source && OpenIMP_T23_IvdcFrame(source);
+#elif defined(PLATFORM_T41)
+    /* #1238: an IVDC frame (FrameSource channel 0 in direct mode) has no
+     * memory: a JPEG channel gets a token with the IVDC source as its
+     * address and codes the frame on VPU1 (helix_jpeg.c), as the vendor's
+     * do_channel_process_jpege hands frame +0x20 to jpeg_frame_thread.
+     * Nothing is held: the lines pass through the IVDC whatever happens to
+     * the FrameSource record. */
+    ivdc = source && OpenIMP_T41_IvdcFrame(source);
+    if (ivdc && !OpenIMP_HelixJpeg_Available())
+        return -1;
 #endif
-    if (!source || (!source->virtual_address && !ivdc) || !source->size)
+    if (!source || (!source->virtual_address && !ivdc) ||
+        (!source->size && !ivdc))
         return -1;
 
     for (channel = 0; channel < P2_MAX_CHANNELS; channel++) {
@@ -1212,6 +1229,52 @@ static int p2_copy_requested_jpeg_frames(int source_channel,
         }
         if (source_sync < 0) {
             jpeg->jpeg_frame_requested = 0;
+            pthread_cond_broadcast(&jpeg->jpeg_frame_ready);
+            pthread_mutex_unlock(&jpeg->lock);
+            continue;
+        }
+#endif
+#if defined(PLATFORM_T41)
+        if (ivdc) {
+            static unsigned int ivdc_jpeg_logs;
+
+            /* vendor on_encoder_group_data_update 0x3488: no encoder
+             * scaler over IVDC, and 3 frames skipped before a channel's
+             * first picture; the request stays */
+            if (source->width != (uint32_t)p2_attr_width(&jpeg->attr) ||
+                source->height != (uint32_t)p2_attr_height(&jpeg->attr)) {
+                if (ivdc_jpeg_logs++ < 8u)
+                    IMP_LOG_ERR("Encoder", "ch %d: IVDC Unsupport Encoder "
+                                "Scaler (JPEG %ux%u, frame %ux%u)\n", channel,
+                                p2_attr_width(&jpeg->attr),
+                                p2_attr_height(&jpeg->attr), source->width,
+                                source->height);
+                pthread_mutex_unlock(&jpeg->lock);
+                continue;
+            }
+            if (OpenIMP_T41_IvdcSkipStart(
+                    (unsigned int)channel < 32u ? p2_t41_ivdc_pics[channel]
+                                                : 1u)) {
+                pthread_mutex_unlock(&jpeg->lock);
+                continue;
+            }
+            if ((unsigned int)channel < 32u)
+                p2_t41_ivdc_pics[channel]++;
+            memset(&jpeg->synthetic_frame, 0, sizeof(jpeg->synthetic_frame));
+            jpeg->synthetic_frame.index = -1;
+            jpeg->synthetic_frame.pool_index = -1;
+            jpeg->synthetic_frame.width = source->width;
+            jpeg->synthetic_frame.height = source->height;
+            jpeg->synthetic_frame.pixel_format = source->pixel_format;
+            jpeg->synthetic_frame.size = source->size ? source->size
+                : source->width * ((source->height + 15u) & ~15u) * 3u / 2u;
+            jpeg->synthetic_frame.virtual_address = 0;
+            jpeg->synthetic_frame.physical_address = T41_IVDC_SRC_Y;
+            jpeg->synthetic_frame.timestamp = source->timestamp;
+            jpeg->jpeg_src_pitch = 0;
+            jpeg->ivdc_jpeg_frames++;
+            jpeg->jpeg_frame_requested = 0;
+            jpeg->jpeg_frame_generation++;
             pthread_cond_broadcast(&jpeg->jpeg_frame_ready);
             pthread_mutex_unlock(&jpeg->lock);
             continue;
@@ -5648,8 +5711,9 @@ p2_fps_mask_next:
             const char *why = NULL;
             static unsigned int seen_logs;
 
-            if (ch->codec_type == IMP_ENC_TYPE_JPEG)
-                why = "JPEG over IVDC (VPU1) is not supported";
+            if (ch->codec_type == IMP_ENC_TYPE_JPEG &&
+                !OpenIMP_HelixJpeg_Available())
+                why = "JPEG over IVDC (VPU1) is not available";
             else if (sf->width != (uint32_t)p2_attr_width(&ch->attr) ||
                      sf->height != (uint32_t)p2_attr_height(&ch->attr))
                 why = "IVDC Unsupport Encoder Scaler";
@@ -5664,7 +5728,14 @@ p2_fps_mask_next:
                     IMP_LOG_ERR("Encoder", "ch %d: %s\n", channel, why);
                 (void)p2_release_source_frame(ch->source_channel, frame);
                 frame = NULL;
-                goto done;
+                /* #1238: a start skip is no error: like the vendor, whose
+                 * channel thread just waits for the next frame, the poll
+                 * goes on (it returned -1 for each of the 3 skips) */
+                if (*why || !timeout_ms ||
+                    p2_monotonic_us() >= frame_deadline_us ||
+                    !__atomic_load_n(&ch->receiving, __ATOMIC_RELAXED))
+                    goto done;
+                goto p2_fps_mask_next;
             }
             ivdc_frame = 1;
             if (seen_logs < 3u) {
@@ -5742,7 +5813,9 @@ p2_fps_mask_next:
         fanout_after_picture = p2_helix_jpeg_in_order();
 #endif
         if (!fanout_after_picture) {
-            if (!osd_withhold_jpeg && !ivdc_frame)
+            /* #1238: an IVDC frame goes to a JPEG channel as a token
+             * (VPU1), before this channel's VPU0 job takes it */
+            if (!osd_withhold_jpeg)
                 (void)p2_copy_requested_jpeg_frames(
                     ch->source_channel, (const P2SyntheticFrame *)frame);
             __atomic_sub_fetch(&ch->frame_readers, 1, __ATOMIC_RELEASE);

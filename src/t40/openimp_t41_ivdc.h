@@ -63,5 +63,7 @@ int  OpenIMP_T41_IvdcSkipStart(uint64_t channel_pictures);
 void OpenIMP_T41_IvdcKick(void);
 /* after a picture: 1 = the IVDC overflowed it (drop, restart the GOP) */
 int  OpenIMP_T41_IvdcPictureBroken(void);
+/* #1238: VPU1 (Helix JPEG) after an IVDC picture: 0x94 bits 31:30 */
+int  OpenIMP_T41_IvdcJpegBroken(void);
 
 #endif

@@ -4,7 +4,8 @@
 /*
  * Hardware baseline JPEG on the Ingenic Helix VPU (JPGC block fed by the
  * EFE), driven through /dev/soc_vpu like the native H.264 path.  One
- * implementation for T20 (JZ NVPU), T21, T30 and T23; see
+ * implementation for T20 (JZ NVPU), T21, T30, T23 and T41 (VPU1, IVDC
+ * pictures only); see
  * docs/HELIX_JPEG.md for the interface.
  */
 
@@ -15,14 +16,20 @@
 
 /* Command-list generations.  T20, T21 and T30 share one list; T23 places
  * the VPU at 0x13100000 (so its SRAM at 0x131f0000), adds the JPGC
- * bitstream limit and two EFE_CTRL flags. */
+ * bitstream limit and two EFE_CTRL flags.  T41 (#1238): the JPEG path
+ * alone as VPU1 at 0x13280000, the T21 list with its units renumbered
+ * (EFE 2, JPGC 3, TCSM 7) and indexed 0x80000 above (vendor libimp T41
+ * 1.2.5 JPEGE_SliceInit, jzm_jpeg_enc.c.o). */
 typedef enum {
     HELIX_JPEG_T21 = 0,
     HELIX_JPEG_T23 = 1,
+    HELIX_JPEG_T41 = 2,
 } HelixJpegVariant;
 
 #if defined(PLATFORM_T23)
 #define HELIX_JPEG_VARIANT HELIX_JPEG_T23
+#elif defined(PLATFORM_T41)
+#define HELIX_JPEG_VARIANT HELIX_JPEG_T41
 #else
 #define HELIX_JPEG_VARIANT HELIX_JPEG_T21
 #endif

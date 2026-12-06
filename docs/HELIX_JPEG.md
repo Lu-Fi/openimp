@@ -1,4 +1,4 @@
-# Helix hardware JPEG (T20, T21, T23, T30)
+# Helix hardware JPEG (T20, T21, T23, T30; T41 VPU1)
 
 OpenIMP encodes JPEG on the VPU of the Helix SoCs, with no vendor library at
 run time: `src/t30/helix_jpeg.c`. It is the same mechanism the stock libimp
@@ -23,6 +23,17 @@ no software JPEG encoder in these libraries.
 T21 and T30 libraries (T20 also carries the older T10 variant
 `JPEGE_SliceInit`, unused on T20 silicon). T23 has its own build with three
 differences (below). `huffenc_t20`/`qmem_t20` are byte-identical in all four.
+
+T41 (#1238): the T41 keeps the Helix JPEG path alone as VPU1 at 0x13280000
+(kernel helix driver, `ingenic,t41-jpeg`, `CHANNEL_*` with a 60-byte node,
+`0xc03c6300`-`0xc03c6302`, the last word the frame type). The vendor libimp
+T41 1.2.5 uses it for a JPEG channel on an IVDC source
+(`hwicodec_pf_jpege_t10_enc`, `JPEGE_SliceInit` in `jzm_jpeg_enc.c.o`): the
+T21 list with the units renumbered (EFE 2, JPGC 3, TCSM 7) and indexed
+0x80000 above (`0x800f0000`, `0x800b0004`, ... `0xc00a0000`), RANDOM_ID as
+the VPU, the IVDC source Y `0x80000000` / UV `0x81000000` at stride 0x1000,
+frame type 3. OpenIMP builds `helix_jpeg.c` for T41 for these pictures only
+(variant `HELIX_JPEG_T41`); memory pictures keep the software encoder.
 
 ## Kernel interface (`/dev/soc_vpu`)
 

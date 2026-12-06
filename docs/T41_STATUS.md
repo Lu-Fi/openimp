@@ -305,14 +305,31 @@ lists the object offsets):
   size is refused ("IVDC Unsupport Encoder Scaler") and a picture with an
   IVDC overflow (0x7c bits 31:30) is dropped with a GOP restart.
 
-Limits: JPEG over IVDC (vendor VPU1) is not available, OpenIMP's T41 JPEG
-is a CPU encoder (#1238); sub streams stay in DDR; ISP vflip is not
-available on channel 0 in direct mode (vendor imp_isp.h). Host test:
-tests/t41/ivdc_test.c. QEMU (2026-12-06, open-tx-isp with #1237): three
-sessions in a row, 37 of 40 H.264 pictures each over IVDC (the 3 vendor start
-skips), decoding to the same scene as memory mode, 0 oops; memory mode
-unchanged. The driver's rmem QBUF guard lets the IVDC address through in
-direct mode. Device proof on a T41 owed.
+JPEG over IVDC (#1238): like the vendor libimp T41 1.2.5 (jpeg_frame_thread
+0x28ac -> ijpege_encode -> hwicodec_pf_jpege_t10_enc, /dev/soc_vpu), a JPEG
+channel on an IVDC source codes the picture on VPU1, the Helix JPEG path at
+0x13280000 (kernel helix driver, "ingenic,t41-jpeg"), with
+src/t30/helix_jpeg.c: the vendor JPEGE_SliceInit list (T21 list, units
+renumbered EFE 2 / JPGC 3 / TCSM 7 and indexed 0x80000 above, SRAM
+0x132f0000, EFE_CTRL bit 29 for an IVDC source whose MCU columns are not a
+multiple of 8), source Y 0x80000000 / UV 0x81000000 at stride 0x1000, the
+60-byte soc_vpu node with frame type 3 (the kernel then starts VPU1 on the
+IVDC, 0x90 / 0x88), and the picture is dropped when IVDC 0x94 bits 31:30
+are set ("v1 frame bad"). The video channel hands the IVDC frame to a JPEG
+channel that asked as a token (no memory, nothing held) before its VPU0
+job. JPEG pictures in memory keep the software encoder. A start skip no
+longer fails the poll: the channel waits for the next frame like the vendor
+(the polls of the first 3 frames returned -1 before).
+
+Limits: sub streams stay in DDR; ISP vflip is not available on channel 0 in
+direct mode (vendor imp_isp.h). Host tests: tests/t41/ivdc_test.c,
+tests/t30/helix_jpeg_test.c (T41 list = vendor indexes and values). QEMU
+(2026-12-06, open-tx-isp with #1237, `-M ingenic-t41` with its Helix JPEG
+model): H.264 channel 0 + JPEG channel 1 in one group over IVDC, three
+sessions in a row: 40/40 and 60/60 H.264 pictures, 5/5, 15/15, 15/15 JPEGs
+(1920x1080, ~40 KB, all decode, the colour bars), 0 oops; memory mode
+unchanged (5/5 software JPEGs, 40/40 H.264). The driver's rmem QBUF guard
+lets the IVDC address through in direct mode. Device proof on a T41 owed.
 
 ## Remaining work
 
