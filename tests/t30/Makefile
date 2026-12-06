@@ -436,6 +436,8 @@ check: p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 
 	OPENIMP_T20_PUSH=0 P2_APP_HOLD_US=250000 ./p2_lock_order_t21_test
 	OPENIMP_T21_EARLY_UNLOCK=1 ./p2_lock_order_t21_test
 	OPENIMP_T21_EARLY_UNLOCK=1 P2_APP_HOLD_US=250000 ./p2_lock_order_t21_test
+	OPENIMP_T21_JPEG_PUSH=1 ./p2_lock_order_t21_test
+	OPENIMP_T21_JPEG_PUSH=1 P2_APP_HOLD_US=250000 ./p2_lock_order_t21_test
 	./p2_t30_enc_test
 	./rmem_highwater_test
 	./ref_ring_test

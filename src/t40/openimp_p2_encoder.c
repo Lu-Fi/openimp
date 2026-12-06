@@ -355,6 +355,12 @@ typedef struct {
 #endif
     uint64_t jpeg_frame_generation;
     int jpeg_frame_requested;
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+    /* #1147 step 1 (OPENIMP_T21_JPEG_PUSH=1): the Encoder-N push thread
+     * that lent the frame encodes this JPEG right after its AVC picture;
+     * the waiting poller only collects the stream.  P2_JPUSH_* */
+    int jpeg_push_state;
+#endif
     uint64_t ivdc_jpeg_frames;      /* T23: IVDC frames lent to this JPEG channel */
     int jpeg_fanout;                /* JPEG frames from a video channel's
                                      * fan-out (last decision) */
@@ -1209,6 +1215,33 @@ static void p2_jpeg_free_last(P2EncoderChannel *ch)
 static uint32_t p2_attr_width(const IMPEncoderCHNAttr *attr);
 static uint32_t p2_attr_height(const IMPEncoderCHNAttr *attr);
 #endif
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+#define P2_JPUSH_NONE   0
+#define P2_JPUSH_BUSY   1       /* lent; the push thread encodes it */
+#define P2_JPUSH_DONE   2       /* stream in raw_stream for the poller */
+#define P2_JPUSH_FAILED 3       /* no stream; the lent frame is back */
+/* #1147 step 1: vendor libimp T21 1.0.33 encodes the JPEG of a group in
+ * the group thread right after its H.264 picture
+ * (on_encoder_group_data_update 0x41004 -> ijpege_encode).  OpenIMP lends
+ * the frame and the JPEG job waits for the application's JPEG thread to
+ * be scheduled, so the lent ch0 frame stays out up to 80 ms.  Off by
+ * default until the .27 ABBA decides. */
+static int p2_t21_jpeg_push_on(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        const char *e = getenv("OPENIMP_T21_JPEG_PUSH");
+
+        on = e && e[0] == '1';
+    }
+    return on;
+}
+/* set while an Encoder-N push thread runs its AVC poll: a lend made there
+ * is encoded by the same thread afterwards (p2_t21_jpeg_push_run) */
+static __thread int p2_tls_jpeg_push;
+#endif
+
 static int p2_copy_requested_jpeg_frames(int source_channel,
                                          const P2SyntheticFrame *source)
 {
@@ -1369,6 +1402,10 @@ static int p2_copy_requested_jpeg_frames(int source_channel,
             jpeg->jpeg_lent_source = source_channel;
             jpeg->jpeg_frame_requested = 0;
             jpeg->jpeg_frame_generation++;
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+            if (p2_tls_jpeg_push && p2_t21_jpeg_push_on())
+                jpeg->jpeg_push_state = P2_JPUSH_BUSY;
+#endif
             pthread_cond_broadcast(&jpeg->jpeg_frame_ready);
             pthread_mutex_unlock(&jpeg->lock);
             continue;
@@ -1583,6 +1620,19 @@ static int p2_wait_for_jpeg_frame(P2EncoderChannel *channel,
             wait_result = 0;
         }
     }
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+    /* #1147 step 1: the push thread encodes the frame it lent; wait for it
+     * even when StopRecvPic comes meanwhile (the lent frame is in use) */
+    while (channel->jpeg_push_state == P2_JPUSH_BUSY)
+        pthread_cond_wait(&channel->jpeg_frame_ready, &channel->lock);
+    if (channel->jpeg_push_state != P2_JPUSH_NONE) {
+        int pushed = channel->jpeg_push_state == P2_JPUSH_DONE;
+
+        channel->jpeg_push_state = P2_JPUSH_NONE;
+        pthread_mutex_unlock(&channel->lock);
+        return pushed ? 1 : -1;
+    }
+#endif
     if (!channel->receiving ||
         channel->jpeg_frame_generation == generation) {
         channel->jpeg_frame_requested = 0;
@@ -4372,6 +4422,43 @@ static int p2_push_wait(P2EncoderChannel *ch, uint32_t timeout_ms)
     }
 }
 
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+/* #1147 step 1: encode the JPEG frames this push thread lent during its
+ * AVC poll, in this thread (vendor group thread: H.264 picture, then the
+ * group's JPEG).  The poller waits in p2_wait_for_jpeg_frame while the
+ * state is BUSY and then only collects raw_stream. */
+static void p2_t21_jpeg_push_run(int source_channel)
+{
+    int j;
+
+    for (j = 0; j < P2_ALL_CHANNELS; j++) {
+        P2EncoderChannel *jp = &p2_channels[j];
+        int run, r = -1;
+
+        pthread_mutex_lock(&jp->lock);
+        run = jp->jpeg_push_state == P2_JPUSH_BUSY &&
+              jp->codec_type == IMP_ENC_TYPE_JPEG &&
+              jp->jpeg_lent_source == source_channel;
+        if (run)
+            jp->in_poll++;
+        pthread_mutex_unlock(&jp->lock);
+        if (!run)
+            continue;
+        if (!jp->raw_stream)
+            r = p2_polling_stream(j, 0u, 2);
+        /* any early exit leaves the frame lent: give it back */
+        p2_jpeg_return_lent_frame(jp);
+        pthread_mutex_lock(&jp->lock);
+        jp->jpeg_push_state = r == 0 && jp->raw_stream ?
+            P2_JPUSH_DONE : P2_JPUSH_FAILED;
+        pthread_cond_broadcast(&jp->jpeg_frame_ready);
+        if (--jp->in_poll == 0)
+            pthread_cond_broadcast(&jp->poll_idle);
+        pthread_mutex_unlock(&jp->lock);
+    }
+}
+#endif
+
 /* Encode one published frame of channel i in the calling thread (the
  * vendor's do_channel_process_h264e path; StopRecvPic waits for in_poll). */
 static void p2_push_encode_one(int i, int source_channel)
@@ -4390,8 +4477,18 @@ static void p2_push_encode_one(int i, int source_channel)
     if (!ok)
         return;
     if (pthread_mutex_trylock(&ch->poll_serial) == 0) {
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+        p2_tls_jpeg_push = 1;
+#endif
         (void)p2_polling_stream(i, 0u, 1);
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+        p2_tls_jpeg_push = 0;
+#endif
         pthread_mutex_unlock(&ch->poll_serial);
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+        if (p2_t21_jpeg_push_on())
+            p2_t21_jpeg_push_run(source_channel);
+#endif
     }
     pthread_mutex_lock(&ch->lock);
     if (--ch->in_poll == 0)
@@ -5560,7 +5657,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     /* Push: every stream slot is taken (one by the application, the rest
      * finished and unread). The picture stays in the ready queue, which
      * hands it back to the driver (VBM_READY_MAX_AGE_MS). */
-    if (push && ch->push_count >= p2_push_cap(ch)) {
+    if (push == 1 && ch->push_count >= p2_push_cap(ch)) {
         ch->push_full++;
         pthread_mutex_unlock(&ch->lock);
         openimp_profile_end(OPENIMP_PROFILE_ENCODER_POLL, poll_profile);
@@ -5599,6 +5696,11 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
      * due, an earlier one is skipped (output rate below the sensor rate). */
     if (push && wait_us <= interval_us / 2u)
         wait_us = 0;
+    if (push == 2) {
+        /* #1147 step 1: the JPEG poller that asked for this frame did the
+         * pacing and the rate bookkeeping before it waited */
+        wait_us = 0;
+    } else {
     /* #962: below the sensor rate the vendor keep mask picks the frames */
     fps_mask = p2_fps_mask_poll(channel, ch, fps_num, fps_den);
     if (fps_mask)
@@ -5606,6 +5708,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
 #if defined(P2_T2X_ENC_RATE)
     p2_t2x_enc_rate_poll(channel, ch, fps_num, fps_den);
 #endif
+    }
 #if defined(PLATFORM_T23)
     p2_t23_enc_rate_poll(channel, ch, fps_num, fps_den);
     /* #807: IVDC direct: kicked by the frame-start event, no timer */
@@ -5654,7 +5757,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
         __atomic_add_fetch(&ch->frame_readers, 1, __ATOMIC_RELEASE);
         reader_counted = 1;
     }
-    if (interval_us) {
+    if (interval_us && push != 2) {
         now_us = p2_monotonic_us();
         if (!ch->next_frame_due_us ||
             now_us > ch->next_frame_due_us + interval_us)
@@ -5664,11 +5767,23 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     }
     pthread_mutex_unlock(&ch->lock);
 
+    if (push == 2) {
+        /* #1147 step 1: the frame this push thread lent (jpeg_push_state
+         * BUSY keeps the poller waiting) */
+        ch->jpeg_fanout = 1;
+        frame = &ch->synthetic_frame;
+        goto p2_have_frame;
+    }
     if (ch->codec_type == IMP_ENC_TYPE_JPEG)
         ch->jpeg_fanout = p2_jpeg_frames_from_fanout(ch);
     if (ch->codec_type == IMP_ENC_TYPE_JPEG && ch->jpeg_fanout) {
         int waited = p2_wait_for_jpeg_frame(ch, timeout_ms, &frame);
 
+        if (waited == 1) {
+            /* #1147 step 1: the push thread published the stream */
+            result = 0;
+            goto done;
+        }
         if (waited == -2)
             ch->jpeg_fanout = 0;        /* video went idle: framesource */
         else if (waited != 0)
@@ -5901,6 +6016,7 @@ p2_fps_mask_next:
             openimp_t23_osd_apply(ch->osd_group, frame);
 #endif
     }
+p2_have_frame:
     if (trace_count <= 8u)
         p2_trace("openimp/P2: PollingStream frame ch=%d source=%d frame=%p\n",
                  channel, ch->source_channel, frame);
@@ -6195,7 +6311,7 @@ p2_fps_mask_next:
     }
 #endif
 #if defined(P2_PUSH)
-    if (push) {
+    if (push == 1) {
         unsigned int slot = (ch->push_head + ch->push_count) % P2_PUSH_RING_MAX;
         ch->push_ring[slot].stream = stream;
         ch->push_ring[slot].user = user;
