@@ -5482,7 +5482,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
 #if defined(PLATFORM_T41)
     int ivdc_frame = 0;     /* #1221: this picture comes over IVDC */
 #else
-    const int ivdc_frame = 0;
+    const int ivdc_frame __attribute__((unused)) = 0;  /* T20/T21 builds use it in no branch */
 #endif
     int fps_mask = 0;
     int process_result;
