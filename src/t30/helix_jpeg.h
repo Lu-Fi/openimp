@@ -126,6 +126,9 @@ typedef struct {
  * pictures (source rows and JPEG); OPENIMP_HELIX_JPEG_PROBE_MAX_BS_KB=n runs every job with an
  * n KiB limit in front of a guard and logs whether the core kept to it. */
 int OpenIMP_HelixJpeg_Available(void);
+/* As OpenIMP_HelixJpeg_Available, but never waits for a running JPEG job
+ * (helix_jpeg.lock): for the video channels' per-frame path (#1276). */
+int OpenIMP_HelixJpeg_AvailableNoWait(void);
 /* Encodes one picture with the 128 quantizers qt.  On success stream holds
  * a heap JPEG (phys_addr 0, freed by the consumer).  Returns -1 on any
  * failure; nothing is allocated then. */

@@ -37,6 +37,13 @@ frame type 3. OpenIMP builds `helix_jpeg.c` for T41 for these pictures only
 Since #1276 (2026-12-07) the T41 path is opt-in (`OPENIMP_T41_IVDC_JPEG=1`):
 the first VPU1 job hung a T41 device; without the variable
 `OpenIMP_HelixJpeg_Available()` is 0 and `/dev/soc_vpu` is never opened.
+A JPEG job holds `helix_jpeg.lock` across its RUN ioctl, so the video
+channels' per-frame path (the IVDC token hand-off, the lend decision, the
+T30 in-order check) uses `OpenIMP_HelixJpeg_AvailableNoWait()`, which reads
+the state without the lock once the core is open (#1276: waiting there
+stopped the VPU0 jobs and FrameSource re-queues, the ISP stopped feeding
+the IVDC and the VPU1 job starved; the vendor's group thread never waits for
+`jpeg_frame_thread`). Host test tests/t41/helix_ivdc_nowait_test.c.
 
 ## Kernel interface (`/dev/soc_vpu`)
 

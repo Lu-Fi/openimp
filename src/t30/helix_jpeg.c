@@ -920,14 +920,12 @@ static int helix_jpeg_open_locked(void)
     return 0;
 }
 
-int OpenIMP_HelixJpeg_Available(void)
-{
-    int state;
-
 #if defined(PLATFORM_T41)
-    /* #1276: the first VPU1 job over the IVDC hangs a T41 device (WDT);
-     * off unless asked for, /dev/soc_vpu is not even opened.  Memory
-     * pictures keep the software encoder either way. */
+/* #1276: the first VPU1 job over the IVDC hangs a T41 device (WDT);
+ * off unless asked for, /dev/soc_vpu is not even opened.  Memory
+ * pictures keep the software encoder either way. */
+static int helix_t41_ivdc_optin(void)
+{
     if (!helix_env_flag("OPENIMP_T41_IVDC_JPEG")) {
         static int logged;
 
@@ -937,13 +935,49 @@ int OpenIMP_HelixJpeg_Available(void)
                     "(#1276)");
         return 0;
     }
+    return 1;
+}
+#endif
+
+int OpenIMP_HelixJpeg_Available(void)
+{
+    int state;
+
+#if defined(PLATFORM_T41)
+    if (!helix_t41_ivdc_optin())
+        return 0;
 #endif
     pthread_mutex_lock(&helix_jpeg.lock);
     if (helix_jpeg.state == 0)
-        helix_jpeg.state = helix_jpeg_open_locked() == 0 ? 1 : -1;
+        __atomic_store_n(&helix_jpeg.state,
+                         helix_jpeg_open_locked() == 0 ? 1 : -1,
+                         __ATOMIC_RELEASE);
     state = helix_jpeg.state;
     pthread_mutex_unlock(&helix_jpeg.lock);
     return state > 0;
+}
+
+/* #1276: for the video channels' per-frame path.  A JPEG job holds
+ * helix_jpeg.lock across its RUN ioctl; a video poll that waited for it
+ * stopped queueing VPU0 jobs and FrameSource buffers, so the ISP stopped
+ * feeding the IVDC the JPEG job waited for (deadlock, then the Helix
+ * timeout).  The vendor's group thread never waits for the JPEG job
+ * (libimp 1.2.5 jpeg_frame_thread 0x28ac: sem_post, the channel mutex is
+ * not held across ijpege_encode).  Once the core was opened (state != 0)
+ * the state is read without the lock; state 0 means no job can run, so
+ * the locked open is short. */
+int OpenIMP_HelixJpeg_AvailableNoWait(void)
+{
+    int state;
+
+#if defined(PLATFORM_T41)
+    if (!helix_t41_ivdc_optin())
+        return 0;
+#endif
+    state = __atomic_load_n(&helix_jpeg.state, __ATOMIC_ACQUIRE);
+    if (state)
+        return state > 0;
+    return OpenIMP_HelixJpeg_Available();
 }
 
 void OpenIMP_HelixJpeg_Release(void)
@@ -993,7 +1027,7 @@ void OpenIMP_HelixJpeg_Shutdown(void)
     helix_dma_release(&helix_jpeg.job);
     helix_dma_release(&helix_jpeg.source);
     helix_dma_release(&helix_jpeg.probe);
-    helix_jpeg.state = 0;
+    __atomic_store_n(&helix_jpeg.state, 0, __ATOMIC_RELEASE);
     helix_jpeg.failures = 0;
 }
 
@@ -2447,7 +2481,7 @@ int OpenIMP_HelixJpeg_EncodeEx(const HelixJpegFrame *frame,
         IMP_LOG_ERR("Encoder", "Helix JPEG: %u consecutive failures, "
                     "switching to the software encoder", helix_jpeg.failures);
         OpenIMP_HelixJpeg_Shutdown();
-        helix_jpeg.state = -1;
+        __atomic_store_n(&helix_jpeg.state, -1, __ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&helix_jpeg.lock);
     return ret == 0 ? 0 : -1;

@@ -54,6 +54,7 @@ int DMA_RmemFlushCache(void *virt, uint32_t size, int dir)
 { (void)virt; (void)size; (void)dir; return 0; }
 static int hw_jpeg = 1;
 int OpenIMP_HelixJpeg_Available(void) { return hw_jpeg; }
+int OpenIMP_HelixJpeg_AvailableNoWait(void) { return hw_jpeg; }
 /* the sensor rate (stretched x2): output == sensor, every frame as it
  * comes (#962), no wall-clock pacing, as on the device */
 int OpenIMP_EncoderSourceFps(uint32_t *num, uint32_t *den)

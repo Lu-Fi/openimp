@@ -331,6 +331,15 @@ not available", the behaviour before #1238). JPEG channels in memory mode
 (`direct_mode=0`) are not affected. This is below the vendor (the vendor
 libimp codes these pictures); the matrix row stays open. Host test
 tests/t41/helix_ivdc_optin_test.c.
+Cause found 2026-12-08 (#1276 round 2): a lock deadlock in OpenIMP. The JPEG
+job held `helix_jpeg.lock` across the RUN ioctl, and the video channel's
+poll asked `OpenIMP_HelixJpeg_Available()` (same lock) for every IVDC frame:
+no VPU0 job, no FrameSource re-queue, the ISP stopped feeding the IVDC, the
+VPU1 job starved until the Helix timeout. The video path now uses the
+lock-free `OpenIMP_HelixJpeg_AvailableNoWait()` (vendor libimp 1.2.5:
+`jpeg_frame_thread` 0x28ac shares no lock with the group thread across the
+job). The opt-in stays until the device proof passes. Host test
+tests/t41/helix_ivdc_nowait_test.c.
 
 Limits: sub streams stay in DDR; ISP vflip is not available on channel 0 in
 direct mode (vendor imp_isp.h). Host tests: tests/t41/ivdc_test.c,

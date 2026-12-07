@@ -34,9 +34,10 @@ JPEG_PITCH_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-jpeg-pitch-test
 JPEG_RANGE_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-jpeg-range-test
 IVDC_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-ivdc-test
 HELIX_OPTIN_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-helix-ivdc-optin-test
+HELIX_NOWAIT_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-helix-ivdc-nowait-test
 TEST_BINS := $(IVS_FRAMEWORK_TEST_BIN) $(CORE_LEASE_TEST_BIN) $(COMMAND_TEST_BIN) $(RATE_CONTROL_TEST_BIN) $(EP1_TEST_BIN) $(HEVC_SCL_TEST_BIN) \
 	$(STREAM_LAYOUT_TEST_BIN) $(TUNING_AWB_TEST_BIN) $(TUNING_STARTUP_TEST_BIN) $(TUNING_POLICY_TEST_BIN) $(JPEG_DCT_TEST_BIN) \
-	$(RMEM_FIT_TEST_BIN) $(RMEM_FIT_T40_TEST_BIN) $(JPEG_QL_TEST_BIN) $(SNAP_TEST_BIN) $(I2D_TEST_BIN) $(JPEG_PITCH_TEST_BIN) $(JPEG_RANGE_TEST_BIN) $(IVDC_TEST_BIN) $(HELIX_OPTIN_TEST_BIN)
+	$(RMEM_FIT_TEST_BIN) $(RMEM_FIT_T40_TEST_BIN) $(JPEG_QL_TEST_BIN) $(SNAP_TEST_BIN) $(I2D_TEST_BIN) $(JPEG_PITCH_TEST_BIN) $(JPEG_RANGE_TEST_BIN) $(IVDC_TEST_BIN) $(HELIX_OPTIN_TEST_BIN) $(HELIX_NOWAIT_TEST_BIN)
 
 P3_CONTROLS_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-p3-controls-test
 
@@ -81,6 +82,7 @@ check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN)
 	$(JPEG_RANGE_TEST_BIN)
 	$(IVDC_TEST_BIN)
 	$(HELIX_OPTIN_TEST_BIN)
+	$(HELIX_NOWAIT_TEST_BIN)
 	$(P2_BUFSHARE_TEST_BIN)
 
 # IMP_Encoder_SetJpegeQl tables in the T41 software JPEG (the test source is
@@ -120,6 +122,17 @@ $(HELIX_OPTIN_TEST_BIN): helix_ivdc_optin_test.c $(PROJECT_DIR)/src/t30/helix_jp
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T41 -fno-pie -no-pie \
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
 		-Wl,--wrap=open,--wrap=close,--wrap=ioctl helix_ivdc_optin_test.c \
+		$(PROJECT_DIR)/src/t30/helix_jpeg.c $(PROJECT_DIR)/src/core/imp_log_emit.c \
+		-lm -pthread -o $@
+
+# #1276: the video path never waits for a running JPEG (VPU1) job
+$(HELIX_NOWAIT_TEST_BIN): helix_ivdc_nowait_test.c $(PROJECT_DIR)/src/t30/helix_jpeg.c $(PROJECT_DIR)/src/t30/helix_jpeg.h \
+	$(PROJECT_DIR)/src/t40/openimp_p2_encoder.c
+	mkdir -p $(dir $@)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T41 -fno-pie -no-pie \
+		-DP2_ENCODER_SOURCE='"$(PROJECT_DIR)/src/t40/openimp_p2_encoder.c"' \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+		-Wl,--wrap=open,--wrap=close,--wrap=ioctl helix_ivdc_nowait_test.c \
 		$(PROJECT_DIR)/src/t30/helix_jpeg.c $(PROJECT_DIR)/src/core/imp_log_emit.c \
 		-lm -pthread -o $@
 

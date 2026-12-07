@@ -47,6 +47,7 @@ static uint64_t p2_t23_ivdc_pics[32];
 static uint64_t p2_t41_ivdc_pics[32];
 /* #1238: JPEG over IVDC on VPU1 (src/t30/helix_jpeg.c) */
 extern int OpenIMP_HelixJpeg_Available(void);
+extern int OpenIMP_HelixJpeg_AvailableNoWait(void);
 #endif
 #include "trace_control.h"
 #include "openimp_mono_cond.h"
@@ -886,7 +887,7 @@ static void p2_lockstat_done(int channel, uint64_t got_us, int encoded)
 }
 
 #if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
-extern int OpenIMP_HelixJpeg_Available(void); /* t30/helix_jpeg.h */
+extern int OpenIMP_HelixJpeg_AvailableNoWait(void); /* t30/helix_jpeg.h */
 /* #1072: a hardware (Helix) JPEG job takes p2_core_lock like the video
  * jobs; the software encoder (OPENIMP_SW_JPEG builds) does not.
  * OPENIMP_P2_JPEG_IN_ORDER=0 restores the old order (A/B). */
@@ -905,10 +906,10 @@ static int p2_helix_jpeg_in_order(void)
     if (forced_off)
         return 0;
     /* asked once per video picture under p2_core_lock: re-read the Helix
-     * state (it takes helix_jpeg.lock) once a second only */
+     * state once a second only, without waiting for a JPEG job (#1276) */
     now = p2_monotonic_us();
     if (!checked_us || now - checked_us > 1000000u) {
-        available = OpenIMP_HelixJpeg_Available();
+        available = OpenIMP_HelixJpeg_AvailableNoWait();
         checked_us = now;
     }
     return available;
@@ -1042,6 +1043,7 @@ extern int OpenIMP_T31_HwJpegActive(void);
  * (OPENIMP_SW_JPEG=1 builds) gets a heap copy instead.
  * OPENIMP_HELIX_JPEG_SRC_COPY=1 keeps the copy (A/B). */
 extern int OpenIMP_HelixJpeg_Available(void); /* t30/helix_jpeg.h */
+extern int OpenIMP_HelixJpeg_AvailableNoWait(void);
 #if defined(PLATFORM_T20)
 extern int OpenIMP_HelixJpeg_OneJobNext(uint32_t width, uint32_t height);
 #endif
@@ -1097,12 +1099,13 @@ static int p2_jpeg_lend_wanted(uint32_t width, uint32_t height)
     return p2_jpeg_copy_in_rmem() && !p2_jpeg_src_copy_forced() &&
            OpenIMP_T31_HwJpegActive();
 #elif defined(PLATFORM_T20)
-    return !p2_jpeg_src_copy_forced() && OpenIMP_HelixJpeg_Available() &&
+    /* per video frame: never wait for a running JPEG job (#1276) */
+    return !p2_jpeg_src_copy_forced() && OpenIMP_HelixJpeg_AvailableNoWait() &&
            p2_jpeg_lend_size_ok(width, height);
 #else
     (void)width;
     (void)height;
-    return !p2_jpeg_src_copy_forced() && OpenIMP_HelixJpeg_Available();
+    return !p2_jpeg_src_copy_forced() && OpenIMP_HelixJpeg_AvailableNoWait();
 #endif
 }
 
@@ -1266,7 +1269,10 @@ static int p2_copy_requested_jpeg_frames(int source_channel,
      * Nothing is held: the lines pass through the IVDC whatever happens to
      * the FrameSource record. */
     ivdc = source && OpenIMP_T41_IvdcFrame(source);
-    if (ivdc && !OpenIMP_HelixJpeg_Available())
+    /* #1276: under p2_core_lock, once per video frame: a JPEG job holds
+     * helix_jpeg.lock across its RUN, and waiting for it here stopped the
+     * VPU0 jobs and FrameSource re-queues the IVDC lines need */
+    if (ivdc && !OpenIMP_HelixJpeg_AvailableNoWait())
         return -1;
 #endif
     if (!source || (!source->virtual_address && !ivdc) ||

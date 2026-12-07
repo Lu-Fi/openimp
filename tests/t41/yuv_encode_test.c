@@ -232,6 +232,11 @@ int OpenIMP_HelixJpeg_Available(void)
 {
     return 0;
 }
+
+int OpenIMP_HelixJpeg_AvailableNoWait(void)
+{
+    return 0;
+}
 #endif
 
 int AL_Codec_Encode_SetJpegSkip(void *codec, int allow)
