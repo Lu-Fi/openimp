@@ -129,6 +129,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-07: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-07: Light box, Cinnado D1, T41NQ sc5336 full run 3000 K (#230)
 
 - New report `docs/lightbox/cinnado-d1-t41nq-sc5336-mix-oimpplus-1207-2026-12-07-3000.html` (GATE PASS, better 0 (incl. 0 beyond vendor) / equal 51 / worse 0 / invalid 0; open-tx-isp 228802a8c + OpenIMP libimp 9a18ebb12), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
