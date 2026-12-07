@@ -34,6 +34,9 @@ T21 list with the units renumbered (EFE 2, JPGC 3, TCSM 7) and indexed
 the VPU, the IVDC source Y `0x80000000` / UV `0x81000000` at stride 0x1000,
 frame type 3. OpenIMP builds `helix_jpeg.c` for T41 for these pictures only
 (variant `HELIX_JPEG_T41`); memory pictures keep the software encoder.
+Since #1276 (2026-12-07) the T41 path is opt-in (`OPENIMP_T41_IVDC_JPEG=1`):
+the first VPU1 job hung a T41 device; without the variable
+`OpenIMP_HelixJpeg_Available()` is 0 and `/dev/soc_vpu` is never opened.
 
 ## Kernel interface (`/dev/soc_vpu`)
 

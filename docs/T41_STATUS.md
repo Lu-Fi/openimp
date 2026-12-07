@@ -321,6 +321,17 @@ job. JPEG pictures in memory keep the software encoder. A start skip no
 longer fails the poll: the channel waits for the next frame like the vendor
 (the polls of the first 3 frames returned -1 before).
 
+Off by default (#1276, 2026-12-07): the first VPU1 job hung the T41 device
+(sc5336, watchdog reset 3/3, no oops), cause open (kernel Helix open/reset
+path or the IVDC VPU1 read, audit in the issue). Until it is fixed the path
+is opt-in: `OPENIMP_T41_IVDC_JPEG=1` enables it, otherwise
+`OpenIMP_HelixJpeg_Available()` reports 0 without opening `/dev/soc_vpu` and
+a JPEG channel on an IVDC source gets no pictures ("JPEG over IVDC (VPU1) is
+not available", the behaviour before #1238). JPEG channels in memory mode
+(`direct_mode=0`) are not affected. This is below the vendor (the vendor
+libimp codes these pictures); the matrix row stays open. Host test
+tests/t41/helix_ivdc_optin_test.c.
+
 Limits: sub streams stay in DDR; ISP vflip is not available on channel 0 in
 direct mode (vendor imp_isp.h). Host tests: tests/t41/ivdc_test.c,
 tests/t30/helix_jpeg_test.c (T41 list = vendor indexes and values). QEMU

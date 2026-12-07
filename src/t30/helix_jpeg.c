@@ -924,6 +924,20 @@ int OpenIMP_HelixJpeg_Available(void)
 {
     int state;
 
+#if defined(PLATFORM_T41)
+    /* #1276: the first VPU1 job over the IVDC hangs a T41 device (WDT);
+     * off unless asked for, /dev/soc_vpu is not even opened.  Memory
+     * pictures keep the software encoder either way. */
+    if (!helix_env_flag("OPENIMP_T41_IVDC_JPEG")) {
+        static int logged;
+
+        if (!__atomic_exchange_n(&logged, 1, __ATOMIC_RELAXED))
+            IMP_LOG(LOG_NOTICE, "Encoder", "Helix JPEG: JPEG over IVDC "
+                    "(VPU1) off, set OPENIMP_T41_IVDC_JPEG=1 to try it "
+                    "(#1276)");
+        return 0;
+    }
+#endif
     pthread_mutex_lock(&helix_jpeg.lock);
     if (helix_jpeg.state == 0)
         helix_jpeg.state = helix_jpeg_open_locked() == 0 ? 1 : -1;
