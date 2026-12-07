@@ -6183,19 +6183,14 @@ p2_fps_mask_next:
 #endif
 #if defined(PLATFORM_T41)
     if (ivdc_frame) {
-        /* vendor update_one_frmstrm 0x51b4: an IVDC overflow (0x7c bits
-         * 31:30) spoilt the picture: drop it and restart the GOP */
+        /* #1257: vendor update_one_frmstrm (T41 1.2.5 imp_encoder.c.o
+         * 0x52e8..0x5464, 1.2.6 libimp.so 0x3757c..0x37644) reads IVDC
+         * 0x80 and 0x7c only for a debug log and keeps the picture; 0x7c
+         * bit 30 is set on most good pictures (vendor run on .34:
+         * 0x4f000000 with 128 VPU0 frame ends).  Dropping on it lost every
+         * picture, so the stream is kept like the vendor. */
         if ((unsigned int)channel < 32u)
             p2_t41_ivdc_pics[channel]++;
-        if (OpenIMP_T41_IvdcPictureBroken()) {
-            static unsigned int broken_logs;
-
-            if (broken_logs++ < 8u)
-                IMP_LOG_ERR("Encoder", "ch %d: IVDC overflow, picture "
-                            "dropped\n", channel);
-            __atomic_store_n(&ch->gop_restart, 1, __ATOMIC_RELEASE);
-            goto done;
-        }
     }
 #endif
 #if defined(PLATFORM_T21) && !defined(PLATFORM_T20)

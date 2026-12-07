@@ -4812,7 +4812,8 @@ static int avpu_t41_fill_command(ALAvpuContext *ctx, void *slot,
             (uint32_t)((uint64_t)ctx->t41_max_picture_bits[2] * 5u / 7u);
 
     params.source_y = src_phys;
-    params.source_pitch = avpu_src_pitch_hint(src_phys);
+    params.source_pitch = OpenIMP_T41_IvdcSourcePitch(src_phys,
+        avpu_src_pitch_hint(src_phys));
     params.source_uv = OpenIMP_T41_IvdcSourceUv(src_phys,
         src_phys + (params.source_pitch ?
         params.source_pitch * avpu_get_nv12_luma_lines(ctx->enc_h) :

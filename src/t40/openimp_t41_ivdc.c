@@ -32,9 +32,12 @@
  *    on the codec frame; CoreManager StartEnc1WithCommandList calls both
  *    after arming the command list, before the 0x1018 push.
  *  - AL_Common_Encoder_Process (Com_Encoder.c.o): the source of an IVDC
- *    frame is +0x20 (Y) and +0x20 | 0x1000000 (UV), pitch as for memory.
- *  - update_one_frmstrm (0x51b4): after an IVDC picture 0x7c bits 31:30
- *    set = overflow: the stream is dropped and the GOP restarts.
+ *    frame is +0x20 (Y) and +0x20 | 0x1000000 (UV), pitch 0x1000 for both
+ *    planes (EL200 command words 52/53 of a vendor 1.2.6 run on the T41;
+ *    #1257: the memory pitch made the job never complete).
+ *  - update_one_frmstrm (0x52e8..0x5464): reads 0x80 and 0x7c only for a
+ *    debug log and keeps the picture (#1257: dropping on 0x7c bit 30, set
+ *    on good pictures, lost every picture).
  *  - JPEG over IVDC runs on VPU1, the Helix JPEG path at 0x13280000
  *    (jpeg_frame_thread 0x28ac: ijpege_encode with node frame type 3, then
  *    IVDC 0x94 bits 31:30 set = "v1 frame %d is bad", dropped); OpenIMP

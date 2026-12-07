@@ -37,6 +37,15 @@ static inline uint32_t OpenIMP_T41_IvdcSourceUv(uint32_t y, uint32_t memory_uv)
     return (y & T41_IVDC_SRC_Y) ? (y | T41_IVDC_SRC_UV_BIT) : memory_uv;
 }
 
+/* #1257: source pitch of a picture with luma y: an IVDC picture is read
+ * with 4096-byte lines (vendor libimp 1.2.6 EL200 command words 52/53 =
+ * 0x1000 for an IVDC source, T41 .34 capture), memory pictures keep theirs */
+#define T41_IVDC_SRC_PITCH    0x1000u
+static inline uint32_t OpenIMP_T41_IvdcSourcePitch(uint32_t y, uint32_t pitch)
+{
+    return (y & T41_IVDC_SRC_Y) ? T41_IVDC_SRC_PITCH : pitch;
+}
+
 /* System (IMP_System_Init / Exit) */
 void OpenIMP_T41_IvdcSystemInit(void);
 void OpenIMP_T41_IvdcSystemExit(void);

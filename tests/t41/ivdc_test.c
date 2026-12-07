@@ -44,6 +44,9 @@ int main(void)
     EQ(OpenIMP_T41_IvdcRunFifoWord(33), 0x1000000);
     /* #1257: the first job queues entry 2 like the vendor (0 never completed on the T41) */
     EQ(T41_IVDC_RUNFIFO_FIRST, 2);
+    EQ(OpenIMP_T41_IvdcSourcePitch(0x80000000u, 1920), 0x1000);
+    EQ(OpenIMP_T41_IvdcSourcePitch(0x06000000u, 1920), 1920);
+    EQ(OpenIMP_T41_IvdcSourcePitch(0x06000000u, 0), 0);
     EQ(OpenIMP_T41_IvdcRunFifoWord(T41_IVDC_RUNFIFO_FIRST), 0x2000000);
 
     EQ(OpenIMP_T41_IvdcSourceUv(T41_IVDC_SRC_Y, 0x1234), 0x81000000);
