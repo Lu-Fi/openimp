@@ -16,6 +16,7 @@
 #include "t30_helix_encoder.h"
 #if defined(HELIX_VENDOR_GOP)
 #include "t30_gop_glue.h"
+#include "t30_ts_delta.h"
 #endif
 
 #include <errno.h>
@@ -5163,8 +5164,7 @@ again:
             run_ret = ioctl(encoder->fd, T30_CHANNEL_RUN, &encoder->channel);
             run_errno = errno;
             (void)clock_gettime(CLOCK_MONOTONIC, &t1);
-            encoder->dbg_run_us += (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000u +
-                                   (uint64_t)(t1.tv_nsec - t0.tv_nsec) / 1000u;
+            encoder->dbg_run_us += t30_ts_delta_us(&t0, &t1);
             if (!encoder->dbg_first_run)
                 encoder->dbg_first_run = (uint64_t)t0.tv_sec * 1000000u + (uint64_t)t0.tv_nsec / 1000u;
             encoder->dbg_last_end = (uint64_t)t1.tv_sec * 1000000u + (uint64_t)t1.tv_nsec / 1000u;
