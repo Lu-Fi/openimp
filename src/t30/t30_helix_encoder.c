@@ -14,9 +14,9 @@
  */
 
 #include "t30_helix_encoder.h"
+#include "t30_ts_delta.h"
 #if defined(HELIX_VENDOR_GOP)
 #include "t30_gop_glue.h"
-#include "t30_ts_delta.h"
 #endif
 
 #include <errno.h>
