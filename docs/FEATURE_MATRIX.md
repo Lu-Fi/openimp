@@ -110,8 +110,8 @@ Per SoC, three stages (each as functions and as lines of C): readable C = recove
 | T31 | 1625/1706 (95.3 %), 51050 lines (93.2 %) | 1298/1706 (76.1 %), 39701 lines (72.5 %) | 145/1706 (8.5 %), 3424 lines (6.3 %) | `███████████████░░░░░` | inventory only; as of 2026-12-07; before: 794 proven, 25.1 % machine lines |
 | T32 | 2251/2469 (91.2 %), 29123 lines (67.8 %) | 2243/2469 (90.8 %), 29089 lines (67.7 %) | 0 (oracle not set up) | `██████████████████░░` | inventory only; as of 2026-12-07; before: 1959 proven, 34.6 % machine lines |
 | T33 | 2705/2953 (91.6 %), 35450 lines (71.0 %) | 2686/2953 (91.0 %), 35337 lines (70.8 %) | 9/2953 (0.3 %), 68 lines (0.1 %) | `██████████████████░░` | inventory only; as of 2026-12-07; before: 1848 proven, 33.3 % machine lines |
-| T40 | 1592/2353 (67.7 %), 34589 lines (31.2 %) | 1352/2353 (57.5 %), 31323 lines (28.3 %) | 11/2353 (0.5 %), 233 lines (0.2 %) | `███████████░░░░░░░░░` | inventory only; as of 2026-12-07; before: 1137 proven, 78.5 % machine lines |
-| T41 | 1630/2479 (65.8 %), 26013 lines (21.2 %) | 1205/2479 (48.6 %), 21580 lines (17.6 %) | 24/2479 (1.0 %), 427 lines (0.3 %) | `██████████░░░░░░░░░░` | inventory only; as of 2026-12-07; before: 832 proven, 91.0 % machine lines |
+| T40 | 1602/2354 (68.1 %), 34835 lines (31.5 %) | 1357/2354 (57.6 %), 31453 lines (28.4 %) | 11/2354 (0.5 %), 233 lines (0.2 %) | `████████████░░░░░░░░` | inventory only; as of 2026-12-07; before: 1137 proven, 78.5 % machine lines |
+| T41 | 1652/2483 (66.5 %), 26530 lines (21.6 %) | 1217/2483 (49.0 %), 21797 lines (17.8 %) | 24/2483 (1.0 %), 427 lines (0.3 %) | `██████████░░░░░░░░░░` | inventory only; as of 2026-12-07; before: 832 proven, 91.0 % machine lines |
 
 Stages: 1. Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); includes SDK source and our own code. 2. Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code). 3. Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); the oracle is set up for T10, T20, T21, T23, T30, T31, T33, T40, T41 so far.
 
