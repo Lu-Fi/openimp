@@ -1,0 +1,86 @@
+{
+ "alias": "cinnado-d1-t41nq-sc5336",
+ "counts": {
+  "beyond": 0,
+  "fail": 0,
+  "fail_by_handling": {},
+  "flaky": 0,
+  "info": 102,
+  "invalid": 0,
+  "n/a": 0,
+  "not_run": 23,
+  "not_run_planned": 23,
+  "not_run_preflight": 0,
+  "pass": 0,
+  "reference": 0,
+  "warn": 0
+ },
+ "date": "2026-12-07",
+ "encoder": {},
+ "gate": {
+  "accepted": 0,
+  "better": 0,
+  "beyond": 0,
+  "equal": 16,
+  "info": 86,
+  "invalid": 0,
+  "invalid_rows": [],
+  "na": 23,
+  "passed": true,
+  "unref": 0,
+  "worse": [],
+  "worse_n": 0
+ },
+ "generated": "2026-12-07 22:16",
+ "generator": "lightbox_report.py",
+ "image": {
+  "BUILD_ID": null,
+  "build": null,
+  "commits": {
+   "open-tx-isp": null,
+   "openimp": null
+  },
+  "name": null
+ },
+ "lamp_ct": 3000.0,
+ "metrics": {},
+ "noise_curve": {},
+ "reload": {},
+ "runs": [
+  "run-t41-1207aa-aa",
+  "run-t41-1207aa-aav"
+ ],
+ "schema": 1,
+ "sensor": "sc5336",
+ "soc": "T41",
+ "stack": {
+  "open": {
+   "desc": "T41 Cinnado D1 image t41b1207 (open-tx-isp next 228802a8c, OpenIMP libimp next 9a18ebb12, sc5336 ko with patch 0013 revision poll #1195, streamer v1.13.4) streamer under LD_PRELOAD fair_preload_t41.so",
+   "ko": null,
+   "pieces_md5": [],
+   "streamer": null,
+   "streamer": null
+  },
+  "vendor": {
+   "desc": "Ingenic T41 tx-isp-t41.ko (10534b89) + sensor_sc5336_t41.ko (5dad8d13) + vendor libimp (44223173), from the thingino vendor build, + streamer v1.13.4 (74b64755f) USE_OPENIMP=0 linked -limp -lalog -lsysutils (streamer 339703f5); ends with a reboot (note: vendor sensor ko has the 0x3040 race, covered by the #1195 runner guard)",
+   "ko": null,
+   "pieces_md5": [],
+   "streamer": null,
+   "streamer": null
+  }
+ },
+ "stacks": [
+  "open",
+  "vendor"
+ ],
+ "time": "21:19",
+ "versions": {
+  "generator": "2026.11.25.2",
+  "mixed_runner": true,
+  "runner": [
+   "2026.12.06.3 (md5 set 915ff406)",
+   "2026.12.06.3 (md5 set ebbd07e5)"
+  ],
+  "tolerances": "2 interim (user OK 2026-11-23)"
+ }
+}
