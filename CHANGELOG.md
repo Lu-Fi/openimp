@@ -127,6 +127,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-07: Light box, Cinnado D1, T41NQ sc5336 full run 3000 K (#230)
+
+- New report `docs/lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-3000.html` (GATE PASS, better 36 (incl. 31 beyond vendor) / equal 110 / worse 0 / invalid 0 / accepted 1; open-tx-isp e6fff7bc8 + OpenIMP libimp 9c66e8eb8), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
+
 ## 2026-12-07: Light box, Cinnado D1, T41NQ sc5336 full run 5000 K (#230)
 
 - New report `docs/lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-5000.html` (GATE PASS, better 36 (incl. 31 beyond vendor) / equal 111 / worse 0 / invalid 0 / accepted 1; open-tx-isp e6fff7bc8 + OpenIMP libimp 9c66e8eb8), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
