@@ -155,8 +155,11 @@ OpenIMP does the same (`HelixJpeg_QualityTables()`).
 * Output: entropy-coded data with byte stuffing; no markers. The CPU writes
   SOI, the tables, SOF0, SOS before it and EOI after it (stock: no APP0;
   OpenIMP adds the JFIF APP0 like its software encoder).
-* Bitstream buffer: the stock library sizes the JPEG output like the NV12
-  picture (`aligned_w * aligned_h * 3 / 2`, `ijpege_init`); T20/T21/T30 have
+* Bitstream buffer: the stock T21 and T30 libraries have the core write
+  into the shared "vpuBs" (T30 1.0.5: `hwicodec_init_soc_bpool` 0x3d6d4
+  type-2 entry = `alloc_vpu_bs`, 0xfd200 or 0x258000 bytes; the NV12-sized
+  `aligned_w * aligned_h * 3 / 2` buffer of `hwicodec_pf_jpege_init_bpool`
+  is the type-1 source copy, #1266); T20/T21/T30 have
   no hardware overflow guard (OpenIMP encodes in stripes, below), T23
   programs `JPGC_MAX_BS` (below). The core drops a job's final partial
   128-byte burst (below).
