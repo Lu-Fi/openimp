@@ -17,6 +17,8 @@
 
 /* an IVDC frame: no memory, its planes are the IVDC's */
 #define T41_IVDC_SRC_Y        0x80000000u
+/* #1257: first run-FIFO entry of an encoder job (vendor runfifo_num .data = 2) */
+#define T41_IVDC_RUNFIFO_FIRST 2u
 #define T41_IVDC_SRC_UV_BIT   0x01000000u
 #define T41_IVDC_FRAME_TYPE   3u
 

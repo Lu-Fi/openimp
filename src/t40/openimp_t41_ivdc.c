@@ -125,12 +125,16 @@ static struct {
     int fs_mode;                /* its GET_DIRECT answer */
     int enc_fd[IVDC_ENC_CHANNELS];
     int enc_mode[IVDC_ENC_CHANNELS];
-    uint32_t runfifo_num;       /* vendor runfifo_num: never reset */
+    uint32_t runfifo_num;       /* vendor runfifo_num: starts at 2, never reset */
     uint32_t start_frames;      /* vendor frame_cnt */
 } iv = {
     .lock = PTHREAD_MUTEX_INITIALIZER,
     .fs_fd = -1,
     .enc_fd = { -1, -1, -1, -1, -1, -1, -1, -1 },
+    /* #1257: vendor imp_encoder.c.o .data+0 runfifo_num = 2 (T41 1.2.5
+     * libimp.a; 1.2.6 libimp.so .data 0x1507a0 = 2): the first job after
+     * StartRecvPic's 0x78 = 0 / 0x1000000 queues run-FIFO entry 2 */
+    .runfifo_num = T41_IVDC_RUNFIFO_FIRST,
 };
 
 static int ivdc_get_direct(int *fd_out, const char *who)
