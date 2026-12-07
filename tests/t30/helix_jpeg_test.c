@@ -84,6 +84,10 @@ static unsigned int live_allocations;
 int IMP_Encoder_SetPoolSize(int size);
 #else
 #define KEPT_BUFFERS 0u
+#if !defined(PLATFORM_T23)
+/* T20/T10, T30: the stock pool size for OPENIMP_HELIX_JPEG_ONE_JOB=2 */
+#include "t30/helix_bitstream.h"
+#endif
 #endif
 #if !defined(PLATFORM_T23)
 /* no JPGC_MAX_BS: pictures in stripes that fit even in the worst case */
@@ -1723,6 +1727,41 @@ static void test_one_job(void)
     encode_one(&frame, qt, 34u, 33u, 1);
     encode_one(&frame, qt, 34u, 33u, 1);
     assert(!OpenIMP_HelixJpeg_OneJobNext(1920u, 1080u));
+    /* #1266, =2 (opt-in): the first picture too, but only in a buffer at
+     * least as large as the stock library's (T20: the 0x12c000 "vpuBs").
+     * The default 1 MiB buffer is smaller: stripes first, as with =1 */
+    OpenIMP_HelixJpeg_Shutdown();
+    setenv("OPENIMP_HELIX_JPEG_ONE_JOB", "2", 1);
+    allow_one_job = 1;
+    assert(OpenIMP_HelixBitstream_PoolSize() == 0x12c000u);
+    encode_one(&frame, qt, 34u, 33u, 1);
+    encode_one(&frame, qt, 1u, 0u, 1);
+    /* a stock-sized buffer: one job from the first picture on, for every
+     * new size and for new tables */
+    OpenIMP_HelixJpeg_Shutdown();
+    setenv("OPENIMP_HELIX_JPEG_BS_KB", "1200", 1);
+    encode_one(&frame, qt, 1u, 0u, 1);
+    encode_one(&frame, qt, 1u, 0u, 1);
+    encode_one(&frame, fine, 1u, 0u, 1);
+    /* a first picture that fails is noted: the next one of its kind goes
+     * in the bounded stripes (3 rows per job in this buffer), not in one
+     * unbounded job again; a good one then brings one job back */
+    OpenIMP_HelixJpeg_Shutdown();
+    {
+        HWStreamBuffer stream;
+        unsigned int run_count = runs;
+
+        force_overflow = 1;
+        assert(OpenIMP_HelixJpeg_Encode(&frame, qt, &stream) != 0);
+        force_overflow = 0;
+        assert(runs == run_count + 1u);
+    }
+    encode_one(&frame, qt, 23u, 22u, 1);
+    encode_one(&frame, qt, 1u, 0u, 1);
+    unsetenv("OPENIMP_HELIX_JPEG_BS_KB");
+    OpenIMP_HelixJpeg_Shutdown();
+    setenv("OPENIMP_HELIX_JPEG_ONE_JOB", "0", 1);
+    allow_one_job = 0;
     fake_rmem_unmap(pixels, size + FRAME_SLACK);
 }
 #endif

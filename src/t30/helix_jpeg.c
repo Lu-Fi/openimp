@@ -37,6 +37,13 @@
 #define HELIX_JPEG_SHARED_BS 1
 #include "t30/helix_bitstream.h"
 #endif
+#if !defined(HELIX_JPEG_SHARED_BS) && !defined(PLATFORM_T23) && \
+    !defined(PLATFORM_T41)
+/* T20/T10, T30: a JPEG buffer of its own; the stock library's bitstream
+ * buffer size ("vpuBs") is known for OPENIMP_HELIX_JPEG_ONE_JOB=2 */
+#define HELIX_JPEG_STOCK_POOL 1
+#include "t30/helix_bitstream.h"
+#endif
 #if defined(PLATFORM_T23)
 /* T23: the picture goes to the native H.264 encoder's shared bitstream
  * area when one exists (stock vpuBs + bsbufsem), else to a buffer of its
@@ -701,8 +708,13 @@ _Static_assert(sizeof(HelixJpegChannel) == 56, "soc_vpu channel ABI");
  * channel's next picture waited past its frame interval and lost a frame. */
 #define HELIX_ONE_JOB_DEFAULT   1u
 #else
-#define HELIX_ONE_JOB_DEFAULT   0u  /* T30: not checked against its library
-                                     * yet (cross-SoC follow-up) */
+/* T30 (#1266): libimp 1.0.5 does the same, ijpege_encode 0x6793c ->
+ * ijpege_icodec_enc 0x67d08 -> hwicodec_pf_jpege_t20_enc 0x4a540 (slice =
+ * mb_width * mb_height - 1, one ioctl 0xc0386302) into the shared "vpuBs"
+ * (EncoderInit 0xb9d68: 0xfd200 or 0x258000 bytes by the SoC subtype),
+ * with no bound and the last partial burst lost.  The stripes are bounded
+ * and lose nothing, so they stay the default; one job is opt-in. */
+#define HELIX_ONE_JOB_DEFAULT   0u
 #endif
 
 static struct {
@@ -730,7 +742,9 @@ static struct {
     uint32_t bs_offset;        /* bitstream start behind the command list */
     uint32_t stripe_rows;      /* OPENIMP_HELIX_JPEG_STRIPE_ROWS (0 = auto) */
     uint32_t stripes;          /* jobs of the last picture */
-    int one_job;               /* OPENIMP_HELIX_JPEG_ONE_JOB (#954) */
+    int one_job;               /* OPENIMP_HELIX_JPEG_ONE_JOB (#954): 1 by
+                                * the last size, 2 also the first picture
+                                * in a stock-sized buffer (#1266) */
     struct {
         uint32_t width, height, qsum;
         uint32_t bytes;        /* file bytes of the last picture, 0 none */
@@ -875,9 +889,10 @@ static int helix_jpeg_open_locked(void)
         "OPENIMP_HELIX_JPEG_STRIPE_ROWS", 0u, 1u, 4096u);
     /* #954: one job per picture like the stock T10/T20 library while the
      * last picture used at most a third of the buffer (=0: always the
-     * worst-case stripes) */
+     * worst-case stripes; =2, #1266: also a picture of unknown size when
+     * the buffer is at least the stock library's, helix_one_job_ok) */
     helix_jpeg.one_job = (int)helix_env_uint("OPENIMP_HELIX_JPEG_ONE_JOB",
-                                             HELIX_ONE_JOB_DEFAULT, 0u, 1u);
+                                             HELIX_ONE_JOB_DEFAULT, 0u, 2u);
     memset(helix_jpeg.recent, 0, sizeof(helix_jpeg.recent));
     helix_jpeg.recent_next = 0;
     /* kept open after a shutdown, see OpenIMP_HelixJpeg_Shutdown */
@@ -1848,7 +1863,9 @@ static void helix_recent_note(uint32_t width, uint32_t height,
     int i = helix_recent_find(width, height, qsum);
 
     if (i < 0) {
-        if (!bytes)
+        /* =2: a failed first picture is noted too, so the next one of its
+         * kind goes in stripes instead of one unbounded job again */
+        if (!bytes && helix_jpeg.one_job < 2)
             return;
         i = (int)(helix_jpeg.recent_next++ % HELIX_RECENT);
         __atomic_store_n(&helix_jpeg.recent[i].bytes, 0u, __ATOMIC_RELAXED);
@@ -1869,6 +1886,20 @@ static int helix_one_job_ok(uint32_t width, uint32_t height,
     if (!helix_jpeg.one_job || helix_jpeg.stripe_rows)
         return 0;
     i = helix_recent_find(width, height, helix_qt_sum(qt));
+#if defined(HELIX_JPEG_STOCK_POOL)
+    /* #1266, OPENIMP_HELIX_JPEG_ONE_JOB=2 (opt-in): nothing known about a
+     * picture of this size and tables (the first after a start).  The
+     * stock library encodes it in one job into its "vpuBs" with no bound
+     * (T30 1.0.5 hwicodec_pf_jpege_t20_enc 0x4a540, buffer of EncoderInit
+     * 0xb9d68; T20 3.12.0 0x37008); OpenIMP does the same when its buffer
+     * is at least that large, so the picture can overrun nothing the stock
+     * library would not.  A larger buffer (OPENIMP_HELIX_JPEG_BS_KB) costs
+     * rmem; the 34 worst-case stripes of a 1080p picture in 1 MiB took
+     * about 34 ms + 0.31 ms per KB on the T30. */
+    if (i < 0)
+        return helix_jpeg.one_job >= 2 &&
+               capacity >= OpenIMP_HelixBitstream_PoolSize();
+#endif
     return i >= 0 && helix_jpeg.recent[i].bytes &&
            (uint64_t)helix_jpeg.recent[i].bytes * HELIX_ONE_JOB_SHARE <=
                capacity;
@@ -2371,7 +2402,10 @@ int OpenIMP_HelixJpeg_EncodeEx(const HelixJpegFrame *frame,
         size_t used = 0, total = 0, largest = 0;
 
         (void)DMA_RmemStats(&used, &total, &largest);
-        IMP_LOG_INFO("Encoder", "Helix JPEG stats: job=%u %ux%u %s %s "
+        /* asked for by environment: NOTICE, so it passes the default log
+         * level like the "hardware encoder ready" line (#1266: the INFO
+         * line never reached the log of a cold-start measurement) */
+        IMP_LOG(LOG_NOTICE, "Encoder", "Helix JPEG stats: job=%u %ux%u %s %s "
                      "status=0x%08x len=%u bytes=%u bs=%u stripes=%u q0=%u "
                      "%uus "
                      "rmem used=%zu/%zu largest=%zu%s%s"

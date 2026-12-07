@@ -311,7 +311,27 @@ A source copy for frames
   no error bits, and a length below the buffer size. The kernel completes
   only on ENDFLAG or BSFULL, so an error interrupt makes RUN wait for the
   whole timeout: 2 s (stock 20 s; `OPENIMP_HELIX_JPEG_TIMEOUT_MS`).
-* `OPENIMP_HELIX_JPEG_STATS=1` logs every job: path (direct/copy), result
+* First picture and one job (#954, #1266): `OPENIMP_HELIX_JPEG_ONE_JOB`
+  `0` = always the bounded stripes; `1` = one job per picture while the
+  last picture of that size and tables took at most a third of the buffer
+  (default on T10/T20 and T21); `2` (T30, T20/T10; opt-in) = as `1`, and a
+  picture of unknown size (the first after a start, a new size or new
+  tables) also runs as one job when the JPEG buffer is at least as large as
+  the stock library's bitstream buffer, which is the shared "vpuBs" and not
+  the NV12 size: T30 1.0.5 `EncoderInit` 0xb9d68 allocates 0xfd200 bytes
+  (cpu id 6/7) or 0x258000 bytes (cpu id 8..11) unless
+  `IMP_Encoder_SetPoolSize` said otherwise, T20/T10 3.12.0 0x12c000. With
+  the default 1 MiB buffer that holds on the 0xfd200 T30 parts; the
+  0x258000 parts need `OPENIMP_HELIX_JPEG_BS_KB=2400` (+1.4 MB rmem). The
+  job is then exactly the stock one (T30: `ijpege_encode` 0x6793c ->
+  `hwicodec_pf_jpege_t20_enc` 0x4a540, slice = `mb_width * mb_height - 1`,
+  one `ioctl 0xc0386302`): no bound on the output and the last partial
+  burst lost, which is why it is not the default. A first picture that
+  fails goes in stripes the next time. T30 default stays `0`: a 1080p
+  picture in the 1 MiB buffer is 34 jobs of 2 (+1) rows, measured about
+  34 ms + 0.31 ms per KB of JPEG on a T30 (117 ms at 300 KB).
+* `OPENIMP_HELIX_JPEG_STATS=1` logs every job (NOTICE level, so it passes
+  the default log level): path (direct/copy), result
   (ok/FAIL/SKIP), status, core length, JPEG size, bitstream buffer, first
   quantizer, time, rmem use and largest free block, and the failure reason.
   `OPENIMP_HELIX_JPEG_MAX_BS=1` also programs `JPGC_MAX_BS` on T20/T21/T30

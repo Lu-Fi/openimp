@@ -593,6 +593,45 @@ static int t30_dma_allocate(IMPDMABufferInfo *dma, uint32_t size,
 }
 
 #if !defined(PLATFORM_T23)
+/* #1265: a buffer only the VPU writes before anything reads it (the two
+ * reference pictures: the first picture is an IDR, which writes its
+ * reconstruction and predicts from nothing).  Not zeroed, as in the stock
+ * libraries, whose encoder pool comes from IMP_Alloc untouched (T30 1.0.5
+ * hwicodec_pf_h264e_init_bpool 0x3c250 -> video_vbm_malloc 0xb5310 ->
+ * IMP_Alloc 0x2e338, no memset on the way; same in T20 3.12.0 0x4f490 and
+ * T21 1.0.33 0x4b1d0): zeroing the 2 x 3.1 MB of a 1080p channel plus its
+ * sub channel took about 57 ms of IMP_Encoder_CreateChn on the T30.  The
+ * cache lines of the range are still dropped, so no dirty line of an
+ * earlier owner can be written over the VPU's data later.
+ * OPENIMP_HELIX_ZERO_REFS=1 zeroes as before. */
+static int t30_zero_refs(void)
+{
+    const char *env = getenv("OPENIMP_HELIX_ZERO_REFS");
+
+    return env && env[0] == '1';
+}
+
+static int t30_dma_allocate_vpu(IMPDMABufferInfo *dma, uint32_t size,
+                                const char *tag)
+{
+    if (t30_zero_refs())
+        return t30_dma_allocate(dma, size, tag);
+    if (size > INT32_MAX ||
+        DMA_AllocDescriptorTop(dma, (int)size, tag) != 0 ||
+        !dma->phys_addr || !dma->virt_addr) {
+        LOG_CODEC("T30 Helix: DMA allocation failed tag=%s size=%u", tag,
+                  size);
+        return -1;
+    }
+    if (DMA_RmemFlushCache((void *)(uintptr_t)dma->virt_addr, size, 2) != 0) {
+        LOG_CODEC("T30 Helix: DMA invalidate failed tag=%s size=%u", tag,
+                  size);
+        t30_dma_release(dma);
+        return -1;
+    }
+    return 0;
+}
+
 /* OEM i264e_idr_reconfig (T20 3.12.0 0x33a70): Color2Grey changes with the
  * next IDR.  On, a buffer of align16(width) x align16(height) / 2 bytes of
  * 127 is allocated and i264e_reconfig hands it to the VPU as the picture's
@@ -3783,9 +3822,9 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
          && !encoder->ref_share
 #endif
          ; i++) {
-        if (t30_dma_allocate(&encoder->reference[i].dma,
-                             (uint32_t)reference_size,
-                             "t30-helix-ref") != 0)
+        if (t30_dma_allocate_vpu(&encoder->reference[i].dma,
+                                 (uint32_t)reference_size,
+                                 "t30-helix-ref") != 0)
             goto fail;
         encoder->reference[i].y = encoder->reference[i].dma.phys_addr;
         encoder->reference[i].c = encoder->reference[i].y +
@@ -5080,8 +5119,9 @@ again:
         t30_ring_dump(encoder, descriptor_pairs);
 #endif
     /* Publish the CPU-built command list before the VPU fetches it.  The
-     * VPU-written buffers hold no dirty lines: their allocation zeroes were
-     * written back at create, and the CPU only ever reads the bitstream
+     * VPU-written buffers hold no dirty lines: their cache lines were
+     * written back or dropped at create (t30_dma_allocate,
+     * t30_dma_allocate_vpu), and the CPU only ever reads the bitstream
      * window (invalidated after RUN below), so the whole-window and
      * whole-reference invalidations per picture are unnecessary. */
     if (DMA_RmemFlushCache(

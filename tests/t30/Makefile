@@ -130,9 +130,10 @@ helix_jpeg_test_t21: $(HJPEG_DEPS) $(ROOT)/src/t30/helix_bitstream.c
 		$(ROOT)/src/t30/helix_jpeg.c $(ROOT)/src/t30/helix_bitstream.c \
 		-lm -pthread
 
-helix_jpeg_test_t20: $(HJPEG_DEPS)
+helix_jpeg_test_t20: $(HJPEG_DEPS) $(ROOT)/src/t30/helix_bitstream.c
 	$(CC) $(HJPEG_FLAGS) -DPLATFORM_T20 -DPLATFORM_T21 -DOPENIMP_SW_JPEG=0 \
-	 $(ROOT)/src/core/imp_log_emit.c	-o $@ helix_jpeg_test.c $(ROOT)/src/t30/helix_jpeg.c -lm -pthread
+	 $(ROOT)/src/core/imp_log_emit.c	-o $@ helix_jpeg_test.c $(ROOT)/src/t30/helix_jpeg.c \
+	 $(ROOT)/src/t30/helix_bitstream.c -lm -pthread
 
 helix_jpeg_test_t23: $(HJPEG_DEPS) $(ROOT)/src/t23/openimp_t23_ivdc.c
 	$(CC) $(HJPEG_FLAGS) -DPLATFORM_T23 -DOPENIMP_SW_JPEG=0 $(ROOT)/src/core/imp_log_emit.c -o $@ \

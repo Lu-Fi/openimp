@@ -201,6 +201,12 @@ static void fake_rmem_unmap(void *mapping, size_t size)
  * with three buffers) to test the fallback; counts the refusals */
 static int fail_third_ref;
 static unsigned int third_ref_refusals;
+/* #1265: fresh buffers hold this byte instead of zeros (what rmem really
+ * holds is whatever the last owner left there) */
+static int poison_allocations;
+#define POISON_BYTE 0xa5
+/* cache operations that covered a whole reference picture, by direction */
+static unsigned int ref_flushes[3];
 
 int DMA_AllocDescriptor(IMPDMABufferInfo *info, int size, const char *tag)
 {
@@ -229,6 +235,8 @@ int DMA_AllocDescriptor(IMPDMABufferInfo *info, int size, const char *tag)
         }
     }
     assert(i < 16u);
+    if (poison_allocations)
+        memset(mapping, POISON_BYTE, (size_t)size);
     memset(info, 0, sizeof(*info));
     info->virt_addr = (uint32_t)(uintptr_t)mapping;
     info->phys_addr = (uint32_t)(uintptr_t)mapping;
@@ -274,8 +282,13 @@ int DMA_RmemStats(size_t *used, size_t *size, size_t *largest)
 
 int DMA_RmemFlushCache(void *virt_addr, uint32_t size, int dir)
 {
-    (void)virt_addr;
-    (void)dir;
+    unsigned int i;
+
+    for (i = 0; i < 16u; i++)
+        if (allocations[i].mapping == virt_addr &&
+            allocations[i].size == size && dir >= 0 && dir <= 2 &&
+            !strcmp(allocations[i].tag, "t30-helix-ref"))
+            ref_flushes[dir]++;
     if (in_run_window)
         flushed_after_run += size;
     else
@@ -1868,6 +1881,63 @@ static void check_bottom_padding(uint32_t width, uint32_t height)
     free(expected);
     fake_rmem_unmap(buffer, size);
     OpenIMP_T30_HelixDestroy(encoder);
+}
+
+/* #1265: the reference pictures are not zeroed at create (the stock
+ * libraries do not touch their encoder pool either, and zeroing 2 x 3.1 MB
+ * cost about 57 ms of CreateChn on the T30), but their cache lines are
+ * dropped; buffers the CPU fills (command list) are still zeroed.
+ * OPENIMP_HELIX_ZERO_REFS=1 zeroes as before. */
+static void test_references_not_zeroed(void)
+{
+#if !defined(PLATFORM_T23)
+    T30HelixEncoder *encoder;
+    const FakeAllocation *ref, *desc;
+    PictureInfo info;
+    int pass;
+
+    for (pass = 0; pass < 2; pass++) {
+        unsigned int refs = 0, i;
+
+        if (pass)
+            setenv("OPENIMP_HELIX_ZERO_REFS", "1", 1);
+        else
+            unsetenv("OPENIMP_HELIX_ZERO_REFS");
+        memset(ref_flushes, 0, sizeof(ref_flushes));
+        poison_allocations = 1;
+        encoder = create(1920, 1080, 25, 25);
+        poison_allocations = 0;
+        assert(encoder);
+        desc = allocation("t30-helix-desc");
+        assert(desc && ((const uint8_t *)desc->mapping)[0] == 0u &&
+               ((const uint8_t *)desc->mapping)[desc->size - 1u] == 0u);
+        for (i = 0; i < 16u; i++) {
+            const uint8_t *bytes = allocations[i].mapping;
+            uint8_t want = pass ? 0u : POISON_BYTE;
+
+            if (!bytes || strcmp(allocations[i].tag, "t30-helix-ref"))
+                continue;
+            ref = &allocations[i];
+            refs++;
+            assert(bytes[0] == want && bytes[ref->size / 2u] == want &&
+                   bytes[ref->size - 1u] == want);
+        }
+        if (refs) {
+            /* each picture: invalidated (not zeroed) or written back */
+            assert(ref_flushes[pass ? 1 : 2] == refs);
+            assert(ref_flushes[pass ? 2 : 1] == 0u);
+        }
+        /* the encoder works on such a buffer: IDR, then P */
+        assert(encode(encoder, &info) == 0);
+        assert(encode(encoder, &info) == 0);
+        OpenIMP_T30_HelixDestroy(encoder);
+#if defined(PLATFORM_T30) && !defined(PLATFORM_T20) && !defined(PLATFORM_T21)
+        assert(refs == 2u);
+#endif
+    }
+    unsetenv("OPENIMP_HELIX_ZERO_REFS");
+    printf("reference pictures not zeroed at create (#1265): ok\n");
+#endif
 }
 
 static void test_bottom_padding(void)
@@ -3684,6 +3754,7 @@ int main(int argc, char **argv)
     test_runtime_parameters();
     test_large_frame_level();
     test_dma_footprint();
+    test_references_not_zeroed();
     test_bottom_padding();
     test_unaligned_width_rejected();
     test_color2grey();
