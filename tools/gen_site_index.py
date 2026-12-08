@@ -98,10 +98,16 @@ def readable_rows():
     out = []
     for soc, v in sorted((j.get("readable") or {}).items()):
         try:
-            out.append((soc, int(v["proven"]), int(v["total"]), int(v.get("base_proven", v["proven"])), str(v.get("date") or "")))
+            rd = int(v["fn_readable"]) if v.get("fn_readable") is not None else int(v["proven"])
+            out.append((soc, int(v["proven"]), int(v["total"]), int(v.get("base_proven", v["proven"])), str(v.get("date") or ""), rd))
         except (KeyError, TypeError, ValueError):
             continue
     return out
+
+
+# machine-like functions over the de-lift SoCs when the "all SoCs in real C" goal was set (Lu-Fi audit/delift/PLAN-ALL.md, 2026-11-29:
+# T21 404, T23 939, T30 529, T31 142, T32 218, T33 248, T40 1051, T41 1481)
+MACH0 = (5012, "2026-11-29")
 
 
 def readable_24h():
@@ -114,7 +120,8 @@ def readable_24h():
             return None
         old = json.loads(subprocess.run(["git", "show", rev + ":docs/status/driver_port.json"],
                                         capture_output=True, text=True, check=True).stdout)
-        return {k: int(v["proven"]) for k, v in (old.get("readable") or {}).items() if "proven" in v}
+        return {k: (int(v["proven"]), int(v["fn_total"]) - int(v["fn_readable"]) if v.get("fn_readable") is not None else None)
+                for k, v in (old.get("readable") or {}).items() if "proven" in v}
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
         return None
 
@@ -157,7 +164,9 @@ section{padding:26px 0}h2{font-size:1.25em;margin:0 0 4px}.sub{color:var(--mut);
 .soc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow)}
 .soc .n{display:flex;justify-content:space-between;align-items:baseline;font-weight:650}.soc .n span{font-weight:500;font-size:.8em;color:var(--mut)}
 .bar{height:6px;border-radius:6px;background:var(--line);margin:10px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
-.soc .p{font-size:.85em;color:var(--mut)}.soc.plan{opacity:.8}.soc.plan .bar i{background:var(--plan)}
+.soc .p{font-size:.85em;color:var(--mut)}.soc .p b{color:var(--fg)}
+.bar.sb{display:flex}.bar.sb i{flex:none}.bar i.rp,.lg i.rp{background:color-mix(in srgb,var(--acc) 40%,transparent)}
+.rsum{display:flex;flex-wrap:wrap;gap:6px 16px}.lg{display:inline-flex;align-items:center;gap:6px;font-size:.9em}.lg i{width:12px;height:8px;border-radius:3px;background:var(--acc)}.lg i.mc{background:var(--line)}.soc.plan{opacity:.8}.soc.plan .bar i{background:var(--plan)}
 .links{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .link{display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;color:var(--fg);box-shadow:var(--shadow);transition:border-color .15s}
 .link:hover{border-color:var(--acc);text-decoration:none}.link b{display:block;margin-bottom:2px}.link span{color:var(--mut);font-size:.9em}
@@ -192,6 +201,7 @@ h2.lbh{display:flex;align-items:center;gap:12px}h2.lbh img{width:72px;height:72p
     <div class="stat"><div class="v">$ngate</div><div class="k">SoCs at the release gate</div></div>
     <div class="stat"><div class="v">$avg %</div><div class="k">of vendor functions done (mean)</div></div>
     <div class="stat"><div class="v">$rpct %</div><div class="k">driver functions in readable C ($rdone of $rtotal)$r24tile</div></div>
+    <div class="stat"><div class="v">$rmach</div><div class="k">driver functions still to translate (was $mach0 on $mach0d)$rmach24</div></div>
     <div class="stat"><div class="v">$nrep</div><div class="k">light-box protocols</div></div>
     <div class="stat"><div class="v">$nplan</div><div class="k">SoCs in development</div></div>
   </div>
@@ -201,6 +211,7 @@ h2.lbh{display:flex;align-items:center;gap:12px}h2.lbh img{width:72px;height:72p
 <section id="readable"><h2>Readable C per SoC</h2><p class="sub">Kernel driver (open-tx-isp): functions that are real, readable C and proven
 (vendor SDK source, own code, or a de-lift oracle) out of every C function compiled into the module. The rest is still machine-lifted code.
 Refreshed from open-tx-isp <code>next</code> by the de-lift loop$rdate. <a href="feature-matrix.html#driver-port">Details &rarr;</a></p>
+<p class="sub rsum"><span class="lg"><i></i>proven</span><span class="lg"><i class="rp"></i>readable C, proof pending ($rpend)</span><span class="lg"><i class="mc"></i>still machine-lifted, to translate ($rmach)</span></p>
 <div class="socs">$rsocs</div></section>
 <section><h2>Project</h2><p class="sub">Where the work is tracked.</p><div class="links">
 <a class="link" href="feature-matrix.html"><b>Feature matrix</b><span>Every function per SoC: done, vendor-equal or better, release gates</span></a>
@@ -605,20 +616,28 @@ def main():
     rd = readable_rows()
     r24 = readable_24h()
     rsocs = []
-    for soc, pr, tot, base, _d in rd:
+    for soc, pr, tot, base, _d, rdb in rd:
         pc = 100.0 * pr / tot if tot else 0.0
-        d24 = (pr - r24[soc]) if r24 is not None and soc in r24 else None
-        rsocs.append('<div class="soc"><div class="n">%s%s</div><div class="bar"><i style="width:%.1f%%"></i></div>'
-                     '<div class="p">%.1f %% &middot; %d of %d%s</div></div>'
+        pr_ = 100.0 * (rdb - pr) / tot if tot else 0.0
+        mach = tot - rdb
+        d24 = (pr - r24[soc][0]) if r24 is not None and soc in r24 else None
+        rsocs.append('<div class="soc"><div class="n">%s%s</div><div class="bar sb"><i style="width:%.1f%%"></i><i class="rp" style="width:%.1f%%"></i></div>'
+                     '<div class="p">%.1f %% proven &middot; %d of %d<br><b>%d</b> to translate &middot; %d proof pending%s</div></div>'
                      % (esc("Shared" if soc == "COMMON" else soc),
                         ('<span class="chip %s">%+d in 24 h</span>' % ("ok" if d24 > 0 else "eq", d24)) if d24 is not None else "",
-                        pc, pc, pr, tot,
+                        pc, pr_, pc, pr, tot, mach, rdb - pr,
                         (" &middot; +%d since the de-lift start" % (pr - base)) if pr > base else ""))
     rdone, rtotal = sum(x[1] for x in rd), sum(x[2] for x in rd)
-    r24sum = sum(x[1] - r24[x[0]] for x in rd if x[0] in r24) if r24 is not None else None
+    r24sum = sum(x[1] - r24[x[0]][0] for x in rd if x[0] in r24) if r24 is not None else None
+    rmach = sum(x[2] - x[5] for x in rd)
+    rpend = sum(x[5] - x[1] for x in rd)
+    m24 = [(x[2] - x[5]) - r24[x[0]][1] for x in rd if r24 is not None and x[0] in r24 and r24[x[0]][1] is not None]
+    rmach24 = sum(m24) if m24 else None
     rdates = sorted(x[4] for x in rd if x[4])
     tag = newest_tag()
     page = PAGE.substitute(
+        rmach=rmach, rpend=rpend, mach0=MACH0[0], mach0d=MACH0[1],
+        rmach24=(", %+d in 24 h" % rmach24) if rmach24 is not None else "",
         r24tile=(", %+d in 24 h" % r24sum) if r24sum is not None else "",
         rpct="%.1f" % (100.0 * rdone / rtotal if rtotal else 0.0), rdone=rdone, rtotal=rtotal,
         rsocs="".join(rsocs) or '<p class="sub">No data yet.</p>', rdate=((" (data from %s)" % esc(rdates[-1])) if rdates else "") + ("; <b>%+d functions in the last 24 h</b>" % r24sum if r24sum is not None else ""),
