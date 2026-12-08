@@ -55,7 +55,10 @@ RINTRO = ("Per SoC, three stages (each as functions and as lines of C): readable
           "vendor-proven = proven against the vendor ko in the binary oracle (vendor instructions replayed against our C).")
 RSTAGES_HEAD = ["Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); "
            "includes SDK source and our own code.",
-           "Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code).",
+           "Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code); also counted: "
+           "a proof carried over from the sibling SoC when the vendor machine code (relocations normalised) and our compiled code (or "
+           "source) are identical for that function, and functions identical to the Ingenic SDK source of that SoC (own tags, "
+           "not vendor-proven).",
            ]
 
 
@@ -92,6 +95,16 @@ def stage(n, N, ln, LN, oracle=True):
     return "%d/%d (%.1f %%) | %d lines (%.1f %%)" % (n, N, 100.0 * n / N, ln, 100.0 * ln / LN)
 
 
+def extra(r):
+    """#1293: proofs with their own tag inside 'proven' (never counted as vendor-proven)"""
+    x = []
+    if r.get("fn_twin"):
+        x.append("%d via sibling SoC (identical vendor code and C)" % r["fn_twin"])
+    if r.get("fn_sdk"):
+        x.append("%d equal to the Ingenic SDK source" % r["fn_sdk"])
+    return "; ".join(x)
+
+
 def vtxt(r, nv, lv, T, LT):
     if not r.get("vendor_oracle"):
         return "0 (oracle not set up)"
@@ -111,7 +124,7 @@ def md_readable():
             continue
         T, LT, rd, pv, vp = v
         o.append("| %s | %s | %s | %s | `%s` | %s; before: %d proven, %.1f %% machine lines |" % (
-            r["soc"], stage(rd[0], T, rd[1], LT).replace(" | ", ", "), stage(pv[0], T, pv[1], LT).replace(" | ", ", "),
+            r["soc"], stage(rd[0], T, rd[1], LT).replace(" | ", ", "), stage(pv[0], T, pv[1], LT).replace(" | ", ", ") + (" (incl. %s)" % extra(r) if extra(r) else ""),
             vtxt(r, vp[0], vp[1], T, LT).replace(" | ", ", "), bar(pv[0], T), rnote(r), r["base_proven"], r["base_pct_machine_lines"]))
     o.append("")
     o += ["Stages: " + " ".join("%d. %s" % (i + 1, s) for i, s in enumerate(rstages())), ""]
@@ -136,7 +149,8 @@ def html_readable():
         bar_ = "".join("<i class=\"%s\" style=\"width:%.2f%%\" title=\"%s: %d lines\"></i>" % (c, 100.0 * max(n, 0) / LT, nm, n) for c, n, nm in seg)
         note = "%s (before: %d proven, %.1f %% machine lines)" % (rnote(r), r["base_proven"], r["base_pct_machine_lines"])
         tr.append("<tr><td>%s</td><td class='c'>%s</td><td class='c'>%s</td><td class='c'>%s</td><td><div class=\"pb\">%s</div></td><td class='small'>%s</td></tr>" % (
-            html.escape(r["soc"]), cell(*rd), cell(*pv), vend, bar_, html.escape(note)))
+            html.escape(r["soc"]), cell(*rd), cell(*pv) + ("<br><span class='small'>incl. %s</span>" % html.escape(extra(r)) if extra(r) else ""),
+            vend, bar_, html.escape(note)))
     if not tr:
         return ""
     lg = ('<div class="lg"><span><b class="b-vp">&nbsp;</b> vendor-proven</span><span><b class="b-pv">&nbsp;</b> proven</span>'

@@ -113,7 +113,7 @@ Per SoC, three stages (each as functions and as lines of C): readable C = recove
 | T40 | 1629/2354 (69.2 %), 35402 lines (32.2 %) | 1376/2354 (58.5 %), 31808 lines (28.9 %) | 16/2354 (0.7 %), 337 lines (0.3 %) | `████████████░░░░░░░░` | inventory only; as of 2026-12-08; before: 1137 proven, 78.5 % machine lines |
 | T41 | 1666/2485 (67.0 %), 26869 lines (21.9 %) | 1206/2485 (48.5 %), 21764 lines (17.8 %) | 24/2485 (1.0 %), 427 lines (0.3 %) | `██████████░░░░░░░░░░` | inventory only; as of 2026-12-08; before: 832 proven, 91.0 % machine lines |
 
-Stages: 1. Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); includes SDK source and our own code. 2. Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code). 3. Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); the oracle is set up for T10, T20, T21, T23, T30, T31, T33, T40, T41 so far.
+Stages: 1. Readable C: no longer machine-like (no register-variable names, raw *(T *)(p + 0x..) accesses, goto chains or magic offsets); includes SDK source and our own code. 2. Proven: readable and checked on the host (tests, coverage or instruction diff against the recovered code); also counted: a proof carried over from the sibling SoC when the vendor machine code (relocations normalised) and our compiled code (or source) are identical for that function, and functions identical to the Ingenic SDK source of that SoC (own tags, not vendor-proven). 3. Vendor-proven: proven against the vendor ko in the binary oracle (vdiff / binoracle); the oracle is set up for T10, T20, T21, T23, T30, T31, T33, T40, T41 so far.
 
 
 ## Summary
