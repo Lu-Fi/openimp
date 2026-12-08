@@ -104,6 +104,21 @@ def readable_rows():
     return out
 
 
+def readable_24h():
+    """{soc: proven} of docs/status/driver_port.json as it was 24 h ago (git history; the pages build checks out with
+    fetch-depth 0), None when the history is not available"""
+    try:
+        rev = subprocess.run(["git", "rev-list", "-1", "--before=24 hours ago", "HEAD", "--", "docs/status/driver_port.json"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        if not rev:
+            return None
+        old = json.loads(subprocess.run(["git", "show", rev + ":docs/status/driver_port.json"],
+                                        capture_output=True, text=True, check=True).stdout)
+        return {k: int(v["proven"]) for k, v in (old.get("readable") or {}).items() if "proven" in v}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+        return None
+
+
 def counts(res):
     """'28 pass / 3 differ' -> (28, 3)"""
     p = re.search(r"(\d+)\s*pass", res)
@@ -176,7 +191,7 @@ h2.lbh{display:flex;align-items:center;gap:12px}h2.lbh img{width:72px;height:72p
   <div class="stats">
     <div class="stat"><div class="v">$ngate</div><div class="k">SoCs at the release gate</div></div>
     <div class="stat"><div class="v">$avg %</div><div class="k">of vendor functions done (mean)</div></div>
-    <div class="stat"><div class="v">$rpct %</div><div class="k">driver functions in readable C ($rdone of $rtotal)</div></div>
+    <div class="stat"><div class="v">$rpct %</div><div class="k">driver functions in readable C ($rdone of $rtotal)$r24tile</div></div>
     <div class="stat"><div class="v">$nrep</div><div class="k">light-box protocols</div></div>
     <div class="stat"><div class="v">$nplan</div><div class="k">SoCs in development</div></div>
   </div>
@@ -588,19 +603,25 @@ def main():
     gate = [x for x in st if "gate" in x[4].lower()]
     avg = sum(x[3] for x in gate) / len(gate) if gate else 0.0
     rd = readable_rows()
+    r24 = readable_24h()
     rsocs = []
     for soc, pr, tot, base, _d in rd:
         pc = 100.0 * pr / tot if tot else 0.0
+        d24 = (pr - r24[soc]) if r24 is not None and soc in r24 else None
         rsocs.append('<div class="soc"><div class="n">%s%s</div><div class="bar"><i style="width:%.1f%%"></i></div>'
                      '<div class="p">%.1f %% &middot; %d of %d%s</div></div>'
-                     % (esc("Shared" if soc == "COMMON" else soc), "", pc, pc, pr, tot,
+                     % (esc("Shared" if soc == "COMMON" else soc),
+                        ('<span class="chip %s">%+d in 24 h</span>' % ("ok" if d24 > 0 else "eq", d24)) if d24 is not None else "",
+                        pc, pc, pr, tot,
                         (" &middot; +%d since the de-lift start" % (pr - base)) if pr > base else ""))
     rdone, rtotal = sum(x[1] for x in rd), sum(x[2] for x in rd)
+    r24sum = sum(x[1] - r24[x[0]] for x in rd if x[0] in r24) if r24 is not None else None
     rdates = sorted(x[4] for x in rd if x[4])
     tag = newest_tag()
     page = PAGE.substitute(
+        r24tile=(", %+d in 24 h" % r24sum) if r24sum is not None else "",
         rpct="%.1f" % (100.0 * rdone / rtotal if rtotal else 0.0), rdone=rdone, rtotal=rtotal,
-        rsocs="".join(rsocs) or '<p class="sub">No data yet.</p>', rdate=(" (data from %s)" % esc(rdates[-1])) if rdates else "",
+        rsocs="".join(rsocs) or '<p class="sub">No data yet.</p>', rdate=((" (data from %s)" % esc(rdates[-1])) if rdates else "") + ("; <b>%+d functions in the last 24 h</b>" % r24sum if r24sum is not None else ""),
         repo=REPO, board=BOARD, release=esc(tag or "-"), ngate=len(gate), avg="%.1f" % avg, nrep=len(reports), nplan=len(PLANNED),
         socs="".join(cards),
         opts="".join('<option value="%s">%s</option>' % (esc(x), esc(x)) for x in sorted(socset - {""})),
