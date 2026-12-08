@@ -2387,9 +2387,11 @@ features:
       issues:
       - 1133
     T41:
-      sym: 🔧
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold (t41_awb_long_history), EV prior blend (t41_awb_prior_prepare), saturation scaling (t41_awb_detect); gray world is vendor-native gray world: Tiziano_Awb_Ct_Detect_GrayWorld tx_isp_t41_recovered.c:37876, called at :38170 (2026-12-05 check, open-tx-isp next 24444852d)'
+      sym: ✅+
+      text: '2026-12-08 (open-tx-isp next 34f349fe8, #1303): awb_dim default 1 (user OK, beyond vendor): light box 3000 K 15 % grey dE00 2.87 vs vendor 6.39 (awb_dim=0 6.17), AWB excursion over the dimming sweep 6.1 % vs vendor 19.1 %, 88 % and CT-step rows equal (box run 2026-12-08, gate pass); awb_dim=0 = vendor. Earlier audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold (t41_awb_long_history), EV prior blend (t41_awb_prior_prepare), saturation scaling (t41_awb_detect); gray world is vendor-native gray world: Tiziano_Awb_Ct_Detect_GrayWorld tx_isp_t41_recovered.c:37876, called at :38170 (2026-12-05 check, open-tx-isp next 24444852d)'
       issues:
+      - 1303
+      - 1271
       - 1133
 - n: 49
   title: 'oimp_flicker_plus: mains-flicker detection + antiflicker AUTO'

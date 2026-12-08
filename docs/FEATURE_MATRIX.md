@@ -18,18 +18,21 @@ Rules (machine-readable: `docs/status/release.yaml`). **RC3** is green only if (
 
 Project board status of an open issue (https://github.com/users/Lu-Fi/projects/1): Todo, In progress, **Monitoring** (diagnostics are running, waiting for the next event of the kind), **Waiting** (blocked from outside, for example on test hardware or a measurement setup; the issue says what it waits for, such as a light box A/B), Review, Done. Monitoring and Waiting issues are still open: they keep counting for the gates above.
 
-- **RC3: 🔴 RED** (2 blocking issues)
+- **RC3: 🔴 RED** (4 blocking issues)
   - (a) streamer functions: 🟢 2533 of 2533 cells work, 0 missing
-  - (b) no open issue with severity critical or high: 🔴 0 critical, 2 high
+  - (b) no open issue with severity critical or high: 🔴 1 critical, 3 high
   - (c) no open issue in milestone RC3: 🟢 0 open
 - **Release 1: 🔴 RED** (2 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-12-08 21:04)
   - Counting (decision 2026-11-28): per SoC only the light-box camera, 3 days from the end of its green box run (a later reset restarts it).
 
 ### RC3: blocking issues
 
-- **High (severity:high): 2**
+- **Critical (severity:critical): 1**
+  - [#1262](https://github.com/Lu-Fi/openimp/issues/1262) [T41] IVDC reset loop in ivdc_core_ops_init never ends on a direct_mode=1 load after a memory-mode session in the same boot (no picture until reboot) (severity critical; milestone none)
+- **High (severity:high): 3**
   - [#1083](https://github.com/Lu-Fi/openimp/issues/1083) [T21] Soak: silent WDT resets, CPU spinning in __delay (2 in 10 h on rl1b image) (severity high; milestone Release 1)
   - [#1142](https://github.com/Lu-Fi/openimp/issues/1142) [T20] Soak: unplanned kernel restart after 33.9 h (PC __delay, panic path, no lastpanic) on rl1b image (severity high; milestone Release 1)
+  - [#1278](https://github.com/Lu-Fi/openimp/issues/1278) [T41] Kernel Helix timeout path kills the SoC when a VPU1 (IVDC) JPEG job stalls (WDT, no oops) (severity high; milestone none)
 
 ### RC3: streamer functions that work
 
@@ -426,7 +429,7 @@ Not adopted: OSD edge flush, reference sharing on T10/T20/T31 (not in that SoC's
 | 46 | [Vendor PC ISP tuning tool support](#46-vendor-pc-isp-tuning-tool-support) | — | — | — | — | — | — | — | — | — | — |
 |  | **OIMP Plus (beyond vendor 3A, switchable)** |  |  |  |  |  |  |  |  |  |  |
 | 47 | [oimp_ae_plus: AE speed switch (ae_speed)](#47-oimp_ae_plus-ae-speed-switch-ae_speed) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 📋 | 📋 | 🔧 | 🔧 |
-| 48 | [oimp_awb_plus: AWB switches (awb_gw_fallback, awb_hold_last, awb_ev_blend, awb_sat_weight)](#48-oimp_awb_plus-awb-switches-awb_gw_fallback-awb_hold_last-awb_ev_blend-awb_sat_weight) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 🔧 | 🔧 | 🔧 | 🔧 |
+| 48 | [oimp_awb_plus: AWB switches (awb_gw_fallback, awb_hold_last, awb_ev_blend, awb_sat_weight)](#48-oimp_awb_plus-awb-switches-awb_gw_fallback-awb_hold_last-awb_ev_blend-awb_sat_weight) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 🔧 | 🔧 | 🔧 | ✅+ |
 | 49 | [oimp_flicker_plus: mains-flicker detection + antiflicker AUTO](#49-oimp_flicker_plus-mains-flicker-detection--antiflicker-auto) | 📋 | 📋 | 🔧 | 🔧 | 📋 | 🔧 | 🔧 | 🔧 | ? | 🔧 |
 | 50 | [oimp_dn_plus: IR-corrected visible-light figure for day/night (dn_vis)](#50-oimp_dn_plus-ir-corrected-visible-light-figure-for-daynight-dn_vis) | 📋 | 📋 | 🔧 | 🔧 | 📋 | 🔧 | 📋 | 📋 | 📋 | 📋 |
 | 51 | [oimp_gamma_plus: EV-driven gamma strength (gamma_ev_*)](#51-oimp_gamma_plus-ev-driven-gamma-strength-gamma_ev_) | 📋 | 📋 | 🔧 | 🔧 | 📋 | 🔧 | ? | ? | ✅ | ✅ |
@@ -1147,7 +1150,7 @@ Per feature: the vendor-stack behaviour and the full per-SoC cell text (chronolo
 - **T32:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold and saturation weight (tx_isp_t32_awblong.h, t32_awb_sat_weight); gray-world mode missing
 - **T33:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): as T32 (shared driver/t32); gray-world mode missing
 - **T40:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native saturation weight (tisp_awb_sat_weight); hold / EV blend to be checked against the vendor ko; gray world is vendor-native gray world: tx_isp_t40_awb_ctd.inc:247 Tiziano_Awb_Ct_Detect_GrayWorld (OEM 0x1888c), called at :261 (2026-12-05 check, open-tx-isp next 24444852d)
-- **T41:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold (t41_awb_long_history), EV prior blend (t41_awb_prior_prepare), saturation scaling (t41_awb_detect); gray world is vendor-native gray world: Tiziano_Awb_Ct_Detect_GrayWorld tx_isp_t41_recovered.c:37876, called at :38170 (2026-12-05 check, open-tx-isp next 24444852d)
+- **T41:** ✅+ 2026-12-08 (open-tx-isp next 34f349fe8, #1303): awb_dim default 1 (user OK, beyond vendor): light box 3000 K 15 % grey dE00 2.87 vs vendor 6.39 (awb_dim=0 6.17), AWB excursion over the dimming sweep 6.1 % vs vendor 19.1 %, 88 % and CT-step rows equal (box run 2026-12-08, gate pass); awb_dim=0 = vendor. Earlier audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold (t41_awb_long_history), EV prior blend (t41_awb_prior_prepare), saturation scaling (t41_awb_detect); gray world is vendor-native gray world: Tiziano_Awb_Ct_Detect_GrayWorld tx_isp_t41_recovered.c:37876, called at :38170 (2026-12-05 check, open-tx-isp next 24444852d)
 
 ##### 49. oimp_flicker_plus: mains-flicker detection + antiflicker AUTO
 
