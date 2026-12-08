@@ -3,13 +3,18 @@
 **Applies to OpenIMP `next` of 2026-11-14 (RC3 `v2026.11.07-rc3` plus later
 commits).** This list is complete: it holds every `OPENIMP_*` name that
 `src/` reads with `getenv()` (directly, through a wrapper, or built from a
-name prefix), **186 variables**: 56 user, 68 debug only, 62 internal.
+name prefix), **188 variables**: 58 user, 68 debug only, 62 internal.
 
 How they work:
 
 - They are read by `libimp.so` **inside the application process** (the
   firmware's streamer or any application using the IMP API). Set them in the
   environment of that process (its init script), not in a login shell.
+  Thingino with the timps streamer: `BR2_PACKAGE_TIMPS_ENV` in the camera
+  defconfig (space-separated `NAME=value`, letters, digits and `_.,:/-`
+  only) is written to `/etc/default/timpsd`; S95timps loads it, and the
+  fast-boot initramfs gives it to the early timpsd only. Example: the ABUS
+  T30 profile in [HELIX_JPEG.md](../HELIX_JPEG.md) (first picture as one job).
 - Most are read once (at library start, channel or interface creation), so
   the application must be restarted after a change.
 - They exist only in OpenIMP. With the vendor libimp they do nothing.
@@ -49,6 +54,7 @@ the debug-level log messages in.
 | Variable | Values / default | Effect | SoC | Class |
 |---|---|---|---|---|
 | `OPENIMP_DISABLE_RMEM` | `1` = skip `/dev/rmem` | Do not use `/dev/rmem` (old T31 workaround). | T31 | debug only |
+| `OPENIMP_HELIX_ZERO_REFS` | `1` = zero as before #1265 | Zero the Helix H.264 reference pictures at channel creation. Default: not zeroed, like the vendor libraries; about 12 ms of a T30 start (#1265 device proof). | T20, T21, T30 (no shared reference ring) | debug only |
 | `OPENIMP_QBUF_FORCE_PHYS` | set | Queue frame buffers by physical address (the default). | all | internal |
 | `OPENIMP_QBUF_USE_VIRT` | non-zero | Queue frame buffers by virtual address (experiment only). | all | internal |
 | `OPENIMP_REF_SHARE` | `0` = off; default on | Reference-frame sharing ring of the Helix encoder (saves about 1.5 MB rmem). | T21, T23 | user |
@@ -270,9 +276,10 @@ the debug-level log messages in.
 | Variable | Values / default | Effect | SoC | Class |
 |---|---|---|---|---|
 | `OPENIMP_HELIX_HW_JPEG` | `0` = software encoder | Helix hardware JPEG (only in builds that also have the software JPEG). | Helix SoCs | debug only |
-| `OPENIMP_HELIX_JPEG_BS_KB` | 256..65536; default 1024 | JPEG bitstream limit in KiB. | Helix SoCs | debug only |
+| `OPENIMP_HELIX_JPEG_BS_KB` | 256..65536; default 1024 | JPEG bitstream buffer in KiB (rmem). Needed with `OPENIMP_HELIX_JPEG_ONE_JOB=2` on T30 parts whose stock bitstream pool is 0x258000 bytes: `2400`, +1376 KiB rmem (see HELIX_JPEG.md). | Helix SoCs | user |
 | `OPENIMP_HELIX_JPEG_BUSY_WAIT_MS` | ms; default 200; 0 = never wait | How long a JPEG that may be replaced by the last picture waits for the VPU before it is skipped (forces the `OpenIMP_Encoder_StreamIsReused` path). | T20, T21, T30 | debug only |
 | `OPENIMP_HELIX_JPEG_DUMP` | directory | Dump JPEG pictures. | Helix SoCs | internal |
+| `OPENIMP_HELIX_JPEG_ONE_JOB` | `0` = always stripes; `1` = one VPU job per picture while the last picture of that size used at most 1/3 of the buffer (default T10/T20, T21); `2` = as `1`, and the first picture of a size also runs as one job when the buffer is at least the stock bitstream pool (opt-in; T30 default `0`) | One VPU job per JPEG picture instead of the bounded stripes (#954, #1266). T30 1080p: about 13 ms instead of about 150 ms. | T10, T20, T21, T30 | user |
 | `OPENIMP_HELIX_JPEG_MAX_BS` | `1` | Program the JPEG max-bitstream register (always on T23). | Helix SoCs | internal |
 | `OPENIMP_HELIX_JPEG_PROBE_MAX_BS_KB` | 1..4096 | Probe limit (testing). | Helix SoCs | internal |
 | `OPENIMP_HELIX_JPEG_RESERVE_AT_CREATE` | `0` = allocate at the first picture | Reserve the JPEG buffers at channel creation. | Helix SoCs | internal |

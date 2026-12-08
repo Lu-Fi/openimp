@@ -345,6 +345,30 @@ A source copy for frames
   fails goes in stripes the next time. T30 default stays `0`: a 1080p
   picture in the 1 MiB buffer is 34 jobs of 2 (+1) rows, measured about
   34 ms + 0.31 ms per KB of JPEG on a T30 (117 ms at 300 KB).
+* T30 device result of `ONE_JOB=2` (#1265, #1266; ABUS PPIC90520 battery
+  camera: T30N, IMX307 1080p, a 0x258000 part; thingino fast boot that
+  starts timps from an initramfs; 2026-12-07/08, 10 cold starts per step,
+  pictures checked):
+  * `ONE_JOB=2` alone keeps `stripes=34`: the default 1 MiB buffer is below
+    the 0x258000 pool, so the first picture is not allowed as one job.
+  * `ONE_JOB=2` with `BS_KB=2400`: every picture is one job
+    (`bs=2457600 stripes=1`), 12.7-13.8 ms instead of about 150 ms; the first
+    JPEG is about 130 ms earlier (685 -> 556 ms after the initramfs starts
+    the streamer, same lib, same scene).
+  * rmem: the bigger buffer (+1376 KiB) leaves the camera's 28 MB rmem
+    without room for framesource 1's pool (`[DMA] rmem allocation of 690 KB
+    for vbm_chn1 failed`, `EnableChn(1)` fails, RTSP channel 1 answers 503);
+    with rmem 29 MB all channels run. Plan the rmem before turning it on.
+  * Thingino setting of that camera (defconfig
+    `abus_ppic90520_t30n_imx307_xr871_fast`):
+    `BR2_PACKAGE_TIMPS_ENV="OPENIMP_HELIX_JPEG_ONE_JOB=2 OPENIMP_HELIX_JPEG_BS_KB=2400"`
+    and `BR2_THINGINO_RMEM_MB=29`. With all boot tunings the first JPEG
+    with OSD comes 546 ms after the initramfs starts timps (about 1.28 s
+    after T30 power-on, about 1.4 s after the PIR event).
+  * The 0xfd200 parts (cpu id 6/7) take `ONE_JOB=2` with the default 1 MiB
+    buffer and need no extra rmem; not yet run on such a camera.
+  * Check on a camera: `OPENIMP_HELIX_JPEG_STATS=1` prints `stripes=1` and
+    the buffer size `bs=` for every job.
 * `OPENIMP_HELIX_JPEG_STATS=1` logs every job (NOTICE level, so it passes
   the default log level): path (direct/copy), result
   (ok/FAIL/SKIP), status, core length, JPEG size, bitstream buffer, first
