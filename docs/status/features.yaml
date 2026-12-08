@@ -1218,7 +1218,7 @@ features:
       - 168
     T41:
       sym: ✅
-      text: '1080p + 640x360 snapshots ok on cam-F with the open driver (claude/t41-gc5603-fix); MJPEG and the grey-JPEG TODO (T40/T41) not re-checked; 2026-10-19: JPEG after I2D 90/270 uses the I2D pitch (2918162), range/colour as the vendor (no defect)'
+      text: '2026-12-08 (#1276, vendor-equal, device-proven on the T41NQ sc5336 test camera): JPEG over IVDC (VPU1) is on by default again (4/4 single JPEG requests in 34-103 ms with video running; 600/600 JPEGs in a 10 min mixed H.264 + JPEG run, 180/180 in a lit 3 min run; `OPENIMP_T41_IVDC_JPEG=0` is a kill switch); the video path never waits for a running JPEG job (vendor `jpeg_frame_thread` 0x28ac). No symbol change. 1080p + 640x360 snapshots ok on cam-F with the open driver (claude/t41-gc5603-fix); MJPEG and the grey-JPEG TODO (T40/T41) not re-checked; 2026-10-19: JPEG after I2D 90/270 uses the I2D pitch (2918162), range/colour as the vendor (no defect)'
   extra: '- **Test pattern and range (2026-10-19):** JPEG T40/T41 PSNR 55 dB, SSIM >= 0.997, chroma at most 1 code off (quantisation); T20/T21/T23/T31 JPEG PSNR 51-56 dB. JPEG range: the ISP delivers full-range data (BT.709) and neither the vendor libraries nor OpenIMP convert; the Y 16..238 once seen came from the sensor''s Bayer test pattern (host regression test only, no code change).'
 - n: 25
   title: Sub-stream / scaler (ch1 640×360)
