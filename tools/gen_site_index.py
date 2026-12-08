@@ -92,6 +92,18 @@ def gate_chips(res):
     return out
 
 
+def readable_rows():
+    """[(soc, proven, total, base_proven, date)] from docs/status/driver_port.json "readable" (tools/status_driver_port.py)"""
+    j = load_json("docs/status/driver_port.json") or {}
+    out = []
+    for soc, v in sorted((j.get("readable") or {}).items()):
+        try:
+            out.append((soc, int(v["proven"]), int(v["total"]), int(v.get("base_proven", v["proven"])), str(v.get("date") or "")))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
 def counts(res):
     """'28 pass / 3 differ' -> (28, 3)"""
     p = re.search(r"(\d+)\s*pass", res)
@@ -153,7 +165,7 @@ h2.lbh{display:flex;align-items:center;gap:12px}h2.lbh img{width:72px;height:72p
 </style></head><body>
 <header class="top"><div class="wrap">
   <a class="brand" href="./"><img src="assets/logo.svg" alt="">OpenIMP</a>
-  <nav><a href="#status">Status</a><a href="#lightbox">Light box</a><a href="feature-matrix.html">Matrix</a><a href="port-loop.html">Port loop</a><a href="$board">Board</a><a href="$repo/openimp/issues">Issues</a><a href="$repo/openimp/releases">Releases</a><a href="$repo/openimp">GitHub</a></nav>
+  <nav><a href="#status">Status</a><a href="#readable">Readable C</a><a href="#lightbox">Light box</a><a href="feature-matrix.html">Matrix</a><a href="port-loop.html">Port loop</a><a href="$board">Board</a><a href="$repo/openimp/issues">Issues</a><a href="$repo/openimp/releases">Releases</a><a href="$repo/openimp">GitHub</a></nav>
 </div></header>
 <main class="wrap">
 <div class="hero">
@@ -164,12 +176,17 @@ h2.lbh{display:flex;align-items:center;gap:12px}h2.lbh img{width:72px;height:72p
   <div class="stats">
     <div class="stat"><div class="v">$ngate</div><div class="k">SoCs at the release gate</div></div>
     <div class="stat"><div class="v">$avg %</div><div class="k">of vendor functions done (mean)</div></div>
+    <div class="stat"><div class="v">$rpct %</div><div class="k">driver functions in readable C ($rdone of $rtotal)</div></div>
     <div class="stat"><div class="v">$nrep</div><div class="k">light-box protocols</div></div>
     <div class="stat"><div class="v">$nplan</div><div class="k">SoCs in development</div></div>
   </div>
 </div>
 <section id="status"><h2>Status per SoC</h2><p class="sub">Share of the vendor IMP functions implemented and checked, from the feature matrix. <a href="feature-matrix.html">Full matrix &rarr;</a></p>
 <div class="socs">$socs</div></section>
+<section id="readable"><h2>Readable C per SoC</h2><p class="sub">Kernel driver (open-tx-isp): functions that are real, readable C and proven
+(vendor SDK source, own code, or a de-lift oracle) out of every C function compiled into the module. The rest is still machine-lifted code.
+Refreshed from open-tx-isp <code>next</code> by the de-lift loop$rdate. <a href="feature-matrix.html#driver-port">Details &rarr;</a></p>
+<div class="socs">$rsocs</div></section>
 <section><h2>Project</h2><p class="sub">Where the work is tracked.</p><div class="links">
 <a class="link" href="feature-matrix.html"><b>Feature matrix</b><span>Every function per SoC: done, vendor-equal or better, release gates</span></a>
 <a class="link" href="port-loop.html"><b>Port loop</b><span>How often each language model passed the host test of a ported block</span></a>
@@ -570,8 +587,20 @@ def main():
                      '<div class="p">QEMU only</div></div>' % soc)
     gate = [x for x in st if "gate" in x[4].lower()]
     avg = sum(x[3] for x in gate) / len(gate) if gate else 0.0
+    rd = readable_rows()
+    rsocs = []
+    for soc, pr, tot, base, _d in rd:
+        pc = 100.0 * pr / tot if tot else 0.0
+        rsocs.append('<div class="soc"><div class="n">%s%s</div><div class="bar"><i style="width:%.1f%%"></i></div>'
+                     '<div class="p">%.1f %% &middot; %d of %d%s</div></div>'
+                     % (esc("Shared" if soc == "COMMON" else soc), "", pc, pc, pr, tot,
+                        (" &middot; +%d since the de-lift start" % (pr - base)) if pr > base else ""))
+    rdone, rtotal = sum(x[1] for x in rd), sum(x[2] for x in rd)
+    rdates = sorted(x[4] for x in rd if x[4])
     tag = newest_tag()
     page = PAGE.substitute(
+        rpct="%.1f" % (100.0 * rdone / rtotal if rtotal else 0.0), rdone=rdone, rtotal=rtotal,
+        rsocs="".join(rsocs) or '<p class="sub">No data yet.</p>', rdate=(" (data from %s)" % esc(rdates[-1])) if rdates else "",
         repo=REPO, board=BOARD, release=esc(tag or "-"), ngate=len(gate), avg="%.1f" % avg, nrep=len(reports), nplan=len(PLANNED),
         socs="".join(cards),
         opts="".join('<option value="%s">%s</option>' % (esc(x), esc(x)) for x in sorted(socset - {""})),
