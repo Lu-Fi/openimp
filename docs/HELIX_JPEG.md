@@ -34,9 +34,11 @@ T21 list with the units renumbered (EFE 2, JPGC 3, TCSM 7) and indexed
 the VPU, the IVDC source Y `0x80000000` / UV `0x81000000` at stride 0x1000,
 frame type 3. OpenIMP builds `helix_jpeg.c` for T41 for these pictures only
 (variant `HELIX_JPEG_T41`); memory pictures keep the software encoder.
-Since #1276 (2026-12-07) the T41 path is opt-in (`OPENIMP_T41_IVDC_JPEG=1`):
-the first VPU1 job hung a T41 device; without the variable
-`OpenIMP_HelixJpeg_Available()` is 0 and `/dev/soc_vpu` is never opened.
+From 2026-12-07 to 2026-12-08 the T41 path was opt-in (#1276: the first
+VPU1 job hung a T41 device). Since the lock fix below it is on by default
+again (device-proven on a T41 sc5336); `OPENIMP_T41_IVDC_JPEG=0` is a kill
+switch: `OpenIMP_HelixJpeg_Available()` is then 0 and `/dev/soc_vpu` is
+never opened.
 A JPEG job holds `helix_jpeg.lock` across its RUN ioctl, so the video
 channels' per-frame path (the IVDC token hand-off, the lend decision, the
 T30 in-order check) uses `OpenIMP_HelixJpeg_AvailableNoWait()`, which reads

@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * #1276: on the T41 the Helix JPEG path (VPU1, JPEG over IVDC) is opt-in.
- * Without OPENIMP_T41_IVDC_JPEG=1 OpenIMP_HelixJpeg_Available() reports 0
- * and never opens /dev/soc_vpu (the first VPU1 job hangs the device); with
- * it the channel is requested as before.  /dev/soc_vpu is a fake.
+ * #1276: on the T41 the Helix JPEG path (VPU1, JPEG over IVDC) is on by
+ * default since the lock fix (device-proven); OPENIMP_T41_IVDC_JPEG=0 is a
+ * kill switch: OpenIMP_HelixJpeg_Available() then reports 0 and never opens
+ * /dev/soc_vpu.  /dev/soc_vpu is a fake.
  */
 #include <assert.h>
 #include <stdio.h>
@@ -70,29 +70,26 @@ int OpenIMP_T41_IvdcJpegBroken(void)
 
 int main(void)
 {
-    /* default: refused, the device is never touched */
-    unsetenv("OPENIMP_T41_IVDC_JPEG");
-    assert(!OpenIMP_HelixJpeg_Available());
-    assert(!OpenIMP_HelixJpeg_Available());
-    assert(vpu_opens == 0 && vpu_requests == 0);
-
-    /* only the exact value 1 enables it */
-    setenv("OPENIMP_T41_IVDC_JPEG", "yes", 1);
-    assert(!OpenIMP_HelixJpeg_Available());
+    /* kill switch: only "0" turns it off, the device is never touched */
     setenv("OPENIMP_T41_IVDC_JPEG", "0", 1);
     assert(!OpenIMP_HelixJpeg_Available());
+    assert(!OpenIMP_HelixJpeg_AvailableNoWait());
     assert(vpu_opens == 0 && vpu_requests == 0);
 
-    /* opt-in: the channel is requested once, as before #1276 */
-    setenv("OPENIMP_T41_IVDC_JPEG", "1", 1);
+    /* default (unset) and any other value: on, the channel is requested once */
+    unsetenv("OPENIMP_T41_IVDC_JPEG");
     assert(OpenIMP_HelixJpeg_Available());
+    assert(OpenIMP_HelixJpeg_Available());
+    assert(OpenIMP_HelixJpeg_AvailableNoWait());
+    assert(vpu_opens == 1 && vpu_requests == 1);
+    setenv("OPENIMP_T41_IVDC_JPEG", "1", 1);
     assert(OpenIMP_HelixJpeg_Available());
     assert(vpu_opens == 1 && vpu_requests == 1);
 
-    /* switched off again at run time: refused at once */
-    unsetenv("OPENIMP_T41_IVDC_JPEG");
+    /* switched off at run time: refused at once */
+    setenv("OPENIMP_T41_IVDC_JPEG", "0", 1);
     assert(!OpenIMP_HelixJpeg_Available());
 
-    puts("t41 helix ivdc opt-in test: ok");
+    puts("t41 helix ivdc default/kill-switch test: ok");
     return 0;
 }

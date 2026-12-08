@@ -321,25 +321,23 @@ job. JPEG pictures in memory keep the software encoder. A start skip no
 longer fails the poll: the channel waits for the next frame like the vendor
 (the polls of the first 3 frames returned -1 before).
 
-Off by default (#1276, 2026-12-07): the first VPU1 job hung the T41 device
-(sc5336, watchdog reset 3/3, no oops), cause open (kernel Helix open/reset
-path or the IVDC VPU1 read, audit in the issue). Until it is fixed the path
-is opt-in: `OPENIMP_T41_IVDC_JPEG=1` enables it, otherwise
-`OpenIMP_HelixJpeg_Available()` reports 0 without opening `/dev/soc_vpu` and
-a JPEG channel on an IVDC source gets no pictures ("JPEG over IVDC (VPU1) is
-not available", the behaviour before #1238). JPEG channels in memory mode
-(`direct_mode=0`) are not affected. This is below the vendor (the vendor
-libimp codes these pictures); the matrix row stays open. Host test
-tests/t41/helix_ivdc_optin_test.c.
-Cause found 2026-12-08 (#1276 round 2): a lock deadlock in OpenIMP. The JPEG
-job held `helix_jpeg.lock` across the RUN ioctl, and the video channel's
-poll asked `OpenIMP_HelixJpeg_Available()` (same lock) for every IVDC frame:
-no VPU0 job, no FrameSource re-queue, the ISP stopped feeding the IVDC, the
-VPU1 job starved until the Helix timeout. The video path now uses the
-lock-free `OpenIMP_HelixJpeg_AvailableNoWait()` (vendor libimp 1.2.5:
-`jpeg_frame_thread` 0x28ac shares no lock with the group thread across the
-job). The opt-in stays until the device proof passes. Host test
-tests/t41/helix_ivdc_nowait_test.c.
+On by default again since 2026-12-08 (#1276). It was off from 2026-12-07:
+the first VPU1 job hung the T41 device (sc5336, watchdog reset). Cause: a
+lock deadlock in OpenIMP. The JPEG job held `helix_jpeg.lock` across the RUN
+ioctl, and the video channel's poll asked `OpenIMP_HelixJpeg_Available()`
+(same lock) for every IVDC frame: no VPU0 job, no FrameSource re-queue, the
+ISP stopped feeding the IVDC, the VPU1 job starved until the Helix timeout.
+The video path now uses the lock-free `OpenIMP_HelixJpeg_AvailableNoWait()`
+(vendor libimp 1.2.5: `jpeg_frame_thread` 0x28ac shares no lock with the
+group thread across the job). Device proof (T41 sc5336, 1920x1080, H.264 +
+JPEG on one IVDC group): 4/4 single requests coded on VPU1 in 34-103 ms
+with the video counter running, 600/600 JPEGs in a 10 min mixed run
+(VPU0 16481 frames, VPU1 End 600, no IVDC error), 180/180 in a lit 3 min
+run (pictures checked). `OPENIMP_T41_IVDC_JPEG=0` is a kill switch (then
+`/dev/soc_vpu` is not opened and such a JPEG channel gets no pictures).
+Host tests tests/t41/helix_ivdc_optin_test.c,
+tests/t41/helix_ivdc_nowait_test.c. The kernel's handling of a stalled
+VPU1 job (WDT reset instead of -EIO) is #1278 (thingino kernel patch).
 
 Limits: sub streams stay in DDR; ISP vflip is not available on channel 0 in
 direct mode (vendor imp_isp.h). Host tests: tests/t41/ivdc_test.c,

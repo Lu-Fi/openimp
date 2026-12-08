@@ -245,8 +245,8 @@ int main(void)
     pthread_join(locked, NULL);
     assert(__atomic_load_n(&locked_done, __ATOMIC_ACQUIRE));
 
-    /* opt-in still applies to the lock-free check */
-    unsetenv("OPENIMP_T41_IVDC_JPEG");
+    /* the kill switch also applies to the lock-free check */
+    setenv("OPENIMP_T41_IVDC_JPEG", "0", 1);
     assert(!OpenIMP_HelixJpeg_AvailableNoWait());
 
     printf("t41 helix ivdc no-wait test: ok (%d video jobs during one "
