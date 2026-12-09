@@ -17,10 +17,10 @@ DECODER_TEST := $(BUILD)/t20-decoder-test
 .PHONY: check clean bypass-check flip-check flip-guard-check flip-guard-check decoder-check onejob-check
 
 ifeq ($(shell command -v $(T20_CC) 2>/dev/null),)
-check: bypass-check flip-check flip-guard-check decoder-check onejob-check
+check: bypass-check flip-check flip-guard-check decoder-check onejob-check pushcond-check
 	@echo "t20_abi_test: skipped ($(T20_CC) not found; set T20_CC to a 32-bit compiler)"
 else
-check: $(OBJ) bypass-check flip-check flip-guard-check decoder-check onejob-check
+check: $(OBJ) bypass-check flip-check flip-guard-check decoder-check onejob-check pushcond-check
 	@echo t20_abi_test: ok
 endif
 
@@ -91,3 +91,7 @@ $(BUILD)/flip-guard-t21 $(BUILD)/flip-guard-t30: $(BUILD)/flip-guard-%: flip_gua
 		"-D_Static_assert(a,b)=" -DPLATFORM_$(shell echo $* | tr a-z A-Z) -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		flip_guard_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c \
 		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -o $@
+
+# #1306: push_cond monotonic for every P2_PUSH build (source guard)
+pushcond-check:
+	sh p2_push_cond_mono.sh $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c --mutate

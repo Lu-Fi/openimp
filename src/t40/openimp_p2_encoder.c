@@ -2785,9 +2785,9 @@ int EncoderInit(void)
             openimp_cond_init_mono(&p2_channels[i].jpeg_frame_ready);
             pthread_cond_init(&p2_channels[i].poll_idle, NULL);
             pthread_mutex_init(&p2_channels[i].poll_serial, NULL);
-#if defined(PLATFORM_T20) || defined(P2_PUSH_SELF)
-            /* p2_push_wait and the #1283 ring wait use monotonic
-             * deadlines */
+#if defined(PLATFORM_T20) || defined(P2_PUSH)
+            /* p2_push_wait (every push build, T21 family included, #1306) and
+             * the #1283 ring wait use monotonic deadlines */
             openimp_cond_init_mono(&p2_channels[i].push_cond);
 #endif
         }
