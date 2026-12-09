@@ -228,6 +228,14 @@ extern int OpenIMP_T40_FrameSource_WaitFrame(int channel, void **frame,
  * The T10/T20 builds define PLATFORM_T21 too. */
 #if defined(PLATFORM_T21)
 #define P2_PUSH 1
+#elif defined(PLATFORM_T41) || defined(PLATFORM_T40)
+/* #1283: T41/T40 the same model (vendor T41 1.2.5 imp_encoder.c.o:
+ * IMP_Encoder_PollingStream 0x8710 only waits, the encode runs in
+ * on_encoder_group_data_update 0x3488 from the group's module_thread).
+ * Their FrameSource has no capture worker that could kick the encode, so
+ * each video channel's Encoder-N thread waits for the frame itself. */
+#define P2_PUSH 1
+#define P2_PUSH_SELF 1
 #endif
 #if defined(P2_PUSH)
 #define P2_PUSH_RING_MAX 15  /* stream count limit 16, one held by the application */
@@ -529,6 +537,9 @@ typedef struct {
         void *frame;
     } push_ring[P2_PUSH_RING_MAX];
     uint32_t push_full;
+#if defined(P2_PUSH_SELF)
+    unsigned int push_returning;    /* #1283: ReleaseStream gives it back */
+#endif
 #endif
 #if defined(PLATFORM_T31)
     /* #942: streams the application took with GetStream and still holds
@@ -1523,6 +1534,12 @@ static int p2_jpeg_frames_from_fanout(const P2EncoderChannel *jpeg)
             return 1;
         if (!__atomic_load_n(&other->receiving, __ATOMIC_ACQUIRE))
             continue;
+#if defined(P2_PUSH_SELF)
+        /* #1283: its Encoder-N thread takes every frame, whether the
+         * application polls the video channel or not */
+        if (__atomic_load_n(&other->push_on, __ATOMIC_ACQUIRE))
+            return 1;
+#endif
         /* receiving: only while it is being polled (a poll in progress, or
          * one that ended within P2_FANOUT_IDLE_US) */
         last = __atomic_load_n(&other->last_poll_us, __ATOMIC_ACQUIRE);
@@ -2762,7 +2779,9 @@ int EncoderInit(void)
             openimp_cond_init_mono(&p2_channels[i].jpeg_frame_ready);
             pthread_cond_init(&p2_channels[i].poll_idle, NULL);
             pthread_mutex_init(&p2_channels[i].poll_serial, NULL);
-#if defined(PLATFORM_T20)
+#if defined(PLATFORM_T20) || defined(P2_PUSH_SELF)
+            /* p2_push_wait and the #1283 ring wait use monotonic
+             * deadlines */
             openimp_cond_init_mono(&p2_channels[i].push_cond);
 #endif
         }
@@ -2776,6 +2795,12 @@ int EncoderInit(void)
 
 #if defined(P2_PUSH)
 static void p2_push_quiesce(void);
+#endif
+#if defined(P2_PUSH_SELF)
+static void p2_push_self_start(int i);
+#endif
+#if defined(P2_PUSH)
+static int p2_push_codec_ok(const P2EncoderChannel *ch);
 #endif
 
 int EncoderExit(void)
@@ -4263,7 +4288,7 @@ int IMP_Encoder_StartRecvPic(int channel)
     ch->receiving = 1;
 #if defined(P2_PUSH)
     __atomic_store_n(&ch->push_on,
-                     ch->codec_type != IMP_ENC_TYPE_JPEG && p2_push_env_on(),
+                     p2_push_codec_ok(ch) && p2_push_env_on(),
                      __ATOMIC_RELEASE);
 #endif
     pthread_mutex_unlock(&ch->lock);
@@ -4273,6 +4298,12 @@ int IMP_Encoder_StartRecvPic(int channel)
     /* vendor StartRecvPic 0x7ac8: channel 0 in direct mode primes the run
      * FIFO (#1221) */
     OpenIMP_T41_IvdcEncStart(channel);
+#endif
+#if defined(P2_PUSH_SELF)
+    /* #1283: after the IVDC run FIFO is primed: the encode starts now,
+     * not at the application's first PollingStream */
+    if (__atomic_load_n(&ch->push_on, __ATOMIC_ACQUIRE))
+        p2_push_self_start(channel);
 #endif
     p2_trace("openimp/P2: StartRecv ch=%d source=%d%s\n",
              channel, ch->source_channel,
@@ -4332,6 +4363,7 @@ static int p2_push_release_async(P2EncoderChannel *ch, int channel, void *frame)
 #if defined(P2_PUSH)
 /* Finished streams the push model may keep: the codec's stream buffers
  * less the one the application holds. */
+#if !defined(P2_PUSH_SELF)
 static unsigned int p2_push_cap(const P2EncoderChannel *ch)
 {
     int cap = ch->max_stream_count - 1;
@@ -4341,6 +4373,47 @@ static unsigned int p2_push_cap(const P2EncoderChannel *ch)
     if (cap > P2_PUSH_RING_MAX)
         cap = P2_PUSH_RING_MAX;
     return (unsigned int)cap;
+}
+#endif
+
+/* Which channels the push model encodes.  Video always.  #1283 T41: also a
+ * JPEG channel on an IVDC source (VPU1): vendor T41 1.2.5
+ * on_encoder_group_data_update posts every group frame to the channel's
+ * jpeg_frame_thread (sem_post 0x42f0, thread 0x28ac), which takes a free
+ * stream (get_empty_framestream_noblock call 0x28fc) or drops the frame;
+ * its VPU1 job so starts with the VPU0 job of the same frame.  Other JPEG
+ * channels stay on demand (fresh picture at the poll, beyond vendor). */
+static int p2_push_codec_ok(const P2EncoderChannel *ch)
+{
+    if (ch->codec_type != IMP_ENC_TYPE_JPEG)
+        return 1;
+#if defined(PLATFORM_T41) && defined(P2_PUSH_SELF)
+    return ch->source_channel >= 0 &&
+           OpenIMP_T41_IvdcFsDirect(ch->source_channel) > 0;
+#else
+    return 0;
+#endif
+}
+
+/* Called with ch->lock held: may the push encode one more picture? */
+static int p2_push_room(const P2EncoderChannel *ch)
+{
+#if defined(P2_PUSH_SELF)
+    /* #1283: the codec's stream buffers are the limit: finished and unread
+     * plus the one the application holds (raw_stream), whether it holds
+     * one or not (T41/T40: a JPEG poll of a single-threaded application
+     * needs the next video picture's fan-out while the last one is still
+     * unread; the vendor encodes into any free stream buffer) */
+    unsigned int cap = ch->max_stream_count > 0 ?
+        (unsigned int)ch->max_stream_count : 1u;
+
+    if (cap > P2_PUSH_RING_MAX)
+        cap = P2_PUSH_RING_MAX;
+    return ch->push_count + (ch->raw_stream ? 1u : 0u) +
+           ch->push_returning < cap;
+#else
+    return ch->push_count < p2_push_cap(ch);
+#endif
 }
 
 #if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
@@ -4365,7 +4438,13 @@ static int p2_push_env_on(void)
     static int on = -1;
 
     if (on < 0) {
+#if defined(P2_PUSH_SELF)
+        /* A/B only: OPENIMP_T4X_PUSH=0 is the old pull model (encode in
+         * the application's PollingStream, #1283) */
+        const char *e = getenv("OPENIMP_T4X_PUSH");
+#else
         const char *e = getenv("OPENIMP_T20_PUSH");
+#endif
         on = !(e && e[0] == '0');
     }
     return on;
@@ -4382,8 +4461,10 @@ static int p2_push_wait(P2EncoderChannel *ch, uint32_t timeout_ms)
     /* The application reads this channel: without a pull the VBM treats
      * the source as idle after VBM_PULL_IDLE_MS and hands every captured
      * frame straight back (kernel_interface.c vbm_pull_idle). */
+#if !defined(P2_PUSH_SELF)
     if (ch->source_channel >= 0)
         VBMNotePull(ch->source_channel);
+#endif
     for (;;) {
         if (ch->raw_stream)
             return 0;
@@ -4396,6 +4477,10 @@ static int p2_push_wait(P2EncoderChannel *ch, uint32_t timeout_ms)
             ch->raw_stream_out = 0;
             ch->push_head = (slot + 1u) % P2_PUSH_RING_MAX;
             ch->push_count--;
+#if defined(P2_PUSH_SELF)
+            /* a slot is free: the Encoder-N thread may wait for it */
+            pthread_cond_broadcast(&ch->push_cond);
+#endif
             return 0;
         }
         if (!ch->receiving || ch->closing > 0 || !timeout_ms)
@@ -4408,29 +4493,29 @@ static int p2_push_wait(P2EncoderChannel *ch, uint32_t timeout_ms)
 
 /* Encode one published frame of channel i in the calling thread (the
  * vendor's do_channel_process_h264e path; StopRecvPic waits for in_poll). */
-static void p2_push_encode_one(int i, int source_channel)
+static int p2_push_encode_one(int i, int source_channel, uint32_t timeout_ms)
 {
     P2EncoderChannel *ch = &p2_channels[i];
-    int ok;
+    int ok, ret = -1;
 
     pthread_mutex_lock(&ch->lock);
     ok = ch->push_on && ch->created && ch->registered && ch->receiving &&
          !ch->closing && ch->codec &&
-         ch->source_channel == source_channel &&
-         ch->codec_type != IMP_ENC_TYPE_JPEG;
+         ch->source_channel == source_channel && p2_push_codec_ok(ch);
     if (ok)
         ch->in_poll++;
     pthread_mutex_unlock(&ch->lock);
     if (!ok)
-        return;
+        return -1;
     if (pthread_mutex_trylock(&ch->poll_serial) == 0) {
-        (void)p2_polling_stream(i, 0u, 1);
+        ret = p2_polling_stream(i, timeout_ms, 1);
         pthread_mutex_unlock(&ch->poll_serial);
     }
     pthread_mutex_lock(&ch->lock);
     if (--ch->in_poll == 0)
         pthread_cond_broadcast(&ch->poll_idle);
     pthread_mutex_unlock(&ch->lock);
+    return ret;
 }
 
 /* #896: one encode thread per encoder channel, woken by the capture
@@ -4451,6 +4536,9 @@ typedef struct {
     int source;
     int started;            /* 1 running, -1 could not start */
     int asleep;             /* #1147: in the cond wait (lockstat only) */
+#if defined(P2_PUSH_SELF)
+    int busy;               /* #1283: out of the park wait (p2_push_quiesce) */
+#endif
 } P2PushThread;
 
 static P2PushThread p2_push_thr[P2_ALL_CHANNELS];
@@ -4482,6 +4570,7 @@ static void p2_push_thr_init(void)
         pthread_mutex_init(&p2_push_src[i].mx, NULL);
 }
 
+#if !defined(P2_PUSH_SELF)
 static void *p2_push_thread(void *arg)
 {
     int i = (int)(intptr_t)arg;
@@ -4525,7 +4614,7 @@ static void *p2_push_thread(void *arg)
             ls->kick_idle_us = 0;
         }
         pthread_mutex_unlock(&t->mx);
-        p2_push_encode_one(i, source);
+        (void)p2_push_encode_one(i, source, 0u);
         /* The capture worker does not poll for this frame (it waits in
          * LISTEN_BUF): a picture no channel took (output rate below the
          * sensor rate, stream ring full, channel stopped) goes back to the
@@ -4546,6 +4635,7 @@ static void *p2_push_thread(void *arg)
     }
     return NULL;
 }
+#endif
 
 /* #934: the capture frame of an encoded picture goes back to the driver in
  * a thread of its own, as in vendor libimp 3.12.0: there the group thread
@@ -4692,6 +4782,7 @@ static int p2_push_release_async(P2EncoderChannel *ch, int channel, void *frame)
     return queued;
 }
 
+#if !defined(P2_PUSH_SELF)
 static int p2_push_thread_on(void)
 {
     static int on = -1;
@@ -4702,6 +4793,8 @@ static int p2_push_thread_on(void)
     }
     return on;
 }
+
+#endif
 
 /* #920 L1: wait (at most 500 ms) until no push encode kick is in flight on
  * any source (EncoderExit destroys the channel locks right after). */
@@ -4719,12 +4812,120 @@ static void p2_push_quiesce(void)
             busy |= ps->inflight != 0;
             pthread_mutex_unlock(&ps->mx);
         }
+#if defined(P2_PUSH_SELF)
+        /* #1283: an Encoder-N thread that is not parked may still take
+         * ch->lock */
+        for (i = 0; i < P2_ALL_CHANNELS; i++) {
+            P2PushThread *t = &p2_push_thr[i];
+
+            pthread_mutex_lock(&t->mx);
+            busy |= t->busy != 0;
+            pthread_mutex_unlock(&t->mx);
+        }
+#endif
         if (!busy)
             return;
         usleep(1000);
     }
 }
 
+#if defined(P2_PUSH_SELF)
+/* #1283: the longest one Encoder-N round waits for a capture frame before it
+ * checks push_on again (StopRecvPic clears receiving, which ends the wait
+ * earlier). */
+#define P2_PUSH_SELF_WAIT_MS 200u
+
+/*
+ * #1283, T41/T40: the Encoder-N thread of a video channel.  Vendor T41
+ * 1.2.5 (imp_encoder.c.o): the group's module_thread (module.c.o 0x2c0)
+ * runs on_encoder_group_data_update 0x3488 for every frame the FrameSource
+ * group delivers, which encodes it (AL_Codec_Encode_Process call at 0x4008)
+ * and queues the stream; IMP_Encoder_PollingStream 0x8710 only waits for a
+ * finished stream (video_sem_timedwait call at 0x88b0).  OpenIMP's T41/T40
+ * FrameSource has no capture worker, so the thread waits for the frame of
+ * its source channel itself (the same wait PollingStream used to do), then
+ * encodes it into the push ring.  The application's poll order no longer
+ * decides when VPU0 gets work: a single-threaded application that waits
+ * for a JPEG (VPU1 over IVDC) first used to leave VPU0 without a job, and
+ * the IVDC JPEG job timed out (#1283).  JPEG channels stay on demand: their
+ * poll takes the IVDC token / copy that this thread fans out.
+ */
+static void *p2_push_self_thread(void *arg)
+{
+    int i = (int)(intptr_t)arg;
+    P2PushThread *t = &p2_push_thr[i];
+    P2EncoderChannel *ch = &p2_channels[i];
+    char name[16];
+
+    snprintf(name, sizeof(name), "Encoder-%d", i);
+    prctl(PR_SET_NAME, name);
+    for (;;) {
+        uint64_t start;
+        int full;
+
+        pthread_mutex_lock(&t->mx);
+        while (!__atomic_load_n(&ch->push_on, __ATOMIC_ACQUIRE)) {
+            t->busy = 0;
+            t->asleep = 1;
+            pthread_cond_wait(&t->kick, &t->mx);
+            t->asleep = 0;
+        }
+        t->busy = 1;
+        pthread_mutex_unlock(&t->mx);
+        /* every stream slot is taken (one held by the application, the
+         * rest finished and unread): wait for a release instead of
+         * taking frames (the vendor keeps them in its frame queue too) */
+        pthread_mutex_lock(&ch->lock);
+        full = !p2_push_room(ch) && ch->receiving && !ch->closing;
+        if (full) {
+            struct timespec until;
+
+            ch->push_full++;
+            openimp_deadline_mono(&until, 20000u);
+            (void)pthread_cond_timedwait(&ch->push_cond, &ch->lock, &until);
+        }
+        pthread_mutex_unlock(&ch->lock);
+        if (full)
+            continue;
+        start = p2_monotonic_us();
+        if (p2_push_encode_one(i, ch->source_channel,
+                               P2_PUSH_SELF_WAIT_MS) != 0 &&
+            p2_monotonic_us() - start < 2000u)
+            usleep(5000);       /* not receiving / no codec yet: no spin */
+    }
+    return NULL;
+}
+
+/* StartRecvPic of a push channel: start (once) and wake its Encoder-N
+ * thread.  Called without ch->lock. */
+static void p2_push_self_start(int i)
+{
+    P2PushThread *t;
+
+    if (i < 0 || i >= P2_ALL_CHANNELS)
+        return;
+    pthread_once(&p2_push_thr_once, p2_push_thr_init);
+    t = &p2_push_thr[i];
+    pthread_mutex_lock(&t->mx);
+    if (!t->started) {
+        pthread_t th;
+        pthread_attr_t a;
+        struct sched_param sp = { .sched_priority = 0 };
+
+        pthread_attr_init(&a);
+        pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+        /* normal policy, not the application thread's (#920 L2) */
+        pthread_attr_setinheritsched(&a, PTHREAD_EXPLICIT_SCHED);
+        pthread_attr_setschedpolicy(&a, SCHED_OTHER);
+        pthread_attr_setschedparam(&a, &sp);
+        t->started = pthread_create(&th, &a, p2_push_self_thread,
+                                    (void *)(intptr_t)i) == 0 ? 1 : -1;
+        pthread_attr_destroy(&a);
+    }
+    pthread_cond_signal(&t->kick);
+    pthread_mutex_unlock(&t->mx);
+}
+#else
 /* Called by the FrameSource capture worker after it published a frame of
  * source_channel (framesource_tseries.c): encode it for every bound video
  * channel (on_encoder_group_data_update -> do_channel_process_h264e). */
@@ -4748,7 +4949,7 @@ int OpenIMP_FS_PushEncode(int source_channel)
             ch->source_channel != source_channel)
             continue;
         if (!p2_push_thread_on()) {
-            p2_push_encode_one(i, source_channel);
+            (void)p2_push_encode_one(i, source_channel, 0u);
             continue;
         }
         pthread_once(&p2_push_thr_once, p2_push_thr_init);
@@ -4792,12 +4993,13 @@ int OpenIMP_FS_PushEncode(int source_channel)
         }
         pthread_mutex_unlock(&t->mx);
         if (t->started < 0)
-            p2_push_encode_one(i, source_channel);
+            (void)p2_push_encode_one(i, source_channel, 0u);
     }
     if (ps)
         pthread_mutex_unlock(&ps->mx);
     return kicked;
 }
+#endif /* P2_PUSH_SELF */
 #endif
 
 #if defined(PLATFORM_T23)
@@ -5633,7 +5835,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     /* Push: every stream slot is taken (one by the application, the rest
      * finished and unread). The picture stays in the ready queue, which
      * hands it back to the driver (VBM_READY_MAX_AGE_MS). */
-    if (push && ch->push_count >= p2_push_cap(ch)) {
+    if (push && !p2_push_room(ch)) {
         ch->push_full++;
         pthread_mutex_unlock(&ch->lock);
         openimp_profile_end(OPENIMP_PROFILE_ENCODER_POLL, poll_profile);
@@ -5670,8 +5872,10 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     /* Push: the capture worker comes once per sensor frame and cannot wait
      * for the due time; a picture up to half an output interval early is
      * due, an earlier one is skipped (output rate below the sensor rate). */
+#if !defined(P2_PUSH_SELF)
     if (push && wait_us <= interval_us / 2u)
         wait_us = 0;
+#endif
     /* #962: below the sensor rate the vendor keep mask picks the frames */
     fps_mask = p2_fps_mask_poll(channel, ch, fps_num, fps_den);
     if (fps_mask)
@@ -5758,6 +5962,14 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     if (ch->codec_type == IMP_ENC_TYPE_JPEG && ch->jpeg_fanout) {
         int waited = p2_wait_for_jpeg_frame(ch, timeout_ms, &frame);
 
+#if defined(P2_PUSH_SELF)
+        /* #1283: a push JPEG channel (IVDC, VPU1) codes only the frames
+         * its group's video channel hands it, as the vendor
+         * jpeg_frame_thread: a VPU1 job without the VPU0 job of the same
+         * frame never completes */
+        if (waited == -2 && push)
+            goto done;
+#endif
         if (waited == -2)
             ch->jpeg_fanout = 0;        /* video went idle: framesource */
         else if (waited != 0)
@@ -6741,6 +6953,22 @@ int IMP_Encoder_ReleaseStream(int channel, IMPEncoderStream *stream)
     ch->codec_user = NULL;
     ch->source_frame = NULL;
     p2_evt_clear(ch);
+#if defined(P2_PUSH_SELF)
+    /* #1283: the stream buffer counts as taken until the codec has it
+     * back; the Encoder-N thread may encode into it then */
+    if (raw && frame) {
+        int ret;
+
+        ch->push_returning++;
+        pthread_mutex_unlock(&ch->lock);
+        ret = p2_return_stream(ch, raw, user, frame);
+        pthread_mutex_lock(&ch->lock);
+        ch->push_returning--;
+        pthread_cond_broadcast(&ch->push_cond);
+        pthread_mutex_unlock(&ch->lock);
+        return ret;
+    }
+#endif
     pthread_mutex_unlock(&ch->lock);
     if (!raw || !frame)
         return -1;
