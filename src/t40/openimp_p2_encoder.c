@@ -747,7 +747,12 @@ typedef struct {
     uint64_t t_locked, t_proc0, t_proc1;
     uint32_t held_n, held_over40;
     uint64_t held_max_us, pre_max_us, proc_max_us, post_max_us;
-    uint64_t kick_us, wake_max_us;     /* push: kick -> frame taken */
+    /* kick_us / kick_idle_us hold the LOW 32 bits of p2_monotonic_us():
+     * written by the kicking thread, read by another one; a 64-bit access
+     * can tear on MIPS32, a 32-bit one cannot.  Deltas are taken modulo
+     * 2^32 (valid up to ~35 min, LOCKSTAT waits are ms; 0 = unset). */
+    uint32_t kick_us;
+    uint64_t wake_max_us;              /* push: kick -> frame taken */
     uint32_t wake_over20;
     uint64_t chl_max_us, gs_max_us;    /* ch->lock wait at the ring insert; Process end -> there */
     uint32_t chl_over10;
@@ -755,7 +760,8 @@ typedef struct {
     /* #1147 step 2: the push wake split into its parts.  kick_idle: the
      * kick found the thread asleep in its cond wait (else it was still busy
      * with the previous picture: busy_n); woke_us: the cond wait returned. */
-    uint64_t kick_idle_us, woke_us;
+    uint32_t kick_idle_us;
+    uint64_t woke_us;
     uint64_t wk_sched_max_us, wk_busy_max_us, wk_lock_max_us, wk_pace_max_us;
     uint64_t wk_sched_sum_us;
     uint32_t wk_sched_n, wk_sched_over20, wk_busy_n, wk_busy_over20;
@@ -4595,16 +4601,16 @@ static void *p2_push_thread(void *arg)
             uint64_t now = p2_monotonic_us();
 
             ls->woke_us = now;
-            if (ls->kick_idle_us && now > ls->kick_idle_us) {
-                uint64_t w = now - ls->kick_idle_us;
+            if (ls->kick_idle_us && (int32_t)((uint32_t)now - ls->kick_idle_us) > 0) {
+                uint64_t w = (uint32_t)((uint32_t)now - ls->kick_idle_us);
 
                 ls->wk_sched_n++;
                 ls->wk_sched_sum_us += w;
                 if (w > ls->wk_sched_max_us)
                     ls->wk_sched_max_us = w;
                 ls->wk_sched_over20 += w > 20000u;
-            } else if (ls->kick_us && now > ls->kick_us) {
-                uint64_t w = now - ls->kick_us;
+            } else if (ls->kick_us && (int32_t)((uint32_t)now - ls->kick_us) > 0) {
+                uint64_t w = (uint32_t)((uint32_t)now - ls->kick_us);
 
                 ls->wk_busy_n++;
                 if (w > ls->wk_busy_max_us)
@@ -4982,7 +4988,7 @@ int OpenIMP_FS_PushEncode(int source_channel)
                     ps->inflight++;
             }
             if (p2_lockstat_on()) {
-                p2_lockstat[i].kick_us = p2_monotonic_us();
+                p2_lockstat[i].kick_us = (uint32_t)p2_monotonic_us();
                 /* the first kick of a sleep counts (a second one before
                  * the wake would hide the first one's wait) */
                 if (t->asleep && !p2_lockstat[i].kick_idle_us)
@@ -6154,8 +6160,8 @@ p2_fps_mask_next:
             P2LockStat *ls = &p2_lockstat[channel];
 
             stat_got_us = p2_monotonic_us();
-            if (push && ls->kick_us && stat_got_us > ls->kick_us) {
-                uint64_t w = stat_got_us - ls->kick_us;
+            if (push && ls->kick_us && (int32_t)((uint32_t)stat_got_us - ls->kick_us) > 0) {
+                uint64_t w = (uint32_t)((uint32_t)stat_got_us - ls->kick_us);
 
                 if (w > ls->wake_max_us)
                     ls->wake_max_us = w;
