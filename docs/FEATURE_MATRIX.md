@@ -431,7 +431,7 @@ Not adopted: OSD edge flush, reference sharing on T10/T20/T31 (not in that SoC's
 | 47 | [oimp_ae_plus: AE speed switch (ae_speed)](#47-oimp_ae_plus-ae-speed-switch-ae_speed) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 📋 | 📋 | 🔧 | 🔧 |
 | 48 | [oimp_awb_plus: AWB switches (awb_gw_fallback, awb_hold_last, awb_ev_blend, awb_sat_weight)](#48-oimp_awb_plus-awb-switches-awb_gw_fallback-awb_hold_last-awb_ev_blend-awb_sat_weight) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 🔧 | 🔧 | 🔧 | ✅+ |
 | 49 | [oimp_flicker_plus: mains-flicker detection + antiflicker AUTO](#49-oimp_flicker_plus-mains-flicker-detection--antiflicker-auto) | 📋 | 📋 | 🔧 | 🔧 | 📋 | 🔧 | 🔧 | 🔧 | ? | 🔧 |
-| 50 | [oimp_dn_plus: IR-corrected visible-light figure for day/night (dn_vis)](#50-oimp_dn_plus-ir-corrected-visible-light-figure-for-daynight-dn_vis) | 📋 | 📋 | 🔧 | 🔧 | 📋 | 🔧 | 📋 | 📋 | 📋 | 📋 |
+| 50 | [oimp_dn_plus: IR-corrected visible-light figure for day/night (dn_vis)](#50-oimp_dn_plus-ir-corrected-visible-light-figure-for-daynight-dn_vis) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 |
 | 51 | [oimp_gamma_plus: EV-driven gamma strength (gamma_ev_*)](#51-oimp_gamma_plus-ev-driven-gamma-strength-gamma_ev_) | 📋 | 📋 | 🔧 | 🔧 | 📋 | 🔧 | ? | ? | ✅ | ✅ |
 | 52 | [oimp_mix_plus: mixed-light AWB (ranked illuminants)](#52-oimp_mix_plus-mixed-light-awb-ranked-illuminants) | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 |
 
@@ -1169,16 +1169,16 @@ Per feature: the vendor-stack behaviour and the full per-SoC cell text (chronolo
 ##### 50. oimp_dn_plus: IR-corrected visible-light figure for day/night (dn_vis)
 
 - **Vendor stack:** vendor day/night by AE luma / gain only
-- **T10:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
-- **T20:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T10:** 🔧 2026-12-09 (open-tx-isp 6678c380c, #1307): dn_vis figure (T31 sysfs names / defaults, common/tx_isp_dn_vis_mod.h), default 0 = off, figure only, on the T10/T20 AWB zones (compact AWB read + vendor awb_read_statistics; ratio + population record, plain mean over zones above the stock gate 0x100, no luma weight); host dn_vis_apical_host, check_dn_vis_7soc; device sanity T10 .31 runtime ko (figure 126, 221 zones, off stops the observer, 0 oops, stock restored)
+- **T20:** 🔧 2026-12-09 (open-tx-isp 6678c380c, #1307): dn_vis figure (T31 sysfs names / defaults, common/tx_isp_dn_vis_mod.h), default 0 = off, figure only, on the T10/T20 AWB zones (compact AWB read + vendor awb_read_statistics; ratio + population record, plain mean over zones above the stock gate 0x100, no luma weight); host dn_vis_apical_host, check_dn_vis_7soc; device sanity T20 .163 runtime ko (figure 109, 225 zones, off stops the observer, 0 oops, stock restored)
 - **T21:** 🔧 2026-12-05 (open-tx-isp next 24444852d, #1162): dn_vis figure (T31 sysfs names / defaults, common/tx_isp_dn_vis_mod.h) on the AWB zone sums, also during the IR freeze, default 0 = off, figure only; host dn_vis_mod_host, check_dn_vis_t2x; device test owed (.24 after the soak). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
 - **T23:** 🔧 2026-12-05 (open-tx-isp next 24444852d, #1162): dn_vis figure on the AWB snapshot sums (common/tx_isp_dn_vis_mod.h), default 0 = off, figure only; host dn_vis_mod_host; device sanity T23 Jooan (IR night: figure 11, 165 zones, 0 oops). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
-- **T30:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T30:** 🔧 2026-12-09 (open-tx-isp 6678c380c, #1307): dn_vis figure (T31 sysfs names / defaults, common/tx_isp_dn_vis_mod.h), default 0 = off, figure only, on the vendor awb_read_statistics zones (SDK ko 0x32da0, the live path; ratio + population record as T10/T20); object compare with dn_vis off: only awb_read_statistics differs (guarded hook); host dn_vis_apical_host, check_dn_vis_7soc; device test owed (ABUS cam 3 needs the owner's OK)
 - **T31:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): dn_vis (common/tx_isp_dn_vis.h, tx_isp_tuning.c:20139), default off; box row dn.vis_dim 2026-12-03
-- **T32:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
-- **T33:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
-- **T40:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
-- **T41:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; AWB zone statistics available, hook planned
+- **T32:** 🔧 2026-12-09 (open-tx-isp 6678c380c, #1307): dn_vis figure (T31 sysfs names / defaults, common/tx_isp_dn_vis_mod.h), default 0 = off, figure only, on the group-0 AWB zone tables the vendor long algorithm starts from (g0_n_r / g0_den / g0_n_b / g0_w); object compare with dn_vis off: only awbc_work_fn differs; check_dn_vis_7soc; QEMU / host only, no camera
+- **T33:** 🔧 2026-12-09 (open-tx-isp 6678c380c, #1307): dn_vis figure (T31 sysfs names / defaults, common/tx_isp_dn_vis_mod.h), default 0 = off, figure only, on the white-quad zone tables (t33_awb_load -> g0_*); object compare with dn_vis off: only awbc_work_fn differs; check_dn_vis_7soc; T33L device run owed (one adapter cable)
+- **T40:** 🔧 2026-12-09 (open-tx-isp 6678c380c, #1307): dn_vis figure (T31 sysfs names / defaults, common/tx_isp_dn_vis_mod.h), default 0 = off, figure only, on the weighted group sums of set 1 in t40_awb_long_alg (stock count threshold as pixel threshold); object compare with dn_vis off: only vawb_s_tisp_awb_main_process (inlined pass) differs; check_dn_vis_7soc; device sanity T40 .184 runtime ko (figure 26, 137 zones after the ~9 s warm-up, off stops the observer, 0 oops, stock restored)
+- **T41:** 🔧 2026-12-07 (open-tx-isp next, #1162): dn_vis on the sel-0 class sums of the AWB frame (T31 sysfs names / defaults), default 0 = off, figure only; light-box run 2026-12-08: dn_vis=1 switch acted (dn_vis_frames delta). Matrix cell was stale (audit 2026-12-05 'missing')
 
 ##### 51. oimp_gamma_plus: EV-driven gamma strength (gamma_ev_*)
 
