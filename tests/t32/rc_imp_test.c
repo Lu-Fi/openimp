@@ -21,6 +21,7 @@
 #define PSIZE 0x360
 
 static int verbose;
+static unsigned rb_n, rb_bad;   /* #1324: GetChnAttrRcMode read-back of our block vs the vendor's */
 
 static int unhex(const char *s, uint8_t *out, size_t n)
 {
@@ -146,8 +147,67 @@ static int check_param(const char *aline, const char *rline, char *pline, int *b
         if (verbose)
             printf("\n");
     }
+    {
+        /* #1324: the read-back (vendor 0xdd2e8 mapping) of our block and of the vendor's block */
+        static T32Rc vr;
+        IMPEncoderAttrRcMode ra, rb;
+
+        memset(&vr, 0, sizeof(vr));
+        memcpy(vr.stash, want, sizeof(want));
+        memset(&ra, 0xa5, sizeof(ra));
+        memset(&rb, 0xa5, sizeof(rb));
+        t32_rc_readback(&rc, m.rcMode, &ra);
+        t32_rc_readback(&vr, m.rcMode, &rb);
+        rb_n++;
+        if (memcmp(&ra, &rb, sizeof(ra))) {
+            rb_bad++;
+            if (verbose)
+                printf("seed %u mode %d: read-back differs\n", seed, (int)m.rcMode);
+        }
+    }
     t32_rc_free(&rc);
     return 0;
+}
+
+/* #1324: a CBR channel asked for qualityLvl 2 reads back the i264e default 6 (vendor: the channel set-up
+ * does not hand the CBR qualityLvl on), everything else as requested; padding bytes untouched */
+static int check_cbr_quality(void)
+{
+    IMPEncoderAttrRcMode m, r;
+    T32Rc rc;
+    int bad = 0;
+
+    memset(&m, 0, sizeof(m));
+    m.rcMode = IMP_ENC_RC_MODE_CBR;
+    m.attrH264Cbr.maxQp = 45;
+    m.attrH264Cbr.minQp = 15;
+    m.attrH264Cbr.initialQp = 35;
+    m.attrH264Cbr.maxIQp = 45;
+    m.attrH264Cbr.minIQp = 15;
+    m.attrH264Cbr.outBitRate = 3000;
+    m.attrH264Cbr.IPfrmQPDelta = 3;
+    m.attrH264Cbr.PPfrmQPDelta = 3;
+    m.attrH264Cbr.staticTime = 2;
+    m.attrH264Cbr.flucLvl = 2;
+    m.attrH264Cbr.qualityLvl = 2;
+    m.attrH264Cbr.maxIprop = 100;
+    m.attrH264Cbr.minIprop = 1;
+    memset(&rc, 0, sizeof(rc));
+    if (t32_rc_init(&rc, &m, 2560, 1440, 0x400000, 50, 25, 1, 0) != 0 || !rc.t33) {
+        printf("cbr qualityLvl read-back: no controller\n");
+        return 1;
+    }
+    memset(&r, 0xa5, sizeof(r));
+    t32_rc_readback(&rc, m.rcMode, &r);
+    if (r.rcMode != IMP_ENC_RC_MODE_CBR || r.attrH264Cbr.qualityLvl != 6 || r.attrH264Cbr.outBitRate != 3000 ||
+        r.attrH264Cbr.maxQp != 45 || r.attrH264Cbr.minQp != 15 || ((uint8_t *)&r.attrH264Cbr)[6] != 0xa5) {
+        printf("cbr qualityLvl read-back: mode %d quality %u rate %u qp %u..%u pad %#x\n", (int)r.rcMode,
+               r.attrH264Cbr.qualityLvl, r.attrH264Cbr.outBitRate, r.attrH264Cbr.minQp, r.attrH264Cbr.maxQp,
+               ((uint8_t *)&r.attrH264Cbr)[6]);
+        bad = 1;
+    }
+    t32_rc_free(&rc);
+    return bad;
 }
 
 int main(int argc, char **argv)
@@ -202,6 +262,11 @@ int main(int argc, char **argv)
     if (qn)
         printf("SetChnAttrRcMode -> i264e parameters at the next IDR: %d of %d vendor-equal (%d refused)\n",
                qn - qskipped - qbad, qn - qskipped, qskipped);
-    fail = dbad || pbad || qbad;
+    printf("GetChnAttrRcMode read-back (vendor 0xdd2e8 mapping): %u of %u vendor-equal\n", rb_n - rb_bad, rb_n);
+    if (check_cbr_quality())
+        fail = 1;
+    else
+        printf("CBR qualityLvl 2 reads back 6 (i264e default, #1324): ok\n");
+    fail = fail || dbad || pbad || qbad || rb_bad;
     return fail;
 }

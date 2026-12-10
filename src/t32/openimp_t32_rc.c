@@ -3,6 +3,7 @@
  * attributes on src/eprc (see openimp_t32_rc.h, docs/T32_RC.md).
  */
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 
 #include "t32/openimp_t32_rc.h"
@@ -1146,4 +1147,91 @@ void t32_rc_yuv_h264_defaults(IMPEncoderAttrRcMode *m)
         h->minIQp = 15;
     if (!h->outBitRate)                             /* CBR outBitRate / VBR .. maxBitRate: same place */
         h->outBitRate = 2000;
+}
+
+/*
+ * #1324: vendor 1.0.5 IMP_Encoder_GetChnAttrRcMode (0xdd2e8) on an H.264 channel reads the encoder's live
+ * parameter block (i264e_get_param 3 = i264e_reconfig_rc_get 0x693b8: P+0xdc..+0x188) and maps it per
+ * rate-control mode of the channel attribute (+68): rcMode = P+0xdc, then only the fields below (padding
+ * bytes of the caller's buffer stay as they are).  Fields the channel set-up clamps or ignores (CBR
+ * qualityLvl: i264e default 6) read back as the encoder runs them, not as requested.
+ */
+struct rc_rb { uint8_t dst, w; uint16_t p; };   /* attribute union offset, width (1 / 2 / 4 bytes), P offset */
+static const struct rc_rb rb_common[] = {
+    { 0x0, 1, 0xf0 }, { 0x1, 1, 0xec }, { 0x2, 1, 0xf4 }, { 0x3, 1, 0xf8 }, { 0x4, 1, 0xfc }, { 0x5, 1, 0x100 },
+    { 0x8, 4, 0x110 },
+};
+static const struct rc_rb rb_cbr[] = {
+    { 0xc, 1, 0x11c }, { 0xe, 2, 0x120 }, { 0x10, 2, 0x124 }, { 0x14, 4, 0x130 }, { 0x18, 1, 0x13c },
+    { 0x1c, 4, 0x138 }, { 0x20, 4, 0x150 }, { 0x24, 4, 0x154 }, { 0x28, 4, 0x158 }, { 0x2c, 4, 0x15c },
+};
+static const struct rc_rb rb_vbr[] = {
+    { 0xc, 1, 0x11c }, { 0x10, 4, 0x134 }, { 0x14, 4, 0x130 }, { 0x18, 4, 0x138 }, { 0x1c, 4, 0x150 },
+    { 0x20, 4, 0x154 }, { 0x24, 4, 0x158 }, { 0x28, 4, 0x15c },
+};
+static const struct rc_rb rb_smart[] = {
+    { 0xc, 1, 0x11c }, { 0x10, 4, 0x134 }, { 0x14, 4, 0x130 }, { 0x18, 4, 0x138 }, { 0x1c, 4, 0x150 },
+    { 0x20, 4, 0x154 }, { 0x24, 1, 0x160 }, { 0x25, 1, 0x164 }, { 0x26, 1, 0x168 }, { 0x27, 1, 0x16c },
+    { 0x28, 1, 0x170 }, { 0x29, 1, 0x174 }, { 0x2c, 4, 0x158 }, { 0x30, 4, 0x15c },
+};
+static const struct rc_rb rb_cvbr[] = {
+    { 0xc, 4, 0x178 }, { 0x10, 4, 0x17c }, { 0x14, 1, 0x11c }, { 0x18, 4, 0x134 }, { 0x1c, 4, 0x180 },
+    { 0x20, 4, 0x184 }, { 0x24, 4, 0x138 }, { 0x28, 4, 0x150 }, { 0x2c, 4, 0x154 }, { 0x30, 2, 0x188 },
+    { 0x34, 4, 0x158 }, { 0x38, 4, 0x15c },
+};
+static const struct rc_rb rb_avbr[] = {
+    { 0xc, 1, 0x11c }, { 0x10, 4, 0x134 }, { 0x14, 4, 0x130 }, { 0x18, 4, 0x138 }, { 0x1c, 4, 0x150 },
+    { 0x20, 4, 0x154 }, { 0x24, 1, 0x160 }, { 0x25, 1, 0x164 }, { 0x28, 4, 0x158 }, { 0x2c, 4, 0x15c },
+};
+static const struct rc_rb rb_fixqp[] = { { 0x0, 4, 0xe0 }, { 0x4, 4, 0xe4 }, { 0x8, 4, 0xe8 }, { 0xc, 1, 0xf4 } };
+
+static void rb_put(T32Rc *rc, uint8_t *u, const struct rc_rb *t, unsigned n)
+{
+    unsigned i;
+
+    for (i = 0; i < n; i++) {
+        uint32_t v = t32_rc_get_param(rc, t[i].p);
+        uint16_t h = (uint16_t)v;
+
+        if (t[i].w == 1)
+            u[t[i].dst] = (uint8_t)v;
+        else if (t[i].w == 2)
+            memcpy(u + t[i].dst, &h, 2);
+        else
+            memcpy(u + t[i].dst, &v, 4);
+    }
+}
+
+void t32_rc_readback(T32Rc *rc, IMPEncoderRcMode mode, IMPEncoderAttrRcMode *out)
+{
+    uint8_t *u = (uint8_t *)out + offsetof(IMPEncoderAttrRcMode, attrH264FixQp);
+
+    out->rcMode = (IMPEncoderRcMode)t32_rc_get_param(rc, 0xdc);
+    switch (mode) {
+    case IMP_ENC_RC_MODE_FIXQP:
+        rb_put(rc, u, rb_fixqp, sizeof(rb_fixqp) / sizeof(rb_fixqp[0]));
+        return;
+    case IMP_ENC_RC_MODE_CBR:
+        rb_put(rc, u, rb_common, 7);
+        rb_put(rc, u, rb_cbr, sizeof(rb_cbr) / sizeof(rb_cbr[0]));
+        return;
+    case IMP_ENC_RC_MODE_VBR:
+        rb_put(rc, u, rb_common, 7);
+        rb_put(rc, u, rb_vbr, sizeof(rb_vbr) / sizeof(rb_vbr[0]));
+        return;
+    case IMP_ENC_RC_MODE_SMART:
+        rb_put(rc, u, rb_common, 7);
+        rb_put(rc, u, rb_smart, sizeof(rb_smart) / sizeof(rb_smart[0]));
+        return;
+    case IMP_ENC_RC_MODE_CVBR:
+        rb_put(rc, u, rb_common, 7);
+        rb_put(rc, u, rb_cvbr, sizeof(rb_cvbr) / sizeof(rb_cvbr[0]));
+        return;
+    case IMP_ENC_RC_MODE_AVBR:
+        rb_put(rc, u, rb_common, 7);
+        rb_put(rc, u, rb_avbr, sizeof(rb_avbr) / sizeof(rb_avbr[0]));
+        return;
+    default:                            /* vendor: error log, the mode word only */
+        return;
+    }
 }

@@ -130,6 +130,9 @@ int t32_rc_fixqp_take(T32Rc *rc, int *qp_i, int *qp_p);
 int t32_rc_idr_params(T32Rc *rc, unsigned flags, const uint32_t trig[2], const uint32_t sf[6], uint32_t qpg);
 /* an H.264 parameter word: the running controller's, else the reconfiguration copy (tests) */
 uint32_t t32_rc_get_param(T32Rc *rc, uint32_t off);
+/* #1324: H.264 GetChnAttrRcMode from the parameter block (vendor 1.0.5 0xdd2e8 + i264e_reconfig_rc_get),
+ * @mode = the channel attribute's rate-control mode; only the mapped fields of @out are written */
+void t32_rc_readback(T32Rc *rc, IMPEncoderRcMode mode, IMPEncoderAttrRcMode *out);
 /* ROI regions (#726): 16 records of 9 bytes into the parameter block's ROI table */
 void t32_rc_roi(T32Rc *rc, const uint8_t rec[16][9]);
 /* #977 SetChnMapRoi (T32 H.264): the map into the parameter block (vendor i264e_reconfig flag 4) */

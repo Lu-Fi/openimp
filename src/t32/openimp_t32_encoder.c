@@ -2797,6 +2797,11 @@ int IMP_Encoder_GetChnAttrRcMode(int encChn, IMPEncoderAttrRcMode *rcMode)
         return -1;
     pthread_mutex_lock(&enc_lock);
     e = chn_get(encChn);
+#ifndef PLATFORM_T33
+    if (e && e->attr.encAttr.enType == PT_H264 && e->avc.rc.t33) {     /* #1324, T32 vendor 1.0.5 0xdd2e8 */
+        t32_rc_readback(&e->avc.rc, e->attr.rcAttr.attrRcMode.rcMode, rcMode);
+    } else
+#endif
     if (e) {
         *rcMode = e->avc.rb_hold ? e->avc.rb : e->attr.rcAttr.attrRcMode;
         if (!e->h264)
