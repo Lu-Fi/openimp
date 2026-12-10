@@ -429,7 +429,7 @@ Not adopted: OSD edge flush, reference sharing on T10/T20/T31 (not in that SoC's
 |  | **Stability, helper libraries, telemetry** |  |  |  |  |  |  |  |  |  |  |
 | 46 | [Vendor PC ISP tuning tool support](#46-vendor-pc-isp-tuning-tool-support) | — | — | — | — | — | — | — | — | — | — |
 |  | **OIMP Plus (beyond vendor 3A, switchable)** |  |  |  |  |  |  |  |  |  |  |
-| 47 | [oimp_ae_plus: AE speed switch (ae_speed)](#47-oimp_ae_plus-ae-speed-switch-ae_speed) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 📋 | 📋 | 🔧 | 🔧 |
+| 47 | [oimp_ae_plus: AE speed switch (ae_speed)](#47-oimp_ae_plus-ae-speed-switch-ae_speed) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 🔧 | 🔧 | 🔧 | 🔧 |
 | 48 | [oimp_awb_plus: AWB switches (awb_gw_fallback, awb_hold_last, awb_ev_blend, awb_sat_weight)](#48-oimp_awb_plus-awb-switches-awb_gw_fallback-awb_hold_last-awb_ev_blend-awb_sat_weight) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 🔧 | 🔧 | 🔧 | ✅+ |
 | 49 | [oimp_flicker_plus: mains-flicker detection + antiflicker AUTO](#49-oimp_flicker_plus-mains-flicker-detection--antiflicker-auto) | 📋 | 📋 | 🔧 | 🔧 | 📋 | 🔧 | 🔧 | 🔧 | ? | 🔧 |
 | 50 | [oimp_dn_plus: IR-corrected visible-light figure for day/night (dn_vis)](#50-oimp_dn_plus-ir-corrected-visible-light-figure-for-daynight-dn_vis) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 |
@@ -1134,8 +1134,8 @@ Per feature: the vendor-stack behaviour and the full per-SoC cell text (chronolo
 - **T23:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): module parameter ae_speed (tx_isp_t23_ae_oem_glue.inc:950), default 0, host test + device smoke
 - **T30:** 🔧 2026-12-05 (open-tx-isp next f02b6ad27, #1188): ae_speed on the Apical AE (common/tx_isp_ae_speed_apical.h): fall-only step boost by the clipped share, one stop per run at most, default 0 = vendor; host closed loop +5 stops vendor 67 / set 1 51 / set 2 24 frames; device test owed (ABUS cam 3 / remote T30X lab cam). Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; same Apical law as T20 (tx_isp_t30_recovered.c ae_calculate_exposure), port planned
 - **T31:** ✅+ audit 2026-12-05 (open-tx-isp next 13b31d7dc): ae_speed default 1 (user OK 2026-12-02), light box: fall 1.04 s vs vendor 3.34 s, 0 % overshoot
-- **T32:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing: AE of driver/t32 not wired
-- **T33:** 📋 audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing: AE of driver/t32 not wired
+- **T32:** 🔧 2026-12-10 (open-tx-isp next 972c57038, #1335; beyond vendor, switchable, default 0 = vendor bin words): ae_speed on the ported T32 AE (driver/t32/tx_isp_t32_aespeed.h, hook before the ported tisp_ae_tune; same parameters and sets as T41, set 2 and 4 run as set 1). Host test t32_ae_speed_1335_host, check-soc t32/t33 all SAME except the hook callers. Device sanity on .136 owed (runtime ko reload, ae_speed 0 and 1). Light-box run ON vs OFF vs vendor owed.
+- **T33:** 🔧 2026-12-10 (open-tx-isp next 972c57038, #1335; beyond vendor, switchable, default 0 = vendor bin words): ae_speed on the ported T33 AE (driver/t32/tx_isp_t32_aespeed.h, hook before the ported tisp_ae_tune; same parameters and sets as T41, set 2 and 4 run as set 1). Host test t32_ae_speed_1335_host, check-soc t32/t33 all SAME except the hook callers. Host / check-soc only (no camera). Light-box run ON vs OFF vs vendor owed.
 - **T40:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): module parameter ae_speed (tx_isp_t40_recovered.c:648), default 0; no box run
 - **T41:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): module parameter ae_speed (tx_isp_t41_recovered.c:848), default 0, set 2 runs as set 1 (#1157); no box run
 

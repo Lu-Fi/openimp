@@ -10020,6 +10020,24 @@
    "created": "2026-12-08T21:16:26Z",
    "closed": null,
    "milestone": null
+  },
+  {
+   "number": 1335,
+   "title": "T32/T33 oimp_ae_plus ae_speed parity with T41 (module parameter, default = vendor)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1335",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T32",
+    "soc:T33",
+    "type:gap"
+   ],
+   "created": "2026-12-10T14:00:00Z",
+   "closed": null,
+   "milestone": null
   }
  ]
 }

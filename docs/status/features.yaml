@@ -2313,17 +2313,19 @@ features:
       - 1188
       - 1104
     T32:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing: AE of driver/t32 not wired'
+      sym: 🔧
+      text: '2026-12-10 (open-tx-isp next 972c57038, #1335; beyond vendor, switchable, default 0 = vendor bin words): ae_speed on the ported T32 AE (driver/t32/tx_isp_t32_aespeed.h, hook before the ported tisp_ae_tune; same parameters and sets as T41, set 2 and 4 run as set 1). Host test t32_ae_speed_1335_host, check-soc t32/t33 all SAME except the hook callers. Device sanity on .136 owed (runtime ko reload, ae_speed 0 and 1). Light-box run ON vs OFF vs vendor owed.'
       issues:
       - 1188
       - 1104
+      - 1335
     T33:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing: AE of driver/t32 not wired'
+      sym: 🔧
+      text: '2026-12-10 (open-tx-isp next 972c57038, #1335; beyond vendor, switchable, default 0 = vendor bin words): ae_speed on the ported T33 AE (driver/t32/tx_isp_t32_aespeed.h, hook before the ported tisp_ae_tune; same parameters and sets as T41, set 2 and 4 run as set 1). Host test t32_ae_speed_1335_host, check-soc t32/t33 all SAME except the hook callers. Host / check-soc only (no camera). Light-box run ON vs OFF vs vendor owed.'
       issues:
       - 1188
       - 1104
+      - 1335
     T40:
       sym: 🔧
       text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): module parameter ae_speed (tx_isp_t40_recovered.c:648), default 0; no box run'
