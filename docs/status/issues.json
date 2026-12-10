@@ -7886,7 +7886,7 @@
   {
    "number": 888,
    "title": "T31 ko on kernel >= 4.20 (k7): frame stamps use CLOCK_MONOTONIC, vendor and OpenIMP use CLOCK_MONOTONIC_RAW",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/888",
    "labels": [
     "area:Driver",
@@ -9412,7 +9412,7 @@
   {
    "number": 1247,
    "title": "[T21] check that the static ADR work buffers (adr_oem.inc:9435, :19318) are never used from two contexts at once",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1247",
    "labels": [
     "area:Driver",
@@ -9488,7 +9488,7 @@
   {
    "number": 1253,
    "title": "[T20/T21/T23/T30] Helix LOCKSTAT RUN time wraps when the RUN crosses a second (unsigned nsec division); kick_us torn 64-bit read",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1253",
    "labels": [
     "area:Encoder",
@@ -9507,7 +9507,7 @@
   {
    "number": 1254,
    "title": "[T40] isp-w02 snapraw timeout frees the capture buffer while the VIC MDMA is still armed (vendor-equal)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1254",
    "labels": [
     "area:Driver",
@@ -9523,7 +9523,7 @@
   {
    "number": 1255,
    "title": "[T40] Eufy T8416 RMII MAC disable (#242 fix) never reached aperto",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1255",
    "labels": [
     "area:System",
@@ -9538,7 +9538,7 @@
   {
    "number": 1256,
    "title": "[T33] ipu-v13 clock reference patch (#708) missing for T33 in aperto",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1256",
    "labels": [
     "area:System",
@@ -9553,7 +9553,7 @@
   {
    "number": 1261,
    "title": "[T41] runtime insmod of a test tx-isp-t41.ko hung the camera twice (WDT, reset PC console_unlock), cause unknown",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1261",
    "labels": [
     "area:Driver",
@@ -9569,7 +9569,7 @@
   {
    "number": 1262,
    "title": "[T41] IVDC reset loop in ivdc_core_ops_init never ends on a direct_mode=1 load after a memory-mode session in the same boot (no picture until reboot)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1262",
    "labels": [
     "area:Driver",
@@ -9759,7 +9759,7 @@
   {
    "number": 1283,
    "title": "[T41] JPEG over IVDC: single-thread app (JPEG poll before video poll) times out the Helix job and stops H.264",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1283",
    "labels": [
     "area:Encoder",
@@ -9775,7 +9775,7 @@
   {
    "number": 1284,
    "title": "[T41] lab: kmsg reader set console loglevel 8 -> WDT reset in console_unlock at stream on (test fault)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1284",
    "labels": [
     "area:tests",
@@ -9790,7 +9790,7 @@
   {
    "number": 1285,
    "title": "lab: light-box lamps_off.sh switched the relay off (bulbs left Zigbee), relay must stay on (test fault)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1285",
    "labels": [
     "area:tests",
@@ -9804,7 +9804,7 @@
   {
    "number": 1286,
    "title": "Fleet update 2026-12-08: current aperto images on family and test cameras",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1286",
    "labels": [
     "severity:low",
@@ -9918,7 +9918,7 @@
   {
    "number": 1296,
    "title": "[T23] #1129 printf guard misses '{' on the signature line: 2 short isp_printf sites in live isp_subdev_init_clks",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1296",
    "labels": [
     "area:Driver",
@@ -9934,7 +9934,7 @@
   {
    "number": 1297,
    "title": "lab: light-box run T41 1208 lost 6 h to two test faults (bulb CT read-back retry, day/night guard on ssh blip)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1297",
    "labels": [
     "area:tests",
@@ -10026,7 +10026,7 @@
   {
    "number": 1303,
    "title": "[T41] OIMP Plus: make awb_dim=1 the default (box-proven better than vendor in dim light)",
-   "state": "open",
+   "state": "closed",
    "url": "https://github.com/Lu-Fi/openimp/issues/1303",
    "labels": [
     "area:AE-AWB",
@@ -10041,20 +10041,392 @@
    "milestone": null
   },
   {
+   "number": 1304,
+   "title": "T30 lift bug: apical_sbus_i2c_init/apical_sbus_isp_init store raw ko offsets as bus callbacks",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1304",
+   "labels": [
+    "severity:medium",
+    "soc:T30",
+    "type:bug"
+   ],
+   "created": "2026-12-08T21:54:25Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1305,
+   "title": "[T40] lifted tx_isp_unlocked_ioctl: sensor-subdev loops never load -ENOIOCTLCMD into s5 (vendor li s5,-515)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1305",
+   "labels": [
+    "area:Driver",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T40",
+    "type:bug"
+   ],
+   "created": "2026-12-08T23:14:42Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1307,
+   "title": "[OIMP Plus] oimp_dn_plus dn_vis visible-light figure on T10, T20, T30, T32, T33, T40, T41",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1307",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T10",
+    "soc:T20",
+    "soc:T30",
+    "soc:T32",
+    "soc:T33",
+    "soc:T40",
+    "soc:T41",
+    "type:gap"
+   ],
+   "created": "2026-12-09T09:10:09Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1309,
+   "title": "[T40] sensor rmmod on the Eufy prints 3 clk WARNINGs (seen during the dn_vis runtime ko reload)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1309",
+   "labels": [
+    "area:Driver",
+    "severity:low",
+    "soc:T40",
+    "type:bug"
+   ],
+   "created": "2026-12-09T10:56:56Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1310,
+   "title": "[T40] ingenic-sdk main t40/sc5336.c does not compile (video.max_fps / min_fps missing in the T40 header)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1310",
+   "labels": [
+    "repo:open-tx-isp",
+    "soc:T40",
+    "type:bug"
+   ],
+   "created": "2026-12-09T11:49:53Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1311,
+   "title": "[T30] xr871-bridge: recover only with the wipe confirmation (follow-up PR thingino-firmware #2418)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1311",
+   "labels": [
+    "prio:long-term",
+    "repo:openimp",
+    "severity:low",
+    "soc:T30",
+    "type:gap"
+   ],
+   "created": "2026-12-09T12:18:37Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1313,
+   "title": "T31 k7 (.21): sc4336p probe at boot fails with EIO (reg 0x3107), timps AddSensor fails until a manual driver rebind",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1313",
+   "labels": [
+    "area:Driver",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T31",
+    "type:bug"
+   ],
+   "created": "2026-12-09T17:38:59Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1314,
+   "title": "[T32] Light box prep: current aperto image on .136, 180 degree rotation, runner nohw for IR/night (no IR LEDs)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1314",
+   "labels": [
+    "area:AE-AWB",
+    "prio:release-gate",
+    "repo:openimp",
+    "severity:medium",
+    "soc:T32",
+    "type:gap"
+   ],
+   "created": "2026-12-09T18:35:38Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1316,
+   "title": "k7: sensor probe waits 10 s for fw_devlink (regulator-fixed supplies without CONFIG_REGULATOR)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1316",
+   "labels": [
+    "area:Driver",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T31",
+    "type:bug"
+   ],
+   "created": "2026-12-09T22:52:38Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1317,
+   "title": "[T32] Flip lost after a timps restart: picture rotated 180 degrees and magenta (driver keeps flip state, sensor comes up unflipped)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1317",
+   "labels": [
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T01:51:01Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1320,
+   "title": "[T41] Kernel helix vpu_release sleeps (clk_disable_unprepare) under spinlocks",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1320",
+   "labels": [
+    "area:Driver",
+    "repo:openimp",
+    "severity:low",
+    "soc:T41",
+    "type:bug"
+   ],
+   "created": "2026-12-10T08:07:09Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1321,
+   "title": "[T32] Light-box run 2026-12-10: open worse than vendor on H.264 quality, high-gain noise, lamp-step overshoot (CPU, MTF, restart AE to confirm)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1321",
+   "labels": [
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T08:16:31Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1322,
+   "title": "[T32] ISP per-frame work costs ~2x the vendor CPU: LCE/AWB/AE are scalar C ports of the vendor MXU2 SIMD code (kworker 16.7 %)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1322",
+   "labels": [
+    "area:ISP",
+    "prio:release-gate",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T08:38:48Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1323,
+   "title": "[T41] snapshot magenta after a runtime tx-isp ko reload (base, new and no-quiesce ko alike); check vs #1317 (T32 flip/Bayer lost on restart)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1323",
+   "labels": [
+    "area:ISP",
+    "severity:medium",
+    "soc:T41",
+    "type:bug"
+   ],
+   "created": "2026-12-10T08:39:24Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1325,
+   "title": "[T32] gc4653 sensor port allows 75.8x analog gain, the module's vendor sensor ko caps at 32x (dark AE, lamp-off overshoot)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1325",
+   "labels": [
+    "area:AE-AWB",
+    "prio:release-gate",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T09:50:50Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1326,
+   "title": "[T32] runner: 'time to stable AE after restart' 6-7 s on open was an exposure-readout gap after the streamer restart",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1326",
+   "labels": [
+    "area:tests",
+    "prio:release-gate",
+    "repo:openimp",
+    "severity:low",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T09:52:30Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1327,
+   "title": "[T32] AE step response faster than the vendor: lamp-off rebound to full gain during the bulb fade, lamp-on overshoot 3-5 % vs 2 %",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1327",
+   "labels": [
+    "area:AE-AWB",
+    "prio:release-gate",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T10:05:12Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1329,
+   "title": "[T32] YDNS (luma denoise) never follows the gain: refresh threshold -1 instead of the vendor 256 (open ~10 % noisier at high gain)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1329",
+   "labels": [
+    "area:ISP",
+    "prio:release-gate",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T11:10:05Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1330,
+   "title": "[runner] module identity guard uses the lsmod size, which varies between loads on T32: false 'flashed module runs' INVALID",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1330",
+   "labels": [
+    "area:ISP",
+    "prio:release-gate",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T11:11:51Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1331,
+   "title": "[T32] BCSH and CLM use the bin colour space (BT.709) instead of the vendor CSC API image (BT.601): more chroma noise in Y",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1331",
+   "labels": [
+    "area:ISP",
+    "prio:release-gate",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T12:14:27Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1332,
+   "title": "[T32] tisp_tmo_ev_update never runs: TMO detail strengths stay at EV 0",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1332",
+   "labels": [
+    "area:ISP",
+    "prio:release-gate",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T12:16:03Z",
+   "closed": null,
+   "milestone": "Release 1"
+  },
+  {
+   "number": 1333,
+   "title": "[T33] AE sensor exposure written from the AE work, not at the vendor's frame start/done point (cross-SoC check of #1327)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1333",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T33",
+    "type:bug"
+   ],
+   "created": "2026-12-10T12:30:15Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1334,
+   "title": "[T32] dark level 0.1 Y on the open stack vs 1.8 Y on the vendor at equal again 32x / dgain 4x (black level / tone path)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1334",
+   "labels": [
+    "area:ISP",
+    "severity:medium",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T12:45:10Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
    "number": 1335,
    "title": "T32/T33 oimp_ae_plus ae_speed parity with T41 (module parameter, default = vendor)",
    "state": "open",
    "url": "https://github.com/Lu-Fi/openimp/issues/1335",
    "labels": [
     "area:AE-AWB",
-    "prio:long-term",
     "repo:open-tx-isp",
     "severity:low",
     "soc:T32",
     "soc:T33",
     "type:gap"
    ],
-   "created": "2026-12-10T14:00:00Z",
+   "created": "2026-12-10T13:02:46Z",
    "closed": null,
    "milestone": null
   },
@@ -10077,6 +10449,87 @@
    "created": "2026-12-10T13:04:54Z",
    "closed": null,
    "milestone": null
+  },
+  {
+   "number": 1338,
+   "title": "[T41] Stream restart after a Helix IVDC timeout once stalled > 100 s in ISP stream-on (1 of 40)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1338",
+   "labels": [
+    "area:Driver",
+    "repo:openimp",
+    "severity:low",
+    "soc:T41",
+    "type:bug"
+   ],
+   "created": "2026-12-10T13:11:06Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1339,
+   "title": "[tests] p2_lock_order_t21_test is timing-flaky under host load (failed once in a full openimp make check, 4/4 ok in isolation)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1339",
+   "labels": [
+    "area:tests",
+    "severity:low",
+    "type:bug"
+   ],
+   "created": "2026-12-10T14:26:53Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1340,
+   "title": "[T32] light-box cpu row 'ISP/codec kernel threads %' misses the open driver's kworker ISP work (open 0.05 % vs vendor 6.5 %)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1340",
+   "labels": [
+    "area:tests",
+    "repo:openimp",
+    "severity:low",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T14:47:52Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1341,
+   "title": "T32/T33 oimp_awb_plus / oimp_gamma_plus / oimp_flicker_plus parity with T41 (module parameters, default = vendor)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1341",
+   "labels": [
+    "area:AE-AWB",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T32",
+    "soc:T33",
+    "type:gap"
+   ],
+   "created": "2026-12-10T16:00:37Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1342,
+   "title": "[T32/T33] AWB ct detection: MXU2 candidate refinement like the vendor + cheaper scalar axis lookups",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1342",
+   "labels": [
+    "area:ISP",
+    "prio:release-gate",
+    "repo:open-tx-isp",
+    "severity:medium",
+    "soc:T32",
+    "soc:T33",
+    "type:gap"
+   ],
+   "created": "2026-12-10T16:01:28Z",
+   "closed": null,
+   "milestone": "Release 1"
   }
  ]
 }

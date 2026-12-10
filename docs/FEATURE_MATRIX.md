@@ -18,17 +18,15 @@ Rules (machine-readable: `docs/status/release.yaml`). **RC3** is green only if (
 
 Project board status of an open issue (https://github.com/users/Lu-Fi/projects/1): Todo, In progress, **Monitoring** (diagnostics are running, waiting for the next event of the kind), **Waiting** (blocked from outside, for example on test hardware or a measurement setup; the issue says what it waits for, such as a light box A/B), Review, Done. Monitoring and Waiting issues are still open: they keep counting for the gates above.
 
-- **RC3: 🔴 RED** (4 blocking issues)
+- **RC3: 🔴 RED** (3 blocking issues)
   - (a) streamer functions: 🟢 2533 of 2533 cells work, 0 missing
-  - (b) no open issue with severity critical or high: 🔴 1 critical, 3 high
+  - (b) no open issue with severity critical or high: 🔴 0 critical, 3 high
   - (c) no open issue in milestone RC3: 🟢 0 open
 - **Release 1: 🔴 RED** (3 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-12-10 15:03)
   - Counting (decision 2026-11-28): per SoC only the light-box camera, 3 days from the end of its green box run (a later reset restarts it).
 
 ### RC3: blocking issues
 
-- **Critical (severity:critical): 1**
-  - [#1262](https://github.com/Lu-Fi/openimp/issues/1262) [T41] IVDC reset loop in ivdc_core_ops_init never ends on a direct_mode=1 load after a memory-mode session in the same boot (no picture until reboot) (severity critical; milestone none)
 - **High (severity:high): 3**
   - [#1083](https://github.com/Lu-Fi/openimp/issues/1083) [T21] Soak: silent WDT resets, CPU spinning in __delay (2 in 10 h on rl1b image) (severity high; milestone Release 1)
   - [#1142](https://github.com/Lu-Fi/openimp/issues/1142) [T20] Soak: unplanned kernel restart after 33.9 h (PC __delay, panic path, no lastpanic) on rl1b image (severity high; milestone Release 1)
@@ -430,10 +428,10 @@ Not adopted: OSD edge flush, reference sharing on T10/T20/T31 (not in that SoC's
 | 46 | [Vendor PC ISP tuning tool support](#46-vendor-pc-isp-tuning-tool-support) | — | — | — | — | — | — | — | — | — | — |
 |  | **OIMP Plus (beyond vendor 3A, switchable)** |  |  |  |  |  |  |  |  |  |  |
 | 47 | [oimp_ae_plus: AE speed switch (ae_speed)](#47-oimp_ae_plus-ae-speed-switch-ae_speed) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 🔧 | 🔧 | 🔧 | 🔧 |
-| 48 | [oimp_awb_plus: AWB switches (awb_gw_fallback, awb_hold_last, awb_ev_blend, awb_sat_weight)](#48-oimp_awb_plus-awb-switches-awb_gw_fallback-awb_hold_last-awb_ev_blend-awb_sat_weight) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 🔧 | 🔧 | 🔧 | ✅+ |
-| 49 | [oimp_flicker_plus: mains-flicker detection + antiflicker AUTO](#49-oimp_flicker_plus-mains-flicker-detection--antiflicker-auto) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 📋 | 🔧 |
+| 48 | [oimp_awb_plus: AWB switches (awb_gw_fallback, awb_hold_last, awb_ev_blend, awb_sat_weight)](#48-oimp_awb_plus-awb-switches-awb_gw_fallback-awb_hold_last-awb_ev_blend-awb_sat_weight) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ✅+ | 📋 | 📋 | 🔧 | ✅+ |
+| 49 | [oimp_flicker_plus: mains-flicker detection + antiflicker AUTO](#49-oimp_flicker_plus-mains-flicker-detection--antiflicker-auto) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 📋 | 📋 | 📋 | 🔧 |
 | 50 | [oimp_dn_plus: IR-corrected visible-light figure for day/night (dn_vis)](#50-oimp_dn_plus-ir-corrected-visible-light-figure-for-daynight-dn_vis) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 |
-| 51 | [oimp_gamma_plus: EV-driven gamma strength (gamma_ev_*)](#51-oimp_gamma_plus-ev-driven-gamma-strength-gamma_ev_) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | ? | ? | ✅ | ✅ |
+| 51 | [oimp_gamma_plus: EV-driven gamma strength (gamma_ev_*)](#51-oimp_gamma_plus-ev-driven-gamma-strength-gamma_ev_) | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 🔧 | 📋 | ✅ | ✅ | ✅ |
 | 52 | [oimp_mix_plus: mixed-light AWB (ranked illuminants)](#52-oimp_mix_plus-mixed-light-awb-ranked-illuminants) | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 | 📋 |
 
 Columns T10..T41 (T30 and T40 added 2026-10-10): one status symbol per SoC (legend above). The number and the feature name link to the detail section below, which holds the full per-SoC text and the vendor-stack behaviour.
@@ -1148,8 +1146,8 @@ Per feature: the vendor-stack behaviour and the full per-SoC cell text (chronolo
 - **T23:** 🔧 2026-12-05 (open-tx-isp next 24444852d, #1133): awb_gw_fallback (1 gray world / 2 hold / 3 both) in the no_usable_zone exit of regtrace_t23_awb_hlil_calculate, T31 adapter, default 0 = vendor; host awb_gwfb_t2x_host; device sanity T23 Jooan (runtime ko, IR night: gray world 496 frames, hold 302, 0 oops); no box row yet. Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_ev_blend (mesh blend), awb_sat_weight (tx_isp_t23_awb_x.c), default 0, host; gw/hold fallback missing
 - **T30:** 🔧 2026-12-05 (open-tx-isp next f02b6ad27, #1133): awb_hold_last, awb_gw_fallback (gray world / hold / both) and awb_sat_weight (T32 factor) on the Apical AWB (common/tx_isp_awb_apical.h), default 0 = vendor, host test awb_apical_host; device test owed (ABUS cam 3 / remote T30X lab cam); ev_blend: no EV-picked CT table in the Apical AWB (one mesh), not applicable. Earlier: audit 2026-12-05 (open-tx-isp next 13b31d7dc): awb_hold_last (tx_isp_t30_awb_x.c); gray-world fallback and saturation weight missing
 - **T31:** ✅+ audit 2026-12-05 (open-tx-isp next 13b31d7dc): all four switches (tx_isp_t31_awb_gwfb.c), default 0; light box 2026-12-03: settle and EV step equal for every mode, dimming excursion evb/gw equal, sat1 worse
-- **T32:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold and saturation weight (tx_isp_t32_awblong.h, t32_awb_sat_weight); gray-world mode missing
-- **T33:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): as T32 (shared driver/t32); gray-world mode missing
+- **T32:** 📋 2026-12-10 (open-tx-isp next 5b33c4950, #1341): no module parameter (awb_sat_weight, awb_gw_fallback, awb_hold_last, awb_ev_blend all missing; modinfo of the module has only ae_speed and dn_vis). Three of the four are the vendor path already, as on T41: gray world on a failed CT detection (t32_awb_ct_detect_fallback, tx_isp_t32_awbdet.h:116), hold of the last gains (t32_awb_lg_apply, tx_isp_t32_awblong.h, no new ramp while valid[0] == 1), EV blend of the inner / outer weights (tx_isp_t32_awb.h, blend zone below ev_hi + span). Only the sat_weight switch (bin word par+3438) is missing
+- **T33:** 📋 2026-12-10 (open-tx-isp next 5b33c4950, #1341): no module parameter (awb_sat_weight, awb_gw_fallback, awb_hold_last, awb_ev_blend all missing; modinfo of the module has only ae_speed and dn_vis). Three of the four are the vendor path already, as on T41: gray world on a failed CT detection (t32_awb_ct_detect_fallback, tx_isp_t32_awbdet.h:116), hold of the last gains (t32_awb_lg_apply, tx_isp_t32_awblong.h, no new ramp while valid[0] == 1), EV blend of the inner / outer weights (tx_isp_t32_awb.h, blend zone below ev_hi + span). Only the sat_weight switch (bin word par+3438) is missing
 - **T40:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native saturation weight (tisp_awb_sat_weight); hold / EV blend to be checked against the vendor ko; gray world is vendor-native gray world: tx_isp_t40_awb_ctd.inc:247 Tiziano_Awb_Ct_Detect_GrayWorld (OEM 0x1888c), called at :261 (2026-12-05 check, open-tx-isp next 24444852d)
 - **T41:** ✅+ 2026-12-08 (open-tx-isp next 34f349fe8, #1303): awb_dim default 1 (user OK, beyond vendor): light box 3000 K 15 % grey dE00 2.87 vs vendor 6.39 (awb_dim=0 6.17), AWB excursion over the dimming sweep 6.1 % vs vendor 19.1 %, 88 % and CT-step rows equal (box run 2026-12-08, gate pass); awb_dim=0 = vendor. Earlier audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold (t41_awb_long_history), EV prior blend (t41_awb_prior_prepare), saturation scaling (t41_awb_detect); gray world is vendor-native gray world: Tiziano_Awb_Ct_Detect_GrayWorld tx_isp_t41_recovered.c:37876, called at :38170 (2026-12-05 check, open-tx-isp next 24444852d)
 
@@ -1162,8 +1160,8 @@ Per feature: the vendor-stack behaviour and the full per-SoC cell text (chronolo
 - **T23:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): ae_flicker_detect / antiflicker_auto (common/tx_isp_flicker.h), default off, host oracle
 - **T30:** 🔧 2026-12-10 (OpenIMP e68c3fe49, #1337): userspace option B (decision 2026-12-05; the Apical ISP has no per-zone luma): src/isp/openimp_flicker_plus.h row-luma detector (drifting-band least squares, 50 vs 60 Hz by band period, moving-object clamp) + glue in isp_tseries.c, OPENIMP_FLICKER_PLUS=0 off (default) / 1 detect / 2 AUTO (drives SetAntiFlickerAttr, an application 50/60 Hz wins); host tests (clean scene 300/300 both frequencies, no false raise; moving blocks >= 80 percent), tests/t20 glue test; build and host only, ABUS cam 3 in repair (42 analyses / 45 s, decision 0, 0 oops, stock restored); box proof with a mains-flicker lamp owed
 - **T31:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): ae_flicker_detect / antiflicker_auto (common/tx_isp_flicker.h), default off, host oracle
-- **T32:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): detector vendor-native (tx_isp_t32_aefu.h); AUTO gate missing
-- **T33:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): detector vendor-native (tx_isp_t32_aefu.h); AUTO gate missing
+- **T32:** 📋 2026-12-10 (open-tx-isp next 5b33c4950, #1341): detector vendor-native (t32_aef_fliker_detect, tx_isp_t32_aefu.h, called from t32_aec_flicker, tx_isp_t32_aechain.h:243); no module parameter, the AUTO gate is missing (the vendor deflicker split t32_aev_core, tx_isp_t32_aev.h:48, has no flicker-present input)
+- **T33:** 📋 2026-12-10 (open-tx-isp next 5b33c4950, #1341): detector vendor-native (t32_aef_fliker_detect, tx_isp_t32_aefu.h, called from t32_aec_flicker, tx_isp_t32_aechain.h:243); no module parameter, the AUTO gate is missing (the vendor deflicker split t32_aev_core, tx_isp_t32_aev.h:48, has no flicker-present input)
 - **T40:** 📋 2026-12-10 (#1337): checked, no detector in the vendor either: libt40-firmware.a (SDK 1.3.1) holds tisp_ae_fliker_detect (0x21a6c) and tisp_ae_api_get_flicker_flag (0x2c4bc) but no call or data reference to either symbol in the whole archive; the open module only allocates fliker_info / fliker_para. Missing (T41 port later)
 - **T41:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): detector vendor-native (tisp_ae_fliker_detect); AUTO gate missing
 
@@ -1190,8 +1188,8 @@ Per feature: the vendor-stack behaviour and the full per-SoC cell text (chronolo
 - **T23:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma_ev_* (common/tx_isp_gamma_plus.h), default = vendor LUT, host oracle 22 000 cases
 - **T30:** 🔧 2026-12-10 (open-tx-isp 9a8844a02, #1337): gamma_ev_* on the Apical gamma LUT (table 11 / 0x0b into 0x10400 / 0x11000 / 0x12000, common/tx_isp_gamma_plus_apical.h), default all strengths 255 = vendor table, EV = exp2(exposure_log2) in ae_calculate_exposure, linear WDR mode only, a user SetGammaAttr table stops the law; host gamma_plus_apical_host + check_gamma_plus_apical_1337; check-soc-wt t30: 838 SAME, DIFF only the hooked ae_calculate_exposure / apical_switch_wdr_mode / apical_isp_gamma_s_attr (+ the new writer); device test owed (ABUS cam 3 in repair); box proof owed
 - **T31:** 🔧 audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma_ev_* (common/tx_isp_gamma_plus.h), default = vendor LUT, host oracle 22 000 cases
-- **T32:** ? audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma strength code present in driver/t32; vendor-native or not to be checked
-- **T33:** ? audit 2026-12-05 (open-tx-isp next 13b31d7dc): as T32
+- **T32:** 📋 2026-12-10 (open-tx-isp next 5b33c4950, #1341): the vendor EV gamma law code is ported (t32_gamma_ev_update, tx_isp_t32_gamma.h:294) but not wired: no caller, the EV event consumer t32_ctup_ev does not dispatch gamma (tx_isp_t32_ctup.c:372, 'gamma: one curve in the PRJ007 bins'); no gamma_ev_* parameters
+- **T33:** ✅ 2026-12-10 (open-tx-isp next 5b33c4950, #1341): vendor-native EV gamma law, wired per frame: tisp_gamma_ev_update t33_gamma_ev_upd (tx_isp_t32_hw.c:3460, called :3776 with top bypass bit 8 clear) on t33_gv_ev_update (tx_isp_t33_gammav.h:139, interp_by_ev :66), proven by the t33_binoracle_gammaev oracle; no switch needed, like T40 / T41
 - **T40:** ✅ audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native EV gamma law (the model of the port)
 - **T41:** ✅ audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native tisp_gamma_interp_by_ev (0x43490)
 

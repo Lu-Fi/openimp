@@ -2374,14 +2374,16 @@ features:
       issues:
       - 1133
     T32:
-      sym: 🔧
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): vendor-native hold and saturation weight (tx_isp_t32_awblong.h, t32_awb_sat_weight); gray-world mode missing'
+      sym: 📋
+      text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): no module parameter (awb_sat_weight, awb_gw_fallback, awb_hold_last, awb_ev_blend all missing; modinfo of the module has only ae_speed and dn_vis). Three of the four are the vendor path already, as on T41: gray world on a failed CT detection (t32_awb_ct_detect_fallback, tx_isp_t32_awbdet.h:116), hold of the last gains (t32_awb_lg_apply, tx_isp_t32_awblong.h, no new ramp while valid[0] == 1), EV blend of the inner / outer weights (tx_isp_t32_awb.h, blend zone below ev_hi + span). Only the sat_weight switch (bin word par+3438) is missing'
       issues:
+      - 1341
       - 1133
     T33:
-      sym: 🔧
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): as T32 (shared driver/t32); gray-world mode missing'
+      sym: 📋
+      text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): no module parameter (awb_sat_weight, awb_gw_fallback, awb_hold_last, awb_ev_blend all missing; modinfo of the module has only ae_speed and dn_vis). Three of the four are the vendor path already, as on T41: gray world on a failed CT detection (t32_awb_ct_detect_fallback, tx_isp_t32_awbdet.h:116), hold of the last gains (t32_awb_lg_apply, tx_isp_t32_awblong.h, no new ramp while valid[0] == 1), EV blend of the inner / outer weights (tx_isp_t32_awb.h, blend zone below ev_hi + span). Only the sat_weight switch (bin word par+3438) is missing'
       issues:
+      - 1341
       - 1133
     T40:
       sym: 🔧
@@ -2434,15 +2436,17 @@ features:
       issues:
       - 1161
     T32:
-      sym: 🔧
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): detector vendor-native (tx_isp_t32_aefu.h); AUTO gate missing'
+      sym: 📋
+      text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): detector vendor-native (t32_aef_fliker_detect, tx_isp_t32_aefu.h, called from t32_aec_flicker, tx_isp_t32_aechain.h:243); no module parameter, the AUTO gate is missing (the vendor deflicker split t32_aev_core, tx_isp_t32_aev.h:48, has no flicker-present input)'
       issues:
-      - 1161
+      - 1341
+      - 1337
     T33:
-      sym: 🔧
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): detector vendor-native (tx_isp_t32_aefu.h); AUTO gate missing'
+      sym: 📋
+      text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): detector vendor-native (t32_aef_fliker_detect, tx_isp_t32_aefu.h, called from t32_aec_flicker, tx_isp_t32_aechain.h:243); no module parameter, the AUTO gate is missing (the vendor deflicker split t32_aev_core, tx_isp_t32_aev.h:48, has no flicker-present input)'
       issues:
-      - 1161
+      - 1341
+      - 1337
     T40:
       sym: 📋
       text: '2026-12-10 (#1337): checked, no detector in the vendor either: libt40-firmware.a (SDK 1.3.1) holds tisp_ae_fliker_detect (0x21a6c) and tisp_ae_api_get_flicker_flag (0x2c4bc) but no call or data reference to either symbol in the whole archive; the open module only allocates fliker_info / fliker_para. Missing (T41 port later)'
@@ -2548,14 +2552,17 @@ features:
       issues:
       - 1189
     T32:
-      sym: '?'
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma strength code present in driver/t32; vendor-native or not to be checked'
+      sym: 📋
+      text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): the vendor EV gamma law code is ported (t32_gamma_ev_update, tx_isp_t32_gamma.h:294) but not wired: no caller, the EV event consumer t32_ctup_ev does not dispatch gamma (tx_isp_t32_ctup.c:372, ''gamma: one curve in the PRJ007 bins''); no gamma_ev_* parameters'
       issues:
+      - 1341
+      - 1337
       - 1189
     T33:
-      sym: '?'
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): as T32'
+      sym: ✅
+      text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): vendor-native EV gamma law, wired per frame: tisp_gamma_ev_update t33_gamma_ev_upd (tx_isp_t32_hw.c:3460, called :3776 with top bypass bit 8 clear) on t33_gv_ev_update (tx_isp_t33_gammav.h:139, interp_by_ev :66), proven by the t33_binoracle_gammaev oracle; no switch needed, like T40 / T41'
       issues:
+      - 1341
       - 1189
     T40:
       sym: ✅
