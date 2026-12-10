@@ -2552,12 +2552,12 @@ features:
       issues:
       - 1189
     T32:
-      sym: 📋
-      text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): the vendor EV gamma law code is ported (t32_gamma_ev_update, tx_isp_t32_gamma.h:294) but not wired: no caller, the EV event consumer t32_ctup_ev does not dispatch gamma (tx_isp_t32_ctup.c:372, ''gamma: one curve in the PRJ007 bins''); no gamma_ev_* parameters'
+      sym: 🔧
+      text: '2026-12-10 (open-tx-isp next d5b1bf1b2, #1343 / #1341): (a) vendor-equal wiring: tisp_gamma_ev_update now runs on every EV event (t32_ctup_ev gamma case -> t32_pf_gamma_ev, tx_isp_t32_tisp.c; order and bypass bit 7 from t32_long_ev_update, vendor tx-isp-t32.ko 71bfc866 tisp_long_ev_update; before, the strength stayed at the EV 0 value); (b) OIMP Plus switch gamma_ev_knot / gamma_ev_str / gamma_ev_fixed (read-only gamma_ev_strength / _now / _updates), default all 255 = the vendor law, below 255 beyond vendor; only the strength byte is replaced, the vendor transform stays; a user curve (tisp_s_Gamma) stops it. Host test t32_gamma_plus_1341_host + guard check_t32_gamma_ev_1341 (6 mutants), check-soc-wt t32: only ev_block / t32_ctup_ev, t32_pf_gamma_api_set and the new t32_pf_gamma_ev differ. Device proof owed (T32 .136 after the box run)'
       issues:
       - 1341
+      - 1343
       - 1337
-      - 1189
     T33:
       sym: ✅
       text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): vendor-native EV gamma law, wired per frame: tisp_gamma_ev_update t33_gamma_ev_upd (tx_isp_t32_hw.c:3460, called :3776 with top bypass bit 8 clear) on t33_gv_ev_update (tx_isp_t33_gammav.h:139, interp_by_ev :66), proven by the t33_binoracle_gammaev oracle; no switch needed, like T40 / T41'

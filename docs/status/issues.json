@@ -10530,6 +10530,38 @@
    "created": "2026-12-10T16:01:28Z",
    "closed": null,
    "milestone": "Release 1"
+  },
+  {
+   "number": 1343,
+   "title": "T32: tisp_gamma_ev_update not wired in the EV dispatch (gamma strength stays at the EV 0 value)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1343",
+   "labels": [
+    "area:AE-AWB",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T17:07:39Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1344,
+   "title": "T32: tisp_gamma_ev_update not wired in the EV dispatch (gamma strength stays at the EV 0 value)",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1344",
+   "labels": [
+    "area:AE-AWB",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T32",
+    "type:bug"
+   ],
+   "created": "2026-12-10T17:08:12Z",
+   "closed": null,
+   "milestone": null
   }
  ]
 }
