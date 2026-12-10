@@ -14,13 +14,13 @@ FLIP_TEST := $(BUILD)/t20-flip-test
 
 DECODER_TEST := $(BUILD)/t20-decoder-test
 
-.PHONY: check clean bypass-check flip-check flip-guard-check flip-guard-check decoder-check onejob-check
+.PHONY: check clean flicker-glue-check bypass-check flip-check flip-guard-check flip-guard-check decoder-check onejob-check
 
 ifeq ($(shell command -v $(T20_CC) 2>/dev/null),)
-check: bypass-check flip-check flip-guard-check decoder-check onejob-check pushcond-check
+check: flicker-glue-check bypass-check flip-check flip-guard-check decoder-check onejob-check pushcond-check
 	@echo "t20_abi_test: skipped ($(T20_CC) not found; set T20_CC to a 32-bit compiler)"
 else
-check: $(OBJ) bypass-check flip-check flip-guard-check decoder-check onejob-check pushcond-check
+check: $(OBJ) flicker-glue-check bypass-check flip-check flip-guard-check decoder-check onejob-check pushcond-check
 	@echo t20_abi_test: ok
 endif
 
@@ -95,3 +95,16 @@ $(BUILD)/flip-guard-t21 $(BUILD)/flip-guard-t30: $(BUILD)/flip-guard-%: flip_gua
 # #1306: push_cond monotonic for every P2_PUSH build (source guard)
 pushcond-check:
 	sh p2_push_cond_mono.sh $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c --mutate
+
+# oimp_flicker_plus option B glue (#1337): synthetic banded frames through isp_tseries.c with a fake ioctl
+FLICKER_GLUE_TEST := $(BUILD)/t20-flicker-glue-test
+
+flicker-glue-check: $(FLICKER_GLUE_TEST)
+	$(FLICKER_GLUE_TEST)
+
+$(FLICKER_GLUE_TEST): flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $(PROJECT_DIR)/src/isp/openimp_flicker_plus.h $(PROJECT_DIR)/src/isp/openimp_flicker_plus_glue.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -fno-pie -no-pie \
+		"-D_Static_assert(a,b)=" -DPLATFORM_T20 -DPLATFORM_T21 -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
+		flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c \
+		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -lm -o $@

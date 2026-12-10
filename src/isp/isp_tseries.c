@@ -2059,6 +2059,8 @@ int IMP_ISP_Tuning_GetSensorFPS(uint32_t *fps_num, uint32_t *fps_den)
     return result;
 }
 
+#include "isp/openimp_flicker_plus_glue.h"
+
 int IMP_ISP_Tuning_SetAntiFlickerAttr(IMPISPAntiflickerAttr attr)
 {
     int result;
@@ -2073,6 +2075,7 @@ int IMP_ISP_Tuning_SetAntiFlickerAttr(IMPISPAntiflickerAttr attr)
                               (int32_t)attr);
     if (result == 0) {
         tseries_antiflicker_attr = attr;
+        ofp_user_set(attr);
     }
 
     return result;

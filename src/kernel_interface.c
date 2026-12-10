@@ -1955,6 +1955,10 @@ extern void openimp_t31_ivs_capture(int fs_chn, const void *frame)
 extern void openimp_fs_rotate_capture(int chn, void *frame)
     __attribute__((weak));
 #endif
+#if defined(PLATFORM_T20) || defined(PLATFORM_T30)
+extern void openimp_flicker_plus_frame(int chn, void *frame)
+    __attribute__((weak));
+#endif
 #if defined(PLATFORM_T31)
 /* IMP_FrameSource_SetChnCallback hooks (framesource_tseries.c): every
  * captured frame, also one nobody pulls or that waits in the delay FIFO */
@@ -2700,6 +2704,11 @@ int VBMKernelDequeue(int chn, int fd, void **frame_out) {
 #if defined(PLATFORM_T31)
     if (openimp_fs_chn_callback)
         openimp_fs_chn_callback(chn, &pool->frames[idx]);
+#endif
+#if defined(PLATFORM_T20) || defined(PLATFORM_T30)
+    /* oimp_flicker_plus option B (#1337, default off): row-luma tap of the smallest channel */
+    if (openimp_flicker_plus_frame)
+        openimp_flicker_plus_frame(chn, &pool->frames[idx]);
 #endif
 #if defined(PLATFORM_T31) || defined(PLATFORM_T30)
     /* extension channels fed from this one (SetSource on T31, ch0 on T30, #370) */
