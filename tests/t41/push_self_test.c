@@ -16,6 +16,13 @@
 #define _GNU_SOURCE
 #include <assert.h>
 #include <sys/prctl.h>
+#if defined(PLATFORM_T41)
+/* #1319: let the test decide whether the source is an IVDC direct one
+ * (renames the call and the extern declaration in the encoder only) */
+#define OpenIMP_T41_IvdcFsDirect test_ivdc_fsdirect
+static int test_ivdc_on;
+static int test_ivdc_fsdirect(int channel) { (void)channel; return test_ivdc_on; }
+#endif
 #include "../../src/t40/openimp_p2_encoder.c"
 
 #define CHECK(cond, ...) do {                                           \
@@ -32,7 +39,7 @@ static unsigned char pixels[384];
 static P2SyntheticFrame frames[4];
 static unsigned int frame_seq;
 static uint64_t next_frame_us;
-static int fs_reads_app, fs_reads_enc;     /* frame source reads per thread kind */
+static int fs_reads_app, fs_reads_enc, fs_reads_enc1;     /* frame source reads per thread kind */
 static int avc_process_enc, avc_process_other, jpeg_process;
 static P2HWStream streams[4];
 
@@ -63,9 +70,14 @@ static int stub_get_frame(int channel, void **frame)
         f->virtual_address = (uintptr_t)pixels;
         f->timestamp = (int64_t)now;
         *frame = f;
-        if (in_encoder_thread())
+        if (in_encoder_thread()) {
+            char nm[16] = "";
+
             fs_reads_enc++;
-        else
+            prctl(PR_GET_NAME, nm, 0, 0, 0);
+            if (!strcmp(nm, "Encoder-1"))
+                fs_reads_enc1++;
+        } else
             fs_reads_app++;
         ret = 0;
     }
@@ -209,6 +221,60 @@ static void app_take_and_release(P2EncoderChannel *ch)
     pthread_mutex_unlock(&ch->lock);
 }
 
+/* the application's ReleaseStream through the public call (push_returning,
+ * broadcast) after a successful PollingStream */
+static void app_release(int channel)
+{
+    P2EncoderChannel *ch = &p2_channels[channel];
+    IMPEncoderStream st;
+
+    memset(&st, 0, sizeof(st));
+    pthread_mutex_lock(&ch->lock);
+    ch->raw_stream_out = 1;
+    pthread_mutex_unlock(&ch->lock);
+    CHECK(!IMP_Encoder_ReleaseStream(channel, &st), "ReleaseStream ch%d", channel);
+}
+
+/* return everything the ring still holds */
+static void drain_ring(P2EncoderChannel *ch)
+{
+    int channel = (int)(ch - p2_channels);
+
+    for (;;) {
+        if (IMP_Encoder_PollingStream(channel, 0))
+            break;
+        app_release(channel);
+    }
+    pthread_mutex_lock(&ch->lock);
+    ch->push_count = 0;
+    ch->push_head = 0;
+    pthread_mutex_unlock(&ch->lock);
+}
+
+/* what IMP_Encoder_StopRecvPic does, without the sleeps */
+static void app_stop(int channel)
+{
+    P2EncoderChannel *ch = &p2_channels[channel];
+
+    pthread_mutex_lock(&ch->lock);
+    ch->receiving = 0;
+    pthread_cond_broadcast(&ch->push_cond);
+    p2_wait_poll_idle(ch);
+    __atomic_store_n(&ch->push_on, 0, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&ch->lock);
+}
+
+static void app_start(int channel)
+{
+    P2EncoderChannel *ch = &p2_channels[channel];
+
+    pthread_mutex_lock(&ch->lock);
+    ch->receiving = 1;
+    __atomic_store_n(&ch->push_on, 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&ch->lock);
+    p2_push_self_start(channel);
+}
+
 int main(void)
 {
     P2EncoderChannel *video = &p2_channels[0], *jpeg = &p2_channels[1];
@@ -287,21 +353,27 @@ int main(void)
     CHECK(video->push_count == 1, "ring count %u", video->push_count);
     CHECK(video->push_full > 0, "ring-full wait not taken");
     pthread_mutex_unlock(&video->lock);
-    app_take_and_release(video);
+    /* #1319 R1: a full ring that nobody polls is no fan-out source: the
+     * on-demand JPEG goes back to the frame source */
+    CHECK(!p2_jpeg_frames_from_fanout(jpeg), "full unread ring counted as fan-out");
+    {
+        uint64_t r0;
+
+        r0 = p2_monotonic_us();
+        app_release(0);
+        /* a release wakes Encoder-0 at once, not after its 20 ms round */
+        for (n = 0; n < 2000 && counter(&avc_process_enc) == held; n++)
+            usleep(100);
+        CHECK(counter(&avc_process_enc) > held && p2_monotonic_us() - r0 < 15000u,
+              "no prompt encode after the release (%llu us)",
+              (unsigned long long)(p2_monotonic_us() - r0));
+    }
     CHECK(!IMP_Encoder_PollingStream(0, 0), "queued stream after the release");
     app_take_and_release(video);
-    for (n = 0; n < 200 && counter(&avc_process_enc) == held; n++)
-        usleep(5000);
-    CHECK(counter(&avc_process_enc) > held, "no encode after the release");
 
     /* 5. StopRecvPic: the encode in flight ends, the thread parks */
-    pthread_mutex_lock(&video->lock);
-    video->receiving = 0;
-    pthread_cond_broadcast(&video->push_cond);
-    p2_wait_poll_idle(video);
-    __atomic_store_n(&video->push_on, 0, __ATOMIC_RELEASE);
-    pthread_mutex_unlock(&video->lock);
-    p2_push_quiesce();
+    app_stop(0);
+    CHECK(!p2_push_quiesce(), "quiesce with all parked");
     pthread_mutex_lock(&p2_push_thr[0].mx);
     CHECK(p2_push_thr[0].busy == 0, "Encoder-0 not parked");
     pthread_mutex_unlock(&p2_push_thr[0].mx);
@@ -309,8 +381,57 @@ int main(void)
     usleep(100000);
     CHECK(counter(&avc_process_enc) == n, "encoded after StopRecvPic");
     CHECK(counter(&avc_process_other) == 0, "video encoded outside Encoder-0");
+    /* the quiesce joined the threads: a start brings Encoder-0 back */
+    CHECK(p2_push_thr[0].started == 0, "thread not joined");
+    drain_ring(video);
+
+#if defined(PLATFORM_T41)
+    /* 6. #1319 B1: the pushed IVDC JPEG channel (VPU1) never reads the
+     * frame source.  a) JPEG started before the video channel: Encoder-1
+     * waits for the fan-out only */
+    test_ivdc_on = 1;
+    CHECK(p2_push_codec_ok(jpeg), "IVDC JPEG is a push channel");
+    pthread_mutex_lock(&jpeg->lock);
+    jpeg->push_count = jpeg->push_head = 0;
+    jpeg->raw_stream = NULL;
+    pthread_mutex_unlock(&jpeg->lock);
+    n = counter(&jpeg_process);
+    app_start(1);
+    usleep(900000);
+    CHECK(counter(&fs_reads_enc1) == 0,
+          "JPEG before video: Encoder-1 read the frame source %d times",
+          counter(&fs_reads_enc1));
+    CHECK(counter(&jpeg_process) == n, "JPEG encoded without a video picture");
+    /*    the video starts: the JPEG gets its pictures from the fan-out */
+    app_start(0);
+    for (i = 0; i < 400 && counter(&jpeg_process) == n; i++)
+        usleep(5000);
+    CHECK(counter(&jpeg_process) > n, "no JPEG from the fan-out");
+    CHECK(counter(&fs_reads_enc1) == 0, "Encoder-1 read the frame source %d times",
+          counter(&fs_reads_enc1));
+    drain_ring(jpeg);
+    drain_ring(video);
+    /*    b) the video channel stops while the JPEG runs on */
+    app_stop(0);
+    drain_ring(jpeg);
+    n = counter(&jpeg_process);
+    usleep(900000);
+    CHECK(counter(&fs_reads_enc1) == 0,
+          "video stopped: Encoder-1 read the frame source %d times",
+          counter(&fs_reads_enc1));
+    CHECK(counter(&jpeg_process) == n, "JPEG encoded without video");
+    /* 7. stop, quiesce, exit: threads are joined, locks may go */
+    app_stop(1);
+    drain_ring(jpeg);
+    drain_ring(video);
+    test_ivdc_on = 0;
+#endif
+    for (i = 0; i < 2; ++i)
+        p2_channels[i].created = 0;
+    CHECK(!EncoderExit(), "EncoderExit with joined threads");
     printf("%s push model (#1283): encode in Encoder-0 (%d pictures), JPEG-first "
-           "single-thread poll served by fan-out, ring-full hold, park: passed\n",
+           "single-thread poll served by fan-out, ring-full hold, park, pushed IVDC "
+           "JPEG (B1), join/exit: passed\n",
 #if defined(PLATFORM_T41)
            "T41",
 #else

@@ -349,6 +349,24 @@ sessions in a row: 40/40 and 60/60 H.264 pictures, 5/5, 15/15, 15/15 JPEGs
 unchanged (5/5 software JPEGs, 40/40 H.264). The driver's rmem QBUF guard
 lets the IVDC address through in direct mode. Device proof on a T41 owed.
 
+## Encoder push model (T41/T40, #1283 / #1319, 2026-12-10)
+
+Vendor 1.2.5: `on_encoder_group_data_update` (0x3488) encodes from the group
+thread, `IMP_Encoder_PollingStream` (0x8710) only waits. OpenIMP matches this
+with one `Encoder-N` thread per video channel (StartRecvPic starts it; the
+ring is bounded by the channel's stream buffers). A JPEG channel on an IVDC
+source (VPU1) is pushed too and only waits for the fan-out copy of its video
+channel, like the vendor `jpeg_frame_thread` (0x28ac): it never reads the
+FrameSource itself, so a VPU1 job never runs without the VPU0 job of the same
+frame (JPEG started before video, or video stopped while JPEG runs: no
+frame-source read, polls return -1). A Helix skip of a pushed JPEG is dropped
+(vendor 0x28fc/0x2910). A video channel whose ring is full and unread is not a
+fan-out source. EncoderExit joins the threads. `OPENIMP_T4X_PUSH=0` restores
+the pull model. Host test: tests/t41/push_self_test.c (mutation-checked).
+Device (.34, runtime lib): s2 ONCE=0 NFR=275 EVERY=25 11/11 JPEG 275/275
+H.264 VPU1 End 12; JPEG first 4/4; video stopped at frame 60: 4 JPEG,
+VPU1 End 4, 0 oops.
+
 ## Remaining work
 
 The zero-copy Raptor path is not yet correctness-safe. Raptor's reference-mode

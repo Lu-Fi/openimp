@@ -1523,6 +1523,9 @@ static int p2_find_source_channel(int encoder_group);
  * framesource and group).  Counting the in-flight video poll keeps a video
  * StopRecvPic from making the JPEG channel read the framesource while that
  * poll still does. */
+#if defined(P2_PUSH_SELF)
+static int p2_push_room(const P2EncoderChannel *ch);
+#endif
 static int p2_jpeg_frames_from_fanout(const P2EncoderChannel *jpeg)
 {
     int channel;
@@ -1543,7 +1546,10 @@ static int p2_jpeg_frames_from_fanout(const P2EncoderChannel *jpeg)
 #if defined(P2_PUSH_SELF)
         /* #1283: its Encoder-N thread takes every frame, whether the
          * application polls the video channel or not */
-        if (__atomic_load_n(&other->push_on, __ATOMIC_ACQUIRE))
+        /* #1319 R1: only while its ring has room; a full ring (the
+         * application stopped reading) leaves the old poll-age rule */
+        if (__atomic_load_n(&other->push_on, __ATOMIC_ACQUIRE) &&
+            p2_push_room(other))
             return 1;
 #endif
         /* receiving: only while it is being polled (a poll in progress, or
@@ -2800,7 +2806,7 @@ int EncoderInit(void)
 }
 
 #if defined(P2_PUSH)
-static void p2_push_quiesce(void);
+static int p2_push_quiesce(void);
 #endif
 #if defined(P2_PUSH_SELF)
 static void p2_push_self_start(int i);
@@ -2821,7 +2827,12 @@ int EncoderExit(void)
 #if defined(P2_PUSH)
     /* #920 L1: the detached Encoder-N threads touch ch->lock after a kick;
      * let the kicks in flight finish before the locks go */
-    p2_push_quiesce();
+    if (p2_push_quiesce() != 0) {
+        /* #1319 N4: an encode is still running: keep the locks alive */
+        p2_trace("openimp/P2: EncoderExit: Encoder-N still busy, "
+                 "not tearing down\n");
+        return -1;
+    }
 #endif
     pthread_mutex_lock(&p2_state_lock);
     for (i = 0; i < P2_ALL_CHANNELS; i++) {
@@ -4017,6 +4028,9 @@ static void p2_wait_poll_idle(P2EncoderChannel *ch)
     /* #934: and the capture frames its release thread still has to give
      * back (they belong to the source channel that is about to stop) */
     while (ch->in_poll > 0 ||
+#if defined(P2_PUSH_SELF)
+           ch->push_returning > 0 ||    /* #1319 N1 */
+#endif
            __atomic_load_n(&ch->push_rel_pending, __ATOMIC_ACQUIRE) > 0)
         pthread_cond_wait(&ch->poll_idle, &ch->lock);
 #else
@@ -4544,6 +4558,8 @@ typedef struct {
     int asleep;             /* #1147: in the cond wait (lockstat only) */
 #if defined(P2_PUSH_SELF)
     int busy;               /* #1283: out of the park wait (p2_push_quiesce) */
+    int quit;               /* #1319 N4: EncoderExit joins the thread */
+    pthread_t tid;
 #endif
 } P2PushThread;
 
@@ -4804,7 +4820,7 @@ static int p2_push_thread_on(void)
 
 /* #920 L1: wait (at most 500 ms) until no push encode kick is in flight on
  * any source (EncoderExit destroys the channel locks right after). */
-static void p2_push_quiesce(void)
+static int p2_push_quiesce(void)
 {
     int n, i, busy;
 
@@ -4830,9 +4846,35 @@ static void p2_push_quiesce(void)
         }
 #endif
         if (!busy)
-            return;
+            break;
         usleep(1000);
     }
+    if (busy)
+        return -1;
+#if defined(P2_PUSH_SELF)
+    /* #1319 N4: stop and join the Encoder-N threads (nothing is receiving
+     * any more, they are parked), so no live thread outlives the locks */
+    for (i = 0; i < P2_ALL_CHANNELS; i++) {
+        P2PushThread *t = &p2_push_thr[i];
+        int join;
+
+        pthread_mutex_lock(&t->mx);
+        join = t->started == 1;
+        if (join) {
+            t->quit = 1;
+            pthread_cond_signal(&t->kick);
+        }
+        pthread_mutex_unlock(&t->mx);
+        if (join) {
+            (void)pthread_join(t->tid, NULL);
+            pthread_mutex_lock(&t->mx);
+            t->started = 0;
+            t->quit = 0;
+            pthread_mutex_unlock(&t->mx);
+        }
+    }
+#endif
+    return 0;
 }
 
 #if defined(P2_PUSH_SELF)
@@ -4840,6 +4882,8 @@ static void p2_push_quiesce(void)
  * checks push_on again (StopRecvPic clears receiving, which ends the wait
  * earlier). */
 #define P2_PUSH_SELF_WAIT_MS 200u
+/* ring-full wait round of Encoder-N (a release broadcasts push_cond) */
+#define P2_PUSH_SELF_FULL_WAIT_US 20000u
 
 /*
  * #1283, T41/T40: the Encoder-N thread of a video channel.  Vendor T41
@@ -4853,8 +4897,9 @@ static void p2_push_quiesce(void)
  * encodes it into the push ring.  The application's poll order no longer
  * decides when VPU0 gets work: a single-threaded application that waits
  * for a JPEG (VPU1 over IVDC) first used to leave VPU0 without a job, and
- * the IVDC JPEG job timed out (#1283).  JPEG channels stay on demand: their
- * poll takes the IVDC token / copy that this thread fans out.
+ * the IVDC JPEG job timed out (#1283).  A JPEG channel of a non-IVDC path
+ * stays on demand (its poll takes the copy this thread fans out); a pushed
+ * IVDC JPEG also runs here and only waits for that copy (#1319).
  */
 static void *p2_push_self_thread(void *arg)
 {
@@ -4862,19 +4907,26 @@ static void *p2_push_self_thread(void *arg)
     P2PushThread *t = &p2_push_thr[i];
     P2EncoderChannel *ch = &p2_channels[i];
     char name[16];
+    int was_full = 0;
 
     snprintf(name, sizeof(name), "Encoder-%d", i);
     prctl(PR_SET_NAME, name);
     for (;;) {
         uint64_t start;
-        int full;
+        int full, src;
 
         pthread_mutex_lock(&t->mx);
-        while (!__atomic_load_n(&ch->push_on, __ATOMIC_ACQUIRE)) {
+        while (!__atomic_load_n(&ch->push_on, __ATOMIC_ACQUIRE) &&
+               !t->quit) {
             t->busy = 0;
             t->asleep = 1;
             pthread_cond_wait(&t->kick, &t->mx);
             t->asleep = 0;
+        }
+        if (t->quit) {
+            t->busy = 0;
+            pthread_mutex_unlock(&t->mx);
+            return NULL;
         }
         t->busy = 1;
         pthread_mutex_unlock(&t->mx);
@@ -4886,15 +4938,18 @@ static void *p2_push_self_thread(void *arg)
         if (full) {
             struct timespec until;
 
-            ch->push_full++;
-            openimp_deadline_mono(&until, 20000u);
+            if (!was_full)
+                ch->push_full++;    /* once per full episode */
+            openimp_deadline_mono(&until, P2_PUSH_SELF_FULL_WAIT_US);
             (void)pthread_cond_timedwait(&ch->push_cond, &ch->lock, &until);
         }
+        src = ch->source_channel;
         pthread_mutex_unlock(&ch->lock);
+        was_full = full;
         if (full)
             continue;
         start = p2_monotonic_us();
-        if (p2_push_encode_one(i, ch->source_channel,
+        if (p2_push_encode_one(i, src,
                                P2_PUSH_SELF_WAIT_MS) != 0 &&
             p2_monotonic_us() - start < 2000u)
             usleep(5000);       /* not receiving / no codec yet: no spin */
@@ -4919,13 +4974,14 @@ static void p2_push_self_start(int i)
         struct sched_param sp = { .sched_priority = 0 };
 
         pthread_attr_init(&a);
-        pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-        /* normal policy, not the application thread's (#920 L2) */
+        /* normal policy, not the application thread's (#920 L2); joined
+         * by p2_push_quiesce (#1319 N4) */
         pthread_attr_setinheritsched(&a, PTHREAD_EXPLICIT_SCHED);
         pthread_attr_setschedpolicy(&a, SCHED_OTHER);
         pthread_attr_setschedparam(&a, &sp);
         t->started = pthread_create(&th, &a, p2_push_self_thread,
                                     (void *)(intptr_t)i) == 0 ? 1 : -1;
+        t->tid = th;
         pthread_attr_destroy(&a);
     }
     pthread_cond_signal(&t->kick);
@@ -5964,7 +6020,14 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     pthread_mutex_unlock(&ch->lock);
 
     if (ch->codec_type == IMP_ENC_TYPE_JPEG)
+#if defined(P2_PUSH_SELF)
+        /* #1319 B1: a push JPEG channel never reads the FrameSource: it
+         * waits for the fan-out copy (-2/-1 -> done), as the vendor
+         * jpeg_frame_thread */
+        ch->jpeg_fanout = push ? 1 : p2_jpeg_frames_from_fanout(ch);
+#else
         ch->jpeg_fanout = p2_jpeg_frames_from_fanout(ch);
+#endif
     if (ch->codec_type == IMP_ENC_TYPE_JPEG && ch->jpeg_fanout) {
         int waited = p2_wait_for_jpeg_frame(ch, timeout_ms, &frame);
 
@@ -6346,6 +6409,13 @@ p2_fps_mask_next:
         /* frame is the fan-out copy (synthetic_frame) or a FrameSource
          * frame, both with the capture time stamp there; the latter is
          * released below as for any failed poll */
+#if defined(P2_PUSH_SELF)
+        /* #1319 R2: a skipped push JPEG is dropped (vendor 0x28fc/0x2910),
+         * not written to raw_stream past the ring */
+        if (push && jpeg_may_skip && frame &&
+            AL_Codec_Encode_JpegSkipped(ch->codec))
+            goto done;
+#endif
         if (jpeg_may_skip && frame && AL_Codec_Encode_JpegSkipped(ch->codec)) {
             pthread_mutex_lock(&ch->lock);
             if (p2_jpeg_reuse_last(
@@ -6971,6 +7041,7 @@ int IMP_Encoder_ReleaseStream(int channel, IMPEncoderStream *stream)
         pthread_mutex_lock(&ch->lock);
         ch->push_returning--;
         pthread_cond_broadcast(&ch->push_cond);
+        pthread_cond_broadcast(&ch->poll_idle);
         pthread_mutex_unlock(&ch->lock);
         return ret;
     }
@@ -7600,6 +7671,10 @@ static void p2_drop_unread_stream(P2EncoderChannel *ch)
 
         pthread_mutex_lock(&ch->lock);
         if (!ch->push_count) {
+#if defined(P2_PUSH_SELF)
+            /* #1319 N2: Encoder-N sees the free room at once */
+            pthread_cond_broadcast(&ch->push_cond);
+#endif
             pthread_mutex_unlock(&ch->lock);
             break;
         }
