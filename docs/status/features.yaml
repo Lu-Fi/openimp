@@ -2374,14 +2374,14 @@ features:
       issues:
       - 1133
     T32:
-      sym: 📋
-      text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): no module parameter (awb_sat_weight, awb_gw_fallback, awb_hold_last, awb_ev_blend all missing; modinfo of the module has only ae_speed and dn_vis). Three of the four are the vendor path already, as on T41: gray world on a failed CT detection (t32_awb_ct_detect_fallback, tx_isp_t32_awbdet.h:116), hold of the last gains (t32_awb_lg_apply, tx_isp_t32_awblong.h, no new ramp while valid[0] == 1), EV blend of the inner / outer weights (tx_isp_t32_awb.h, blend zone below ev_hi + span). Only the sat_weight switch (bin word par+3438) is missing'
+      sym: 🔧
+      text: '2026-12-10 (open-tx-isp next 2d0adf530, #1341): awb_sat_weight (1 = min/max, 2 = min/mean of R, G, B on raw colour, default 0 = tuning bin = vendor; patches par word 3438 for one AWB frame and restores it; own unit tx_isp_t32_awb_plus.c); host test t32_awb_plus_1341_host + guard check_t32_awb_plus_1341, check-soc-wt t32 all SAME except awbc_work_fn (the hook). awb_gw_fallback, awb_hold_last and awb_ev_blend are the vendor path already (t32_awb_ct_detect_fallback tx_isp_t32_awbdet.h:116, t32_awb_lg_apply tx_isp_t32_awblong.h:389, EV blend tx_isp_t32_awb.h:566), as on T41: no switch. T41 modes 3 / 4 (white-balanced space) not ported; device test owed'
       issues:
       - 1341
       - 1133
     T33:
-      sym: 📋
-      text: '2026-12-10 (open-tx-isp next 5b33c4950, #1341): no module parameter (awb_sat_weight, awb_gw_fallback, awb_hold_last, awb_ev_blend all missing; modinfo of the module has only ae_speed and dn_vis). Three of the four are the vendor path already, as on T41: gray world on a failed CT detection (t32_awb_ct_detect_fallback, tx_isp_t32_awbdet.h:116), hold of the last gains (t32_awb_lg_apply, tx_isp_t32_awblong.h, no new ramp while valid[0] == 1), EV blend of the inner / outer weights (tx_isp_t32_awb.h, blend zone below ev_hi + span). Only the sat_weight switch (bin word par+3438) is missing'
+      sym: 🔧
+      text: '2026-12-10 (open-tx-isp next 2d0adf530, #1341): awb_sat_weight (1 = min/max, 2 = min/mean of R, G, B on raw colour, default 0 = tuning bin = vendor; patches par word 3438 for one AWB frame and restores it; own unit tx_isp_t32_awb_plus.c); host test t32_awb_plus_1341_host + guard check_t32_awb_plus_1341, check-soc-wt t33 all SAME except awbc_work_fn (the hook). awb_gw_fallback, awb_hold_last and awb_ev_blend are the vendor path already (t32_awb_ct_detect_fallback tx_isp_t32_awbdet.h:116, t32_awb_lg_apply tx_isp_t32_awblong.h:389, EV blend tx_isp_t32_awb.h:566), as on T41: no switch. T41 modes 3 / 4 (white-balanced space) not ported; device test owed'
       issues:
       - 1341
       - 1133
