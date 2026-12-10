@@ -40,6 +40,7 @@ the debug-level log messages in.
 | Variable | Values / default | Effect | SoC | Class |
 |---|---|---|---|---|
 | `OPENIMP_DEBUG_TRACE` | set = on | Very verbose tracing; forces the debug log level. | all | debug only |
+| `OPENIMP_FLICKER_PLUS` | `0` off (default) / `1` detect only / `2` AUTO; tuning `OPENIMP_FLICKER_PLUS_VTS` (sensor total lines, default 1.042 x largest channel height), `_INTERVAL` (ms, 1000), `_HOLD` (s, 60), `_THR` (per mille, 300), `_AMP` (per mille, 3) | oimp_flicker_plus option B (#1337, beyond vendor): mains-flicker detector on the smallest channel; 2 also sets `IMP_ISP_Tuning_SetAntiFlickerAttr` (an application 50 / 60 Hz wins). State file `/tmp/openimp_flicker_plus`. | T10, T20, T30 | user |
 | `OPENIMP_LOGGER_DEV` | device path; default `/dev/log_main` | Logger device of the vendor-style log sink (host tests). Ignored in a set-id process. | all | debug only |
 | `OPENIMP_LOG_FILE` | path; default `timp.log` in the working directory | File for the vendor-style log file sink. Ignored in a set-id process. | all | debug only |
 | `OPENIMP_LOG_LEVEL` | `0`..`7` (syslog priorities, one digit); default `5` | Log level of libimp. `OPENIMP_DEBUG_TRACE` forces debug. Debug-level messages exist only in a build with `OPENIMP_DEBUG=1`. | all | user |

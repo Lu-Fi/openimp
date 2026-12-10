@@ -9030,6 +9030,25 @@
    "milestone": null
   },
   {
+   "number": 1163,
+   "title": "[OIMP Plus] oimp_gamma_plus: EV-driven gamma strength (less noise in low light)",
+   "state": "closed",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1163",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T21",
+    "soc:T23",
+    "soc:T31",
+    "type:gap"
+   ],
+   "created": "2026-12-03T09:21:58Z",
+   "closed": "2026-12-03T12:32:06Z",
+   "milestone": null
+  },
+  {
    "number": 1164,
    "title": "[OIMP Plus] oimp_mix_plus: mixed-light AWB (ranked illuminants) on the old SoCs (all SoCs)",
    "state": "open",
@@ -10036,6 +10055,26 @@
     "type:gap"
    ],
    "created": "2026-12-10T14:00:00Z",
+   "closed": null,
+   "milestone": null
+  },
+  {
+   "number": 1337,
+   "title": "[OIMP Plus] oimp_gamma_plus (gamma_ev_*) on T10/T20/T30; oimp_flicker_plus userspace option B for the Apical SoCs; T40 flicker check",
+   "state": "open",
+   "url": "https://github.com/Lu-Fi/openimp/issues/1337",
+   "labels": [
+    "area:AE-AWB",
+    "prio:long-term",
+    "repo:open-tx-isp",
+    "severity:low",
+    "soc:T10",
+    "soc:T20",
+    "soc:T30",
+    "soc:T40",
+    "type:gap"
+   ],
+   "created": "2026-12-10T13:04:54Z",
    "closed": null,
    "milestone": null
   }

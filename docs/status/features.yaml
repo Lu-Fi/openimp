@@ -2401,15 +2401,17 @@ features:
   vendor: 'vendor anti-flicker grid (no detection on the old SoCs)'
   cells:
     T10:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; needs an Apical zone-mean source for the T41 detector'
+      sym: 🔧
+      text: '2026-12-10 (OpenIMP e68c3fe49, #1337): userspace option B (decision 2026-12-05; the Apical ISP has no per-zone luma): src/isp/openimp_flicker_plus.h row-luma detector (drifting-band least squares, 50 vs 60 Hz by band period, moving-object clamp) + glue in isp_tseries.c, OPENIMP_FLICKER_PLUS=0 off (default) / 1 detect / 2 AUTO (drives SetAntiFlickerAttr, an application 50/60 Hz wins); host tests (clean scene 300/300 both frequencies, no false raise; moving blocks >= 80 percent), tests/t20 glue test; device sanity T10 .31 runtime libimp (42 analyses / 45 s, decision 0, 0 oops, stock restored); box proof with a mains-flicker lamp owed'
       issues:
       - 1161
+      - 1337
     T20:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; needs an Apical zone-mean source for the T41 detector'
+      sym: 🔧
+      text: '2026-12-10 (OpenIMP e68c3fe49, #1337): userspace option B (decision 2026-12-05; the Apical ISP has no per-zone luma): src/isp/openimp_flicker_plus.h row-luma detector (drifting-band least squares, 50 vs 60 Hz by band period, moving-object clamp) + glue in isp_tseries.c, OPENIMP_FLICKER_PLUS=0 off (default) / 1 detect / 2 AUTO (drives SetAntiFlickerAttr, an application 50/60 Hz wins); host tests (clean scene 300/300 both frequencies, no false raise; moving blocks >= 80 percent), tests/t20 glue test; device sanity T20 .163 runtime libimp (42 analyses / 45 s, decision 0, 0 oops, stock restored); box proof with a mains-flicker lamp owed'
       issues:
       - 1161
+      - 1337
     T21:
       sym: 🔧
       text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): ae_flicker_detect / antiflicker_auto (common/tx_isp_flicker.h), default off, host oracle'
@@ -2421,10 +2423,11 @@ features:
       issues:
       - 1161
     T30:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; needs an Apical zone-mean source for the T41 detector'
+      sym: 🔧
+      text: '2026-12-10 (OpenIMP e68c3fe49, #1337): userspace option B (decision 2026-12-05; the Apical ISP has no per-zone luma): src/isp/openimp_flicker_plus.h row-luma detector (drifting-band least squares, 50 vs 60 Hz by band period, moving-object clamp) + glue in isp_tseries.c, OPENIMP_FLICKER_PLUS=0 off (default) / 1 detect / 2 AUTO (drives SetAntiFlickerAttr, an application 50/60 Hz wins); host tests (clean scene 300/300 both frequencies, no false raise; moving blocks >= 80 percent), tests/t20 glue test; build and host only, ABUS cam 3 in repair (42 analyses / 45 s, decision 0, 0 oops, stock restored); box proof with a mains-flicker lamp owed'
       issues:
       - 1161
+      - 1337
     T31:
       sym: 🔧
       text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): ae_flicker_detect / antiflicker_auto (common/tx_isp_flicker.h), default off, host oracle'
@@ -2441,10 +2444,11 @@ features:
       issues:
       - 1161
     T40:
-      sym: '?'
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): no flicker detector found in the open module; vendor T40 ko to be checked'
+      sym: 📋
+      text: '2026-12-10 (#1337): checked, no detector in the vendor either: libt40-firmware.a (SDK 1.3.1) holds tisp_ae_fliker_detect (0x21a6c) and tisp_ae_api_get_flicker_flag (0x2c4bc) but no call or data reference to either symbol in the whole archive; the open module only allocates fliker_info / fliker_para. Missing (T41 port later)'
       issues:
       - 1161
+      - 1337
     T41:
       sym: 🔧
       text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): detector vendor-native (tisp_ae_fliker_detect); AUTO gate missing'
@@ -2511,15 +2515,17 @@ features:
   vendor: 'static gamma LUT from the bin (old SoCs); EV gamma law in the T40/T41 vendor'
   cells:
     T10:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical gamma LUT, port of the T41 law planned'
+      sym: 🔧
+      text: '2026-12-10 (open-tx-isp 9a8844a02, #1337): gamma_ev_* on the Apical gamma LUT (table 11 / 0x0b into 0x10400 / 0x11000 / 0x12000, common/tx_isp_gamma_plus_apical.h), default all strengths 255 = vendor table, EV = exp2(exposure_log2) in ae_calculate_exposure, linear WDR mode only, a user SetGammaAttr table stops the law; host gamma_plus_apical_host + check_gamma_plus_apical_1337; device sanity T10 .31 runtime ko (strength 255/0/255/0: mean luma 82.9 / 38.8 / 82.6 / 38.2, 0 oops, stock restored); no check-soc configuration, guarded by host tests; box proof owed'
       issues:
-      - 1189
+      - 1163
+      - 1337
     T20:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical gamma LUT, port of the T41 law planned'
+      sym: 🔧
+      text: '2026-12-10 (open-tx-isp 9a8844a02, #1337): gamma_ev_* on the Apical gamma LUT (table 11 / 0x0b into 0x10400 / 0x11000 / 0x12000, common/tx_isp_gamma_plus_apical.h), default all strengths 255 = vendor table, EV = exp2(exposure_log2) in ae_calculate_exposure, linear WDR mode only, a user SetGammaAttr table stops the law; host gamma_plus_apical_host + check_gamma_plus_apical_1337; device sanity T20 .163 runtime ko (strength 255/0/255: mean luma 88.2 / 47.5 / 88.4, 0 oops, stock restored); no check-soc configuration, guarded by host tests; box proof owed'
       issues:
-      - 1189
+      - 1163
+      - 1337
     T21:
       sym: 🔧
       text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma_ev_* (common/tx_isp_gamma_plus.h), default = vendor LUT, host oracle 22 000 cases'
@@ -2531,10 +2537,11 @@ features:
       issues:
       - 1189
     T30:
-      sym: 📋
-      text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): missing; Apical gamma LUT, port of the T41 law planned'
+      sym: 🔧
+      text: '2026-12-10 (open-tx-isp 9a8844a02, #1337): gamma_ev_* on the Apical gamma LUT (table 11 / 0x0b into 0x10400 / 0x11000 / 0x12000, common/tx_isp_gamma_plus_apical.h), default all strengths 255 = vendor table, EV = exp2(exposure_log2) in ae_calculate_exposure, linear WDR mode only, a user SetGammaAttr table stops the law; host gamma_plus_apical_host + check_gamma_plus_apical_1337; check-soc-wt t30: 838 SAME, DIFF only the hooked ae_calculate_exposure / apical_switch_wdr_mode / apical_isp_gamma_s_attr (+ the new writer); device test owed (ABUS cam 3 in repair); box proof owed'
       issues:
-      - 1189
+      - 1163
+      - 1337
     T31:
       sym: 🔧
       text: 'audit 2026-12-05 (open-tx-isp next 13b31d7dc): gamma_ev_* (common/tx_isp_gamma_plus.h), default = vendor LUT, host oracle 22 000 cases'
