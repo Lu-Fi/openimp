@@ -87,6 +87,7 @@ gates:
           T31: docs/lightbox/wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000.html   # gate run 2026-12-01..03 (cam .21, Wuuk Y0510 sc4336p), 5000 K + 3000 K both GATE PASS, worse 0; noise rows with isp_memopt=0 on both stacks (#1154, #230)
           T40: null
           T41: docs/lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-5000.html   # gate run 2026-12-03..08 (cam .34), GATE PASS (#230)
+          T32: docs/lightbox/t32-prj007-gc4653-box-1209-2026-12-11-3000.html   # gate run 2026-12-09..11 (cam .136, PRJ007 gc4653), 3000 K GATE PASS, worse 0, better 9 (2 beyond vendor) (#1314, #230)
       - id: release1.lightbox-soak
         text: >-
           Decision 2026-11-28: after its green light-box run the box camera runs a 3-day soak (no flash, no reboot test); only that

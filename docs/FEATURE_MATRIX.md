@@ -72,7 +72,7 @@ Per SoC only the camera of the green light-box run counts. Stable days = from th
 | T23 | 🟢 [report](lightbox/tapo-c500-t23-sc2336p-kajplats-gate-1130b-2026-11-30-5000.html) | .23 | 3.0/3 | `████████████████████` | 0 | 0 |
 | T30 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T31 | 🟢 [report](lightbox/wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000.html) | .21 | 3.0/3 | `████████████████████` | 0 | 0 |
-| T32 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
+| T32 | 🟢 [report](lightbox/t32-prj007-gc4653-box-1209-2026-12-11-3000.html) | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T33 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T40 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T41 | 🟢 [report](lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-5000.html) | .34 | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
