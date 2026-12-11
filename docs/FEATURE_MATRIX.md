@@ -75,7 +75,7 @@ Per SoC only the camera of the green light-box run counts. Stable days = from th
 | T32 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T33 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T40 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
-| T41 | 🟢 [report](lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-5000.html) | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
+| T41 | 🟢 [report](lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-5000.html) | .34 | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 
 Reset events of the release image (flashes of the image itself are not listed):
 
