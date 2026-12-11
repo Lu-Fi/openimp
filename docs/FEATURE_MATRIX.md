@@ -22,7 +22,7 @@ Project board status of an open issue (https://github.com/users/Lu-Fi/projects/1
   - (a) streamer functions: 🟢 2533 of 2533 cells work, 0 missing
   - (b) no open issue with severity critical or high: 🔴 0 critical, 3 high
   - (c) no open issue in milestone RC3: 🟢 0 open
-- **Release 1: 🔴 RED** (3 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-12-11 09:02)
+- **Release 1: 🔴 RED** (5 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-12-11 09:02)
   - Counting (decision 2026-11-28): per SoC only the light-box camera, 3 days from the end of its green box run (a later reset restarts it).
 
 ### RC3: blocking issues
@@ -69,13 +69,13 @@ Per SoC only the camera of the green light-box run counts. Stable days = from th
 | T10 | 🟢 [report](lightbox/secuplug-t10-jxh42-kajplats-gate-1125-2026-11-26-5000.html) | .31 | 7.8/3 | `████████████████████` | 0 | 0 |
 | T20 | 🟢 [report](lightbox/wyze-t20x-jxf23-kajplats-gate-1127-2026-11-27-5000.html) | .107 | 9.1/3 | `████████████████████` | 0 | 0 |
 | T21 | 🟢 [report](lightbox/victure-pc420-t21n-jxf23-kajplats-1123-2026-11-24-5000.html) | .24 | 4.5/3 | `████████████████████` | 0 | 0 |
-| T23 | 🟢 [report](lightbox/tapo-c500-t23-sc2336p-kajplats-gate-1130b-2026-11-30-5000.html) | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
+| T23 | 🟢 [report](lightbox/tapo-c500-t23-sc2336p-kajplats-gate-1130b-2026-11-30-5000.html) | .23 | 3.0/3 | `████████████████████` | 0 | 0 |
 | T30 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
-| T31 | 🟢 [report](lightbox/wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000.html) | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
+| T31 | 🟢 [report](lightbox/wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000.html) | .21 | 3.0/3 | `████████████████████` | 0 | 0 |
 | T32 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T33 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T40 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
-| T41 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
+| T41 | 🟢 [report](lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-5000.html) | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 
 Reset events of the release image (flashes of the image itself are not listed):
 

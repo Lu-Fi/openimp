@@ -86,15 +86,17 @@ gates:
           T30: null
           T31: docs/lightbox/wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000.html   # gate run 2026-12-01..03 (cam .21, Wuuk Y0510 sc4336p), 5000 K + 3000 K both GATE PASS, worse 0; noise rows with isp_memopt=0 on both stacks (#1154, #230)
           T40: null
-          T41: null
+          T41: docs/lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-5000.html   # gate run 2026-12-03..08 (cam .34), GATE PASS (#230)
       - id: release1.lightbox-soak
         text: >-
           Decision 2026-11-28: after its green light-box run the box camera runs a 3-day soak (no flash, no reboot test); only that
-          soak counts. The soak runs with load from the always-on docker host on a current image; the box run stays valid for that image (user 2026-11-28). lightbox_soak maps each gate SoC to the box camera, the box-run end, and soak_start / image of the counted soak (counting starts at soak_start when set).
+          soak counts. The soak runs with load from the always-on docker host on a current image; the box run stays valid for that image (user 2026-11-28). lightbox_soak maps each gate SoC to the box camera, the box-run end, and soak_start / image of the counted soak (counting starts at soak_start when set). Decision 2026-12-11 (user): a completed clean soak (>= 72 h, 0 unplanned reboots, 0 oops) passes for good; "passed" records it, and later images or tests on that camera do not reset it.
         lightbox_soak:
           T10: {camera: ".31", box_end: "2026-11-26 08:26", soak_start: "2026-11-28 10:29", image: "claude/rel1-fw+4f09212"}
           T20: {camera: ".107", box_end: "2026-11-27 13:02", soak_start: "2026-11-28 10:29", image: "claude/rel1-fw+4f09212"}
           T21: {camera: ".24", box_end: "2026-11-24 16:14", soak_start: "2026-11-28 10:29", image: "claude/rel1-fw+4f09212"}
+          T23: {camera: ".23", box_end: "2026-12-01 12:00", soak_start: "2026-12-03 11:20", image: "soak1202 r2 (aperto f6af08473)", passed: {end: "2026-12-06 11:38", hours: 72.3, reboots: 0, oops: 0}}
+          T31: {camera: ".21", box_end: "2026-12-03 12:00", soak_start: "2026-12-06 11:45", image: "release-soak-t31-1206", passed: {end: "2026-12-09 12:05", hours: 72.0, reboots: 0, oops: 0}}
       - id: release1.cameras-per-soc
         text: At least 1 camera per gate SoC reaches the stable days (counted per camera; a SoC is as good as its best camera).
         min_cameras_per_soc: 1

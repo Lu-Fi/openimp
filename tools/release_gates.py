@@ -142,7 +142,12 @@ class Gates:
         for s in self.socs:
             ls = self.lb_soak.get(s) or {}
             cs = [dict(c) for c in cams if c["soc"] == s and c["camera"] == ls.get("camera")]
-            for c in cs:
+            pz = ls.get("passed")
+            if pz:  # decision 2026-12-11: a completed clean soak passes for good
+                cs = [dict(soc=s, camera=ls.get("camera"), soak_since=ls.get("soak_start"), last_sample=pz.get("end"),
+                           stable_days=round(float(pz.get("hours", 0)) / 24.0, 2), events=[],
+                           unplanned_reboots=int(pz.get("reboots", 0)), oops=int(pz.get("oops", 0)), passed=True)]
+            for c in [c for c in cs if not c.get("passed")]:
                 since = max(x for x in (ls.get("soak_start") or ls.get("box_end"), c.get("stable_since")) if x) if c.get("stable_since") else None
                 end = c.get("last_sample")
                 c["soak_since"] = since
