@@ -150,6 +150,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-11: Light box, T32NQ PRJ007, gc4653 full run 3000 K (#230)
+
+- New report `docs/lightbox/t32-prj007-gc4653-box-1209-2026-12-11-3000.html` (GATE PASS, better 9 (incl. 2 beyond vendor) / equal 99 / worse 0 / invalid 0; open-tx-isp 87d8dbcc5 + OpenIMP libimp faa3d1c85), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
+
 ## 2026-12-11: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.

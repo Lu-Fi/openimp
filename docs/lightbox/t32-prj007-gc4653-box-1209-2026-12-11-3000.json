@@ -1,0 +1,693 @@
+{
+ "alias": "t32-prj007-gc4653",
+ "counts": {
+  "beyond": 0,
+  "fail": 3,
+  "fail_by_handling": {
+   "open": 3
+  },
+  "flaky": 0,
+  "info": 154,
+  "invalid": 0,
+  "n/a": 14,
+  "not_run": 2,
+  "not_run_planned": 2,
+  "not_run_preflight": 0,
+  "pass": 67,
+  "reference": 0,
+  "warn": 2
+ },
+ "date": "2026-12-11",
+ "encoder": {
+  "h264_cbr1000": {
+   "open": {
+    "I_mean_B": 58193.9,
+    "P_mean_B": 3270.4124,
+    "P_over_I": 0.0562,
+    "kbps": 902.811,
+    "psnr_mean": 32.3286,
+    "psnr_min": 29.4543,
+    "ssim_mean": 0.8735
+   },
+   "vendor": {
+    "I_mean_B": 56831.88,
+    "P_mean_B": 3505.7901,
+    "P_over_I": 0.0617,
+    "kbps": 1115.237,
+    "psnr_mean": 31.7661,
+    "psnr_min": 29.7126,
+    "ssim_mean": 0.8649
+   }
+  },
+  "h264_cbr2000": {
+   "open": {
+    "I_mean_B": 165902.1,
+    "P_mean_B": 3876.1474,
+    "P_over_I": 0.0234,
+    "kbps": 1719.5828,
+    "psnr_mean": 34.3587,
+    "psnr_min": 33.109,
+    "ssim_mean": 0.905
+   },
+   "vendor": {
+    "I_mean_B": 162834.6,
+    "P_mean_B": 4612.1877,
+    "P_over_I": 0.0283,
+    "kbps": 2173.8324,
+    "psnr_mean": 33.3193,
+    "psnr_min": 31.1169,
+    "ssim_mean": 0.8942
+   }
+  },
+  "h264_fixqp25": {
+   "open": {
+    "I_mean_B": 593080.375,
+    "P_mean_B": 73544.8924,
+    "P_over_I": 0.124,
+    "kbps": 14981.1438,
+    "psnr_mean": 37.0323,
+    "psnr_min": 36.6382,
+    "ssim_mean": 0.9134
+   },
+   "vendor": {
+    "I_mean_B": 591138.0,
+    "P_mean_B": 69601.3866,
+    "P_over_I": 0.1177,
+    "kbps": 17610.9795,
+    "psnr_mean": 36.9061,
+    "psnr_min": 36.3825,
+    "ssim_mean": 0.9082
+   }
+  },
+  "h264_fixqp35": {
+   "open": {
+    "I_mean_B": 104491.8235,
+    "P_mean_B": 4036.2506,
+    "P_over_I": 0.0386,
+    "kbps": 1338.9269,
+    "psnr_mean": 33.3093,
+    "psnr_min": 32.9098,
+    "ssim_mean": 0.8931
+   },
+   "vendor": {
+    "I_mean_B": 106765.55,
+    "P_mean_B": 4376.2468,
+    "P_over_I": 0.041,
+    "kbps": 1676.4543,
+    "psnr_mean": 33.1462,
+    "psnr_min": 32.7428,
+    "ssim_mean": 0.8902
+   }
+  },
+  "h265_cbr1000": {
+   "open": {
+    "I_mean_B": 80165.8,
+    "P_mean_B": 2153.3006,
+    "P_over_I": 0.0269,
+    "kbps": 872.7081,
+    "psnr_mean": 32.9593,
+    "psnr_min": 30.7781,
+    "ssim_mean": 0.8888
+   },
+   "vendor": {
+    "I_mean_B": 54608.72,
+    "P_mean_B": 3437.8205,
+    "P_over_I": 0.063,
+    "kbps": 1085.3443,
+    "psnr_mean": 30.8894,
+    "psnr_min": 26.4624,
+    "ssim_mean": 0.8635
+   }
+  },
+  "h265_cbr2000": {
+   "open": {
+    "I_mean_B": 120763.15,
+    "P_mean_B": 5988.9252,
+    "P_over_I": 0.0496,
+    "kbps": 1745.2492,
+    "psnr_mean": 33.9399,
+    "psnr_min": 31.2971,
+    "ssim_mean": 0.9003
+   },
+   "vendor": {
+    "I_mean_B": 146334.48,
+    "P_mean_B": 4738.9846,
+    "P_over_I": 0.0324,
+    "kbps": 2065.2949,
+    "psnr_mean": 32.2319,
+    "psnr_min": 26.8695,
+    "ssim_mean": 0.8911
+   }
+  },
+  "h265_fixqp25": {
+   "open": {
+    "I_mean_B": 565912.1176,
+    "P_mean_B": 49224.0689,
+    "P_over_I": 0.087,
+    "kbps": 11560.7999,
+    "psnr_mean": 37.2793,
+    "psnr_min": 37.113,
+    "ssim_mean": 0.9158
+   },
+   "vendor": {
+    "I_mean_B": 570107.5,
+    "P_mean_B": 48920.1253,
+    "P_over_I": 0.0858,
+    "kbps": 13754.1657,
+    "psnr_mean": 35.3047,
+    "psnr_min": 35.1607,
+    "ssim_mean": 0.9069
+   }
+  },
+  "h265_fixqp35": {
+   "open": {
+    "I_mean_B": 104488.3529,
+    "P_mean_B": 1789.3581,
+    "P_over_I": 0.0171,
+    "kbps": 989.4332,
+    "psnr_mean": 33.3467,
+    "psnr_min": 33.1958,
+    "ssim_mean": 0.8947
+   },
+   "vendor": {
+    "I_mean_B": 108428.5,
+    "P_mean_B": 1969.8301,
+    "P_over_I": 0.0182,
+    "kbps": 1238.4985,
+    "psnr_mean": 32.3661,
+    "psnr_min": 32.1581,
+    "ssim_mean": 0.8887
+   }
+  }
+ },
+ "gate": {
+  "accepted": 0,
+  "better": 7,
+  "beyond": 2,
+  "equal": 99,
+  "info": 118,
+  "invalid": 0,
+  "invalid_rows": [],
+  "na": 16,
+  "passed": true,
+  "unref": 0,
+  "worse": [],
+  "worse_n": 0
+ },
+ "generated": "2026-12-11 18:35",
+ "generator": "lightbox_report.py",
+ "image": {
+  "BUILD_ID": null,
+  "build": "claude/1314-t32-box2+b610ddd, 2026-12-10 21:50:42 UTC",
+  "commits": {
+   "open-tx-isp": null,
+   "openimp": null
+  },
+  "name": "prj007_t32nq_gc4653_eth"
+ },
+ "lamp_ct": 3000.0,
+ "metrics": {
+  "ae_step.off.overshoot_pct": {
+   "better": "lower",
+   "open": 0.0685,
+   "unit": "%",
+   "vendor": 0.0901
+  },
+  "ae_step.off.settle_s": {
+   "better": "lower",
+   "open": 7.3047,
+   "unit": "s",
+   "vendor": 1.01
+  },
+  "ae_step.on.overshoot_pct": {
+   "better": "lower",
+   "open": 2.438,
+   "unit": "%",
+   "vendor": 3.506
+  },
+  "ae_step.on.settle_s": {
+   "better": "lower",
+   "open": 1.4284,
+   "unit": "s",
+   "vendor": 1.4278
+  },
+  "colour.chroma_ratio": {
+   "better": "one",
+   "open": 1.0294,
+   "unit": "chroma / chart (1 = chart)",
+   "vendor": 1.044
+  },
+  "colour.dE00_grey_normalised": {
+   "better": "lower",
+   "open": 7.8934,
+   "unit": "dE00",
+   "vendor": 8.0135
+  },
+  "colour.dE00_mean": {
+   "better": "lower",
+   "open": 8.9008,
+   "unit": "dE00",
+   "vendor": 8.8417
+  },
+  "colour.dE00_mean_unclipped": {
+   "better": "lower",
+   "open": 7.8267,
+   "unit": "dE00",
+   "vendor": 7.901
+  },
+  "colour.dE00_open_vs_vendor": {
+   "better": "lower",
+   "unit": "dE00",
+   "value": 0.9089
+  },
+  "colour.saturation_open_over_vendor": {
+   "better": "one",
+   "unit": "ratio (1 = vendor)",
+   "value": 0.986
+  },
+  "cpu.kernel_threads": {
+   "better": "lower",
+   "open": 0.05,
+   "unit": "%",
+   "vendor": 5.38
+  },
+  "cpu.streamer": {
+   "better": "lower",
+   "open": 5.0,
+   "unit": "% of all CPU",
+   "vendor": 3.79
+  },
+  "cpu.system_busy": {
+   "better": "lower",
+   "open": 21.1,
+   "unit": "%",
+   "vendor": 20.9
+  },
+  "enc.h264_cbr1000.psnr_mean": {
+   "better": "higher",
+   "open": 32.3286,
+   "unit": "dB",
+   "vendor": 31.7661
+  },
+  "enc.h264_cbr1000.ssim_mean": {
+   "better": "higher",
+   "open": 0.8735,
+   "unit": "SSIM",
+   "vendor": 0.8649
+  },
+  "enc.h264_cbr2000.psnr_mean": {
+   "better": "higher",
+   "open": 34.3587,
+   "unit": "dB",
+   "vendor": 33.3193
+  },
+  "enc.h264_cbr2000.ssim_mean": {
+   "better": "higher",
+   "open": 0.905,
+   "unit": "SSIM",
+   "vendor": 0.8942
+  },
+  "enc.h264_fixqp25.I_mean_B": {
+   "better": "lower",
+   "open": 593080.375,
+   "unit": "bytes",
+   "vendor": 591138.0
+  },
+  "enc.h264_fixqp25.P_mean_B": {
+   "better": "lower",
+   "open": 73544.8924,
+   "unit": "bytes",
+   "vendor": 69601.3866
+  },
+  "enc.h264_fixqp25.P_over_I": {
+   "better": "lower",
+   "open": 0.124,
+   "unit": "ratio",
+   "vendor": 0.1177
+  },
+  "enc.h264_fixqp25.psnr_mean": {
+   "better": "higher",
+   "open": 37.0323,
+   "unit": "dB",
+   "vendor": 36.9061
+  },
+  "enc.h264_fixqp25.ssim_mean": {
+   "better": "higher",
+   "open": 0.9134,
+   "unit": "SSIM",
+   "vendor": 0.9082
+  },
+  "enc.h264_fixqp35.I_mean_B": {
+   "better": "lower",
+   "open": 104491.8235,
+   "unit": "bytes",
+   "vendor": 106765.55
+  },
+  "enc.h264_fixqp35.P_mean_B": {
+   "better": "lower",
+   "open": 4036.2506,
+   "unit": "bytes",
+   "vendor": 4376.2468
+  },
+  "enc.h264_fixqp35.P_over_I": {
+   "better": "lower",
+   "open": 0.0386,
+   "unit": "ratio",
+   "vendor": 0.041
+  },
+  "enc.h264_fixqp35.psnr_mean": {
+   "better": "higher",
+   "open": 33.3093,
+   "unit": "dB",
+   "vendor": 33.1462
+  },
+  "enc.h264_fixqp35.ssim_mean": {
+   "better": "higher",
+   "open": 0.8931,
+   "unit": "SSIM",
+   "vendor": 0.8902
+  },
+  "enc.h265_cbr1000.psnr_mean": {
+   "better": "higher",
+   "open": 32.9593,
+   "unit": "dB",
+   "vendor": 30.8894
+  },
+  "enc.h265_cbr1000.ssim_mean": {
+   "better": "higher",
+   "open": 0.8888,
+   "unit": "SSIM",
+   "vendor": 0.8635
+  },
+  "enc.h265_cbr2000.psnr_mean": {
+   "better": "higher",
+   "open": 33.9399,
+   "unit": "dB",
+   "vendor": 32.2319
+  },
+  "enc.h265_cbr2000.ssim_mean": {
+   "better": "higher",
+   "open": 0.9003,
+   "unit": "SSIM",
+   "vendor": 0.8911
+  },
+  "enc.h265_fixqp25.I_mean_B": {
+   "better": "lower",
+   "open": 565912.1176,
+   "unit": "bytes",
+   "vendor": 570107.5
+  },
+  "enc.h265_fixqp25.P_mean_B": {
+   "better": "lower",
+   "open": 49224.0689,
+   "unit": "bytes",
+   "vendor": 48920.1253
+  },
+  "enc.h265_fixqp25.P_over_I": {
+   "better": "lower",
+   "open": 0.087,
+   "unit": "ratio",
+   "vendor": 0.0858
+  },
+  "enc.h265_fixqp25.psnr_mean": {
+   "better": "higher",
+   "open": 37.2793,
+   "unit": "dB",
+   "vendor": 35.3047
+  },
+  "enc.h265_fixqp25.ssim_mean": {
+   "better": "higher",
+   "open": 0.9158,
+   "unit": "SSIM",
+   "vendor": 0.9069
+  },
+  "enc.h265_fixqp35.I_mean_B": {
+   "better": "lower",
+   "open": 104488.3529,
+   "unit": "bytes",
+   "vendor": 108428.5
+  },
+  "enc.h265_fixqp35.P_mean_B": {
+   "better": "lower",
+   "open": 1789.3581,
+   "unit": "bytes",
+   "vendor": 1969.8301
+  },
+  "enc.h265_fixqp35.P_over_I": {
+   "better": "lower",
+   "open": 0.0171,
+   "unit": "ratio",
+   "vendor": 0.0182
+  },
+  "enc.h265_fixqp35.psnr_mean": {
+   "better": "higher",
+   "open": 33.3467,
+   "unit": "dB",
+   "vendor": 32.3661
+  },
+  "enc.h265_fixqp35.ssim_mean": {
+   "better": "higher",
+   "open": 0.8947,
+   "unit": "SSIM",
+   "vendor": 0.8887
+  },
+  "noise_gain.1.Yrel_pct": {
+   "better": "lower",
+   "open": 0.2795,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.2839
+  },
+  "noise_gain.1.Ytemporal": {
+   "better": "lower",
+   "open": 0.378,
+   "unit": "temporal std",
+   "vendor": 0.389
+  },
+  "noise_gain.16.Yrel_pct": {
+   "better": "lower",
+   "open": 0.7435,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.7437
+  },
+  "noise_gain.16.Ytemporal": {
+   "better": "lower",
+   "open": 0.995,
+   "unit": "temporal std",
+   "vendor": 1.011
+  },
+  "noise_gain.2.Yrel_pct": {
+   "better": "lower",
+   "open": 0.3468,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.3575
+  },
+  "noise_gain.2.Ytemporal": {
+   "better": "lower",
+   "open": 0.467,
+   "unit": "temporal std",
+   "vendor": 0.488
+  },
+  "noise_gain.4.Yrel_pct": {
+   "better": "lower",
+   "open": 0.4517,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.4559
+  },
+  "noise_gain.4.Ytemporal": {
+   "better": "lower",
+   "open": 0.604,
+   "unit": "temporal std",
+   "vendor": 0.619
+  },
+  "noise_gain.8.Yrel_pct": {
+   "better": "lower",
+   "open": 0.6075,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.6101
+  },
+  "noise_gain.8.Ytemporal": {
+   "better": "lower",
+   "open": 0.814,
+   "unit": "temporal std",
+   "vendor": 0.831
+  },
+  "noise_gain.max.Yrel_pct": {
+   "better": "lower",
+   "open": 0.9143,
+   "unit": "temporal std / mean Y %",
+   "vendor": 0.9165
+  },
+  "noise_gain.max.Ytemporal": {
+   "better": "lower",
+   "open": 1.228,
+   "unit": "temporal std",
+   "vendor": 1.251
+  },
+  "p1.day.luma": {
+   "better": "",
+   "open": 126.1,
+   "unit": "Y 0..255",
+   "vendor": 126.8
+  },
+  "reload.ok_cycles": {
+   "better": "higher",
+   "open": 10,
+   "unit": "of 10 cycles",
+   "vendor": null
+  },
+  "sharpness.mtf50": {
+   "better": "higher",
+   "open": 0.2127,
+   "unit": "cycles/pixel",
+   "vendor": 0.2874
+  },
+  "sharpness.rise_10_90": {
+   "better": "lower",
+   "open": 2.9419,
+   "unit": "px",
+   "vendor": 2.6635
+  },
+  "startup.first_rtsp_s": {
+   "better": "lower",
+   "open": 3.03,
+   "unit": "s",
+   "vendor": 3.19
+  },
+  "startup.first_snapshot_s": {
+   "better": "lower",
+   "open": 0.44,
+   "unit": "s",
+   "vendor": 0.39
+  }
+ },
+ "noise_curve": {
+  "open": [
+   {
+    "Yrel_pct": 0.2795,
+    "Ytemporal": 0.378,
+    "gain_req": "1",
+    "gain_x": 1.0
+   },
+   {
+    "Yrel_pct": 0.3468,
+    "Ytemporal": 0.467,
+    "gain_req": "2",
+    "gain_x": 2.0
+   },
+   {
+    "Yrel_pct": 0.4517,
+    "Ytemporal": 0.604,
+    "gain_req": "4",
+    "gain_x": 4.0
+   },
+   {
+    "Yrel_pct": 0.6075,
+    "Ytemporal": 0.814,
+    "gain_req": "8",
+    "gain_x": 8.0
+   },
+   {
+    "Yrel_pct": 0.7435,
+    "Ytemporal": 0.995,
+    "gain_req": "16",
+    "gain_x": 16.0
+   },
+   {
+    "Yrel_pct": 0.9143,
+    "Ytemporal": 1.228,
+    "gain_req": "max",
+    "gain_x": 32.0
+   }
+  ],
+  "vendor": [
+   {
+    "Yrel_pct": 0.2839,
+    "Ytemporal": 0.389,
+    "gain_req": "1",
+    "gain_x": 1.0
+   },
+   {
+    "Yrel_pct": 0.3575,
+    "Ytemporal": 0.488,
+    "gain_req": "2",
+    "gain_x": 2.0
+   },
+   {
+    "Yrel_pct": 0.4559,
+    "Ytemporal": 0.619,
+    "gain_req": "4",
+    "gain_x": 4.0
+   },
+   {
+    "Yrel_pct": 0.6101,
+    "Ytemporal": 0.831,
+    "gain_req": "8",
+    "gain_x": 8.0
+   },
+   {
+    "Yrel_pct": 0.7437,
+    "Ytemporal": 1.011,
+    "gain_req": "16",
+    "gain_x": 16.0
+   },
+   {
+    "Yrel_pct": 0.9165,
+    "Ytemporal": 1.251,
+    "gain_req": "max",
+    "gain_x": 32.0
+   }
+  ]
+ },
+ "reload": {
+  "open": {
+   "i2c_released": {
+    "n": 10,
+    "of": 10
+   },
+   "ok_cycles": {
+    "n": 10,
+    "of": 10
+   },
+   "oops_cycles": 0.0
+  }
+ },
+ "runs": [
+  "run-t32-1210-r1",
+  "run-t32-1210-r2",
+  "run-t32-1210-oimp",
+  "run-t32-1211b-r3"
+ ],
+ "schema": 1,
+ "sensor": "gc4653",
+ "soc": "T32",
+ "stack": {
+  "open": {
+   "desc": "T32 PRJ007 image from Lu-Fi thingino aperto (branch claude/1314-t32-box) with open-tx-isp tx_isp_t32 ea29fe5af, OpenIMP libimp d83d4adb6 (#1224 OSD pitch fix 30199508a) and streamer v1.14.0 (#1224 gAlphaEn fix); sensor_gc4653_t32.ko from the user overlay",
+   "ko": "tx_isp_t32 md5=c12b645c libimp=fbe53cd5",
+   "pieces_md5": [],
+   "streamer": "streamer bin_md5=e7dec0d0 version=v1.14.0",
+   "streamer": "v1.14.0"
+  },
+  "vendor": {
+   "desc": "Ingenic T32 vendor stack of the module flash backup (tx-isp-t32.ko 71bfc866 H20250902a-20260205a, sensor_gc4653_t32.ko ca291442, sinfo.ko, libimp 1.0.5 afe092fb, libalog, libsysutils, libstdc++) + streamer v1.14.0 USE_OPENIMP=0 (streamer d7221edb); the vendor ko needs the preempt_shim.ko (add/sub_preempt_count) and the image kernel patch 0014 (thread_info pad, #1314); ends with a reboot",
+   "ko": "tx_isp_PRJ007 md5= libimp=afe092fb",
+   "pieces_md5": [],
+   "streamer": "streamer bin_md5=d7221edb version=v1.14.0",
+   "streamer": "v1.14.0"
+  }
+ },
+ "stacks": [
+  "open",
+  "vendor"
+ ],
+ "time": "05:11",
+ "versions": {
+  "generator": "2026.11.25.2",
+  "mixed_runner": true,
+  "runner": [
+   "2026.12.06.3 (md5 set 5328571b)",
+   "2026.12.06.3 (md5 set 8ff2e51e)"
+  ],
+  "tolerances": "2 interim (user OK 2026-11-23)"
+ }
+}
