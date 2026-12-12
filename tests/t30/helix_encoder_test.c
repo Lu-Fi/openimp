@@ -207,6 +207,20 @@ static int poison_allocations;
 #define POISON_BYTE 0xa5
 /* cache operations that covered a whole reference picture, by direction */
 static unsigned int ref_flushes[3];
+/* #1265 / #1275: buffers only the VPU writes before anything reads them */
+static int vpu_only_tag(const char *tag)
+{
+    static const char *const tags[] = {
+        "t30-helix-ref", "t21-helix-ref", "t23-helix-ref", "t10-nvpu-ref",
+        "t30-helix-emc", "t23-helix-emc", "t23-helix-bs",
+    };
+    unsigned int i;
+
+    for (i = 0; i < sizeof(tags) / sizeof(tags[0]); i++)
+        if (!strcmp(tag, tags[i]))
+            return 1;
+    return 0;
+}
 
 int DMA_AllocDescriptor(IMPDMABufferInfo *info, int size, const char *tag)
 {
@@ -287,7 +301,7 @@ int DMA_RmemFlushCache(void *virt_addr, uint32_t size, int dir)
     for (i = 0; i < 16u; i++)
         if (allocations[i].mapping == virt_addr &&
             allocations[i].size == size && dir >= 0 && dir <= 2 &&
-            !strcmp(allocations[i].tag, "t30-helix-ref"))
+            vpu_only_tag(allocations[i].tag))
             ref_flushes[dir]++;
     if (in_run_window)
         flushed_after_run += size;
@@ -1887,10 +1901,11 @@ static void check_bottom_padding(uint32_t width, uint32_t height)
  * libraries do not touch their encoder pool either, and zeroing 2 x 3.1 MB
  * cost about 57 ms of CreateChn on the T30), but their cache lines are
  * dropped; buffers the CPU fills (command list) are still zeroed.
+ * #1275: the same for the T21/T23 reference ring, the T23 references, the
+ * EMC scratch, the T23 bitstream area and the T10 planes.
  * OPENIMP_HELIX_ZERO_REFS=1 zeroes as before. */
 static void test_references_not_zeroed(void)
 {
-#if !defined(PLATFORM_T23)
     T30HelixEncoder *encoder;
     const FakeAllocation *ref, *desc;
     PictureInfo info;
@@ -1908,25 +1923,29 @@ static void test_references_not_zeroed(void)
         encoder = create(1920, 1080, 25, 25);
         poison_allocations = 0;
         assert(encoder);
+#if defined(PLATFORM_T23)
+        desc = allocation("t23-helix-desc");
+#else
         desc = allocation("t30-helix-desc");
+#endif
         assert(desc && ((const uint8_t *)desc->mapping)[0] == 0u &&
                ((const uint8_t *)desc->mapping)[desc->size - 1u] == 0u);
         for (i = 0; i < 16u; i++) {
             const uint8_t *bytes = allocations[i].mapping;
             uint8_t want = pass ? 0u : POISON_BYTE;
 
-            if (!bytes || strcmp(allocations[i].tag, "t30-helix-ref"))
+            if (!bytes || !vpu_only_tag(allocations[i].tag))
                 continue;
             ref = &allocations[i];
             refs++;
+            /* the last word may hold a bitstream canary */
             assert(bytes[0] == want && bytes[ref->size / 2u] == want &&
-                   bytes[ref->size - 1u] == want);
+                   bytes[ref->size - 8u] == want);
         }
-        if (refs) {
-            /* each picture: invalidated (not zeroed) or written back */
-            assert(ref_flushes[pass ? 1 : 2] == refs);
-            assert(ref_flushes[pass ? 2 : 1] == 0u);
-        }
+        assert(refs >= 2u);
+        /* each buffer: invalidated (not zeroed) or written back */
+        assert(ref_flushes[pass ? 1 : 2] == refs);
+        assert(ref_flushes[pass ? 2 : 1] == 0u);
         /* the encoder works on such a buffer: IDR, then P */
         assert(encode(encoder, &info) == 0);
         assert(encode(encoder, &info) == 0);
@@ -1936,8 +1955,7 @@ static void test_references_not_zeroed(void)
 #endif
     }
     unsetenv("OPENIMP_HELIX_ZERO_REFS");
-    printf("reference pictures not zeroed at create (#1265): ok\n");
-#endif
+    printf("VPU-only buffers not zeroed at create (#1265, #1275): ok\n");
 }
 
 static void test_bottom_padding(void)
