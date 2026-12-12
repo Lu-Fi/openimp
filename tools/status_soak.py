@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Daily soak summary per camera: docs/status/soak.json (stdlib + PyYAML via status_data).
 
-Runs on the HOST (not in CI): it reads the fleet soak sampler logs and the camera STATUS files, which live outside the repository.
+Runs on the HOST (not in CI): it reads the fleet soak sampler logs, the per-soak queue monitors (lufi-soak/logs/<soc>-<octet>/mon.log, UTC, merged into the camera's samples) and the camera STATUS files, which live outside the repository.
 
   sampler logs   <audit>/logs*/soak-<image>.log   one line per camera and sample:
                  "<date> <time> .N up=S pid=P snap=C oops=N encdead=E rss=.. mem=.. dn=.. [motor=..]" or "<date> <time> .N OFFLINE"
@@ -106,14 +106,23 @@ def planned_spans(sev):
     return spans
 
 
+def utc_to_local(t, tz="Europe/Berlin"):
+    from zoneinfo import ZoneInfo
+    return t.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(tz)).replace(tzinfo=None)
+
+
 def parse_log(path):
-    """-> {cam: [(t, up|None, oops|None)]}; OFFLINE gives (t, None, None)"""
+    """-> {cam: [(t, up|None, oops|None)]}; OFFLINE gives (t, None, None). Logs under logsdocker/ come from the docker host (UTC):
+    converted to local time like the STATUS files."""
     res = {}
+    conv = os.path.basename(os.path.dirname(path)) == "logsdocker"
     for ln in open(path, encoding="utf-8", errors="replace"):
         m = re.match(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (\.\d+) (.*)$", ln.strip())
         if not m:
             continue
         t, cam, rest = ts(m.group(1)), m.group(2), m.group(3)
+        if conv:
+            t = utc_to_local(t)
         if rest.startswith("OFFLINE"):
             res.setdefault(cam, []).append((t, None, None))
             continue
@@ -123,6 +132,37 @@ def parse_log(path):
             res.setdefault(cam, []).append((t, int(up.group(1)), int(oo.group(1)) if oo else 0))
     for v in res.values():
         v.sort(key=lambda x: x[0])
+    return res
+
+
+QUEUE_FRESH = 86400     # s: a queue soak monitor counts when its last line is this close to the newest sample
+
+
+def parse_queue_mon(audit, last_fleet, tz="Europe/Berlin"):
+    """Per-soak monitors of the docker-host soak queue: <audit>/lufi-soak/logs/<soc>-<octet>/mon.log (lines in UTC:
+    "YYYY-MM-DD HH:MM:SS up=S ... oops=N" or "... UNREACHABLE ..."). Only the live dirs (no ".run*"/".aborted*" suffix) whose last line
+    is recent. -> {".N": (start_local, [(t_local, up|None, oops|None)])}; start = first line (queue start of the soak)."""
+    res = {}
+    for p in glob.glob(os.path.join(audit, "lufi-soak", "logs", "*", "mon.log")):
+        m = re.match(r"^[a-z0-9]+-(\d+)$", os.path.basename(os.path.dirname(p)))
+        if not m:
+            continue
+        v = []
+        for ln in open(p, encoding="utf-8", errors="replace"):
+            mm = re.match(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.*)$", ln.strip())
+            if not mm:
+                continue
+            t = utc_to_local(ts(mm.group(1)), tz)
+            up = re.search(r"\bup=(\d+)", mm.group(2))
+            oo = re.search(r"\boops=(\d+)", mm.group(2))
+            if up:
+                v.append((t, int(up.group(1)), int(oo.group(1)) if oo else 0))
+            elif "UNREACHABLE" in mm.group(2):
+                v.append((t, None, None))
+        if not v or (last_fleet and (last_fleet - v[-1][0]).total_seconds() > QUEUE_FRESH):
+            continue
+        v.sort(key=lambda x: x[0])
+        res[".%s" % m.group(1)] = (v[0][0], v)
     return res
 
 
@@ -140,6 +180,11 @@ def build(audit, locks, image=None, rel=None):
     for p in byimg.get(image, []):
         for cam, v in parse_log(p).items():
             samples.setdefault(cam, []).extend(v)
+    queue = parse_queue_mon(audit, max((v[-1][0] for v in samples.values()), default=None))
+    queue = {c: q for c, q in queue.items() if c in rel["fleet"]}
+    for cam, (_, v) in queue.items():
+        samples.setdefault(cam, []).extend(v)
+        samples[cam].sort(key=lambda x: x[0])
     last_t = max((v[-1][0] for v in samples.values()), default=None)
     cams, days = [], {}
     for cam, soc in sorted(rel["fleet"].items(), key=lambda kv: int(kv[0][1:])):
@@ -157,6 +202,8 @@ def build(audit, locks, image=None, rel=None):
             first = up_s[0][0] - dt.timedelta(seconds=up_s[0][1])
         else:
             first = None
+        if cam in queue and first is not None:
+            first = max(first, queue[cam][0])  # a queue soak counts from its queue start (not from an older boot)
         events = []
         if flashes:
             events.append(dict(time=fmt(min(e["t"] for e in flashes)), kind="flash", planned=True,
@@ -186,6 +233,8 @@ def build(audit, locks, image=None, rel=None):
                 continue
             if any(a - dt.timedelta(seconds=EXPLAIN_TOL) <= b <= z + dt.timedelta(seconds=EXPLAIN_TOL) for a, z in spans):
                 continue  # inside a planned test session (STATUS start .. done line)
+            if cam in queue and b < queue[cam][0]:
+                continue  # boot before the queue soak started (first boot of the monitor)
             if k == 0 and first is not None and abs((b - first).total_seconds()) <= EXPLAIN_TOL:
                 continue
             events.append(dict(time=fmt(b), kind="reboot", planned=False, reason="no STATUS entry (boot time derived from uptime, seen %s)" % fmt(seen)))
@@ -220,7 +269,8 @@ def build(audit, locks, image=None, rel=None):
         _comment="Daily soak summary per fleet camera. Written by tools/status_soak.py on the host from the soak sampler logs and the "
                  "camera STATUS files (not in CI); read by tools/release_gates.py. Do not edit by hand. Rules: docs/status/release.yaml.",
         image=image, asof=fmt(last_t) if last_t else None,
-        sources=dict(sampler_logs=[os.path.relpath(p, audit) for p in byimg.get(image, [])], status="cam-N.STATUS (coordinator log)"),
+        sources=dict(sampler_logs=[os.path.relpath(p, audit) for p in byimg.get(image, [])], status="cam-N.STATUS (coordinator log)",
+                     queue_monitors=sorted("lufi-soak/logs/*-%s/mon.log" % c[1:] for c in queue)),
         cameras=cams, days={d: days[d] for d in sorted(days)})
 
 
