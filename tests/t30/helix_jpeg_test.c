@@ -75,13 +75,38 @@ typedef struct {
 
 static FakeAllocation allocations[16];
 static unsigned int live_allocations;
-#if defined(PLATFORM_T21) && !defined(PLATFORM_T20) && !defined(PLATFORM_T23)
-/* T21: the bitstream buffer is the one the H.264 channels share, kept for
- * the process (src/t30/helix_bitstream.c) */
+#if (defined(PLATFORM_T21) || defined(PLATFORM_T30)) && !defined(PLATFORM_T20) && \
+    !defined(PLATFORM_T23)
+/* T21, T30 (#1274): the bitstream buffer is the one the H.264 channels
+ * share, kept for the process (src/t30/helix_bitstream.c) */
 #define KEPT_BUFFERS 1u
 #define T21_STRIPES 1
 #include "t30/helix_bitstream.h"
+#if defined(PLATFORM_T30)
+/* T30: no IMP_Encoder_SetPoolSize in this build; the default vpuBs is
+ * 0x258000 (no readable cpu id here: the larger stock size), 1080p goes in
+ * 10 jobs of 7 stripe rows (+1), the last stripe from row 63 */
+#define SHARED_DEFAULT_SIZE 0x258000u
+#define SHARED_STRIPES 10u
+#define SHARED_LAST_ROW 63u
+#define SHARED_ROWS 7u
+static int test_set_pool(int size)
+{
+    if (size <= 0)
+        return -1;
+    OpenIMP_HelixBitstream_SetPoolSize((uint32_t)size);
+    return 0;
+}
+#define SHARED_STOCK_POOL 0
+#else
 int IMP_Encoder_SetPoolSize(int size);
+#define SHARED_DEFAULT_SIZE 2076672u
+#define SHARED_STRIPES 12u
+#define SHARED_LAST_ROW 66u
+#define SHARED_ROWS 6u
+#define test_set_pool IMP_Encoder_SetPoolSize
+#define SHARED_STOCK_POOL 0x1fa400
+#endif
 #else
 #define KEPT_BUFFERS 0u
 #if !defined(PLATFORM_T23)
@@ -1123,9 +1148,10 @@ static void test_framesource_tail(void)
      * per job at the worst case of 2368 bytes per MCU, 6 of them the
      * stripe's and one more to push its end out of the core: 68 rows in 12
      * stripes */
-    assert(OpenIMP_HelixBitstream_Size() == 2076672u);
-    assert(runs == run_count + 12u && last_mb_rows == 68u - 11u * 6u + 1u);
-    assert(last_raw_y == frame.phys_addr + 66u * 16u * 1920u);
+    assert(OpenIMP_HelixBitstream_Size() == SHARED_DEFAULT_SIZE);
+    assert(runs == run_count + SHARED_STRIPES &&
+           last_mb_rows == 68u - (SHARED_STRIPES - 1u) * SHARED_ROWS + 1u);
+    assert(last_raw_y == frame.phys_addr + SHARED_LAST_ROW * 16u * 1920u);
     check_picture(&stream, 1920u, 1080u, 30.0);
 #elif defined(HELIX_STRIPES)
     /* the 1 MiB buffer: 3 rows per job at the worst case of 2368 bytes
@@ -1154,7 +1180,7 @@ static void test_framesource_tail(void)
     frame.size = 1920u * 1080u * 3u / 2u;
     assert(OpenIMP_HelixJpeg_Encode(&frame, qt, &stream) == 0);
 #if defined(T21_STRIPES)
-    assert(last_raw_y == frame.phys_addr + 66u * 16u * 1920u &&
+    assert(last_raw_y == frame.phys_addr + SHARED_LAST_ROW * 16u * 1920u &&
            live_allocations == before);
 #elif defined(HELIX_STRIPES)
     assert(last_raw_y == frame.phys_addr + 66u * 16u * 1920u &&
@@ -1216,26 +1242,30 @@ static void test_stripes(void)
     /* IMP_Encoder_SetPoolSize: a pool for three rows' worst case (two
      * stripe rows and one more) holds one stripe at a time, each copied
      * out before the next */
-    assert(IMP_Encoder_SetPoolSize(0) < 0);
+    assert(test_set_pool(0) < 0);
     OpenIMP_HelixBitstream_Exit();
-    assert(IMP_Encoder_SetPoolSize((int)(0x2000u + 3u * row + 256u)) == 0);
+    assert(test_set_pool((int)(0x2000u + 3u * row + 256u)) == 0);
     assert(OpenIMP_HelixBitstream_Init() == 0);
     assert(OpenIMP_HelixBitstream_Size() ==
            ((0x2000u + 3u * row + 256u + 4095u) & ~4095u));
     encode_1080p(pixels, size, 34u, 33u);
     /* a pool below one stripe row and its next row: the channel grows it */
     OpenIMP_HelixBitstream_Exit();
-    assert(IMP_Encoder_SetPoolSize(100000) == 0);
+    assert(test_set_pool(100000) == 0);
     assert(OpenIMP_HelixJpeg_Reserve(1920u, 1080u) == 0);
     assert(OpenIMP_HelixBitstream_Size() ==
            ((0x2000u + 2u * row + 256u + 4095u) & ~4095u));
     encode_1080p(pixels, size, 68u, 67u);
     /* back to the stock size */
     OpenIMP_HelixBitstream_Exit();
-    assert(IMP_Encoder_SetPoolSize(0x1fa400) == 0);
+#if SHARED_STOCK_POOL
+    assert(test_set_pool(SHARED_STOCK_POOL) == 0);
+#else
+    OpenIMP_HelixBitstream_SetPoolSize(0);	/* T30: the cpu-id default */
+#endif
     assert(OpenIMP_HelixBitstream_Init() == 0 &&
-           OpenIMP_HelixBitstream_Size() == 2076672u);
-    encode_1080p(pixels, size, 12u, 11u);
+           OpenIMP_HelixBitstream_Size() == SHARED_DEFAULT_SIZE);
+    encode_1080p(pixels, size, SHARED_STRIPES, SHARED_STRIPES - 1u);
 #else
     /* T20/T30: the 1 MiB buffer, 2 rows per job */
     encode_1080p(pixels, size, 34u, 33u);

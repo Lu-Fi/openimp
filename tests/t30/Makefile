@@ -130,6 +130,12 @@ helix_jpeg_test_t21: $(HJPEG_DEPS) $(ROOT)/src/t30/helix_bitstream.c
 		$(ROOT)/src/t30/helix_jpeg.c $(ROOT)/src/t30/helix_bitstream.c \
 		-lm -pthread
 
+# T30 (#1274): the JPEG in the shared vpuBs as on T21
+helix_jpeg_test_t30: $(HJPEG_DEPS) $(ROOT)/src/t30/helix_bitstream.c
+	$(CC) $(HJPEG_FLAGS) -DPLATFORM_T30 $(ROOT)/src/core/imp_log_emit.c -o $@ helix_jpeg_test.c \
+		$(ROOT)/src/t30/helix_jpeg.c $(ROOT)/src/t30/helix_bitstream.c \
+		-lm -pthread
+
 helix_jpeg_test_t20: $(HJPEG_DEPS) $(ROOT)/src/t30/helix_bitstream.c
 	$(CC) $(HJPEG_FLAGS) -DPLATFORM_T20 -DPLATFORM_T21 -DOPENIMP_SW_JPEG=0 \
 	 $(ROOT)/src/core/imp_log_emit.c	-o $@ helix_jpeg_test.c $(ROOT)/src/t30/helix_jpeg.c \
@@ -407,7 +413,7 @@ radix-smoke:
 
 check: p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test ref_ring_test ref_ring_test_t23 descriptor_test annexb_test level_test nv12_compact_test helix_encoder_test \
 	helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
-	t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23 \
+	t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t30 helix_jpeg_test_t20 helix_jpeg_test_t23 \
 	ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
 	fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31 \
 	system_test rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
@@ -455,6 +461,7 @@ check: p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 
 	./t21_front_crop_test
 	./helix_encoder_test_t20 t20_gop_vectors.txt
 	./helix_jpeg_test_t21
+	timeout 300 ./helix_jpeg_test_t30	# guard (#1274): a stripe loop that never ends fails the check instead of hanging it
 	./helix_jpeg_test_t20
 	./helix_jpeg_test_t23
 	./ivs_framework_test_t21
@@ -570,7 +577,7 @@ clean:
 	$(RM) descriptor_test annexb_test level_test helix_encoder_test \
 		rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
 		helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
-		t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23 \
+		t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t30 helix_jpeg_test_t20 helix_jpeg_test_t23 \
 		ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
 		fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31 \
 		fs_lifecycle_asan_* fs_lifecycle_tsan_* helix_encoder_asan_* \

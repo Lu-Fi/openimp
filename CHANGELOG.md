@@ -165,6 +165,11 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-24: T30 Helix JPEG in the shared vpuBs like the vendor (#1274, vendor-equal, device proof owed)
+
+- The T30 JPEG kept a 1 MiB bitstream buffer of its own beside the shared "vpuBs" the H.264 channels use; the vendor libimp 1.0.5 has the JPEG core write into vpuBs (`hwicodec_init_soc_bpool` 0x3d6d4 -> `alloc_vpu_bs`, under `bsbufsem` in `hwicodec_pf_jpege_t20_enc` 0x4a540, given back in `ijpege_encode` 0x6793c). Now the T30 build uses the T21 path (`HELIX_JPEG_SHARED_BS`): 1 MiB rmem less, and a 1080p picture on a 0x258000 part goes in 10 jobs of 7 (+1) macroblock rows instead of 34 jobs of 2 (+1).
+- Host: new `tests/t30` target `helix_jpeg_test_t30` (in `check`, under `timeout 300`): shared buffer 0x258000, 10 stripes / 9 restarts at 1080p, pool size changes through `OpenIMP_HelixBitstream_SetPoolSize`. Device A/B (first 1080p JPEG jobs and time, lost H.264 frames, risk #1072) owed on a T30.
+
 ## 2026-12-24: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
