@@ -150,6 +150,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-12: tests: p2_lock_order_t21_test load-tolerant (#1339)
+
+- The wall-clock paced host test (80 ms frame period, job times, app hold) failed once in a loaded full `make check` and passed alone. The model now has a time dilation `P2_TIME_SCALE=n` (every duration times n; the relations the checks use are unchanged) and `tests/t30/timed_retry.sh` runs each of the six invocations at scale 1, 2, 4: a loaded host passes at a larger scale, a logic regression fails at every scale. The retry is logged on stderr.
+
 ## 2026-12-11: Light box, T32NQ PRJ007, gc4653 full run 3000 K (#230)
 
 - New report `docs/lightbox/t32-prj007-gc4653-box-1209-2026-12-11-3000.html` (GATE PASS, better 9 (incl. 2 beyond vendor) / equal 99 / worse 0 / invalid 0; open-tx-isp 87d8dbcc5 + OpenIMP libimp faa3d1c85), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).

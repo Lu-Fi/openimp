@@ -110,10 +110,14 @@ int AL_Codec_Encode_SetSuperFrame(void *c, uint32_t m, uint32_t i, uint32_t p)
 
 /* ---- timing: a 25 fps frame stretched x2 for host scheduling margin;
  * AVC0 + AVC1 + JPEG > one period, as a 1080p snapshot on T21 ---- */
-#define PERIOD_US   80000
-#define AVC0_US     40000       /* 1080p H.264 picture */
-#define AVC1_US     10000       /* 360p H.264 picture */
-#define JPEG_US     44000       /* 1080p JPEG */
+/* Time dilation (#1339): P2_TIME_SCALE=n multiplies every duration of the model (frame period, job times, app hold)
+ * by n; the relations the checks rely on stay the same, so a loaded host can be given more margin. The make check
+ * target runs the test through timed_retry.sh (scale 1, 2, 4). */
+static uint64_t tscale = 1;
+#define PERIOD_US   (80000u * tscale)
+#define AVC0_US     (40000u * tscale)       /* 1080p H.264 picture */
+#define AVC1_US     (10000u * tscale)       /* 360p H.264 picture */
+#define JPEG_US     (44000u * tscale)       /* 1080p JPEG */
 #define RUN_FRAMES    100       /* 8 s */
 #define JPEG_EVERY  (5 * PERIOD_US)  /* the 5 fps snapshot thread */
 
@@ -300,7 +304,7 @@ static pthread_mutex_t vpu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t vpu_turn = PTHREAD_COND_INITIALIZER;
 static unsigned int vpu_next, vpu_serving;
 static int codecs, encoded[4];
-static const int job_us[4] = { AVC0_US, AVC1_US, JPEG_US, 0 };
+static int job_us[4];
 
 int AL_Codec_Encode_Create(void **codec, void *params)
 {
@@ -425,13 +429,19 @@ int main(void)
     uint64_t t;
     int s, b, i;
 
+    {
+        const char *sc = getenv("P2_TIME_SCALE");
+
+        tscale = sc && strtoull(sc, NULL, 10) ? strtoull(sc, NULL, 10) : 1;
+    }
+    job_us[0] = (int)AVC0_US; job_us[1] = (int)AVC1_US; job_us[2] = (int)JPEG_US; job_us[3] = 0;
     trace = getenv("P2_LOCK_ORDER_TRACE") != NULL;
     {
         const char *e = getenv("OPENIMP_T20_PUSH");
         const char *h = getenv("P2_APP_HOLD_US");
 
         push_mode = !(e && e[0] == '0');
-        app_hold_us = h ? strtoull(h, NULL, 10) : 0u;
+        app_hold_us = (h ? strtoull(h, NULL, 10) : 0u) * tscale;
     }
     t_start = mono_us();
     for (s = 0; s < SRCS; s++) {
