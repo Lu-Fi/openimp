@@ -152,6 +152,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-12: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-12: T21 / T23 / T10 Helix: no create-time zeroing of the VPU-only buffers (#1275, vendor-equal)
 
 - Follow-up of #1265 (T30 plain references): the T21/T23 shared reference ring, the two T23 references without the ring, the EMC scratch (T21 and T23, incl. the adopted T23 spill guard), the T23 bitstream area and the T10 padded planes are only cache-invalidated at `IMP_Encoder_CreateChn` (`t30_dma_allocate_vpu`), no longer memset + written back. The VPU writes each before anything reads it (IDR first, picture n predicts only from the complete picture n-1 in the vendor BUF_SHARE_CFG ring; EMC is VPU side data; the CPU reads only the reported bitstream length; the canaries and EMC probes set their own fill). Vendor: no memset on the encoder pool path (T23 1.3.0 `video_vbm_malloc` 0x44a7c -> `IMP_PoolAlloc` / `IMP_Alloc`, `hwicodec_pf_h264e_init_bpool` 0x23e90, `hwicodec_init_soc_bpool` 0x25144; T21 1.0.33 `video_vbm_malloc` 0x3b1d0; T20 3.12.0 likewise). `OPENIMP_HELIX_ZERO_REFS=1` zeroes all of them as before.
