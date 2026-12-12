@@ -55,7 +55,7 @@ the debug-level log messages in.
 | Variable | Values / default | Effect | SoC | Class |
 |---|---|---|---|---|
 | `OPENIMP_DISABLE_RMEM` | `1` = skip `/dev/rmem` | Do not use `/dev/rmem` (old T31 workaround). | T31 | debug only |
-| `OPENIMP_HELIX_ZERO_REFS` | `1` = zero as before #1265 | Zero the Helix H.264 reference pictures at channel creation. Default: not zeroed, like the vendor libraries; about 12 ms of a T30 start (#1265 device proof). | T20, T21, T30 (no shared reference ring) | debug only |
+| `OPENIMP_HELIX_ZERO_REFS` | `1` = zero as before #1265 / #1275 | Zero the Helix H.264 VPU-only buffers (references, T21/T23 reference ring, EMC scratch, T23 bitstream area, T10 planes) at channel creation. Default: not zeroed, like the vendor libraries; about 12 ms of a T30 start (#1265 device proof), about 4 ms of a T21 1080p CreateChn (#1275). | T10, T20, T21, T23, T30 | debug only |
 | `OPENIMP_QBUF_FORCE_PHYS` | set | Queue frame buffers by physical address (the default). | all | internal |
 | `OPENIMP_QBUF_USE_VIRT` | non-zero | Queue frame buffers by virtual address (experiment only). | all | internal |
 | `OPENIMP_REF_SHARE` | `0` = off; default on | Reference-frame sharing ring of the Helix encoder (saves about 1.5 MB rmem). | T21, T23 | user |
