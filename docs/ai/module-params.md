@@ -797,7 +797,7 @@ description in the source.
 | `t41_native_awb_error` | int | 0444 | `-ENODEV` | - |
 | `t41_native_awb_frames` | uint | 0444 | `~0U, t41_native_awb_dropped = ~0U` | - |
 | `t41_proc_watch` | int | 0444 | `1` | Watch (report only, no restore) the /proc/jz/isp entries every 50 ms (default 1) |
-| `t41_raw_ring` | bool | 0644 | `true` | serve the RAW ring controls 0x80000a7/0x80000a8 (`IMP_ISP_RAW_RwControl`); 0 answers -EPERM (default 1 since #320) |
+| `t41_raw_ring` | bool | 0644 | `true` | serve the RAW ring controls 0x80000a7/0x80000a8 (`IMP_ISP_RAW_RwControl`) and the RAW row control 0x80000a9 (`IMP_ISP_RAW_RowControl`, #1385); 0 answers -EPERM (default 1 since #320) |
 | `t41_rawinject_mb` | uint | 0444 | `10 << 20` | at load time, before memory fragments |
 | `t41_reboot_quiesce` | bool | 0644 | `true` | stop and soft-reset the ISP bus master before restart/halt (default 1) |
 | `t41_runtime_trace` | int | 0644 | `0 (not initialised)` | enable verbose T41 frame/remote-event/IRQ recovery tracing |

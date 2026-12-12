@@ -46,7 +46,7 @@ YUV_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-yuv-encode-test
 YUV_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-yuv-encode-test
 PUSH_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-push-self-test
 PUSH_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-push-self-test
-.PHONY: check clean rawvic p3-controls p3-ao-mute p3-gain audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts
+.PHONY: check clean rawvic rawrow p3-controls p3-ao-mute p3-gain audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts
 
 check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) $(PUSH_TEST_BIN) $(PUSH_T40_TEST_BIN)
 	$(YUV_TEST_BIN)
@@ -62,6 +62,7 @@ check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) 
 	$(MAKE) osd-luma
 	$(MAKE) osd-ts
 	$(MAKE) rawvic
+	$(MAKE) rawrow
 	# CappedVBR/CappedQuality run the Allegro core (tests/t40 frame-rc)
 	grep -q 't31_hevc_headers t31_al_rc' $(PROJECT_DIR)/build-t41.sh
 	$(MAKE) p3-ao-mute
@@ -301,6 +302,20 @@ ifneq ($(T41_ISP_HEADERS),)
 	$(RAWVIC_TEST_BIN)
 else
 	@echo "t41 rawvic test skipped (set T41_HEADERS to vendor T41 1.2.5/1.2.6 en headers)"
+endif
+
+# IMP_ISP_RAW_RowControl (vendor 1.2.5 codes, payload of control 0x80000a9,
+# iraw/oraw blocks, file read) on a fake driver (#1385).
+RAWROW_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-rawrow-test
+rawrow:
+ifneq ($(T41_ISP_HEADERS),)
+	mkdir -p "$(dir $(RAWROW_TEST_BIN))"
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T41 -Wno-comment -I$(T41_ISP_HEADERS) \
+		-I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/src/t40 -fno-pie -no-pie rawrow_test.c \
+		$(PROJECT_DIR)/src/t40/openimp_t41_rawrow.c -o "$(RAWROW_TEST_BIN)"
+	$(RAWROW_TEST_BIN)
+else
+	@echo "t41 rawrow test skipped (set T41_HEADERS to vendor T41 1.2.5/1.2.6 en headers)"
 endif
 
 p3-controls:

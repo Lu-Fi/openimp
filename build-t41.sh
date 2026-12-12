@@ -187,6 +187,11 @@ done
     -c "$project_dir/src/t40/openimp_t41_rawvic.c" \
     -o "$output_dir/openimp_t41_rawvic.o"
 
+# IMP_ISP_RAW_RowControl (vendor 1.2.5 export, not in its header, #1385)
+"$compiler" $strict_flags -I"$T41_HEADERS" -I"$project_dir/src" \
+    -c "$project_dir/src/t40/openimp_t41_rawrow.c" \
+    -o "$output_dir/openimp_t41_rawrow.o"
+
 # test pattern mode 5 (ISP-middle picture in the MDNS reference, #103)
 "$compiler" $strict_flags $hot_flags $repo_includes \
     -c "$project_dir/src/t40/openimp_t4x_ispmid.c" \
@@ -259,6 +264,7 @@ done
     "$output_dir/openimp_t41_isp_osd.o" \
     "$output_dir/openimp_t41_isp_extra.o" \
     "$output_dir/openimp_t41_rawvic.o" \
+    "$output_dir/openimp_t41_rawrow.o" \
     "$output_dir/openimp_t4x_ispmid.o" \
     "$output_dir/openimp_p1_algo.o" \
     "$output_dir/t41_osd.o" \
