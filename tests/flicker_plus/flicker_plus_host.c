@@ -1,4 +1,4 @@
-/* oimp_flicker_plus option B core (openimp #1337): synthetic row profiles with drifting 100 / 120 Hz bands.
+/* oimp_flicker_plus option B core (openimp #1337, #1200): synthetic row profiles with drifting 100 / 120 Hz bands.
  * Detection per mains frequency, no false raise on texture / noise / moving objects, amplitude floor, size change. */
 #include <math.h>
 #include <stdio.h>
@@ -72,6 +72,95 @@ static int run(double band_hz, double a, int blob, unsigned m, int *ever, const 
 	return d;
 }
 
+/*
+ * #1200: physical band phase.  Frame k of a camera at fps under a light flickering at fl Hz has the band phase
+ * fl x k / fps cycles, so a pair `span` frames apart sees a drift of frac(fl x span / fps).  Pairs one second apart
+ * (span = fps, the #1337 glue) are blind at every whole frame rate; the picked span is not, unless fl / fps is whole.
+ */
+static void phys(float *out, double rows50, double fl, double fps, long k, double a)
+{
+	double p = rows50 * 100.0 / fl, mean = 0;
+	unsigned i;
+
+	for (i = 0; i < N; i++)
+		mean += scene[i];
+	mean /= N;
+	for (i = 0; i < N; i++)
+		out[i] = (float)(scene[i] + 0.4 * nrand() +
+				 (fl > 0 ? a * mean * sin(6.283185307179586 * (i / p + fl * k / fps)) : 0));
+}
+
+/* 12 analyses of pairs; span 0 = one second (fps frames) between plain feeds, else prime + feed span frames later */
+static int run_phys(double mains, double fps, unsigned span, const struct ofp_cfg *cfg)
+{
+	struct ofp_state *s = calloc(1, sizeof(*s));
+	double rows50 = 93.7, rows60 = rows50 * 100.0 / 120.0;
+	float prof[N];
+	long k = 0;
+	unsigned i;
+	int d = 0;
+
+	mk_scene();
+	for (i = 0; i < 12; i++) {
+		if (span) {
+			phys(prof, rows50, 2 * mains, fps, k, 0.02);
+			ofp_prime(s, prof, N);
+			k += span;
+		} else {
+			k += (long)fps;
+		}
+		phys(prof, rows50, 2 * mains, fps, k, 0.02);
+		d = ofp_feed(s, cfg, prof, N, rows50, rows60);
+		k += (long)fps;
+	}
+	free(s);
+	return d;
+}
+
+static void phys_checks(const struct ofp_cfg *cfg)
+{
+	static const double fpss[] = { 30, 25, 24, 20, 18, 15, 14, 12, 10, 29.97, 25.01 };
+	unsigned a, m, n;
+
+	for (a = 0; a < sizeof(fpss) / sizeof(fpss[0]); a++) {
+		double fps = fpss[a], v50, v60;
+		unsigned span = ofp_pick_span(fps, &v50, &v60);
+
+		CHECK(span >= 1 && span <= ofp_span_max(fps), "fps %.2f: span %u", fps, span);
+		CHECK((v50 == 0) == ofp_blind(100.0, fps) && (v60 == 0) == ofp_blind(120.0, fps), "fps %.2f: blind flags", fps);
+		CHECK(v50 == 0 || v50 >= OFP_VIS_MIN, "fps %.2f: 50 Hz visibility %.2f", fps, v50);
+		CHECK(v60 == 0 || v60 >= OFP_VIS_MIN, "fps %.2f: 60 Hz visibility %.2f", fps, v60);
+		for (m = 50; m <= 60; m += 10) {
+			int blind = m == 50 ? v50 == 0 : v60 == 0, ok = 0, wrong = 0, old = 0;
+
+			for (n = 0; n < 40; n++) {
+				int d = run_phys(m, fps, span, cfg);
+
+				ok += d == (int)m;
+				wrong += d && d != (int)m;
+				old += run_phys(m, fps, 0, cfg) == (int)m;
+			}
+			if (blind)
+				CHECK(ok == 0 && wrong == 0, "fps %.2f mains %u blind: %d raised, %d wrong", fps, m, ok, wrong);
+			else if ((m == 50 ? v50 : v60) < 0.5)	/* nearly standing bands: at least the one-second pairs */
+				CHECK(ok >= old - 2 && wrong == 0, "fps %.2f mains %u span %u: %d/40 vs %d, %d wrong", fps, m, span, ok, old, wrong);
+			else
+				CHECK(ok >= 39 && wrong == 0, "fps %.2f mains %u span %u: %d/40, %d wrong", fps, m, span, ok, wrong);
+			if (fps == (double)(long)fps)	/* whole frame rates: one-second pairs are always blind */
+				CHECK(old == 0, "fps %.0f mains %u: one-second pairs saw the band (%d)", fps, m, old);
+			printf("fps %5.2f mains %u span %u vis %.2f: picked pairs %2d/40, one-second pairs %2d/40%s\n", fps, m,
+			       span, m == 50 ? v50 : v60, ok, old, blind ? " (blind frame rate)" : "");
+		}
+	}
+	{
+		double v50;
+		unsigned sp = ofp_pick_span(24, &v50, 0);
+
+		CHECK(sp <= OFP_SPAN_SHORT && v50 >= OFP_VIS_GOOD, "24 fps: short span %u, visibility %.2f", sp, v50);
+	}
+	CHECK(ofp_blind(100.0, 25) && ofp_blind(120.0, 20) && !ofp_blind(100.0, 30), "blind table");
+}
+
 int main(void)
 {
 	struct ofp_cfg cfg;
@@ -79,6 +168,12 @@ int main(void)
 	int ever;
 
 	ofp_cfg_default(&cfg);
+	{
+		uint32_t keep = rs;
+
+		phys_checks(&cfg);
+		rs = keep;	/* the random-phase cases below keep their sequence */
+	}
 	/* b = 0: clean scene; b = 1: a +-25 luma moving block (40 rows) in half of the samples */
 	for (b = 0; b < 2; b++) {
 		int ok50 = 0, ok60 = 0, bad = 0, fpb = 0, low = 0;

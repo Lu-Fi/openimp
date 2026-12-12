@@ -4,8 +4,12 @@
  *
  *   OPENIMP_FLICKER_PLUS = 0 off (default) / 1 detect only (state file, syslog) / 2 AUTO (also sets the mains frequency)
  *   OPENIMP_FLICKER_PLUS_VTS       sensor total lines per frame (default 1.042 x the largest channel height)
- *   OPENIMP_FLICKER_PLUS_INTERVAL  ms between two analysed frames (default 1000)
- *   OPENIMP_FLICKER_PLUS_HOLD      s the grid stays on after the last raised flag in AUTO (default 60)
+ *   OPENIMP_FLICKER_PLUS_INTERVAL  ms between two analysed frame pairs (default 1000)
+ *   OPENIMP_FLICKER_PLUS_HOLD      s the grid stays on after the last raised flag in AUTO (default 60); doubled (up to
+ *                                  16 x) each time the flicker comes back within OFP_RELAPSE_MS of an AUTO release
+ * Each analysis compares a frame with the one `span` frames later (#1200: ofp_pick_span, mostly 1..4 frames, from the
+ * channel's measured frame rate); two frames a second apart show no drifting band at any whole frame rate.  A pair whose time stamps do not
+ * match the span (dropped frame) is skipped.
  *   OPENIMP_FLICKER_PLUS_THR / _AMP detector thresholds in per mille (default 300 / 3)
  * State: /tmp/openimp_flicker_plus (decision, shares, amplitudes, counters), rewritten per analysed frame.
  * AUTO yields to the application: an explicit 50 / 60 Hz from the application fixes the setting (AUTO off); an explicit
@@ -15,6 +19,8 @@
 #include "openimp_flicker_plus.h"
 
 #define OFP_CHN_MAX 4
+#define OFP_RELAPSE_MS 15000u	/* flicker back this soon after an AUTO release: the hold doubles */
+#define OFP_HOLD_MULT_MAX 16u
 
 /* weak: host test links of isp_tseries.c do not carry the DMA module */
 extern int DMA_RmemFlushCache(void *virt_addr, uint32_t size, int dir) __attribute__((weak));
@@ -26,7 +32,13 @@ static struct {
 	double vts_env, hold_s;
 	unsigned interval_ms;
 	uint32_t w[OFP_CHN_MAX], h[OFP_CHN_MAX];
-	uint64_t last_ms, latch_until_ms;
+	uint64_t last_ms, latch_until_ms, release_ms;
+	int64_t last_ts, pend_ts, win_t0;	/* us, capture time stamps of the analysed channel */
+	unsigned win_n;
+	double fps_eff;			/* frame rate of the analysed channel from its time stamps */
+	double vis50, vis60;		/* band visibility of the current span (0 = blind at this frame rate) */
+	unsigned span, pend_left, hold_mult, pair_drops, relapses;
+	int pend;			/* the first frame of a pair is primed */
 	int auto_set;			/* AUTO switched the grid on */
 	int user_fixed;			/* the application set 50 / 60 Hz itself */
 	int in_auto;			/* our own SetAntiFlickerAttr call */
@@ -54,10 +66,28 @@ static void ofp_state_file(void)
 
 	if (!f)
 		return;
-	fprintf(f, "mode=%d decision=%d analyses=%u skipped=%u raised50=%u raised60=%u share50=%.3f share60=%.3f amp50=%.4f amp60=%.4f auto_set=%d user_fixed=%d\n",
+	fprintf(f, "mode=%d decision=%d analyses=%u skipped=%u raised50=%u raised60=%u share50=%.3f share60=%.3f amp50=%.4f amp60=%.4f auto_set=%d user_fixed=%d span=%u fps=%.2f vis50=%.2f vis60=%.2f pair_drops=%u hold_mult=%u relapses=%u\n",
 		ofp.mode, ofp.st.decision, ofp.st.analyses, ofp.st.skipped, ofp.st.raised50, ofp.st.raised60,
-		ofp.st.share50, ofp.st.share60, ofp.st.amp50, ofp.st.amp60, ofp.auto_set, ofp.user_fixed);
+		ofp.st.share50, ofp.st.share60, ofp.st.amp50, ofp.st.amp60, ofp.auto_set, ofp.user_fixed, ofp.span,
+		ofp.fps_eff, ofp.vis50, ofp.vis60, ofp.pair_drops, ofp.hold_mult, ofp.relapses);
 	fclose(f);
+}
+
+/* row means of the centre three quarters, every second pixel */
+static void ofp_profile(const IMPFrameInfo *f, float *prof)
+{
+	const volatile uint8_t *luma = (const volatile uint8_t *)(uintptr_t)f->virAddr;
+	uint32_t w = f->width, h = f->height, x0 = w / 8, x1 = w - w / 8, y, x;
+
+	if (DMA_RmemFlushCache)
+		(void)DMA_RmemFlushCache((void *)(uintptr_t)f->virAddr, w * h, 2);
+	for (y = 0; y < h; y++) {
+		uint32_t sum = 0, cnt = 0;
+
+		for (x = x0; x < x1; x += 2, cnt++)
+			sum += luma[(size_t)y * w + x];
+		prof[y] = cnt ? (float)sum / (float)cnt : 0;
+	}
 }
 
 static void ofp_auto_set(IMPISPAntiflickerAttr attr)
@@ -73,12 +103,11 @@ void openimp_flicker_plus_frame(int chn, void *frame)
 {
 	const IMPFrameInfo *f = frame;
 	static float prof[OFP_MAX_ROWS];
-	uint32_t w, h, x0, x1, y, x, best = 0, href = 0;
+	uint32_t w, h, best = 0, href = 0;
 	uint64_t now;
 	unsigned i;
 	int lastd;
-	double fps, vts, rows50, rows60;
-	const volatile uint8_t *luma;
+	double fps, sfps, cfps, vts, rows50, rows60;
 
 	if (__atomic_load_n(&ofp.mode, __ATOMIC_RELAXED) == 0 || !f || chn < 0 || chn >= OFP_CHN_MAX)
 		return;
@@ -93,6 +122,7 @@ void openimp_flicker_plus_frame(int chn, void *frame)
 		ofp.vts_env = ofp_env("OPENIMP_FLICKER_PLUS_VTS", 0);
 		ofp.hold_s = ofp_env("OPENIMP_FLICKER_PLUS_HOLD", 60);
 		ofp.interval_ms = (unsigned)ofp_env("OPENIMP_FLICKER_PLUS_INTERVAL", 1000);
+		ofp.hold_mult = 1;
 		if (ofp.mode)
 			syslog(LOG_INFO, "libimp: oimp_flicker_plus mode %d (beyond vendor, option B)", ofp.mode);
 	}
@@ -110,28 +140,57 @@ void openimp_flicker_plus_frame(int chn, void *frame)
 	if (best != (uint32_t)chn + 1)
 		goto out;
 	now = ofp_now_ms();
-	if (ofp.last_ms && now - ofp.last_ms < ofp.interval_ms)
-		goto out;
 	w = f->width;
 	h = f->height;
-	if (!f->virAddr || h < 64 || h > OFP_MAX_ROWS || w < 64 || (f->size && f->size < w * h))
-		goto out;
-	ofp.last_ms = now;
-	luma = (const volatile uint8_t *)(uintptr_t)f->virAddr;
-	if (DMA_RmemFlushCache)
-		(void)DMA_RmemFlushCache((void *)(uintptr_t)f->virAddr, w * h, 2);
-	x0 = w / 8;
-	x1 = w - w / 8;
-	for (y = 0; y < h; y++) {
-		uint32_t sum = 0, cnt = 0;
+	sfps = tseries_sensor_fps_den ? (double)tseries_sensor_fps_num / tseries_sensor_fps_den : tseries_sensor_fps_num;
+	if (sfps < 1)
+		sfps = 25;
+	/* the channel's own frame rate (it may skip sensor frames) over 5 s windows without a gap (29.97 vs 30 fps
+	 * matters for the span); the sensor rate until the first window is complete */
+	cfps = ofp.fps_eff >= 1 ? ofp.fps_eff : sfps;
+	if (f->timeStamp > 0) {
+		int64_t dt = ofp.last_ts > 0 ? f->timeStamp - ofp.last_ts : -1;
 
-		for (x = x0; x < x1; x += 2, cnt++)
-			sum += luma[(size_t)y * w + x];
-		prof[y] = cnt ? (float)sum / (float)cnt : 0;
+		if (dt <= 0 || (double)dt > 2.5e6 / cfps) {
+			ofp.win_t0 = f->timeStamp;
+			ofp.win_n = 0;
+		} else if (++ofp.win_n, f->timeStamp - ofp.win_t0 >= 5000000) {
+			ofp.fps_eff = ofp.win_n * 1e6 / (double)(f->timeStamp - ofp.win_t0);
+			ofp.win_t0 = f->timeStamp;
+			ofp.win_n = 0;
+		}
 	}
-	fps = tseries_sensor_fps_den ? (double)tseries_sensor_fps_num / tseries_sensor_fps_den : tseries_sensor_fps_num;
-	if (fps < 1)
-		fps = 25;
+	ofp.last_ts = f->timeStamp;
+	if (ofp.pend) {
+		if (--ofp.pend_left)
+			goto out;
+		ofp.pend = 0;
+		if (!f->virAddr || h != ofp.st.prev_n || w < 64 || (f->size && f->size < w * h))
+			goto out;
+		if (f->timeStamp > 0 && ofp.pend_ts > 0) {
+			double frames = (double)(f->timeStamp - ofp.pend_ts) * cfps / 1e6 - ofp.span;
+
+			if (frames < -0.5 || frames > 0.5) {	/* a dropped frame: the drift is not the planned one */
+				ofp.pair_drops++;
+				goto out;
+			}
+		}
+	} else {
+		if (ofp.last_ms && now - ofp.last_ms < ofp.interval_ms)
+			goto out;
+		if (!f->virAddr || h < 64 || h > OFP_MAX_ROWS || w < 64 || (f->size && f->size < w * h))
+			goto out;
+		ofp.last_ms = now;
+		ofp_profile(f, prof);
+		ofp_prime(&ofp.st, prof, h);
+		ofp.span = ofp_pick_span(cfps, &ofp.vis50, &ofp.vis60);
+		ofp.pend = 1;
+		ofp.pend_left = ofp.span;
+		ofp.pend_ts = f->timeStamp;
+		goto out;
+	}
+	ofp_profile(f, prof);
+	fps = sfps;
 	vts = ofp.vts_env > 0 ? ofp.vts_env : 1.042 * href;
 	/* flicker period in channel rows: lines per period x (channel rows / reference rows) */
 	rows50 = fps * vts / 100.0 * ((double)h / href);
@@ -143,7 +202,15 @@ void openimp_flicker_plus_frame(int chn, void *frame)
 		       lastd, ofp.st.decision, ofp.st.share50, ofp.st.share60, ofp.st.amp50, ofp.st.amp60);
 	if (ofp.mode == 2 && !ofp.user_fixed) {
 		if (ofp.st.decision) {
-			ofp.latch_until_ms = now + (uint64_t)(ofp.hold_s * 1000.0);
+			if (!ofp.auto_set && ofp.release_ms && now - ofp.release_ms < OFP_RELAPSE_MS) {
+				/* the flicker came back right after a release: hold longer, fewer banded relapses */
+				ofp.relapses++;
+				if (ofp.hold_mult < OFP_HOLD_MULT_MAX)
+					ofp.hold_mult *= 2;
+			} else if (!ofp.auto_set && lastd == 0) {
+				ofp.hold_mult = 1;
+			}
+			ofp.latch_until_ms = now + (uint64_t)(ofp.hold_s * 1000.0 * ofp.hold_mult);
 			if (!ofp.auto_set || lastd != ofp.st.decision) {
 				ofp_auto_set(ofp.st.decision == 50 ? IMPISP_ANTIFLICKER_50HZ : IMPISP_ANTIFLICKER_60HZ);
 				ofp.auto_set = 1;
@@ -151,6 +218,7 @@ void openimp_flicker_plus_frame(int chn, void *frame)
 		} else if (ofp.auto_set && now >= ofp.latch_until_ms) {
 			ofp_auto_set(IMPISP_ANTIFLICKER_DISABLE);
 			ofp.auto_set = 0;
+			ofp.release_ms = now;
 		}
 	}
 	ofp_state_file();

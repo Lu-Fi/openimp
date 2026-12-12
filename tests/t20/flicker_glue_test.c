@@ -1,7 +1,8 @@
 /*
  * Host test of the oimp_flicker_plus option B glue (openimp #1337, src/isp/openimp_flicker_plus_glue.h inside isp_tseries.c):
  * default off (no analysis, no ioctl), detect-only (state, no ioctl), AUTO (SetAntiFlickerAttr 50 Hz on banded frames,
- * DISABLE after the hold), an application's 50 Hz fixes the setting.  Frames are synthetic NV12 luma with drifting bands.
+ * DISABLE after the hold, a relapse doubles the hold), an application's 50 Hz fixes the setting, the blind frame rate
+ * (25 fps / 50 Hz) and a frame dropped inside a pair (#1200).  Frames: synthetic NV12 luma, bands at their physical phase.
  */
 #include <errno.h>
 #include <math.h>
@@ -54,14 +55,24 @@ static uint8_t tuning_obj[16];
 static uint32_t rs = 0x1337u;
 static double urand(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return (rs >> 8) / 16777216.0; }
 
-/* one frame: a static scene plus bands of period p rows (0 = none) at a random phase */
-static void frame(double p)
+/*
+ * one frame k of a g_fps camera under mains Hz (0 = no flicker): a static scene plus the bands of the 2 x mains flicker
+ * at their physical phase (2 x mains x k / g_fps cycles, #1200) and the capture time stamp; the band period follows
+ * the glue's line-rate estimate (sensor fps x 1.042 x height).
+ */
+static double g_fps = 30;
+static long fk = 1;
+
+static void frame(int mains)
 {
-    double ph = 6.283185307179586 * urand();
+    double fl = 2.0 * mains, p = fl > 0 ? g_fps * 1.042 * H / fl : 0, ph = fl * fk / g_fps;
     unsigned y, x;
 
+    (void)urand;
+    fr.timeStamp = (int64_t)(fk * 1e6 / g_fps);
+    fk++;
     for (y = 0; y < H; y++) {
-        double v = 90 + 25 * sin(y / 37.0) + (p > 0 ? 8.0 * sin(6.283185307179586 * y / p + ph) : 0);
+        double v = 90 + 25 * sin(y / 37.0) + (p > 0 ? 8.0 * sin(6.283185307179586 * (y / p + ph)) : 0);
         for (x = 0; x < W; x++)
             buf[y * W + x] = (uint8_t)(v + 0.5);
     }
@@ -100,24 +111,28 @@ int main(int argc, char **argv)
     dev.tuning_state = 2;
     gISP = &dev;
 
+    IMP_ISP_Tuning_SetSensorFPS(30, 1);
+    ioctl_calls = 0;
     if (argc < 2) {
         /* default: mode not set -> nothing happens */
         unlink("/tmp/openimp_flicker_plus");
         for (i = 0; i < 12; i++)
-            frame(93.75);
+            frame(50);
         CHECK(ioctl_calls == 0, "off: no ioctl");
         CHECK(state_val("analyses=") == 99999, "off: no state file");
         /* re-exec in each mode (the env is read once) */
         {
-            static const char *const cmds[3][2] = {
+            static const char *const cmds[5][2] = {
                 { "OPENIMP_FLICKER_PLUS=1 OPENIMP_FLICKER_PLUS_INTERVAL=0", "detect" },
                 { "OPENIMP_FLICKER_PLUS=2 OPENIMP_FLICKER_PLUS_INTERVAL=0 OPENIMP_FLICKER_PLUS_HOLD=0", "auto" },
                 { "OPENIMP_FLICKER_PLUS=2 OPENIMP_FLICKER_PLUS_INTERVAL=0 OPENIMP_FLICKER_PLUS_HOLD=0", "user" },
+                { "OPENIMP_FLICKER_PLUS=1 OPENIMP_FLICKER_PLUS_INTERVAL=0", "blind" },
+                { "OPENIMP_FLICKER_PLUS=1 OPENIMP_FLICKER_PLUS_INTERVAL=0", "drop" },
             };
             char cmd[512];
             int k;
 
-            for (k = 0; k < 3; k++) {
+            for (k = 0; k < 5; k++) {
                 snprintf(cmd, sizeof(cmd), "%s %s %s", cmds[k][0], argv[0], cmds[k][1]);
                 if (system(cmd))
                     failures++;
@@ -129,32 +144,58 @@ int main(int argc, char **argv)
     }
     if (!strcmp(argv[1], "detect")) {
         for (i = 0; i < 14; i++)
-            frame(93.75);
+            frame(50);
         CHECK(state_val("decision=") == 50, "detect: 50 Hz decided");
-        CHECK(state_val("analyses=") >= 10, "detect: analyses counted");
+        CHECK(state_val("analyses=") >= 6, "detect: analyses counted");
+        CHECK(state_val("span=") == 1, "detect: 30 fps pairs one frame apart");
         CHECK(ioctl_calls == 0, "detect: no ioctl");
         printf("flicker glue detect: %s\n", failures ? "FAIL" : "ok");
     } else if (!strcmp(argv[1], "auto")) {
         for (i = 0; i < 14; i++)
-            frame(93.75);
+            frame(50);
         CHECK(ioctl_calls == 1 && last_val == IMPISP_ANTIFLICKER_50HZ, "auto: one SetAntiFlickerAttr(50 Hz)");
         for (i = 0; i < 20; i++)
             frame(0);
         CHECK(state_val("decision=") == 0, "auto: decision fell");
         CHECK(last_val == IMPISP_ANTIFLICKER_DISABLE && ioctl_calls == 2, "auto: DISABLE after the hold");
         CHECK(state_val("auto_set=") == 0, "auto: auto_set cleared");
+        for (i = 0; i < 14; i++)
+            frame(50);
+        CHECK(ioctl_calls == 3 && last_val == IMPISP_ANTIFLICKER_50HZ, "auto: relapse sets 50 Hz again");
+        CHECK(state_val("relapses=") == 1 && state_val("hold_mult=") == 2, "auto: relapse doubles the hold");
         printf("flicker glue auto: %s\n", failures ? "FAIL" : "ok");
+    } else if (!strcmp(argv[1], "blind")) {
+        /* 25 fps under 50 Hz: standing bands, nothing to see; 60 Hz at 25 fps drifts */
+        g_fps = 25;
+        IMP_ISP_Tuning_SetSensorFPS(25, 1);
+        ioctl_calls = 0;
+        for (i = 0; i < 30; i++)
+            frame(50);
+        CHECK(state_val("decision=") == 0 && state_val("vis50=") == 0, "blind: 25 fps / 50 Hz no decision, vis50 0");
+        for (i = 0; i < 30; i++)
+            frame(60);
+        CHECK(state_val("decision=") == 60, "blind: 25 fps / 60 Hz decided");
+        printf("flicker glue blind: %s\n", failures ? "FAIL" : "ok");
+    } else if (!strcmp(argv[1], "drop")) {
+        /* a frame lost inside a pair: the pair is skipped */
+        frame(50);
+        fk++;
+        frame(50);
+        for (i = 0; i < 14; i++)
+            frame(50);
+        CHECK(state_val("pair_drops=") == 1 && state_val("decision=") == 50, "drop: one drop, then decided");
+        printf("flicker glue drop: %s\n", failures ? "FAIL" : "ok");
     } else {
         IMP_ISP_Tuning_SetAntiFlickerAttr(IMPISP_ANTIFLICKER_50HZ);
         ioctl_calls = 0;
         for (i = 0; i < 14; i++)
-            frame(93.75);
+            frame(50);
         CHECK(ioctl_calls == 0, "user 50 Hz: AUTO stays out");
         CHECK(state_val("user_fixed=") == 1, "user 50 Hz: user_fixed");
         IMP_ISP_Tuning_SetAntiFlickerAttr(IMPISP_ANTIFLICKER_DISABLE);
         ioctl_calls = 0;
         for (i = 0; i < 14; i++)
-            frame(93.75);
+            frame(50);
         CHECK(state_val("user_fixed=") == 0 && ioctl_calls >= 1, "user DISABLE frees AUTO");
         printf("flicker glue user: %s\n", failures ? "FAIL" : "ok");
     }

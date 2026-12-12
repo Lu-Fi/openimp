@@ -304,4 +304,90 @@ static inline int ofp_feed(struct ofp_state *s, const struct ofp_cfg *cfg, const
 	}
 	return s->decision;
 }
+/*
+ * Frame-pair timing (#1200).  The bands of a flicker at fl Hz move by frac(fl x span / fps) of a cycle between two
+ * frames `span` frames apart; a whole number means standing bands, which the difference cannot see.  Two frames one
+ * second apart are blind for both 100 and 120 Hz at every whole frame rate (the #1337 glue took such pairs), so the
+ * glue picks the span.  ofp_vis is the band amplitude left in the difference relative to the best case (|sin(pi frac)|).
+ * A mains frequency is blind at this frame rate when no span up to ofp_span_max reaches OFP_VIS_MIN (fl / fps whole:
+ * 25 / 20 / 10 fps at 50 Hz, 30 / 24 / 20 / 15 / 12 / 10 fps at 60 Hz); such bands stand still on every frame pair.
+ */
+#define OFP_SPAN_SHORT	4	/* spans up to this are taken when they reach OFP_VIS_GOOD */
+#define OFP_VIS_MIN	0.20
+#define OFP_VIS_GOOD	0.80
+
+static inline double ofp_frac(double x)
+{
+	x -= (double)(long long)x;
+	return x < 0 ? x + 1.0 : x;
+}
+
+static inline double ofp_vis(double fl, double fps, unsigned span)
+{
+	double f, sn, cs;
+
+	if (fps <= 0)
+		return 0;
+	f = ofp_frac(fl * span / fps);
+	ofp_sincos(3.141592653589793 * (f > 0.5 ? 1.0 - f : f), &sn, &cs);
+	return ofp_fabs(sn);
+}
+
+/* longest span looked at: two seconds of frames (a 29.97 fps camera needs about one second for 120 Hz) */
+static inline unsigned ofp_span_max(double fps)
+{
+	unsigned m = fps > 0 ? (unsigned)(2.0 * fps + 0.5) : 1;
+
+	return m < OFP_SPAN_SHORT ? OFP_SPAN_SHORT : m > 120 ? 120 : m;
+}
+
+static inline int ofp_blind(double fl, double fps)
+{
+	unsigned s, m = ofp_span_max(fps);
+
+	for (s = 1; s <= m; s++)
+		if (ofp_vis(fl, fps, s) >= OFP_VIS_MIN)
+			return 0;
+	return 1;
+}
+
+/*
+ * The span with the best worst-case visibility over the mains frequencies that are not blind: the shortest span within
+ * 98 % of the best, and a short span (<= OFP_SPAN_SHORT) whenever one reaches OFP_VIS_GOOD (less scene motion per pair).
+ */
+static inline unsigned ofp_pick_span(double fps, double *vis50, double *vis60)
+{
+	int b50 = ofp_blind(100.0, fps), b60 = ofp_blind(120.0, fps);
+	unsigned s, best = 1, m = ofp_span_max(fps);
+	double sc[121], top = -1;
+
+	for (s = 1; s <= m; s++) {
+		double v50 = b50 ? 2 : ofp_vis(100.0, fps, s), v60 = b60 ? 2 : ofp_vis(120.0, fps, s);
+
+		sc[s] = v50 < v60 ? v50 : v60;
+		if (sc[s] > top)
+			top = sc[s];
+	}
+	for (s = 1; s <= m; s++)
+		if (sc[s] >= 0.98 * top || (s <= OFP_SPAN_SHORT && sc[s] >= OFP_VIS_GOOD)) {
+			best = s;
+			break;
+		}
+	if (vis50)
+		*vis50 = b50 ? 0 : ofp_vis(100.0, fps, best);
+	if (vis60)
+		*vis60 = b60 ? 0 : ofp_vis(120.0, fps, best);
+	return best;
+}
+
+/* the first frame of a pair: store it as the reference without an analysis */
+static inline void ofp_prime(struct ofp_state *s, const float *prof, unsigned n)
+{
+	if (!prof || n < 32 || n > OFP_MAX_ROWS)
+		return;
+	memcpy(s->prev, prof, n * sizeof(float));
+	s->prev_n = n;
+	s->have_prev = 1;
+}
+
 #endif
