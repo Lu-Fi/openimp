@@ -95,9 +95,10 @@ gates:
         lightbox_soak:
           T10: {camera: ".31", box_end: "2026-11-26 08:26", soak_start: "2026-11-28 10:29", image: "claude/rel1-fw+4f09212"}
           T20: {camera: ".107", box_end: "2026-11-27 13:02", soak_start: "2026-11-28 10:29", image: "claude/rel1-fw+4f09212"}
-          T21: {camera: ".24", box_end: "2026-11-24 16:14", soak_start: "2026-11-28 10:29", image: "claude/rel1-fw+4f09212"}
+          T21: {camera: ".24", box_end: "2026-11-24 16:14", soak_start: "2026-12-06 21:07", image: "release-soak-t21-diag0118+rstdiag", passed: {end: "2026-12-09 21:28", hours: 72.3, reboots: 0, oops: 0}}
           T23: {camera: ".23", box_end: "2026-12-01 12:00", soak_start: "2026-12-03 11:20", image: "soak1202 r2 (aperto f6af08473)", passed: {end: "2026-12-06 11:38", hours: 72.3, reboots: 0, oops: 0}}
           T31: {camera: ".21", box_end: "2026-12-03 12:00", soak_start: "2026-12-06 11:45", image: "release-soak-t31-1206", passed: {end: "2026-12-09 12:05", hours: 72.0, reboots: 0, oops: 0}}
+          T32: {camera: ".136", box_end: "2026-12-12 08:00", soak_start: "2026-12-12 09:22", image: "claude/t32-soak-1212+712c4bf"}
           T41: {camera: ".34", box_end: "2026-12-08 12:00", soak_start: "2026-12-11 11:09", image: "claude/aperto-helix-1278+d7f9d45"}
       - id: release1.cameras-per-soc
         text: At least 1 camera per gate SoC reaches the stable days (counted per camera; a SoC is as good as its best camera).
