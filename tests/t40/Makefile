@@ -9,6 +9,7 @@ P2_BUFSHARE_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p2-bufshare-test
 .PHONY: check clean abi-layout
 
 CAMERA_INPUT_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-camera-input-test
+DELSENSOR_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-delsensor-release-test
 
 IVS_SRC := $(PROJECT_DIR)/src/t31
 IVS_FRAMEWORK_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-ivs-framework-test
@@ -23,7 +24,7 @@ CHAIN_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-audio-chain-test
 CHAIN41_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-audio-chain-test
 I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 
-check: $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture
+check: $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture
 	$(QUERY_TEST_BIN)
 	$(SEI_TEST_BIN)
 	$(OSD_CB_TEST_BIN)
@@ -36,6 +37,7 @@ check: $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(
 	$(STREAM_LAYOUT_TEST_BIN)
 	$(DENOISE_TEST_BIN)
 	$(CAMERA_INPUT_TEST_BIN)
+	$(DELSENSOR_TEST_BIN)
 	$(IVS_FRAMEWORK_TEST_BIN)
 	$(I2D_TEST_BIN)
 
@@ -157,6 +159,13 @@ $(CAMERA_INPUT_TEST_BIN): camera_input_test.c $(PROJECT_DIR)/src/t40/openimp_p1.
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 \
 		-I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		camera_input_test.c $(PROJECT_DIR)/src/openimp_testpattern.c $(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread -o "$@"
+
+# host-only: IMP_ISP_DelSensor ioctl order (openimp #1437)
+$(DELSENSOR_TEST_BIN): delsensor_release_test.c $(PROJECT_DIR)/src/t40/openimp_p1.c
+	mkdir -p "$(dir $@)"
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 \
+		-I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
+		delsensor_release_test.c $(PROJECT_DIR)/src/openimp_testpattern.c $(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread -o "$@"
 
 $(STREAM_LAYOUT_TEST_BIN): stream_layout_test.c \
 	$(PROJECT_DIR)/src/t40/t40_stream_layout.c \
