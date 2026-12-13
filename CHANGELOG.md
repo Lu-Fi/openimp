@@ -169,6 +169,10 @@ Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/d
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
 
+## 2026-12-13: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-12: T41 IMP_ISP_RAW_RowControl (#1385, vendor 1.2.5 export)
 
 - T41: `IMP_ISP_RAW_RowControl(num, attr)` is provided (src/t40/openimp_t41_rawrow.c, attribute type in src/t40/openimp_t41_rawrow.h: the vendor library exports it but its 1.2.5/1.2.6 headers do not declare it; 96-byte layout as the vendor code reads it). Rebuilt from libimp.a isp_tseries.c.o 0x1eb8c: return codes -4088/-4087/-4084/-4091 (mtype, tuning, read+write at once, nothing enabled)/-4094 (rmem, file)/-4090 (ioctl) in the vendor order; mode 1 reads the RAW file into an "iraw" rmem block (DDR -> ISP) or allocates an "oraw" block and returns its address in `out_vaddr` (ISP -> DDR, the call returns after the next frame done); the kernel gets the vendor 36-byte payload by tuning control 0x80000a9 (open-tx-isp next with #1385; older modules answer -EPERM = -4090 like a refused control).
