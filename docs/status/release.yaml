@@ -93,8 +93,8 @@ gates:
           Decision 2026-11-28: after its green light-box run the box camera runs a 3-day soak (no flash, no reboot test); only that
           soak counts. The soak runs with load from the always-on docker host on a current image; the box run stays valid for that image (user 2026-11-28). lightbox_soak maps each gate SoC to the box camera, the box-run end, and soak_start / image of the counted soak (counting starts at soak_start when set). Decision 2026-12-11 (user): a completed clean soak (>= 72 h, 0 unplanned reboots, 0 oops) passes for good; "passed" records it, and later images or tests on that camera do not reset it.
         lightbox_soak:
-          T10: {camera: ".31", box_end: "2026-11-26 08:26", soak_start: "2026-11-28 10:29", image: "claude/rel1-fw+4f09212"}
-          T20: {camera: ".107", box_end: "2026-11-27 13:02", soak_start: "2026-11-28 10:29", image: "claude/rel1-fw+4f09212"}
+          T10: {camera: ".31", box_end: "2026-11-26 08:26", soak_start: "2026-12-02 22:14", image: "soak1202 r2", passed: {end: "2026-12-05 22:14", hours: 72.0, reboots: 0, oops: 0}}   # first start 2026-11-28 aborted; clean rerun 12-02..12-05 (docker mon.log uptime 1078 -> 260252 s, no reset)
+          T20: {camera: ".107", box_end: "2026-11-27 13:02", soak_start: "2026-12-05 15:23", image: "soak1202r2 (restart on FB_IOT_0)", passed: {end: "2026-12-08 15:23", hours: 72.0, reboots: 0, oops: 0}}   # 12-02 run stopped by the user 12-04 (WLAN/AP timeouts); clean rerun 12-05..12-08 (uptime 235875 -> 495070 s, 26 snapshot timeouts)
           T21: {camera: ".24", box_end: "2026-11-24 16:14", soak_start: "2026-12-06 21:07", image: "release-soak-t21-diag0118+rstdiag", passed: {end: "2026-12-09 21:28", hours: 72.3, reboots: 0, oops: 0}}
           T23: {camera: ".23", box_end: "2026-12-01 12:00", soak_start: "2026-12-03 11:20", image: "soak1202 r2 (aperto f6af08473)", passed: {end: "2026-12-06 11:38", hours: 72.3, reboots: 0, oops: 0}}
           T31: {camera: ".21", box_end: "2026-12-03 12:00", soak_start: "2026-12-06 11:45", image: "release-soak-t31-1206", passed: {end: "2026-12-09 12:05", hours: 72.0, reboots: 0, oops: 0}}
