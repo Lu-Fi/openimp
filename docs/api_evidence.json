@@ -463,6 +463,7 @@
     },
     "ISP_Bypass_Bind": {
       "area": "ISP tuning",
+      "note": "IMP_ISP_Bypass_Bind on T40: return value only, no effect (openimp #1431): the open driver stores the bypass bytes but never sends PIPO 0x3000009, so the channel stays a normal ISP channel; long-term gap",
       "cells": {
         "T10": "n.a.",
         "T20": "n.a.",
@@ -472,7 +473,7 @@
         "T31": "n.a.",
         "T32": "n.a.",
         "T33": "n.a.",
-        "T40": "dev",
+        "T40": "stub",
         "T41": "n.a."
       }
     },

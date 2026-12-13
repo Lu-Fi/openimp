@@ -1219,7 +1219,7 @@ As of: 2026-12-02. One row per vendor IMP/SU function (a Get/Set row counts as t
 
 Per area and SoC: functions that work (device-tested or vendor no-op) / functions that exist in the SoC's vendor API; in brackets the functions that are implemented but not device-tested (🔧), the gaps (cache-only, stub, error, missing), functions of unknown state (?) and work in progress (🚧).
 
-- **ISP tuning:** T10 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 66/66 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 97/97 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 87/87 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 113/113 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 101/101 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 71/71 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 78/78 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **ISP tuning:** T10 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 66/66 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 97/97 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 67/67 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 87/87 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 113/113 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 101/101 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 70/71 ✅ · 0 🔧 · 1 gaps · 0 ? · T41 78/78 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **AE / AWB / AF:** T10 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 27/27 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 26/26 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 49/49 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 41/41 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 37/37 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 29/29 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 39/39 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **Encoder:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 92/92 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 69/69 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 45/45 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 116/116 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 115/115 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 51/51 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 61/61 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **FrameSource:** T10 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 22/22 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 19/19 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 25/25 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 47/47 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 44/44 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 28/28 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 31/31 ✅ · 0 🔧 · 0 gaps · 0 ?
@@ -1227,7 +1227,7 @@ Per area and SoC: functions that work (device-tested or vendor no-op) / function
 - **IVS:** T10 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 18/18 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 18/18 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **Audio:** T10 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 68/68 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 70/70 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 77/77 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 90/90 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 96/96 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 127/127 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 123/123 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 99/99 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 107/107 ✅ · 0 🔧 · 0 gaps · 0 ?
 - **System:** T10 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 48/48 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 60/60 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 46/46 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 64/64 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 97/97 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 91/91 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 50/50 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 51/51 ✅ · 0 🔧 · 0 gaps · 0 ?
-- **All areas:** T10 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 335/335 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 459/459 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 352/352 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 401/401 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 603/603 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 573/573 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 389/389 ✅ · 0 🔧 · 0 gaps · 0 ? · T41 427/427 ✅ · 0 🔧 · 0 gaps · 0 ?
+- **All areas:** T10 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T20 331/331 ✅ · 0 🔧 · 0 gaps · 0 ? · T21 335/335 ✅ · 0 🔧 · 0 gaps · 0 ? · T23 459/459 ✅ · 0 🔧 · 0 gaps · 0 ? · T30 352/352 ✅ · 0 🔧 · 0 gaps · 0 ? · T31 401/401 ✅ · 0 🔧 · 0 gaps · 0 ? · T32 603/603 ✅ · 0 🔧 · 0 gaps · 0 ? · T33 573/573 ✅ · 0 🔧 · 0 gaps · 0 ? · T40 388/389 ✅ · 0 🔧 · 1 gaps · 0 ? · T41 427/427 ✅ · 0 🔧 · 0 gaps · 0 ?
 
 ### Priorities for streamers
 
@@ -1241,7 +1241,7 @@ Gaps (error, missing, stub, cache-only) in functions that at least one streamer 
 - **T31:** 0 streamer-used gaps; 0 further gaps no streamer calls
 - **T32:** 0 streamer-used gaps; 0 further gaps no streamer calls
 - **T33:** 0 streamer-used gaps; 0 further gaps no streamer calls
-- **T40:** 0 streamer-used gaps; 0 further gaps no streamer calls
+- **T40:** 0 streamer-used gaps; 1 further gaps no streamer calls
 - **T41:** 0 streamer-used gaps; 0 further gaps no streamer calls
 
 ### Long-term backlog
@@ -1288,8 +1288,9 @@ Completeness list, separate from the streamer priorities: every vendor function 
 
 </details>
 
-<details><summary><b>T40</b>: 0 functions</summary>
+<details><summary><b>T40</b>: 1 functions</summary>
 
+- **ISP tuning:** implement (1): `ISP_Bypass_Bind`
 
 </details>
 
@@ -1320,14 +1321,14 @@ Completeness list, separate from the streamer priorities: every vendor function 
 
 ### ISP tuning
 
-160 rows (0 with a gap or unknown state in at least one SoC). Columns: T10, T20, T21, T23, T30, T31, T32, T33, T40, T41.
+160 rows (1 with a gap or unknown state in at least one SoC). Columns: T10, T20, T21, T23, T30, T31, T32, T33, T40, T41.
 
 | Vendor function | T10 | T20 | T21 | T23 | T30 | T31 | T32 | T33 | T40 | T41 | Used by |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | `ISP_AddSensor` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `ISP_AddSensor_Free` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
 | `ISP_AddSensor_Process` | · | · | · | · | · | · | ✅ | ✅ | · | · | – |
-| `ISP_Bypass_Bind` | · | · | · | · | · | · | · | · | ✅ | · | – |
+| `ISP_Bypass_Bind` | · | · | · | · | · | · | · | · | ⚠s | · | – |
 | `ISP_Close` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `ISP_DelSensor` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
 | `ISP_DisableSensor` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | p† r† t t† |
@@ -1485,11 +1486,12 @@ Completeness list, separate from the streamer priorities: every vendor function 
 | `ISP_WDR_ENABLE_Get` | · | · | · | · | · | ✅ | · | · | · | · | – |
 | `ISP_WDR_OPEN` | · | · | · | · | · | · | ✅ | ✅○ | ✅ | ✅rt | – |
 
-<details><summary>Notes and references (159)</summary>
+<details><summary>Notes and references (160)</summary>
 
 - `ISP_AddSensor`: audit: reaches the driver/kernel. T30 audit 2026-11-01 (OpenIMP claude/t30-audit, #14): Exported by the T30 1.0.5 vendor libimp and by OpenIMP's T30 build. QEMU T30 (sc4236 model, no camera): PASS (sensor sc4236). T10: apitest t10wrench 2026-11-03 .31. T20: apitest agg63 2026-10-31 .107. T21: apitest agg63 2026-10-31 .24. T23: apitest agg62 2026-10-31 .30. T31: apitest agg61 2026-10-31 .26. T40: apitest t40pass 2026-11-04 .184. T41: apitest t41pass 2026-11-04 .34. T30: apitest t30b30 2026-11-05 .231. T32: apitest t32-cases 2026-11-25 .136. T33: apitest t33-silent-ao 2026-11-17 .122.
 - `ISP_AddSensor_Free`: T33 (2026-11-13, #54-#60): apitest t33pass in QEMU -M ingenic-t33: the OpenIMP line equals the vendor libimp 2.0.2.1 line (return codes, read-back, frames flow), on the vendor tx-isp-t33.ko and on open-tx-isp claude/t33-ctl-ioctls. T32: same source (src/t32, build-t32.sh exports it), no T32 QEMU run yet. T33: apitest t33-1117 2026-11-17 .122. T32: apitest t33pass / t33f1 / t33l1 / t33e1 / t33e3 / t33last3 / t33i2d / t33drv / t33drop / t33l2 / t33gaps / t32avui / t32gap / t32l2 / t32i2d / t32rest and the sys / fs / ivs / audio / isp / su areas 2026-11-28 QEMU -M ingenic-t32 (no camera), same apitest binary, fresh boot per run: vendor libimp 2.2.0 vs OpenIMP (PRJ007 image with the open module, areas on the 4.4 kernel with the vendor module), lines identical (audit t32-gap-1128 g_* / a2_*, OpenIMP #99).
 - `ISP_AddSensor_Process`: T33 (2026-11-13, #54-#60): apitest t33pass in QEMU -M ingenic-t33: the OpenIMP line equals the vendor libimp 2.0.2.1 line (return codes, read-back, frames flow), on the vendor tx-isp-t33.ko and on open-tx-isp claude/t33-ctl-ioctls. T32: same source (src/t32, build-t32.sh exports it), no T32 QEMU run yet. T33: apitest t33-1117 2026-11-17 .122. T32: apitest t33pass / t33f1 / t33l1 / t33e1 / t33e3 / t33last3 / t33i2d / t33drv / t33drop / t33l2 / t33gaps / t32avui / t32gap / t32l2 / t32i2d / t32rest and the sys / fs / ivs / audio / isp / su areas 2026-11-28 QEMU -M ingenic-t32 (no camera), same apitest binary, fresh boot per run: vendor libimp 2.2.0 vs OpenIMP (PRJ007 image with the open module, areas on the 4.4 kernel with the vendor module), lines identical (audit t32-gap-1128 g_* / a2_*, OpenIMP #99).
+- `ISP_Bypass_Bind`: IMP_ISP_Bypass_Bind on T40: return value only, no effect (openimp #1431): the open driver stores the bypass bytes but never sends PIPO 0x3000009, so the channel stays a normal ISP channel; long-term gap
 - `ISP_Close`: audit: userspace implementation. T30 audit 2026-11-01 (OpenIMP claude/t30-audit, #14): Exported by the T30 1.0.5 vendor libimp and by OpenIMP's T30 build. QEMU T30 (sc4236 model, no camera): PASS. T10: apitest t10wrench 2026-11-03 .31. T20: apitest agg63 2026-10-31 .107. T21: apitest agg63 2026-10-31 .24. T23: apitest agg62 2026-10-31 .30. T31: apitest agg61 2026-10-31 .26. T40: apitest t40pass 2026-11-04 .184. T41: apitest t41pass 2026-11-04 .34. T30: apitest t30b30 2026-11-05 .231. T32: apitest t32-cases 2026-11-25 .136. T33: apitest t33-silent-ao 2026-11-17 .122.
 - `ISP_DelSensor`: audit: reaches the driver/kernel. T30 audit 2026-11-01 (OpenIMP claude/t30-audit, #14): Exported by the T30 1.0.5 vendor libimp and by OpenIMP's T30 build. QEMU T30 (sc4236 model, no camera): PASS. T10: apitest t10wrench 2026-11-03 .31. T20: apitest agg63 2026-10-31 .107. T21: apitest agg63 2026-10-31 .24. T23: apitest agg62 2026-10-31 .30. T31: apitest agg61 2026-10-31 .26. T40: apitest t40pass 2026-11-04 .184. T41: apitest t41pass 2026-11-04 .34. T30: apitest t30b30 2026-11-05 .231. T32: apitest t32-cases 2026-11-25 .136. T33: apitest t33-silent-ao 2026-11-17 .122.
 - `ISP_DisableSensor`: audit: reaches the driver/kernel. T30 audit 2026-11-01 (OpenIMP claude/t30-audit, #14): Exported by the T30 1.0.5 vendor libimp and by OpenIMP's T30 build. QEMU T30 (sc4236 model, no camera): PASS. T10: apitest t10wrench 2026-11-03 .31. T20: apitest agg63 2026-10-31 .107. T21: apitest agg63 2026-10-31 .24. T23: apitest agg62 2026-10-31 .30. T31: apitest agg61 2026-10-31 .26. T40: apitest t40pass 2026-11-04 .184. T41: apitest t41pass 2026-11-04 .34. T30: apitest t30b30 2026-11-05 .231. T32: apitest t32-cases 2026-11-25 .136. T33: apitest t33-silent-ao 2026-11-17 .122.
