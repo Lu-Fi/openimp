@@ -15,6 +15,14 @@
 
 enum { OI_T32_IVDC_JPEG, OI_T32_IVDC_H264, OI_T32_IVDC_H265 };
 
+/* T33 #1442: 1 when a JPEG channel (h264 0) codes a frame at @pa without the group keeping it: vendor 2.0.2.1
+ * hands a JPEG picture over IVDC (frame type 3) to the JPEG thread and goes on (input thread 0xde854 ->
+ * 0xdfadc..0xdfafc -> 0xde02c); memory frames are coded in the input thread (the group keeps them) */
+static inline int OpenIMP_T33_JpegDetached(int h264, uint32_t pa)
+{
+    return !h264 && pa == OI_T32_IVDC_SRC_Y;
+}
+
 /* System_Init with the GET_DIRECT answer / System_Exit; 0 or -1 */
 int OpenIMP_T32_IvdcSystemInit(int mode);
 void OpenIMP_T32_IvdcSystemExit(void);

@@ -13,6 +13,9 @@ HERA_DEPS := $(HERA_SRC) $(PROJECT_DIR)/src/t32/openimp_t33_hera.h $(PROJECT_DIR
 	$(PROJECT_DIR)/src/t32/openimp_t33_hera_h265_tab.h $(PROJECT_DIR)/src/t32/openimp_t33_hera_tab.h \
 	$(PROJECT_DIR)/src/t32/openimp_t32_hera.h
 
+# #1442: a JPEG picture over IVDC does not hold the encoder group's frame (vendor 2.0.2.1 input thread)
+JD_BIN := $(BUILD)/t33-jpeg-detach1442-test
+
 OSD_BIN := $(BUILD)/t33-osd-sw-test
 OSD_SRC := osd_sw_test.c $(PROJECT_DIR)/src/t32/openimp_t33_osd_sw.c
 
@@ -59,7 +62,9 @@ MR_SRC := maproi99_test.c $(filter-out pskip784_test.c,$(PSK_SRC)) $(filter-out 
 ALGO_BIN := $(BUILD)/t33-algo805-test
 ALGO_SRC := algo805_test.c $(PROJECT_DIR)/src/t40/openimp_p1_algo.c algo805_inc/imp/imp_isp.h
 
-check: $(HERA_BIN) $(OSD_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5_BIN) $(RC_BIN) $(MS_BIN) $(YP_BIN) $(MQ_BIN) $(MR_BIN) $(ALGO_BIN)
+check: $(HERA_BIN) $(OSD_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5_BIN) $(RC_BIN) $(MS_BIN) $(YP_BIN) $(MQ_BIN) $(MR_BIN) $(ALGO_BIN) $(JD_BIN)
+	$(JD_BIN)
+	sh check_jpeg_detach1442.sh
 	$(ALGO_BIN)
 	$(MR_BIN)
 	$(YUV_BIN)
@@ -75,6 +80,10 @@ check: $(HERA_BIN) $(OSD_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5
 	$(HERA_BIN) $(BUILD)/t33-hera-lists.txt
 	gzip -dc vendor-2.0.2.1-osd-sw.txt.gz > $(BUILD)/t33-osd-sw.txt
 	$(OSD_BIN) $(BUILD)/t33-osd-sw.txt
+
+$(JD_BIN): jpeg_detach1442_test.c $(PROJECT_DIR)/src/t32/openimp_t32_ivdc.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -o $@ jpeg_detach1442_test.c
 
 # software OSD (#675) vs vendor libimp 2.0.2.1 (tools/t33_osd_oracle.py)
 $(OSD_BIN): $(OSD_SRC) $(PROJECT_DIR)/src/t32/openimp_t33_osd_sw.h

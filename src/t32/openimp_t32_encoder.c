@@ -236,6 +236,11 @@ struct t32_enc_chn {
     uint16_t *scl_tab;
     uint32_t scl_pw, scl_ph;
     int scl_cur;                        /* the picture being coded is the scaled one: its padding rows are computed */
+    /* #1442: a JPEG picture over IVDC is handed to the JPEG thread and the group goes on (vendor input thread
+     * 0xedba8: frame type 3 at 0xde854 -> 0xdfadc, sem_post of the JPEG thread at 0xdfafc, next channel at
+     * 0xde02c); the frame is not kept for it, the channel codes its own copy of the frame words */
+    int detached;
+    IMPFrameInfo dframe;
 #endif
 };
 
@@ -1728,6 +1733,10 @@ static void *enc_thread(void *arg)
         g = &enc_grp[e->grp];
         frame = g->frame;
         fs = g->fs_chn;
+#ifdef PLATFORM_T33
+        if (e->detached)
+            frame = &e->dframe;         /* #1442: not the group's kept frame */
+#endif
         e->pending = 0;
         e->busy = 1;
         e->q_done = 0;
@@ -1814,6 +1823,11 @@ static void *enc_thread(void *arg)
             e->q_done = 1;              /* JPEG: no +212 store (#741) */
 #else
         e->q_done = 1;                  /* T32 2.2.0: work_done 1 after JPEG pictures too (QEMU) */
+#endif
+#ifdef PLATFORM_T33
+        if (e->detached)
+            e->detached = 0;            /* #1442: no group reference held */
+        else
 #endif
         if (--g->refs == 0) {
             g->frame = NULL;
@@ -1932,6 +1946,18 @@ static int enc_sink(void *ctx, int fs_chn, IMPFrameInfo *frame)
         }
         e->pending = 1;
         e->rate_due = 0;
+#ifdef PLATFORM_T33
+        /* #1442: vendor 2.0.2.1 input thread (0xedba8): a JPEG channel on an IVDC frame (type 3, 0xde854) gets
+         * the IVDC source and its thread's semaphore (0xdfadc..0xdfafc) and the group goes on with the next
+         * channel and frame (0xde02c) without waiting for the picture; memory frames are coded in the input
+         * thread (0xde894 bal 0xdb0b0, ijpege_encode), so the group keeps those */
+        if (OpenIMP_T33_JpegDetached(e->h264, frame->phyAddr)) {
+            e->detached = 1;
+            e->dframe = *frame;
+            pthread_cond_signal(&e->work);
+            continue;
+        }
+#endif
         refs++;
         pthread_cond_signal(&e->work);
     }
