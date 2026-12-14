@@ -408,9 +408,14 @@ static uint32_t t33_h265_field(const T33HeraH265Pic *t, uint32_t reg, uint32_t v
     case ODMA_CMP:
         return w * h16 / 128u * 75u + (w * h16 % 128u) * 75u / 128u;
     case ODMA_FRM:
-        if (p->p_frame && t->noshare)
-            return 0u - t->recon_y;
-        return p->p_frame ? p->ring_y : w * h16 * 3u / 2u;
+        /* #1443, vendor 2.0.2.1 H265E_T32V_SliceInit 0x59298 (local_54c): P = ring base - recon below
+         * the base (QEMU: recon 0), luma end - recon above it (= ODMA_SIZE_Y, device; no share: base
+         * and end 0), the picture's bytes at the base; I = the picture's bytes */
+        if (p->p_frame && t->recon_y < p->ring_y)
+            return p->ring_y - t->recon_y;
+        if (p->p_frame && t->recon_y > p->ring_y)
+            return p->ring_y_end - t->recon_y;
+        return w * h16 * 3u / 2u;
     case EMC_CTRL:
         return p->p_frame ? 0x637u : 0x37u;
     case EMC_BS0: case SDE_BS:
