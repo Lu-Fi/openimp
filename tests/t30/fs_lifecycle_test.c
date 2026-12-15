@@ -2853,6 +2853,54 @@ static void test_depth_copy_pull(void)
 }
 #endif
 
+#if !defined(PLATFORM_T20) && (defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T31))
+/* #1478: GetFrame is the only reader of a depth channel (no encoder pulls
+ * the capture pool).  Vendor T23 1.3.0 on_framesource_group_data_update
+ * 0x84f6c copies the frame into the depth list and the frame goes back to
+ * the driver at once.  The old code marked the pool as pulled before every
+ * DQBUF (VBMNotePull), so the captured frame stayed in the ready queue and,
+ * with two buffers and a bank ring that needs both (T23 .30 ch0 nrVBs 2),
+ * capture stalled: GetFrame(0) got 2 of 5 frames in 6 s on the device. */
+static void test_depth_getframe_only(void)
+{
+    IMPFSChnAttr a = attr_for(640, 360, 2);
+    pthread_t tr;
+    unsigned int f0, made, g0;
+
+    fake_dqbuf_delay_us = 10000;            /* ~100 frames/s */
+    fake_need_two = 1;                      /* bank ring: nothing completes with one buffer */
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "depth only: create");
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "depth only: enable");
+    CHECK(IMP_FrameSource_SetFrameDepth(0, 2) == 0, "depth only: depth 2 (after EnableChn, as apitest)");
+    __atomic_store_n(&dp_stop, 0, __ATOMIC_RELAXED);
+    dp_gf = dp_gf_bad = 0;
+    pthread_create(&tr, NULL, dp_reader, NULL);
+    sleep_ms(300);
+    f0 = frames_done();
+    g0 = __atomic_load_n(&dp_gf, __ATOMIC_RELAXED);
+    sleep_ms(1000);
+    made = frames_done() - f0;
+    if (made < 30u) {               /* loaded host: judge a second window (#1215 guard) */
+        f0 = frames_done();
+        g0 = __atomic_load_n(&dp_gf, __ATOMIC_RELAXED);
+        sleep_ms(1000);
+        made = frames_done() - f0;
+    }
+    g0 = __atomic_load_n(&dp_gf, __ATOMIC_RELAXED) - g0;
+    __atomic_store_n(&dp_stop, 1, __ATOMIC_RELAXED);
+    pthread_join(tr, NULL);
+    CHECK(made >= 30, "depth only: %u frames in 1 s (capture must not stall)", made);
+    CHECK(g0 * 10u >= made * 7u, "depth only: GetFrame got %u of %u", g0, made);
+    CHECK(dp_gf_bad == 0, "depth only: %u bad copies", dp_gf_bad);
+    CHECK(IMP_FrameSource_SetFrameDepth(0, 0) == 0, "depth only: depth 0");
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "depth only: disable");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "depth only: destroy");
+    fake_need_two = 0;
+    fake_dqbuf_delay_us = 0;
+    check_clean("depth only");
+}
+#endif
+
 int main(void)
 {
     /* rotate spares (opt-in on a device): the record / release paths */
@@ -2896,6 +2944,9 @@ int main(void)
 #endif
 #if !defined(PLATFORM_T20)
     RUN(depth_copy_pull);
+#endif
+#if !defined(PLATFORM_T20) && (defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T31))
+    RUN(depth_getframe_only);
 #endif
 #if !defined(PLATFORM_T31)
     /* T31 stamps frames from its own clock (fs_frame_timestamp), the

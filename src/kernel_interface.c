@@ -2020,6 +2020,26 @@ static int vbm_pull_idle(int chn)
     return vbm_now_ms() - last >= VBM_PULL_IDLE_MS;
 }
 
+#if defined(PLATFORM_T23) || defined(PLATFORM_T21) || defined(PLATFORM_T31)
+/* #1478: the FrameSource depth list copies every frame of this channel
+ * (#932), so a frame nobody pulls is still published once for that copy;
+ * the capture worker gives it back right after the copy. */
+static int vbm_depth_tap[MAX_VBM_POOLS];
+
+void VBMSetDepthTap(int chn, int on)
+{
+    if (chn >= 0 && chn < MAX_VBM_POOLS)
+        __atomic_store_n(&vbm_depth_tap[chn], on ? 1 : 0, __ATOMIC_RELAXED);
+}
+
+static int vbm_depth_tapped(int chn)
+{
+    return __atomic_load_n(&vbm_depth_tap[chn], __ATOMIC_RELAXED);
+}
+#else
+#define vbm_depth_tapped(chn) 0
+#endif
+
 #if defined(PLATFORM_T31) || defined(PLATFORM_T23) || defined(PLATFORM_T20) || defined(PLATFORM_T21)
 /*
  * Frame-ready events. The encoder pulls frames with VBMGetFrame, which never
@@ -2745,7 +2765,7 @@ int VBMKernelDequeue(int chn, int fd, void **frame_out) {
     }
 #if defined(PLATFORM_T31) || defined(PLATFORM_T23) || \
     defined(PLATFORM_T21) || defined(PLATFORM_T30)
-    if (vbm_pull_idle(chn)) {
+    if (vbm_pull_idle(chn) && !vbm_depth_tapped(chn)) {
         VBM_DQ_STEP(chn, VBM_DQ_STEP_REQUEUE);
         VBMRecycleIdleFrames(chn);
         VBMReleaseFrame(chn, &pool->frames[idx]);

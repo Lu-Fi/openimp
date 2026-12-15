@@ -1482,7 +1482,14 @@ t20_listen:
 #endif
 #endif
                     FS_STEP(chn, FS_STEP_DQBUF);
-#if defined(FS_DEPTH_COPY)
+#if defined(FS_DEPTH_COPY) && !defined(PLATFORM_T20) && \
+    (defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T31))
+                    /* #1478: the depth list takes every frame (vendor), so
+                     * the pull-idle recycle in VBMKernelDequeue must not
+                     * drop it; unlike a pull mark (below), the frame goes
+                     * back after the copy when nobody pulls the pool */
+                    VBMSetDepthTap(chn, fs_depth_active(chn));
+#elif defined(FS_DEPTH_COPY)
                     /* #922: the depth list takes every frame (vendor), so
                      * the pool's pull-idle recycle must not drop them */
                     if (fs_depth_active(chn))
@@ -1542,6 +1549,17 @@ t20_listen:
 #if defined(FS_DEPTH_COPY)
                 /* #922: vendor 0x636f8, before the bound group gets it */
                 fs_depth_copy(chn, frame);
+#if !defined(PLATFORM_T20) && \
+    (defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T31))
+                /* #1478: no reader pulls the pool (GetFrame reads the depth
+                 * list): the frame goes back to the driver now, as in the
+                 * vendor group update (T23 1.3.0 0x84f6c).  Parked in the
+                 * ready queue it starved a two-buffer bank ring (T23 ch0:
+                 * GetFrame 2 of 5 frames in 6 s).  Nothing is notified, as
+                 * for an idle pull in VBMKernelDequeue. */
+                if (fs_depth_active(chn) && VBMRecycleIdleFrames(chn) > 0)
+                    continue;
+#endif
 #endif
 
                 m = g_modules[0][chn];

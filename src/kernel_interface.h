@@ -151,6 +151,7 @@ int VBMFrameReaderActive(int chn);
 int VBMFeedDriver(int chn, int keep_ready);
 #if defined(PLATFORM_T23) || defined(PLATFORM_T21) || defined(PLATFORM_T31)
 int VBMFeedDriverIdle(int chn, uint32_t idle_ms);   /* #905, #908 */
+void VBMSetDepthTap(int chn, int on);               /* #1478 */
 #endif
 int VBMDelayGetTimedFrame(int chn, int64_t target, int block,
                           void *framedata, void *info, size_t info_size);
