@@ -22,7 +22,7 @@ Project board status of an open issue (https://github.com/users/Lu-Fi/projects/1
   - (a) streamer functions: 🟢 2533 of 2533 cells work, 0 missing
   - (b) no open issue with severity critical or high: 🔴 0 critical, 3 high
   - (c) no open issue in milestone RC3: 🟢 0 open
-- **Release 1: 🔴 RED** (2 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-12-18 07:06)
+- **Release 1: 🔴 RED** (3 of 10 SoCs have a green light-box run and a 3-day soak of the box camera; soak as of 2026-12-18 10:01)
   - Counting (decision 2026-11-28): per SoC only the light-box camera, 3 days from the end of its green box run (a later reset restarts it).
 
 ### RC3: blocking issues
@@ -72,7 +72,7 @@ Per SoC only the camera of the green light-box run counts. Stable days = from th
 | T23 | 🟢 [report](lightbox/tapo-c500-t23-sc2336p-kajplats-gate-1130b-2026-11-30-5000.html) | .23 | 3.0/3 | `████████████████████` | 0 | 0 |
 | T30 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T31 | 🔴 none | .21 | 3.0/3 | `████████████████████` | 0 | 0 |
-| T32 | 🟢 [report](lightbox/t32-prj007-gc4653-box-1209-2026-12-11-3000.html) | .136 | 2.9/3 | `███████████████████░` | 0 | 0 |
+| T32 | 🟢 [report](lightbox/t32-prj007-gc4653-box-1209-2026-12-11-3000.html) | .136 | 3.0/3 | `████████████████████` | 0 | 0 |
 | T33 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T40 | 🔴 none | – | 0.0/3 | `░░░░░░░░░░░░░░░░░░░░` | 0 | 0 |
 | T41 | 🔴 none | .34 | 3.0/3 | `████████████████████` | 0 | 0 |
