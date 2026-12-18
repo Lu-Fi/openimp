@@ -159,6 +159,13 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-18: docs round 36 and machine-lifted split on the Readable C page (#539)
+
+- Matrix history Update 2026-12-18: 0 symbols moved (✅ 306, ✅+ 87, 🔧 58, 📋 24, ? 1, - 44 before and after); readable-C card refreshed against open-tx-isp `next` 6cfec9f7c (proven / readable: T21 453 / 638, T23 1369 / 1648, T41 1582 / 1760; the machine-lifted remainder did not grow on any SoC).
+- New `tools/delift_machine_split.py`: splits each SoC's still machine-lifted functions into "rename-only" (no goto, no raw memory access, no magic address, at least two register-style names) and "really machine" (heuristic from the de-lift inventories, no per-function judging); the start page shows it as one footnote line below the Readable C bars, the main numbers are unchanged.
+- `docs/lightbox/README.md`: new section "Runner rule changes since 2026-12-15" (grey rows on common patches #1469, fixed-work CPU row #1510, health rule ping and ssh #1511, AE rows from the first reaction #230).
+- README coverage date set to 2026-12-18 (coverage numbers unchanged).
+
 ## 2026-12-18: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.

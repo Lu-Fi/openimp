@@ -212,7 +212,7 @@ h2.lbh{display:flex;align-items:center;gap:12px}h2.lbh img{width:72px;height:72p
 (vendor SDK source, own code, or a de-lift oracle) out of every C function compiled into the module. The rest is still machine-lifted code.
 Refreshed from open-tx-isp <code>next</code> by the de-lift loop$rdate. <a href="feature-matrix.html#driver-port">Details &rarr;</a></p>
 <p class="sub rsum"><span class="lg"><i></i>proven</span><span class="lg"><i class="rp"></i>readable C, proof pending ($rpend)</span><span class="lg"><i class="mc"></i>still machine-lifted, to translate ($rmach)</span></p>
-<div class="socs">$rsocs</div></section>
+<div class="socs">$rsocs</div>$rfoot</section>
 <section><h2>Project</h2><p class="sub">Where the work is tracked.</p><div class="links">
 <a class="link" href="feature-matrix.html"><b>Feature matrix</b><span>Every function per SoC: done, vendor-equal or better, release gates</span></a>
 <a class="link" href="port-loop.html"><b>Port loop</b><span>How often each language model passed the host test of a ported block</span></a>
@@ -615,6 +615,16 @@ def main():
     avg = sum(x[3] for x in gate) / len(gate) if gate else 0.0
     rd = readable_rows()
     r24 = readable_24h()
+    rfoot = ""
+    try:
+        rj = json.load(open(os.path.join("docs", "status", "driver_port.json"), encoding="utf-8"))["readable"]
+        sp = [(k, v["machine_rename_only"], v["machine_really"]) for k, v in sorted(rj.items()) if "machine_rename_only" in v]
+        if sp:
+            rfoot = ('<p class="sub">Of the machine-lifted functions, %d only need renaming (structured code with register-style names such as a0 / v0 / s1, '
+                     'no goto, no raw memory access) and %d are really machine code (heuristic, per SoC: %s).</p>'
+                     % (sum(x[1] for x in sp), sum(x[2] for x in sp), "; ".join("%s %d / %d" % x for x in sp)))
+    except (OSError, ValueError, KeyError):
+        pass
     rsocs = []
     for soc, pr, tot, base, _d, rdb in rd:
         pc = 100.0 * pr / tot if tot else 0.0
@@ -640,7 +650,7 @@ def main():
         rmach24=(", %+d in 24 h" % rmach24) if rmach24 is not None else "",
         r24tile=(", %+d in 24 h" % r24sum) if r24sum is not None else "",
         rpct="%.1f" % (100.0 * rdone / rtotal if rtotal else 0.0), rdone=rdone, rtotal=rtotal,
-        rsocs="".join(rsocs) or '<p class="sub">No data yet.</p>', rdate=((" (data from %s)" % esc(rdates[-1])) if rdates else "") + ("; <b>%+d functions in the last 24 h</b>" % r24sum if r24sum is not None else ""),
+        rfoot=rfoot, rsocs="".join(rsocs) or '<p class="sub">No data yet.</p>', rdate=((" (data from %s)" % esc(rdates[-1])) if rdates else "") + ("; <b>%+d functions in the last 24 h</b>" % r24sum if r24sum is not None else ""),
         repo=REPO, board=BOARD, release=esc(tag or "-"), ngate=len(gate), avg="%.1f" % avg, nrep=len(reports), nplan=len(PLANNED),
         socs="".join(cards),
         opts="".join('<option value="%s">%s</option>' % (esc(x), esc(x)) for x in sorted(socset - {""})),

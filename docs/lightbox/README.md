@@ -88,3 +88,12 @@ Why a gate is revoked: T10 AO rows (`cmp: output algorithm` gain / mute / volume
 `ENC_NOISE_CEILING` exemption (no 2-run proof: rise 2.5-2.9 dB T41, 7.4 / 4.0 dB T31 in the one measured run): the encoder reference rows are invalid
 (T31 14 + 14, T41 3000 K 20), which blocks the gate; T31 is also revoked until the 5000 K encoder drift (#1464: CBR 1000 / FixQP 35 PSNR 39.6 / 39.2 vs 46.5 / 42.5 dB,
 open mean Y 2.1 / 1.8 Y off its reference) is solved. T20, T23 and T32 keep their GATE PASS (T20 and T23 have proofs, see runner profiles/ceilproof-*.txt).
+
+## Runner rule changes since 2026-12-15
+
+Runner rules (Lu-Fi/lightbox-runner) that change how rows are judged; they apply to every run from the date given and do not rewrite older pages.
+
+- **Grey rows on common patches (2026-12-15, #1469):** the AWB grey row and the chart grey row compare both stacks on the chart patches that are unclipped on both (no channel at 236 or above); the row note names the patch set used and the patches each stack dropped, next to the old per-stack values.
+- **CPU row on fixed work (2026-12-16, #1322, #1510):** the tick-sampled busy value of `/proc/stat` is phase-locked to the 25 fps ISP bursts (the same load reads 2 to 38 % in different windows), so the standard CPU gate row now runs a calibrated nice-19 fixed-work loop in the window and reports the real load (wall time minus the loop's run time). Idle baseline per stack and boot; the row is invalid when the baseline differs by more than 5 % between the stacks or inside a run; the tick-sampled busy value stays as an info row.
+- **Health rule (2026-12-17, #1511):** a camera counts as offline only when ping and ssh both fail in one probe; a changed streamer PID is only a restart finding when no restart was planned.
+- **AE rows from the first reaction (2026-12-18, #230):** the dark lamps-off AE rows are judged on the picture reaction and on the ISP trace ramp (first move to the final band), not on the host MARK written before the lamp command (which included the relay latency); the MARK-based settle value stays as an info row. The ramp rows use an equal band of max(3 %, one sampler step of the trace).
