@@ -1,7 +1,7 @@
 {
  "_comment": "Daily soak summary per fleet camera. Written by tools/status_soak.py on the host from the soak sampler logs and the camera STATUS files (not in CI); read by tools/release_gates.py. Do not edit by hand. Rules: docs/status/release.yaml.",
  "image": "fleet",
- "asof": "2026-12-19 10:01",
+ "asof": "2026-12-19 13:03",
  "sources": {
   "sampler_logs": [
    "logsdocker/soak-fleet.log"
@@ -153,9 +153,9 @@
    "soc": "T21",
    "image": "fleet",
    "first_seen": "2026-11-28 11:20",
-   "last_sample": "2026-12-19 10:01",
+   "last_sample": "2026-12-19 13:03",
    "online": true,
-   "uptime_s": 602909,
+   "uptime_s": 613792,
    "unplanned_reboots": 11,
    "oops": 0,
    "last_reset": {
@@ -165,7 +165,7 @@
     "reason": "no STATUS entry (boot time derived from uptime, seen 2026-12-12 10:34)"
    },
    "stable_since": "2026-12-12 10:32",
-   "stable_days": 6.98,
+   "stable_days": 7.1,
    "events": [
     {
      "time": "2026-11-30 16:46",
@@ -447,18 +447,18 @@
    "soc": "T20",
    "image": "fleet",
    "first_seen": "2026-11-28 11:18",
-   "last_sample": "2026-12-19 10:01",
-   "online": true,
-   "uptime_s": 434616,
+   "last_sample": "2026-12-19 10:31",
+   "online": false,
+   "uptime_s": null,
    "unplanned_reboots": 6,
-   "oops": 215,
+   "oops": 216,
    "last_reset": {
-    "time": "2026-12-19 09:56",
+    "time": "2026-12-19 10:31",
     "kind": "oops",
     "planned": false,
-    "reason": "kernel oops counter rose by 3 (dmesg)"
+    "reason": "kernel oops counter rose by 1 (dmesg)"
    },
-   "stable_since": "2026-12-19 09:56",
+   "stable_since": "2026-12-19 10:31",
    "stable_days": 0.0,
    "events": [
     {
@@ -1434,6 +1434,13 @@
      "planned": false,
      "count": 3,
      "reason": "kernel oops counter rose by 3 (dmesg)"
+    },
+    {
+     "time": "2026-12-19 10:31",
+     "kind": "oops",
+     "planned": false,
+     "count": 1,
+     "reason": "kernel oops counter rose by 1 (dmesg)"
     }
    ]
   },
@@ -3523,92 +3530,92 @@
   },
   "2026-12-19": {
    ".21": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".23": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".24": {
-    "samples": 120,
-    "offline": 0,
-    "max_uptime_s": 602909,
+    "samples": 156,
+    "offline": 1,
+    "max_uptime_s": 613792,
     "max_oops": 0
    },
    ".25": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".28": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".29": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".30": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".31": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".33": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".107": {
-    "samples": 120,
-    "offline": 0,
-    "max_uptime_s": 434616,
+    "samples": 156,
+    "offline": 30,
+    "max_uptime_s": 436429,
     "max_oops": 14
    },
    ".124": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".145": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".151": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".163": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".184": {
-    "samples": 120,
-    "offline": 120,
+    "samples": 156,
+    "offline": 156,
     "max_uptime_s": 0,
     "max_oops": 0
    }
