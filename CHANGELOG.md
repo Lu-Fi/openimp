@@ -163,6 +163,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
 
+## 2026-12-19: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-18: docs round 36 and machine-lifted split on the Readable C page (#539)
 
 - Matrix history Update 2026-12-18: 0 symbols moved (✅ 306, ✅+ 87, 🔧 58, 📋 24, ? 1, - 44 before and after); readable-C card refreshed against open-tx-isp `next` 6cfec9f7c (proven / readable: T21 453 / 638, T23 1369 / 1648, T41 1582 / 1760; the machine-lifted remainder did not grow on any SoC).
