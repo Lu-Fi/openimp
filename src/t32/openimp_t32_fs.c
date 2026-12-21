@@ -76,6 +76,7 @@
 #include "t32/openimp_t32_ioctl.h"
 #include "t32/openimp_t32_isp.h"
 #include "t32/openimp_t32_fs.h"
+#include "t32/openimp_t32_fs_ts.h"
 #include "t32/openimp_t32_ivdc.h"
 #include "t40/p1_i2d.h"
 
@@ -1050,7 +1051,8 @@ static void *fs_thread(void *arg)
         }
         b = &c->buf[q.index];
         b->out = 1;
-        b->frame.timeStamp = (int64_t)fs_now_us();
+        /* #1655: the capture time the driver stamped, as the vendor (not the dequeue time) */
+        b->frame.timeStamp = t32_fs_dqbuf_ts(q.ts_sec, q.ts_usec, OpenIMP_T32_TimeStampBase());
         if (c->joint)
             fs_joint_flush(c, b);
         else if (!c->direct)

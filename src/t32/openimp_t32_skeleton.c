@@ -115,6 +115,12 @@ void OpenIMP_T32_TimeStampInit(void)
         ts_base_us = now;
 }
 
+/* base of IMP_System_GetTimeStamp, for the DQBUF frame stamps (#1655) */
+int64_t OpenIMP_T32_TimeStampBase(void)
+{
+    return ts_base_us;
+}
+
 uint64_t IMP_System_GetTimeStamp(void)
 {
     int64_t now;

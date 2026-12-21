@@ -80,13 +80,17 @@ AUDIO_DEPS := audio2x_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c \
 # encoder stream slots (#691): full buffer drops the new frame, StopRecvPic drains the queue
 ENCQ_BIN := $(BUILD)/t32-encq-test
 ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
+# frame time stamp from the DQBUF capture time (#1655)
+FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
 .PHONY: check check-drv vui
-check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
+check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
 	sh check_ex_server.sh
 	sh check_fs_packed.sh
+	sh check_fs_ts.sh
+	$(FSTS_BIN)
 	sh check_enc_pad.sh
 	sh check_vpu_fill_wb.sh
 	$(ENCQ_BIN)
@@ -148,6 +152,10 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(R
 	# ISP tuning (#296): id, direction, VI and payload of every IMP_ISP_Tuning_*
 	# request and the return codes, vendor 2.2.0 vs OpenIMP
 	python3 $(PROJECT_DIR)/tools/t32/t32_tuning_table.py diff vendor-2.2.0-tuning.txt openimp-tuning.txt --rc
+
+$(FSTS_BIN): fs_ts_test.c $(PROJECT_DIR)/src/t32/openimp_t32_fs_ts.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -I$(PROJECT_DIR)/src -o $@ fs_ts_test.c
 
 $(ENCQ_BIN): $(ENCQ_DEPS)
 	@mkdir -p $(BUILD)
