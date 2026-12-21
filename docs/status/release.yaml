@@ -88,7 +88,7 @@ gates:
           T40: null
           T41: null   # REVOKED 2026-12-14 (#1465): re-rated 3000 K page invalid 20 (no encoder noise-ceiling proof), 5000 K passes; old page kept: docs/lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-5000.html
           T32: docs/lightbox/t32-prj007-gc4653-box-1209-2026-12-11-3000.html   # gate run 2026-12-09..11 (cam .136, PRJ007 gc4653), 3000 K GATE PASS, worse 0, better 9 (2 beyond vendor) (#1314, #230)
-          T33: docs/lightbox/t33l-cv2005-gate-1221-3000.html   # T33L module .122 (cv2005): 3000 K r1219a GATE PASS worse 0 (better 6, beyond 2); 5000 K combined page t33l-cv2005-gate-1221-5000.html (r1219b + enc r1221b) GATE PASS worse 0, re-rated 2026-12-21 with the #1557 thermal rule
+          T33: docs/lightbox/t33l-cv2005-gate-1221-2026-12-21-3000.html   # T33L module .122 (cv2005): 3000 K r1219a GATE PASS worse 0 (better 6, beyond 2); 5000 K combined page t33l-cv2005-gate-1221-2026-12-21-5000.html (r1219b + enc r1221b) GATE PASS worse 0, re-rated 2026-12-21 with the #1557 thermal rule
       - id: release1.lightbox-soak
         text: >-
           Decision 2026-11-28: after its green light-box run the box camera runs a 3-day soak (no flash, no reboot test); only that
