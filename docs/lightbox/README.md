@@ -82,6 +82,7 @@ measurements, no pictures in the re-rated copies). The old pages stay unchanged;
 | T31 | [5000 K re-rated](wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000-rerated-1214.html) | 14 / 109 / 0 / 0 | 9 / 106 / 0 / 14 | REVOKED |
 | T20 | [3000 K re-rated](wyze-t20x-jxf23-kajplats-gate-1127-2026-11-27-3000-rerated-1214.html) | 8 / 144 / 0 / 0 | 7 / 149 / 0 / 0 | PASS |
 | T20 | [5000 K re-rated](wyze-t20x-jxf23-kajplats-gate-1127-2026-11-27-5000-rerated-1214.html) | 9 / 146 / 0 / 0 | 7 / 152 / 0 / 0 | PASS |
+| T33 | T33L module, cv2005 | 2026-12-21  | T33L module (cv2005): 5000 K encoder re-run after the #1557 thermal rule (centre-scale guard), vendor vs open on the fleet-1221 image - GATE PASS, 0 worse | [GATE PASS, better 0 (incl. 0 beyond vendor) / equal 51 / worse 0 / invalid 0](t33l-cv2005-box-1221-enc-5000.html) |
 
 Why a gate is revoked: T10 AO rows (`cmp: output algorithm` gain / mute / volume, open warns, vendor not flagged) are worse now (1 at 3000 K, 2 at
 5000 K); T21 FixQP 25 blocking flag row (blk 1.61 / 1.66 vs 1.46 / 1.50, open warns beyond the margin) is worse now (1 + 1); T31 and T41 3000 K lose the

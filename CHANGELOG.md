@@ -159,6 +159,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-21: Light box, T33L module, cv2005 full run 5000 K (#230)
+
+- New report `docs/lightbox/t33l-cv2005-box-1221-enc-5000.html` (GATE PASS, better 0 (incl. 0 beyond vendor) / equal 51 / worse 0 / invalid 0; open-tx-isp dd0952c8b + OpenIMP libimp adb97f4fc), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
+
 ## 2026-12-20: T32 JPEG over IVDC no longer holds the encoder group (#1445, vendor-equal, device proof owed)
 
 - `src/t32/openimp_t32_encoder.c`: the #1442 hand-over (an IVDC JPEG picture goes to the JPEG thread with its own frame copy, no group reference) is no longer PLATFORM_T33 only. T32 vendor libimp 2.2.0 `on_encoder_group_data_update` has the same branch: 0xf1cf8 `lbu +100` == 3 -> 0xf2fe8 (IVDC source words +4988 / +4992 | 0x01000000, `sem_post` of the JPEG thread at 0xf3008, next channel 0xf1138); memory frames are coded inline (`get_empty_framestream_noblock`, `ijpege_encode` 0xf1e00) and keep the group.
