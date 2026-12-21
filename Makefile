@@ -55,35 +55,45 @@ t40:
 t41:
 	./build-t41.sh
 
+# Every step runs (no stop at the first failure); the last line is "check summary: N passed, M failed" (one step = one CHECK_STEPS entry).
+CHECK_STEPS := \
+	"status-check" \
+	"-f tests/core/su_base_shutdown.mk check" \
+	"-f tests/core/su_base_wkup.mk check" \
+	"-f tests/core/su_sysutils.mk check" \
+	"-f tests/core/p2_fair_lock_cancel.mk check" \
+	"-f tests/su_time/su_time.mk check" \
+	"-f tests/t30/ts_delta.mk check" \
+	"-C tests/eprc check" \
+	"-C tests/rc_t20 check" \
+	"-C tests/rc_t10 check" \
+	"-C tests/hskip check" \
+	"-C tests/demask check" \
+	"-C tests/fisheye check" \
+	"-C tests/watermark check" \
+	"-C tests/t20 check" \
+	"-C tests/t23 check" \
+	"-C tests/t30 check" \
+	"-C tests/t31 check" \
+	"-C tests/t32 check" \
+	"-C tests/t32 check-drv" \
+	"-C tests/t33 check" \
+	"-C tests/t40 check" \
+	"-C tests/t41 check" \
+	"-C tests/testpattern check" \
+	"-C tests/fallback check" \
+	"-C tests/rc3_gate check" \
+	"-C tests/device check" \
+	"-C tests/tdwatch check"
+
 check:
-	$(MAKE) status-check
-	$(MAKE) -f tests/core/su_base_shutdown.mk check
-	$(MAKE) -f tests/core/su_base_wkup.mk check
-	$(MAKE) -f tests/core/su_sysutils.mk check
-	$(MAKE) -f tests/core/p2_fair_lock_cancel.mk check
-	$(MAKE) -f tests/su_time/su_time.mk check
-	$(MAKE) -f tests/t30/ts_delta.mk check
-	$(MAKE) -C tests/eprc check
-	$(MAKE) -C tests/rc_t20 check
-	$(MAKE) -C tests/rc_t10 check
-	$(MAKE) -C tests/hskip check
-	$(MAKE) -C tests/demask check
-	$(MAKE) -C tests/fisheye check
-	$(MAKE) -C tests/watermark check
-	$(MAKE) -C tests/t20 check
-	$(MAKE) -C tests/t23 check
-	$(MAKE) -C tests/t30 check
-	$(MAKE) -C tests/t31 check
-	$(MAKE) -C tests/t32 check
-	$(MAKE) -C tests/t32 check-drv
-	$(MAKE) -C tests/t33 check
-	$(MAKE) -C tests/t40 check
-	$(MAKE) -C tests/t41 check
-	$(MAKE) -C tests/testpattern check
-	$(MAKE) -C tests/fallback check
-	$(MAKE) -C tests/rc3_gate check
-	$(MAKE) -C tests/device check
-	$(MAKE) -C tests/tdwatch check
+	@np=0; nf=0; failed=""; \
+	for st in $(CHECK_STEPS); do \
+		echo "=== make $$st"; \
+		if $(MAKE) --no-print-directory $$st; then np=$$((np+1)); else nf=$$((nf+1)); failed="$$failed [$$st]"; echo "=== FAILED: make $$st"; fi; \
+	done; \
+	echo; echo "check summary: $$np passed, $$nf failed"; \
+	if [ $$nf -ne 0 ]; then echo "FAILED:$$failed"; exit 1; fi
 
 # Device test app (tools/apitest): make apitest PLATFORM=T31 TOOLCHAIN_PREFIX=<host/bin/mipsel-linux> APITEST_HEADERS=<ingenic-headers root>
 # [DESTDIR=<dir>] builds build/<soc>/openimp-apitest against the libimp built before (T10: PLATFORM=T20 APITEST_SOC=T10) and, with
