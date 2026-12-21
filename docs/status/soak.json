@@ -1,7 +1,7 @@
 {
  "_comment": "Daily soak summary per fleet camera. Written by tools/status_soak.py on the host from the soak sampler logs and the camera STATUS files (not in CI); read by tools/release_gates.py. Do not edit by hand. Rules: docs/status/release.yaml.",
  "image": "fleet",
- "asof": "2026-12-21 07:05",
+ "asof": "2026-12-21 10:02",
  "sources": {
   "sampler_logs": [
    "logsdocker/soak-fleet.log"
@@ -3732,92 +3732,92 @@
   },
   "2026-12-21": {
    ".21": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".23": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".24": {
-    "samples": 85,
-    "offline": 34,
+    "samples": 120,
+    "offline": 69,
     "max_uptime_s": 754855,
     "max_oops": 0
    },
    ".25": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".28": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".29": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".30": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".31": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".33": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".107": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".124": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".145": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".151": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".163": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    },
    ".184": {
-    "samples": 85,
-    "offline": 85,
+    "samples": 120,
+    "offline": 120,
     "max_uptime_s": 0,
     "max_oops": 0
    }
