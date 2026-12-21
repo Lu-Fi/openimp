@@ -160,6 +160,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-21: Light box, T33L module, cv2005 full run 3000 K (#230)
+
+- New report `docs/lightbox/t33l-cv2005-plus-2026-12-21-3000.html` (GATE PASS, better 1 (incl. 0 beyond vendor) / equal 47 / worse 0 / invalid 0; open-tx-isp 665a0a0f3 + OpenIMP libimp adb97f4fc), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
+
 ## 2026-12-20: Light box, T33L module, cv2005 full run 5000 K (#230)
 
 - New report `docs/lightbox/t33l-cv2005-gate-1221-2026-12-21-5000.html` (GATE PASS, better 9 (incl. 2 beyond vendor) / equal 103 / worse 0 / invalid 0; open-tx-isp dd0952c8b + OpenIMP libimp adb97f4fc), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
