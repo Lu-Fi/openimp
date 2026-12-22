@@ -687,6 +687,17 @@ int64_t IMP_System_GetTimeStamp(void)
 /* FrameSource DQBUF timestamps use the same absolute monotonic clock as the
  * system timestamp base.  Keep the conversion here so the T31/T41 driver
  * seam does not duplicate or guess P0's private rebase state. */
+/* base of IMP_System_GetTimeStamp, for the DQBUF frame stamps (#1667) */
+int64_t OpenIMP_P0_TimeStampBase(void)
+{
+    uint64_t base;
+
+    lock_state();
+    base = state.timestamp_base_us;
+    unlock_state();
+    return (int64_t)base;
+}
+
 int64_t OpenIMP_P0_NormalizeMonotonicTimeStamp(uint64_t timestamp)
 {
     uint64_t base;

@@ -397,6 +397,7 @@ extern int64_t IMP_System_GetTimeStamp(void);
 #if defined(PLATFORM_T41)
 extern int64_t OpenIMP_P0_NormalizeMonotonicTimeStamp(uint64_t timestamp);
 #endif
+#include "t40/openimp_p1_ts.h"
 
 /* Bench-only phase markers: behind OPENIMP_DEBUG_TRACE like the other
  * OpenIMP debug traces (they used to go to stderr unconditionally). */
@@ -2992,8 +2993,8 @@ again:
     }
 #endif
 #if defined(PLATFORM_T40)
-    /* T40: the frame-channel DQBUF carries no completion time (wire words
-     * 5/6 are 0).  The driver fills the queued buffers in order, one per
+    /* T40: bounded by the QBUF age (written when the ko left DQBUF words
+     * 5/6 at 0; it stamps them since otx #886).  The driver fills the queued buffers in order, one per
      * frame, so a buffer is done at the latest buffer_count frame intervals
      * after its QBUF.  One that was queued longer ago than that plus the
      * t41_frame_is_stale limit therefore completed more than the limit ago
@@ -3149,7 +3150,8 @@ again:
     if (buffer->frame.timeStamp < 0)
         buffer->frame.timeStamp = IMP_System_GetTimeStamp();
 #else
-    buffer->frame.timeStamp = IMP_System_GetTimeStamp();
+    /* #1667: the capture time the ko stamped, as the vendor (not the dequeue time) */
+    buffer->frame.timeStamp = p1_dqbuf_ts(words[5], words[6], OpenIMP_P0_TimeStampBase());
 #endif
     if (p1_fb_ts_floor[channel]) {
         if (buffer->frame.timeStamp <= p1_fb_ts_floor[channel])
