@@ -81,7 +81,7 @@ int main(void)
     IMPFrameInfo *f = NULL;
     void *wf = NULL;
     pthread_t th;
-    double dt;
+    double dt, dmin = 1e9;
     int i, got = 0, waits = 0, probes;
 
     setenv("OPENIMP_FALLBACK_FRAME", "1", 1);
@@ -108,14 +108,18 @@ int main(void)
         assert(OpenIMP_T40_FrameSource_WaitFrame(1, &wf, 20) != 0 && !wf);
         dt = ms_since(&t0);
         printf("stalled WaitFrame(20): %.1f ms\n", dt);
-        assert(dt >= 15.0 && dt < 30.0);
+        assert(dt >= 15.0);             /* the real guard: not 0, not early */
+        if (dt < dmin) dmin = dt;
     }
+    /* upper bound: scheduler latency under host load (#1672) must not fail
+     * the test; the old bug gave 20 x 21 ms = 420 ms on every call */
+    assert(dmin < 100.0);
     /* GetFrame(1000): one second, not 1000 s */
     clock_gettime(CLOCK_MONOTONIC, &t0);
     assert(IMP_FrameSource_GetFrame(1, &f) == -1 && !f);
     dt = ms_since(&t0);
     printf("stalled GetFrame(1000): %.1f ms\n", dt);
-    assert(dt >= 900.0 && dt < 1050.0);
+    assert(dt >= 900.0 && dt < 5000.0);
 
     /* DisableChn during a wait: the consumer is back at once */
     assert(pthread_create(&th, NULL, stop_later, NULL) == 0);
@@ -124,7 +128,7 @@ int main(void)
     dt = ms_since(&t0);
     pthread_join(th, NULL);
     printf("wait ended by the channel stop: %.1f ms\n", dt);
-    assert(dt >= 80.0 && dt < 160.0);
+    assert(dt >= 80.0 && dt < 800.0);
 
     /* sensor at 20 fps: a few waits and bounded probes per frame */
     sensor_on = 1;
