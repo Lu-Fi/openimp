@@ -5551,7 +5551,7 @@ void tseries_algo_notify_fps(void)
         notify(priv, 0, NULL);
 }
 
-#else /* !(T23 || T31) */
+#else /* !(T23 || T31): T20 / T21 / T30 builds (T40 / T41 / T33: src/t40/openimp_p1_algo.c, ioctl 0xc0045425 with a buffer) */
 int IMP_ISP_SetAeAlgoFunc(void *func)
 {
     if (func == NULL) {

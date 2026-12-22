@@ -26,7 +26,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture algo1739
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -286,3 +286,11 @@ $(I2D_TEST_BIN): ../t41/i2d_test.c $(PROJECT_DIR)/src/t40/p1_i2d.h
 $(P1_TS_TEST_BIN): p1_ts_test.c $(PROJECT_DIR)/src/t40/openimp_p1_ts.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(PROJECT_DIR)/src -o $@ p1_ts_test.c
+
+# #1739: T40 custom AWB registration (vendor 0xc0045425 with a request buffer, worker, close) against a fake driver
+.PHONY: algo1739
+ALGO1739_BIN := $(PROJECT_DIR)/build/tests/t40-algo1739-test
+algo1739: algo1739_test.c $(PROJECT_DIR)/src/t40/openimp_p1_algo.c algo1739_inc/imp/imp_isp.h
+	mkdir -p "$(PROJECT_DIR)/build/tests"
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 -Ialgo1739_inc -I$(PROJECT_DIR)/src algo1739_test.c -lpthread -o $(ALGO1739_BIN)
+	$(ALGO1739_BIN)
