@@ -43,6 +43,7 @@ int test_ioctl(int fd, unsigned long command, ...)
 }
 
 int64_t IMP_System_GetTimeStamp(void) { return 1234567; }
+int64_t OpenIMP_P0_TimeStampBase(void) { return 0; }
 int64_t OpenIMP_P0_NormalizeMonotonicTimeStamp(uint64_t timestamp)
 {
     return (int64_t)timestamp;

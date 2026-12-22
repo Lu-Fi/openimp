@@ -70,6 +70,7 @@ void openimp_profile_count(OpenIMPProfileCounter c, uint64_t n) { (void)c; (void
 volatile uint32_t openimp_video_drop_frames;
 int openimp_video_drop_set(void (*cb)(void)) { (void)cb; return 0; }
 int64_t IMP_System_GetTimeStamp(void) { return 0; }
+int64_t OpenIMP_P0_TimeStampBase(void) { return 0; }
 int64_t OpenIMP_P0_NormalizeMonotonicTimeStamp(uint64_t t) { return (int64_t)t; }
 
 static int ok;

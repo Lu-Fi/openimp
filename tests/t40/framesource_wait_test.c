@@ -31,6 +31,7 @@ int OpenIMP_P2_DMARegion(uint32_t *b, uint32_t *s, void **m) { (void)b; (void)s;
 int openimp_t31_ivs_source_active(int fs_chn) { (void)fs_chn; return 0; }
 void openimp_t31_ivs_capture(int fs_chn, const void *frame) { (void)fs_chn; (void)frame; }
 int64_t IMP_System_GetTimeStamp(void) { return 1; }
+int64_t OpenIMP_P0_TimeStampBase(void) { return 0; }
 int64_t OpenIMP_P0_NormalizeMonotonicTimeStamp(uint64_t t) { return (int64_t)t; }
 
 int test_ioctl(int fd, unsigned long command, ...)
