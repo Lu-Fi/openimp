@@ -165,6 +165,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-23: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-21: Light box, T33L module, cv2005 full run 3000 K (#230)
 
 - New report `docs/lightbox/t33l-cv2005-plus-2026-12-21-3000.html` (GATE PASS, better 1 (incl. 0 beyond vendor) / equal 47 / worse 0 / invalid 0; open-tx-isp 665a0a0f3 + OpenIMP libimp adb97f4fc), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
