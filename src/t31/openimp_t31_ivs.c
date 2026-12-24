@@ -747,6 +747,7 @@ struct t31_ivs_channel {
     T31IVSFrameInfo work;           /* frame handed to processAsync */
     uint8_t *copy;                  /* NV12 copy for foreign interfaces */
     size_t copy_size;
+    uint32_t copy_phys;             /* #1194: rmem copy, 0 = heap copy */
     int proc_error_logged;          /* IVS thread */
     int pre_error_logged;           /* capture context */
     struct {                        /* OPENIMP_T31_IVS_STATS=1 */
@@ -951,6 +952,72 @@ static void *ivs_thread(void *arg)
     return NULL;
 }
 
+/* #1194 (beyond vendor): the vendor hands processAsync the locked capture
+ * frame with its phyAddr (T41 1.2.5 ivs.c.o ivs_update 0x974
+ * VBMLockFrameByVaddr); a heap copy had phyAddr 0, so a plugin that feeds
+ * the frame to the IPU / NNA by physical address failed.  The copy now
+ * lives in rmem when the arena keeps IVS_COPY_RMEM_KEEP free in one block
+ * after it (encoder / FrameSource re-creates come first); otherwise, and
+ * with OPENIMP_IVS_COPY_RMEM=0, it stays on the heap with phyAddr 0. */
+#define IVS_COPY_RMEM_KEEP (2u * 1024u * 1024u)
+
+extern __typeof__(DMA_AllocDescriptorTop) DMA_AllocDescriptorTop __attribute__((weak));
+extern __typeof__(DMA_FreePhys) DMA_FreePhys __attribute__((weak));
+extern __typeof__(DMA_RmemStats) DMA_RmemStats __attribute__((weak));
+
+static int ivs_copy_rmem_on(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        const char *value = getenv("OPENIMP_IVS_COPY_RMEM");
+
+        on = !(value && value[0] == '0');
+    }
+    return on;
+}
+
+static void ivs_copy_free(struct t31_ivs_channel *c)
+{
+    if (c->copy_phys)
+        (void)DMA_FreePhys(c->copy_phys);
+    else
+        free(c->copy);
+    c->copy = NULL;
+    c->copy_phys = 0;
+    c->copy_size = 0;
+}
+
+/* Capture context, sem_end taken (the IVS thread is idle). */
+static int ivs_copy_reserve(struct t31_ivs_channel *c, uint32_t size)
+{
+    size_t used = 0, total = 0, largest = 0;
+    IMPDMABufferInfo bi;
+    uint8_t *copy;
+
+    if (c->copy_size >= size)
+        return 0;
+    ivs_copy_free(c);
+    if (ivs_copy_rmem_on() && DMA_AllocDescriptorTop && DMA_FreePhys &&
+        DMA_RmemStats && DMA_RmemStats(&used, &total, &largest) == 0 &&
+        largest >= (size_t)size + IVS_COPY_RMEM_KEEP) {
+        memset(&bi, 0, sizeof(bi));
+        if (DMA_AllocDescriptorTop(&bi, (int)size, "ivs-copy") == 0 &&
+            bi.virt_addr && bi.phys_addr) {
+            c->copy = (uint8_t *)(uintptr_t)bi.virt_addr;
+            c->copy_phys = bi.phys_addr;
+            c->copy_size = size;
+            return 0;
+        }
+    }
+    copy = malloc(size);
+    if (!copy)
+        return -1;
+    c->copy = copy;
+    c->copy_size = size;
+    return 0;
+}
+
 /* A foreign interface's NV12 copy, made after ivs_lock is dropped. */
 struct ivs_pending_copy {
     struct t31_ivs_channel *c;
@@ -986,19 +1053,13 @@ static int ivs_deliver(struct t31_ivs_channel *c, const T31IVSFrameInfo *frame,
             IMP_LOG_ERR("IVS", "channel %d: preProcessSync failed", c->number);
         }
         if (inf->processAsync && frame->virAddr && size) {
-            if (c->copy_size < size) {
-                uint8_t *copy = realloc(c->copy, size);
-
-                if (!copy) {
-                    sem_post(&c->sem_end);
-                    return 0;
-                }
-                c->copy = copy;
-                c->copy_size = size;
+            if (ivs_copy_reserve(c, size) != 0) {
+                sem_post(&c->sem_end);
+                return 0;
             }
             c->work = *frame;
             c->work.virAddr = (uint32_t)(uintptr_t)c->copy;
-            c->work.phyAddr = 0;
+            c->work.phyAddr = c->copy_phys;
             *copy_size = size;
             return 1;
         }
@@ -1107,6 +1168,8 @@ void openimp_t31_ivs_capture(int fs_chn, const void *frame)
 
         /* c->copy is ours: sem_end is held and users keeps the channel. */
         memcpy(c->copy, pend[i].src, pend[i].size);
+        if (c->copy_phys)       /* #1194: a device reads it by phyAddr */
+            (void)DMA_RmemFlushCache(c->copy, (uint32_t)pend[i].size, 1);
         pthread_mutex_lock(&ivs_lock);
         if (t0) {
             uint64_t dt = ivs_now_ns() - t0;
@@ -1329,11 +1392,9 @@ int IMP_IVS_DestroyChn(int channel)
     sem_destroy(&c->sem_start);
     sem_destroy(&c->sem_end);
     sem_destroy(&c->sem_result);
-    free(c->copy);
+    ivs_copy_free(c);
 
     pthread_mutex_lock(&ivs_lock);
-    c->copy = NULL;
-    c->copy_size = 0;
     c->inf = NULL;
     c->state = IVS_CHN_FREE;
     pthread_mutex_unlock(&ivs_lock);
