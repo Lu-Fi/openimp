@@ -112,6 +112,7 @@ the debug-level log messages in.
 |---|---|---|---|---|
 | `OPENIMP_IVS_MOVE_INTERVAL` | 2..1000; default 1 | Analyse only every n-th frame for motion (saves CPU). | T31 IVS path | user |
 | `OPENIMP_IVS_VENDOR_ORDER` | `1` | Vendor ordering of IVS results (A/B). | T31 IVS path | internal |
+| `OPENIMP_IVS_COPY_RMEM` | `0` | Foreign IVS interface frame copy on the heap (phyAddr 0) instead of rmem (#1194). | T31 IVS path | internal |
 | `OPENIMP_MOTION_V2` | unset / `1` / `on` / `all` = all features (default); `0` / `off` / `vendor` = vendor algorithm; `shadow` = all but override; a number = feature mask | Motion v2: bounding boxes, strength, false-alarm suppression on top of the vendor motion detection. | IVS SoCs (T31 path; see the matrix row 29) | user |
 | `OPENIMP_MOTION_V2_BG` | `0`/`1` | Motion v2 feature bit: background model. | as `OPENIMP_MOTION_V2` | user |
 | `OPENIMP_MOTION_V2_BLOBS` | `0`/`1` | Feature bit: blob / bounding boxes. | as above | user |
