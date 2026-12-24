@@ -104,6 +104,8 @@ check: $(ISP_TUNING_TEST_BIN) $(ACODEC_TEST_BIN) $(ZERO_COPY_TEST_BIN) \
 	# claude/ivs-opt speed-ups; any change in what is detected shows here
 	grep -q "digest ca3d1021f2a30c82" $(BUILD)/t23-ivs-digest-t31abi.txt
 	$(IVS_FRAMEWORK)
+	$(IVS_FOREIGN)
+	$(IVS_FOREIGN) off
 	$(IVS_MOVE_V2)
 	$(JPEG_QL)
 	$(IVDC)
@@ -157,6 +159,20 @@ $(IVS_DIGEST_T23): ivs_move_digest.c $(IVS_DEPS)
 	mkdir -p "$(dir $@)"
 	$(CC) $(CFLAGS) -DPLATFORM_T23 -I$(IVS_SRC) ivs_move_digest.c \
 		$(IVS_SRC)/openimp_t31_ivs_move.c -o "$@"
+
+# openimp #1194: the processAsync frame of a foreign interface (rmem copy
+# with a valid phyAddr, heap fallback)
+IVS_FOREIGN := $(BUILD)/t23-ivs-foreign-copy-test
+check: $(IVS_FOREIGN)
+$(IVS_FOREIGN): ivs_foreign_copy_test.c $(IVS_SRC)/openimp_t31_ivs.c \
+	$(IVS_SRC)/openimp_t31_ivs.h $(IVS_DEPS)
+	mkdir -p "$(dir $@)"
+	$(CC) $(CFLAGS) -DPLATFORM_T23 -I$(PROJECT_DIR)/include \
+		-I$(PROJECT_DIR)/src -I$(IVS_SRC) ivs_foreign_copy_test.c \
+		$(IVS_SRC)/openimp_t31_ivs.c $(IVS_SRC)/openimp_t31_ivs_move.c \
+		$(IVS_SRC)/openimp_ivs_move_v2.c \
+		$(PROJECT_DIR)/src/core/imp_log_emit.c \
+		-pthread -o "$@"
 
 $(IVS_FRAMEWORK): ivs_framework_test.c $(IVS_SRC)/openimp_t31_ivs.c \
 	$(IVS_SRC)/openimp_t31_ivs.h $(IVS_DEPS)
@@ -376,3 +392,7 @@ check: osd-mask-ipu-t23
 include $(PROJECT_DIR)/tests/isp_mask_clip.mk
 $(eval $(call isp_mask_clip,t23,-DPLATFORM_T23,isp/isp_t23_tuning.c,check,repo))
 $(eval $(call isp_mask_clip,t23-attr,-DPLATFORM_T23 -DTEST_WHOLE,isp/isp_t23_tuning.c,check,repo))
+
+.PHONY: ivs-foreign-mutants
+ivs-foreign-mutants:
+	sh ivs_foreign_copy_mutants.sh "$(CC)"
