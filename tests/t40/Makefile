@@ -29,7 +29,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd osd-exit-cycle abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd osd-exit-cycle vendor-hdr-guard abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -77,42 +77,65 @@ else
 	@echo "t40 p3 controls test skipped (set T40_HEADERS)"
 endif
 
+# Vendor headers for isp-osd / osd-exit-cycle: T40 1.3.1 / T41 1.2.6 en of
+# ingenic-sdk-tg (or T40_HEADERS / T41_HEADERS).  Both tests are part of the
+# gate: missing headers fail the step (#2225 rule).  T40_VENDOR_HEADERS_OPTIONAL=1
+# turns that into a warning for hosts that cannot have the headers; never set
+# it where `make check` is the gate.
+OSD_EXIT_SDK := /mnt/NVMe/git/ingenic-sdk-tg
+OSD_EXIT_T40_H := $(or $(T40_HEADERS),$(patsubst %/imp,%,$(wildcard $(OSD_EXIT_SDK)/sdk/ISVP-T40-1.3.1-20240803/ISVP-T40-1.3.1-20240803/sdk/Ingenic-SDK-T40-1.3.1-20240803-en/sdk/include/imp)))
+OSD_EXIT_T41_H := $(or $(T41_HEADERS),$(patsubst %/imp,%,$(wildcard $(OSD_EXIT_SDK)/T41_TOMCAT_20260204/T41_TOMCAT_20260204/SDK_20260204/ISVP-T41-1.2.6-20260204.x/ISVP-T41-1.2.6-20260204/software/board/Ingenic-SDK-T41.x/Ingenic-SDK-T41/media/en/include/imp)))
+define t40_vendor_hdr_missing
+	@echo "$(if $(T40_VENDOR_HEADERS_OPTIONAL),WARNING,ERROR): $(1) test SKIPPED: no vendor headers (set $(2) to the vendor $(3) en headers, #2225)"
+	@$(if $(T40_VENDOR_HEADERS_OPTIONAL),true,false)
+endef
+
 .PHONY: isp-osd
 ISP_OSD_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-isp-osd-test
 
 # ISP-drawn OSD region table and the 0x080000a2 driver control (vendor T40
 # libimp 1.3.x).  Needs the vendor T40 1.3.1 headers; skipped without them.
 isp-osd:
-ifneq ($(T40_HEADERS),)
+ifneq ($(OSD_EXIT_T40_H),)
 	mkdir -p "$(dir $(ISP_OSD_TEST_BIN))"
-	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 -I$(T40_HEADERS) \
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 -I$(OSD_EXIT_T40_H) \
 		-I$(PROJECT_DIR)/src isp_osd_test.c $(PROJECT_DIR)/src/t40/openimp_t40_isp_osd.c \
 		-pthread -o "$(ISP_OSD_TEST_BIN)"
 	$(ISP_OSD_TEST_BIN)
 else
-	@echo "t40 isp osd test skipped (set T40_HEADERS)"
+	$(call t40_vendor_hdr_missing,t40 isp osd,T40_HEADERS,T40 1.3.1)
 endif
 
 # IMP_System_Exit/Init cycles with an undestroyed ISP OSD region: OSDExit
-# must call IMP_OSD_Exit_ISP on T40 and T41 (O-34).  Vendor headers: T40 1.3.1
-# / T41 1.2.6 en of ingenic-sdk-tg (or T40_HEADERS / T41_HEADERS); a missing
-# set is reported as skipped.
-OSD_EXIT_SDK := /mnt/NVMe/git/ingenic-sdk-tg
-OSD_EXIT_T40_H := $(or $(T40_HEADERS),$(patsubst %/imp,%,$(wildcard $(OSD_EXIT_SDK)/sdk/ISVP-T40-1.3.1-20240803/ISVP-T40-1.3.1-20240803/sdk/Ingenic-SDK-T40-1.3.1-20240803-en/sdk/include/imp)))
-OSD_EXIT_T41_H := $(or $(T41_HEADERS),$(patsubst %/imp,%,$(wildcard $(OSD_EXIT_SDK)/T41_TOMCAT_20260204/T41_TOMCAT_20260204/SDK_20260204/ISVP-T41-1.2.6-20260204.x/ISVP-T41-1.2.6-20260204/software/board/Ingenic-SDK-T41.x/Ingenic-SDK-T41/media/en/include/imp)))
+# must call IMP_OSD_Exit_ISP on T40 and T41 (O-34).  Headers: see isp-osd.
 OSD_EXIT_TEST_BIN := $(PROJECT_DIR)/build/tests/osd-exit-cycle-test
 .PHONY: osd-exit-cycle
 osd-exit-cycle:
 	@mkdir -p "$(dir $(OSD_EXIT_TEST_BIN))"
 	@set -e; for p in T40 T41; do \
 		if [ $$p = T40 ]; then h="$(OSD_EXIT_T40_H)"; else h="$(OSD_EXIT_T41_H)"; fi; \
-		if [ -z "$$h" ]; then echo "osd exit cycle $$p skipped (no vendor headers)"; continue; fi; \
+		if [ -z "$$h" ]; then \
+			echo "$(if $(T40_VENDOR_HEADERS_OPTIONAL),WARNING,ERROR): osd exit cycle $$p test SKIPPED: no vendor headers (set $${p}_HEADERS, #2225)"; \
+			$(if $(T40_VENDOR_HEADERS_OPTIONAL),continue,exit 1); fi; \
 		$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -Wno-comment -D_GNU_SOURCE -DPLATFORM_$$p \
 			'-D_Static_assert(c,m)=' -I"$$h" -I$(PROJECT_DIR)/src osd_exit_cycle_test.c \
 			$(PROJECT_DIR)/src/t40/openimp_p0.c $(PROJECT_DIR)/src/t40/openimp_t40_isp_osd.c \
 			-pthread -o "$(OSD_EXIT_TEST_BIN)-$$p"; \
 		"$(OSD_EXIT_TEST_BIN)-$$p"; \
 	done
+
+# #2225 rule guard: without headers isp-osd / osd-exit-cycle fail, with the
+# opt-out they pass
+.PHONY: vendor-hdr-guard
+vendor-hdr-guard:
+	@for t in isp-osd osd-exit-cycle; do \
+		if $(MAKE) --no-print-directory $$t OSD_EXIT_T40_H= OSD_EXIT_T41_H= \
+			T40_VENDOR_HEADERS_OPTIONAL= >/dev/null 2>&1; then \
+			echo "FAIL: make $$t passes without vendor headers (#2225)"; exit 1; fi; \
+		$(MAKE) --no-print-directory $$t OSD_EXIT_T40_H= OSD_EXIT_T41_H= \
+			T40_VENDOR_HEADERS_OPTIONAL=1 >/dev/null 2>&1 || { \
+			echo "FAIL: make $$t T40_VENDOR_HEADERS_OPTIONAL=1 fails without headers"; exit 1; }; \
+	done; echo "vendor-hdr-guard: missing vendor headers fail isp-osd / osd-exit-cycle (#2225)"
 
 # Encoder_Query status block (vendor T40 1.3.1 semantics), host only
 $(QUERY_TEST_BIN): query_test.c $(PROJECT_DIR)/src/t40/p2_query.h
