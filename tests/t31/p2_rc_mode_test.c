@@ -214,7 +214,14 @@ int openimp_t31_enc_fisheye(int c) { (void)c; return 0; }
 STUB1(AL_Codec_Encode_SetEntropyMode, int)
 STUB1(AL_Codec_Encode_SetGopLength, int)
 STUB1(AL_Codec_Encode_SetJpegQuality, int)
-STUB1(AL_Codec_Encode_SetQp, int)
+static int setqp_calls, setqp_value;
+int AL_Codec_Encode_SetQp(void *c, void *qp)
+{
+    (void)c;
+    setqp_calls++;
+    setqp_value = (int)((const IMPEncoderQp *)qp)->qp_p;
+    return 0;
+}
 STUB1(AL_Codec_Encode_SetStreamBufferCount, int)
 STUB1(AL_Codec_Encode_SetStreamBufferSize, int)
 int AL_Codec_Encode_SetDefaultParam(void *params) { (void)params; return 0; }
@@ -591,6 +598,23 @@ int main(void)
               "#2358 GOP 16 at created 15/3: %d, want 20 (as stored)", gop6());
         CHECK(IMP_Encoder_DestroyChn(6) == 0, "#2358 DestroyChn 2");
     }
+
+    /* #2372 (E1b-58), beyond vendor 6.x (#2372): SetChnQp / SetChnQpIPDelta
+     * act on a FIXQP channel (vendor 1.1.6 0x8774 / 0x8b6c: return 0, no
+     * codec call) and take 0..51 (vendor AL_Common_Encoder_SetQP 0x28a4:
+     * iMinQP..iMaxQP, capped modes -1) */
+    make_attr(&attr, IMP_ENC_RC_MODE_FIXQP);
+    CHECK(IMP_Encoder_CreateChn(7, &attr) == 0, "#2372 CreateChn FIXQP");
+    setqp_calls = ip_delta_calls = 0;
+    CHECK(IMP_Encoder_SetChnQp(7, 40) == 0 && setqp_calls == 1 &&
+          setqp_value == 40, "#2372 FIXQP SetChnQp(40): %d calls, qp %d",
+          setqp_calls, setqp_value);
+    CHECK(IMP_Encoder_SetChnQp(7, 52) == -1 && setqp_calls == 1,
+          "#2372 SetChnQp(52) refused");
+    CHECK(IMP_Encoder_SetChnQpIPDelta(7, 3) == 0 && ip_delta_calls == 1 &&
+          ip_delta == 3, "#2372 FIXQP SetChnQpIPDelta(3): %d calls, %d",
+          ip_delta_calls, ip_delta);
+    CHECK(IMP_Encoder_DestroyChn(7) == 0, "#2372 DestroyChn");
 
     if (failures) {
         fprintf(stderr, "p2 rc mode: %d check(s) failed\n", failures);
