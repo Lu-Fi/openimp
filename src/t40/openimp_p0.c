@@ -238,11 +238,13 @@ static void prepare_state(void)
 #if defined(PLATFORM_T31)
 extern void openimp_t31_osd_pool_reset(void) __attribute__((weak));
 #endif
-#if defined(PLATFORM_T23)
+#if defined(PLATFORM_T23) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
 /* src/t23/openimp_t23_isp_osd.c.  Stock T23 1.3.0 OSDInit (sys_funcs entry
  * "OSD", 0xa9c84) calls IMP_OSD_Init_ISP at 0xa9df4 and fails the system init
  * when it returns < 0; OSDExit (0xaa0d4) calls IMP_OSD_Exit_ISP at 0xaa140
- * (#810). */
+ * (#810).  T40/T41 (src/t40/openimp_t40_isp_osd.c): vendor osd.c.o OSDInit
+ * calls IMP_OSD_Init_ISP at 0x80c (T40 1.3.1) / 0x6bc (T41 1.2.5), OSDExit
+ * IMP_OSD_Exit_ISP at 0x89c / 0x74c (O-34). */
 extern int IMP_OSD_Init_ISP(void) __attribute__((weak));
 extern void IMP_OSD_Exit_ISP(void) __attribute__((weak));
 #endif
@@ -280,7 +282,7 @@ static int root_init(enum openimp_root_id root)
             state.osd.regions[i].handle = -1;
             state.osd.regions[i].group_id = -1;
         }
-#if defined(PLATFORM_T23)
+#if defined(PLATFORM_T23) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
         if (IMP_OSD_Init_ISP && IMP_OSD_Init_ISP() < 0)
             return -1;
 #endif
@@ -340,7 +342,7 @@ static void root_exit(enum openimp_root_id root)
         if (openimp_t31_osd_pool_reset)
             openimp_t31_osd_pool_reset();
 #endif
-#if defined(PLATFORM_T23)
+#if defined(PLATFORM_T23) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
         if (IMP_OSD_Exit_ISP)
             IMP_OSD_Exit_ISP();
 #endif
