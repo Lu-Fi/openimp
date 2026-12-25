@@ -3858,8 +3858,11 @@ int IMP_ISP_Tuning_GetBcshHue(unsigned char *phue)
         return -1;
     }
 
+    /* T31 1.1.6 0x96e58-0x96e64: the byte is stored only on success */
     result = tseries_tuning_get_val(TISP_CID_BCSH_HUE, &value);
-    *phue = value;
+    if (result == 0) {
+        *phue = (unsigned char)value;
+    }
     return result;
 }
 
@@ -4069,22 +4072,26 @@ int IMP_ISP_Tuning_WaitFrame(IMPISPWaitFrameAttr *attr)
 
 int IMP_ISP_Tuning_GetSensorAttr(IMPISPSENSORAttr *attr)
 {
-    if (attr == NULL) {
+    ISPDevice *isp;
+
+    /* Like every tuning call: -1 without ISP, tuning block, attr or
+     * tuning state 2 (T31 1.1.6 0x97908-0x97928). */
+    if (attr == NULL || tseries_get_isp(&isp) != 0 || isp->tuning == NULL ||
+        isp->tuning_state != 2) {
         return -1;
     }
-
-    memset(attr, 0, sizeof(*attr));
 #if defined(PLATFORM_T31)
-    /* vendor 1.1.6 hands the pointer to the driver, which fills
-     * {hts, vts, fps, width, height}; a driver without it leaves zeros */
-    if (tseries_tuning_get_ptr(TISP_CID_SENSOR_ATTR, attr) == 0 &&
-        attr->width && attr->height) {
-        return 0;
-    }
+    /* vendor 1.1.6 0x97930-0x9796c: {1, 0x8000045, attr} on the tuning
+     * ioctl, the driver fills {hts, vts, fps, width, height}; the ioctl
+     * result is returned as is, the caller's struct is not cleared. */
+    return tseries_tuning_get_ptr(TISP_CID_SENSOR_ATTR, attr);
+#else
+    /* T20/T21/T30: no vendor export (beyond vendor, see
+     * OPENIMP_BEYOND_VENDOR.md): only the sensor fps numerator is known. */
     memset(attr, 0, sizeof(*attr));
-#endif
     attr->fps = tseries_sensor_fps_num;
     return 0;
+#endif
 }
 
 int IMP_ISP_Tuning_SetAeAttr(void *ae_attr)
@@ -4440,8 +4447,11 @@ int IMP_ISP_Tuning_GetAE_IT_MAX(uint32_t *it_max)
         return -1;
     }
 
+    /* T31 1.1.6 0x9594c-0x95958: stored only on success */
     result = tseries_tuning_get_val(TISP_CID_AE_IT_MAX, &value);
-    *it_max = value;
+    if (result == 0) {
+        *it_max = (uint32_t)value;
+    }
     return result;
 }
 
@@ -6506,6 +6516,7 @@ int IMP_ISP_EnableTuning(void)
     tseries_t30_process_cached = 0;     /* the vendor tuning block starts zeroed */
     tseries_t30_freeze_cached = 0;
     memset(&tseries_t30_drc, 0, sizeof(tseries_t30_drc));
+    tseries_wdr_cached = 0;             /* 1.0.5 0xc80c0-0xc80e0: memset(block, 0, 68) */
 #endif
 
     /* Build "/dev/isp-m0" path at +0x78.
@@ -6551,6 +6562,12 @@ int IMP_ISP_EnableTuning(void)
      * unchanged RawDRC/Temper value is re-sent after DisableTuning followed
      * by EnableTuning instead of being suppressed as "already applied". */
     memset(&tseries_t21_dns_cache, 0, sizeof(tseries_t21_dns_cache));
+#elif defined(PLATFORM_T20)
+    /* T20/T10 3.12.0 EnableTuning 0x5c990-0x5c9b0: memset(block, 0, 72) of
+     * the fresh tuning block that holds the DRC/Temper caches and the WDR
+     * mode (+0x14), so an unchanged value is re-sent after a restart. */
+    memset(&tseries_t20_dns_cache, 0, sizeof(tseries_t20_dns_cache));
+    tseries_wdr_cached = 0;
 #endif
 
     int32_t mem_fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);

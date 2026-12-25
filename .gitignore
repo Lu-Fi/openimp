@@ -37,6 +37,9 @@ tests/t30/isp_t31_movestate_test
 tests/t30/isp_t20_movestate_test
 tests/t30/isp_t21_movestate_test
 tests/t30/isp_t30_movestate_test
+tests/t30/isp_tune_cache_test_t20
+tests/t30/isp_tune_cache_test_t30
+tests/t30/isp_tune_cache_test_t31
 tools/rawcheck/rawcheck_t*
 tools/rawcheck/rawana
 tools/testpattern/tbmotion
