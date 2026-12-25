@@ -11,6 +11,14 @@ TEST_BIN := $(BUILD)/t32-ioctl-abi-test
 VUI_HDR = $(lastword $(sort $(wildcard $(PROJECT_DIR)/../../thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/$(1)/en $(HOME)/thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/$(1)/en /mnt/NVMe/git/thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/$(1)/en)))
 T32_VUI_HEADERS := $(or $(T32_HEADERS),$(call VUI_HDR,T32/2.2.0))
 T33_VUI_HEADERS := $(or $(T33_HEADERS),$(call VUI_HDR,T33/2.0.2.1))
+# vui / enc-lock are part of the gate: missing vendor headers fail the step
+# (#2225; they used to print SKIPPED and pass).  T32_VENDOR_HEADERS_OPTIONAL=1
+# keeps the old warning for hosts that cannot have the headers; never set it
+# where `make check` is the gate.
+define vendor_hdr_missing
+	@echo "$(if $(T32_VENDOR_HEADERS_OPTIONAL),WARNING,ERROR): $(1) test SKIPPED: no vendor headers (set $(2) to the vendor $(3) en headers, #2225)"
+	@$(if $(T32_VENDOR_HEADERS_OPTIONAL),true,false)
+endef
 VUI_SRC := vui_test.c $(PROJECT_DIR)/src/t32/openimp_t32_enc_e1.c $(PROJECT_DIR)/src/t32/openimp_t32_h264.c \
 	$(PROJECT_DIR)/src/t32/openimp_t32_h265.c $(PROJECT_DIR)/src/t30/radix/t30_radix_hevc.c
 HERA_BIN := $(BUILD)/t32-hera-list-test
@@ -83,7 +91,7 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 # frame time stamp from the DQBUF capture time (#1655)
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
-.PHONY: check check-drv vui enc-lock enc-abi rect-abi
+.PHONY: check check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard
 check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
@@ -99,6 +107,7 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $
 	$(MAKE) enc-lock
 	$(MAKE) enc-abi
 	$(MAKE) rect-abi
+	$(MAKE) vendor-hdr-guard
 	# T32 offline LDC parameter file guard (#978, beyond vendor): checks + mutants + wiring in the job code
 	sh ./ldc_par_mut.sh $(PROJECT_DIR)/src/t32/openimp_t32_ldc_par.h ldc_par_test.c $(PROJECT_DIR)/src
 	grep -q 'ldc_par_check(buf, n, sizeof(buf), j->w, j->h)' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
@@ -240,14 +249,14 @@ ifneq ($(T32_VUI_HEADERS),)
 		-o $(BUILD)/t32-vui-test $(VUI_SRC) -lpthread
 	$(BUILD)/t32-vui-test
 else
-	@echo "WARNING: t32 VUI test SKIPPED (set T32_HEADERS to the vendor T32 2.2.0 en headers)"
+	$(call vendor_hdr_missing,t32 VUI,T32_HEADERS,T32 2.2.0)
 endif
 ifneq ($(T33_VUI_HEADERS),)
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T32 -DPLATFORM_T33 -I$(T33_VUI_HEADERS) -I$(PROJECT_DIR)/src -I. \
 		-o $(BUILD)/t33-vui-test $(VUI_SRC) -lpthread
 	$(BUILD)/t33-vui-test
 else
-	@echo "WARNING: t33 VUI test SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
+	$(call vendor_hdr_missing,t33 VUI,T33_HEADERS,T33 2.0.2.1)
 endif
 
 # #2210 (review E3-01): enc_lock / e1_lock order: the real frame sink of an H.264 channel and the E1 API calls run
@@ -269,16 +278,27 @@ define enc_lock_run
 	$(CC) -o $(BUILD)/$(1)-enc-lock-test $(BUILD)/enc-lock-$(1)/*.o -lpthread
 	$(BUILD)/$(1)-enc-lock-test 3
 endef
+# #2225 guard: without headers vui / enc-lock fail, with the opt-out they pass
+vendor-hdr-guard:
+	@for t in vui enc-lock; do \
+		if $(MAKE) --no-print-directory $$t T32_VUI_HEADERS= T33_VUI_HEADERS= \
+			T32_VENDOR_HEADERS_OPTIONAL= >/dev/null 2>&1; then \
+			echo "FAIL: make $$t passes without vendor headers (#2225)"; exit 1; fi; \
+		$(MAKE) --no-print-directory $$t T32_VUI_HEADERS= T33_VUI_HEADERS= \
+			T32_VENDOR_HEADERS_OPTIONAL=1 >/dev/null 2>&1 || { \
+			echo "FAIL: make $$t T32_VENDOR_HEADERS_OPTIONAL=1 fails without headers"; exit 1; }; \
+	done; echo "vendor-hdr-guard: missing vendor headers fail vui / enc-lock (#2225)"
+
 enc-lock: $(ENC_LOCK_SRC)
 ifneq ($(T32_VUI_HEADERS),)
 	$(call enc_lock_run,t32,,$(T32_VUI_HEADERS))
 else
-	@echo "WARNING: t32 enc-lock test SKIPPED (set T32_HEADERS to the vendor T32 2.2.0 en headers)"
+	$(call vendor_hdr_missing,t32 enc-lock,T32_HEADERS,T32 2.2.0)
 endif
 ifneq ($(T33_VUI_HEADERS),)
 	$(call enc_lock_run,t33,-DPLATFORM_T33,$(T33_VUI_HEADERS))
 else
-	@echo "WARNING: t33 enc-lock test SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
+	$(call vendor_hdr_missing,t33 enc-lock,T33_HEADERS,T33 2.0.2.1)
 endif
 
 # #2222 (review E3-15, E3-18), #2235: our include/imp/imp_common.h + imp_encoder.h (+ imp_ivs*.h, imp_osd.h) against the vendor T32 2.2.0 / T33 2.0.2.1
