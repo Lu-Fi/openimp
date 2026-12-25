@@ -865,3 +865,8 @@ Why: the old OpenIMP release freed the block regardless; with carved buffers tha
 What: `IMP_PoolFlushCache(ptr, size)` refuses NULL / 0 (-1) and otherwise writes the CPU cache lines of the range back (`IMP_FlushCache(ptr, size, 1)`); T23 / T31 / T32 / T33 return 0 like the vendor, T40 / T41 return the flush result (unchanged).
 Vendor: a stub that returns 0 and flushes nothing (T23 1.3.0 0x17f48, T31 1.1.6 0x196e8, T32 2.2.0 0x253f4, T33 2.0.2.1 0x29788, T40 1.3.1 0x18e6c: `jr ra; move v0,zero`).
 Why: a caller that flushes a pool buffer before handing it to hardware gets what it asked for; the write-back is harmless for callers that do not need it. `IMP_FlushCache(vaddr, size, dir)` itself is vendor-equal (dir passed to the driver, result returned).
+
+### 6.x (#2312) A failed frame-channel QBUF in `ReleaseFrame` does not lose the capture buffer (T10, T20, T21, T23, T30, T31, 2026-12-25, review K-02; standing beyond-vendor OK 2026-12-22)
+What: `fs_qbuf` retries an EINTR QBUF up to 4 times; a buffer whose QBUF still fails is kept out of the ready queue (no stale picture) and the next `VBMFeedDriver` (every DQBUF) queues it again.
+Vendor: `release_Frame` (T31 1.1.6 0x9a990) does one ioctl 0xc044560f at 0x9aaa0 and returns -1 on failure; `VBMUnLockFrame` (0x1e6b4) logs the error at 0x1e794 and drops the frame, so the buffer is gone until DisableChn.
+Why: one EINTR (signal without SA_RESTART on the driver's mutex_lock_interruptible) or EBUSY during teardown would otherwise cost a capture buffer of a 2-3 buffer pool for the rest of the stream.
