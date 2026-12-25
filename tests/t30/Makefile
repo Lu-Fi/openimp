@@ -369,6 +369,11 @@ RADIX_SOURCES := radix/radix_cmdlist_test.c $(ROOT)/src/t30/radix/t30_radix_cmdl
 radix_cmdlist_test: $(RADIX_SOURCES) radix/radix_case.h $(wildcard $(ROOT)/src/t30/radix/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/src -Iradix -o $@ $(RADIX_SOURCES)
 
+# E2-29 (#2379): capacity-checked builder, 1080p QP table, canary behind
+# the 20480-byte encoder buffer.
+radix_cmdlist_cap_test: radix/radix_cmdlist_cap_test.c $(ROOT)/src/t30/radix/t30_radix_cmdlist.c radix/radix_case.h $(wildcard $(ROOT)/src/t30/radix/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/src -Iradix -o $@ radix/radix_cmdlist_cap_test.c $(ROOT)/src/t30/radix/t30_radix_cmdlist.c
+
 radix_cabac_test: radix/radix_cabac_test.c $(ROOT)/src/t30/radix/t30_radix_cabac.c
 	$(CC) $(CFLAGS) -I$(ROOT)/src -o $@ $^
 
@@ -423,10 +428,11 @@ check: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p
 	fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31 \
 	system_test rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
 	p2_gap_test_t21 p2_gap_test_t20 osd_attach_test isp_gap_test_t21 isp_gap_test_t20 \
-	p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test radix_cmdlist_test radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test codec_rc_helix_test ncu_test
+	p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test radix_cmdlist_test radix_cmdlist_cap_test radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test codec_rc_helix_test ncu_test
 	./ncu_test
 	./codec_rc_helix_test
 	./radix_cmdlist_test
+	./radix_cmdlist_cap_test
 	./radix_cabac_test
 	./radix_hevc_test
 	./radix_hevc_chan_test
@@ -578,7 +584,7 @@ dmic_t30_test: dmic_t30_test.c $(ROOT)/src/t31/openimp_t31_dmic.c
 		-o $@ dmic_t30_test.c -pthread -ldl
 
 clean:
-	$(RM) codec_rc_helix_test p2_t30_enc_test p2_lock_order_t21_test radix_cmdlist_test radix_diff radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test radix_smoke radix_hevc_headers.265 hevc_diff hevc_cfg_diff
+	$(RM) codec_rc_helix_test p2_t30_enc_test p2_lock_order_t21_test radix_cmdlist_test radix_cmdlist_cap_test radix_diff radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test radix_smoke radix_hevc_headers.265 hevc_diff hevc_cfg_diff
 	$(RM) p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test ncu_test
 	$(RM) isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test isp_t1x_test_t20 isp_t1x_test_t21 p2_t1x_test_t20 p2_t1x_test_t21 isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31
 	$(RM) descriptor_test annexb_test level_test helix_encoder_test \

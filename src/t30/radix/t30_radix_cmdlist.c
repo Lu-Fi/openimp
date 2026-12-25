@@ -47,8 +47,12 @@ static const uint8_t qpg_t10[3] = { 0, 0, 1 };
 static const uint8_t qpg_t14[3] = { 1, 0, 0 };
 static const uint8_t qpg_t18[3] = { 0, 1, 1 };
 
+/* Every pair is checked against the capacity before it is written: a list
+ * that does not fit returns 0 without touching memory past list[cap). */
 #define EMIT(val, reg)                         \
     do {                                       \
+        if ((size_t)(end - p) < 2)             \
+            return 0;                          \
         *p++ = (uint32_t)(val);                \
         *p++ = VLD | ((uint32_t)(reg) & 0xffffcu); \
     } while (0)
@@ -76,11 +80,12 @@ static uint32_t six4(const uint8_t *si, unsigned o, int n)
     return v;
 }
 
-size_t t30_radix_build_cmdlist(uint8_t *si, uint32_t *list,
+size_t t30_radix_build_cmdlist(uint8_t *si, uint32_t *list, size_t cap,
                                const uint8_t *state,
                                const uint32_t *qp_table)
 {
     uint32_t *p = list;
+    uint32_t *const end = list + (cap & ~(size_t)1);
     const uint32_t w = H(RSI_FRAME_WIDTH), h = H(RSI_FRAME_HEIGHT);
     const uint32_t wh = W(RSI_FRAME_WIDTH);    /* width | height << 16 */
     const uint32_t ft = B(RSI_FRAME_TYPE);
@@ -409,6 +414,8 @@ size_t t30_radix_build_cmdlist(uint8_t *si, uint32_t *list,
     EMIT(six4(si, RSI_SAS_CU32_OFFSET, 4), 0x20120);
     EMIT(six4(si, RSI_SAS_CU32_OFFSET + 4, 3), 0x20124);
     EMIT(1, 0x20018);                       /* EFE run */
+    if ((size_t)(end - p) < 2)
+        return 0;
     *p++ = 0;
     *p++ = VLD | TERM | 0x8008;             /* end of the list */
     return (size_t)(p - list);
