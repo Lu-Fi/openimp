@@ -55,6 +55,10 @@ typedef struct {
 int fs_open_device(int chn);
 int fs_get_format(int fd, fs_format_t *fmt);
 int fs_set_format(int fd, fs_format_t *fmt);
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+/* #2314: crop/scaler change of a running channel (vendor SetChnAttr) */
+int fs_update_format(int fd, fs_format_t *fmt, int from_driver);
+#endif
 int fs_set_buffer_count(int fd, int count);
 int fs_set_depth(int fd, int depth);
 int fs_stream_on(int fd);
