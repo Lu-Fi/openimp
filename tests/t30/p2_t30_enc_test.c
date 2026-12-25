@@ -126,6 +126,9 @@ int AL_Codec_Encode_SetSameSceneGops(void *c, uint32_t g) { (void)c; (void)g; re
 static int hs_calls, hs_type = -1, hs_m, hs_n, hs_scene, hs_black;
 int AL_Codec_Encode_SetHSkip(void *c, uint32_t t, uint32_t m, uint32_t n, int sc, int bl)
 { (void)c; hs_calls++; hs_type = (int)t; hs_m = (int)m; hs_n = (int)n; hs_scene = sc; hs_black = bl; return 0; }
+static int hs_max = -100;
+int AL_Codec_Encode_SetHSkipMax(void *c, int max_type)
+{ (void)c; hs_max = max_type; return 0; }
 static int fe_flag = -1;
 int AL_Codec_Encode_SetFisheye(void *c, int en)
 { (void)c; fe_flag = en; return 0; }
@@ -212,7 +215,10 @@ int main(void)
     make_attr(&attr, 0);
     attr.rcAttr.attrHSkip.hSkipAttr.skipType = IMP_Encoder_STYPE_N1X;
     attr.rcAttr.attrHSkip.hSkipAttr.maxSameSceneCnt = 3;
+    attr.rcAttr.attrHSkip.maxHSkipType = IMP_Encoder_STYPE_N4X;
     CHECK(IMP_Encoder_CreateChn(0, &attr) == 0);
+    /* E2-02: the SPS reference count follows maxHSkipType (i264e_validate_parameters param[184]) */
+    CHECK(hs_max == (int)IMP_Encoder_STYPE_N4X);
     /* ---- HSkip (#24): T30 1.0.5 CreateChn hands hSkipAttr to i264e (channel_i264e_encoder_init), SetChnHSkip and
      * SetChnHSkipBlackEnhance reach it through i264e_set_param(9) / (10) ---- */
     CHECK(hs_calls == 1 && hs_type == 0);

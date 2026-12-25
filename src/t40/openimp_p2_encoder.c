@@ -1948,6 +1948,7 @@ extern int AL_Codec_Encode_SetRcExtras(void *codec, const void *rc_mode);
 extern int AL_Codec_Encode_SetSameSceneGops(void *codec, uint32_t gops);
 extern int AL_Codec_Encode_SetHSkip(void *codec, uint32_t type, uint32_t m, uint32_t n,
                                     int scenecut, int black);
+extern int AL_Codec_Encode_SetHSkipMax(void *codec, int max_type);
 extern int AL_Codec_Encode_SetChangeRef(void *codec, int enable);
 #if defined(PLATFORM_T20)
 extern int AL_Codec_Encode_GetPictureQp(void *codec, int *qp);
@@ -3413,6 +3414,8 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         (void)AL_Codec_Encode_SetHSkip(ch->codec, (uint32_t)hs->skipType,
                                        (uint32_t)hs->m, (uint32_t)hs->n,
                                        hs->bEnableScenecut, hs->bBlackEnhance);
+        /* the SPS reference count follows maxHSkipType (i264e_validate_parameters param[184]) */
+        (void)AL_Codec_Encode_SetHSkipMax(ch->codec, (int)attr->rcAttr.attrHSkip.maxHSkipType);
         (void)AL_Codec_Encode_SetSameSceneGops(
             ch->codec, ok && hs->maxSameSceneCnt > 0 ?
                            (uint32_t)hs->maxSameSceneCnt : 0u);

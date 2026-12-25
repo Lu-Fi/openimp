@@ -127,6 +127,7 @@ int AL_Codec_Encode_SetSameSceneGops(void *codec, uint32_t gops);
  * (from the next picture).  maxSameSceneCnt goes through SetSameSceneGops. */
 int AL_Codec_Encode_SetHSkip(void *codec, uint32_t type, uint32_t m, uint32_t n,
                              int scenecut, int black);
+int AL_Codec_Encode_SetHSkipMax(void *codec, int max_type);
 /* T20/T10 IMP_Encoder_SetChangeRef (OEM i264e parameter 12, from the next picture) */
 int AL_Codec_Encode_SetChangeRef(void *codec, int enable);
 /* T20/T10: the QP the encoder gave the last picture (what the OEM i264e_encode
