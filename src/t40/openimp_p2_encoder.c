@@ -11236,7 +11236,10 @@ static int p2_yuv_source(P2YuvEncoder *encoder, const IMPFrameInfo *frame,
         phys = (uint32_t)IMP_Encoder_VbmV2P((intptr_t)src);
     /* chroma right after width * height luma bytes (the vendor InputJpege
      * layout, what timps' rotate hands over) unless the frame is big
-     * enough for the 16-line layout */
+     * enough for the 16-line layout.  Size 0 (not set) is the 16-line
+     * layout: the vendor never reads frame.size (T41 1.2.6 imp_encoder.c.o
+     * 0xc084-0xc0c4, T40 1.3.1 0x8b28-0x8b78) and YuvInit fixes the source
+     * height alignment to 16 (0xbe1c, T40 0x8978; #2384) */
     packed = lines != height && frame->size && frame->size < aligned_size;
     if (phys && src && !packed) {
         (void)DMA_RmemFlushCache(src, aligned_size, 1);

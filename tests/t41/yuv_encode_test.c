@@ -459,6 +459,14 @@ int main(void)
     CHECK(IMP_Encoder_YuvEncode(h, frame, &out) == 0, "encode in place");
     CHECK(stub_last_frame.physical_address == frame.phyAddr, "in place");
     CHECK(rmem_flushes == i + 1, "flushed");
+    /* #2384: size 0 = 16-line layout as well, like the vendor (it never
+     * reads frame.size): in place, whole 368-line frame */
+    frame.size = 0;
+    out.outLen = sizeof(outbuf);
+    CHECK(IMP_Encoder_YuvEncode(h, frame, &out) == 0, "encode size 0");
+    CHECK(stub_last_frame.physical_address == frame.phyAddr &&
+          stub_last_frame.size == 640 * 368 * 3 / 2, "size 0 in place");
+    frame.size = 640 * 368 * 3 / 2;
     /* capacity: outLen 3 cannot hold the AU (beyond vendor) */
     out.outLen = 3;
     CHECK(IMP_Encoder_YuvEncode(h, frame, &out) == -1 && out.outLen == 0,
