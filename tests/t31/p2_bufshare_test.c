@@ -238,7 +238,14 @@ STUB0(AL_Codec_Encode_RestartGop)
 int AL_Codec_Encode_SetBitRate(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetFisheye(void *c, int e) { (void)c; (void)e; return 0; }
 int openimp_t31_enc_fisheye(int c) { (void)c; return 0; }
-STUB1(AL_Codec_Encode_SetEntropyMode, int)
+static int stub_entropy_calls, stub_entropy_mode;
+int AL_Codec_Encode_SetEntropyMode(void *codec, int mode)
+{
+    (void)codec;
+    stub_entropy_calls++;
+    stub_entropy_mode = mode;
+    return 0;
+}
 STUB1(AL_Codec_Encode_SetGopLength, int)
 STUB1(AL_Codec_Encode_SetJpegQuality, int)
 int AL_Codec_Encode_SetQp(void *c, void *a) { (void)c; (void)a; return 0; }
@@ -505,6 +512,22 @@ int main(void)
     CHECK(pthread_mutex_trylock(&p2_core_lock) == 0, "p2_core_lock given back");
     pthread_mutex_unlock(&p2_core_lock);
 #endif
+    /* #2212 E1b-27: vendor T31 1.1.6 IMP_Encoder_SetChnEntropyMode 0x92b8
+     * answers -1 on a created channel and changes nothing; before
+     * CreateChn it only stores, CreateChn applies it. */
+    stub_entropy_calls = 0;
+    CHECK(IMP_Encoder_SetChnEntropyMode(0, IMP_ENC_ENTROPY_MODE_CAVLC) == 0 &&
+          stub_entropy_calls == 0, "entropy mode stored before CreateChn");
+    CHECK(IMP_Encoder_CreateChn(0, &video) == 0 && stub_entropy_calls == 1 &&
+          stub_entropy_mode == IMP_ENC_ENTROPY_MODE_CAVLC,
+          "CreateChn applies the stored entropy mode");
+    CHECK(IMP_Encoder_SetChnEntropyMode(0, IMP_ENC_ENTROPY_MODE_CABAC) == -1 &&
+          stub_entropy_calls == 1 &&
+          p2_channels[0].entropy_mode == IMP_ENC_ENTROPY_MODE_CAVLC,
+          "entropy mode refused on a created channel");
+    CHECK(IMP_Encoder_DestroyChn(0) == 0, "video DestroyChn (entropy)");
+    CHECK(IMP_Encoder_SetChnEntropyMode(0, IMP_ENC_ENTROPY_MODE_CABAC) == 0,
+          "entropy mode stored again after DestroyChn");
 
     if (failures) {
         fprintf(stderr, "p2_bufshare_test: %d FAILED\n", failures);
