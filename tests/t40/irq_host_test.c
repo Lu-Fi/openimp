@@ -8,6 +8,12 @@
  * the second must still get its completions through the same thread; an IRQ
  * without owner must not reach any context, and the owner is cleared after
  * a completion.
+ *
+ * Destroy level (review T4-01..T4-03): AL_Codec_Encode_Destroy of two
+ * ready codecs, in turn and from two threads at once, quiesces the core
+ * (mask 0, reset 1/2/4, clock gate) exactly once, by the last session; a
+ * video Process waits while a Destroy runs; after the 500 ms timeout with
+ * a survivor the IRQ mask is restored.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -30,7 +36,7 @@ void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
     (void)prio; (void)tag; (void)fmt;
 }
 
-#define NFD 8
+#define NFD 16
 static pthread_mutex_t fm = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t fc = PTHREAD_COND_INITIALIZER;
 static uint32_t irq_q[16];
@@ -38,6 +44,9 @@ static int irq_n;
 static int unblocked[NFD];
 static int unblock_calls;
 static int waiters;
+/* register file + write log of the fake core */
+static uint32_t regs[0x10000 / 4];
+static int mask_zero_writes, reset_writes, gate_writes, pool_closes;
 
 long fake_syscall(long nr, ...)
 {
@@ -54,7 +63,22 @@ long fake_syscall(long nr, ...)
     if (nr != SYS_ioctl || fd < 0 || fd >= NFD)
         return 0;
     pthread_mutex_lock(&fm);
-    if (cmd == AL_CMD_UNBLOCK_CHANNEL) {
+    if (cmd == AL_CMD_IP_WRITE_REG || cmd == AL_CMD_IP_READ_REG) {
+        struct avpu_reg *r = arg;
+        unsigned int i = (r->id & 0xffffu) / 4u;
+
+        if (cmd == AL_CMD_IP_READ_REG) {
+            r->value = regs[i];
+        } else {
+            regs[i] = r->value;
+            if (r->id == AVPU_INTERRUPT_MASK && r->value == 0)
+                mask_zero_writes++;
+            if (r->id == AVPU_REG_CORE_RESET(0))
+                reset_writes++;
+            if (r->id == AVPU_REG_CORE_CLKCMD(0) && !(r->value & 1u))
+                gate_writes++;
+        }
+    } else if (cmd == AL_CMD_UNBLOCK_CHANNEL) {
         unblocked[fd] = 1;
         unblock_calls++;
         pthread_cond_broadcast(&fc);
@@ -79,13 +103,13 @@ long fake_syscall(long nr, ...)
 static int fails;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-static volatile int hits[3];
+static volatile int hits[NFD];
 
 static void test_cb(void *user)
 {
     ALAvpuContext *c = user;
 
-    hits[c->fd == 3 ? 0 : (c->fd == 4 ? 1 : 2)]++;
+    hits[c->fd]++;
     __sync_add_and_fetch(&c->completions_drained, 1u);
 }
 
@@ -132,6 +156,119 @@ static void own(ALAvpuContext *c)
     pthread_mutex_unlock(&g_tseries_irq_host_lock);
 }
 
+/* stubs for what Destroy calls outside this file */
+int AL_DevicePool_Close(int fd) { (void)fd; pool_closes++; return 0; }
+void Fifo_Deinit(void *fifo_ptr) { (void)fifo_ptr; }
+int HW_Encoder_Deinit(int fd) { (void)fd; return 0; }
+int DMA_FreePhys(uint32_t phys_addr) { (void)phys_addr; return 0; }
+
+static AL_CodecEncode *mk_enc(int fd)
+{
+    AL_CodecEncode *e = calloc(1, sizeof(*e));
+    pthread_mutex_t *m = malloc(sizeof(*m));
+
+    pthread_mutex_init(m, NULL);
+    e->use_hardware = 2;
+    e->hw_encoder_fd = -1;
+    e->avpu.fd = fd;
+    e->avpu.irq_mutex = m;
+    avpu_register_callback(&e->avpu, test_cb, &e->avpu, 0);
+    if (avpu_t41_irq_host_get(&e->avpu))
+        fails++;
+    e->avpu.session_ready = 1;
+    return e;
+}
+
+static void quiet_counts(void)
+{
+    mask_zero_writes = reset_writes = gate_writes = 0;
+}
+
+static void *destroy_thread(void *e)
+{
+    return (void *)(intptr_t)AL_Codec_Encode_Destroy(e);
+}
+
+static volatile int process_done;
+
+static void *process_thread(void *e)
+{
+    int r = AL_Codec_Encode_Process(e, NULL, NULL);
+
+    process_done = 1;
+    return (void *)(intptr_t)r;
+}
+
+static void destroy_cases(void)
+{
+    AL_CodecEncode *a, *b;
+    pthread_t ta, tb;
+    void *ra, *rb;
+
+    CHECK(g_tseries_irq_host == NULL);
+
+    /* D1: in turn - only the last session quiesces */
+    a = mk_enc(8); b = mk_enc(8);
+    CHECK(codec_param_read_codec_type(a->codec_param) != IMP_ENC_TYPE_JPEG);
+    quiet_counts();
+    CHECK(AL_Codec_Encode_Destroy(a) == 0);
+    CHECK(mask_zero_writes == 0 && reset_writes == 0 && gate_writes == 0);
+    CHECK(unblock_calls == 2 && g_tseries_irq_host != NULL);
+    own(&b->avpu);
+    inject(0);
+    settle();
+    CHECK(hits[8] == 1); /* survivor still gets IRQs */
+    CHECK(AL_Codec_Encode_Destroy(b) == 0);
+    CHECK(mask_zero_writes == 1 && reset_writes == 3 && gate_writes == 1);
+    CHECK(unblock_calls == 3 && g_tseries_irq_host == NULL);
+
+    /* D2 (T4-02): two Destroys at once, a's command still on the core */
+    a = mk_enc(9); b = mk_enc(9);
+    quiet_counts();
+    own(&a->avpu);
+    a->avpu.pending_stream_count = 1;
+    pthread_create(&ta, NULL, destroy_thread, a);
+    usleep(20000);
+    pthread_create(&tb, NULL, destroy_thread, b);
+    usleep(30000);
+    a->avpu.pending_stream_count = 0; /* completion */
+    pthread_join(ta, &ra);
+    pthread_join(tb, &rb);
+    CHECK(ra == NULL && rb == NULL);
+    CHECK(mask_zero_writes == 1 && reset_writes == 3 && gate_writes == 1);
+    CHECK(unblock_calls == 4 && g_tseries_irq_host == NULL);
+
+    /* D3 (T4-01): a video Process waits while a Destroy holds the core */
+    a = mk_enc(10); b = mk_enc(10);
+    own(&a->avpu);
+    a->avpu.pending_stream_count = 1;
+    pthread_create(&ta, NULL, destroy_thread, a);
+    usleep(20000);
+    process_done = 0;
+    pthread_create(&tb, NULL, process_thread, b);
+    usleep(30000);
+    CHECK(!process_done);
+    a->avpu.pending_stream_count = 0;
+    pthread_join(ta, &ra);
+    pthread_join(tb, &rb);
+    CHECK(process_done && rb == NULL);
+    CHECK(AL_Codec_Encode_Destroy(b) == 0);
+    CHECK(g_tseries_irq_host == NULL);
+
+    /* D4 (T4-03): 500 ms timeout with a survivor - reset, mask restored */
+    a = mk_enc(11); b = mk_enc(11);
+    regs[AVPU_INTERRUPT_MASK / 4] = 0x10u;
+    quiet_counts();
+    own(&a->avpu);
+    a->avpu.pending_stream_count = 1;
+    CHECK(AL_Codec_Encode_Destroy(a) == 0);
+    CHECK(mask_zero_writes == 1 && reset_writes == 3);
+    CHECK(regs[AVPU_INTERRUPT_MASK / 4] == 0x10u);
+    CHECK(AL_Codec_Encode_Destroy(b) == 0);
+    CHECK(regs[AVPU_INTERRUPT_MASK / 4] == 0);
+    CHECK(g_tseries_irq_host == NULL);
+}
+
 int main(void)
 {
     /* b's fd only tells the callbacks apart: the waiter keeps a's fd */
@@ -148,11 +285,11 @@ int main(void)
     own(a);
     inject(0);
     settle();
-    CHECK(hits[0] == 1);
+    CHECK(hits[3] == 1);
     CHECK(g_tseries_irq_owner == NULL);
     inject(0);
     settle();
-    CHECK(hits[0] == 1 && hits[1] == 0);
+    CHECK(hits[3] == 1 && hits[4] == 0);
 
     /* destroy decision: b is a live session, a waits for its own command */
     a->session_ready = b->session_ready = 1;
@@ -181,13 +318,13 @@ int main(void)
     free(a);
     inject(0); /* late IRQ of the destroyed channel: no owner -> dropped */
     settle();
-    CHECK(hits[1] == 0);
+    CHECK(hits[4] == 0);
     for (int i = 0; i < 5; ++i) {
         own(b);
         inject(0);
         settle();
     }
-    CHECK(hits[1] == 5);
+    CHECK(hits[4] == 5);
 
     /* last user: waiter unblocked and joined, a new channel gets a new one */
     CHECK(avpu_t41_irq_host_put(b) == 0);
@@ -200,10 +337,11 @@ int main(void)
         own(c);
         inject(0);
         settle();
-        CHECK(hits[2] == 1);
+        CHECK(hits[5] == 1);
         CHECK(avpu_t41_irq_host_put(c) == 0);
         CHECK(unblock_calls == 2);
     }
+    destroy_cases();
     if (fails)
         return 1;
     printf("t40 irq host: OK\n");
