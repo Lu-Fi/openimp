@@ -2450,7 +2450,8 @@ static uint32_t p2_t41_create_distance(const IMPEncoderCHNAttr *attr)
     uint32_t num = attr->rcAttr.outFrmRate.frmRateNum;
     uint32_t den = attr->rcAttr.outFrmRate.frmRateDen;
 
-    return t40_vendor_idr_distance(
+    /* #2421: a length the vendor validates to 1 codes all intra */
+    return t41_vendor_codec_distance(
         t41_vendor_start_gop(attr->gopAttr.uGopLength, num, den, num, den),
         attr->gopAttr.uMaxSameSenceCnt, num, den);
 }
@@ -2470,7 +2471,7 @@ static uint32_t p2_t41_set_distance(const P2EncoderChannel *ch, uint32_t length,
         ? t41_vendor_set_gop(length, num, den)
         : t41_vendor_start_gop(length, num, den, num, den);
 
-    return t40_vendor_idr_distance(g, same_scene, num, den);
+    return t41_vendor_codec_distance(g, same_scene, num, den);
 }
 #endif
 

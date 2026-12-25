@@ -164,9 +164,10 @@ static int stub_busy;
 static int stub_released;       /* streams given back to the codec */
 
 static int stub_create_fail;     /* #2358: the next codec create fails */
+static uint32_t stub_create_gop;   /* #2421: codec parameter GOP (0xb0) */
 int AL_Codec_Encode_Create(void **codec, void *params)
 {
-    (void)params;
+    stub_create_gop = params ? *(uint32_t *)((uint8_t *)params + 0xb0) : 0u;
     if (stub_create_fail) {
         stub_create_fail = 0;
         *codec = NULL;
@@ -290,7 +291,14 @@ STUB1(AL_Codec_Encode_SetStreamBufferSize, int)
 int AL_Codec_Encode_SetDefaultParam(void *params) { (void)params; return 0; }
 int AL_Codec_Encode_SetFrameRate(void *c, void *a) { (void)c; (void)a; return 0; }
 static int stub_gop_calls;       /* #2383: SetGopParam calls */
-int AL_Codec_Encode_SetGopParam(void *c, void *p) { (void)c; (void)p; stub_gop_calls++; return 0; }
+static uint32_t stub_gop_length;  /* #2421: gopLength of the last SetGopParam */
+int AL_Codec_Encode_SetGopParam(void *c, void *p)
+{
+    (void)c;
+    stub_gop_calls++;
+    stub_gop_length = p ? ((IMPEncoderGopAttr *)p)->gopLength : 0u;
+    return 0;
+}
 int AL_Codec_Encode_SetQpBounds(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetQpIPDelta(void *c, int a) { (void)c; (void)a; return 0; }
 #if defined(PLATFORM_T41)

@@ -227,4 +227,27 @@ static inline uint32_t t40_vendor_idr_distance(uint32_t gop,
     return idr > 0xffffu ? 0xffffu : idr;
 }
 
+/* T41 1.2.5 / 1.2.6: the distance OpenIMP gives its codec for a GOP length
+ * g (after the glue above) and uMaxSameSenceCnt.  The vendor glue sends
+ * {length g, freqIDR g * same-scene} (imp_encoder.c.o 0x30e8-0x310c and
+ * 0x1e24-0x1e58); AL_Codec_Encode_ValidateGopParam (lib_codec.c.o
+ * 0x40-0x80) makes the length min(g, IDR distance) rounded up to the
+ * reduced rate; the default GOP manager (RateCtrl_11.c.o 0x1600-0x160c,
+ * 0x1950-0x195c) codes EVERY picture as an I slice when that length is
+ * below 2, an IDR every freqIDR pictures.  OpenIMP codes no non-IDR I
+ * picture: such a channel runs all-IDR (distance 1, #2421, beyond vendor:
+ * docs/OPENIMP_BEYOND_VENDOR.md); every other channel the IDR distance. */
+static inline uint32_t t41_vendor_codec_distance(uint32_t gop,
+                                                 uint32_t same_scene,
+                                                 uint32_t num, uint32_t den)
+{
+    uint32_t idr = t40_vendor_idr_distance(gop, same_scene, num, den);
+    uint32_t length = gop < idr ? gop : idr;
+
+    t40_vendor_rate_reduce(&num, &den);
+    if (num && num < 1000u)
+        length = (length + num - 1u) / num * num;
+    return length == 1u ? 1u : idr;
+}
+
 #endif
