@@ -214,6 +214,9 @@ static int fake_qbuf_freed;     /* QBUF of memory that is not allocated */
 static int fake_qbuf_moved;     /* an index queued with another address */
 static int fake_closed_streaming; /* closed while streaming */
 static int fake_inject;
+/* #2312: the next fake_qbuf_fail_n QBUFs fail with fake_qbuf_fail_err */
+static int fake_qbuf_fail_err, fake_qbuf_fail_n, fake_qbuf_fail_idx = -1;
+static int fake_qbuf_requeued;  /* later successful QBUFs of that index */
 static int fake_streamoffs;
 static unsigned int fake_dqbuf_delay_us; /* time spent "in the driver" */
 /* The stock frame channel (T20, and the open tx-isp-t30 that copies it):
@@ -397,6 +400,12 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
         uint32_t length = words[0x38 / 4];
         int i;
 
+        if (fake_qbuf_fail_n > 0 && index < c->reqbufs) {
+            fake_qbuf_fail_n--;
+            fake_qbuf_fail_idx = (int)index;
+            ret = fake_fail(fake_qbuf_fail_err);
+            break;
+        }
         if (fake_inject == INJ_QBUF_ALL || index >= c->reqbufs) {
             ret = fake_fail(EINVAL);
             break;
@@ -417,6 +426,8 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
         c->idx_addr[index] = addr;
         c->queue_addr[c->queued] = addr;
         c->queue[c->queued++] = (int)index;
+        if ((int)index == fake_qbuf_fail_idx)
+            fake_qbuf_requeued++;
         break;
     }
     case 0xc0445611u:                           /* DQBUF */
@@ -679,6 +690,9 @@ static int fake_streaming_count(void)
 }
 
 extern unsigned int OpenIMP_FS_DebugState(void);
+#if defined(PLATFORM_T20) || defined(PLATFORM_T30)
+extern int OpenIMP_FrameSource_DebugBuffers(int chn, int out[4]);
+#endif
 extern const char *OpenIMP_FS_DebugHolder(void);
 extern unsigned int OpenIMP_FS_DebugLockOwner(void);
 
@@ -896,6 +910,91 @@ static void test_stale_release(void)
     CHECK(IMP_FrameSource_DisableChn(0) == 0, "disable");
     CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy");
     check_clean("stale release");
+}
+
+/* #2312: a failed QBUF in ReleaseFrame must neither hand the old picture
+ * out again nor lose the buffer: EINTR is retried at once, any other error
+ * keeps the buffer out of the ready queue until VBMFeedDriver queues it. */
+static __attribute__((unused)) int fake_queued_total(void)
+{
+    int fd, n = 0;
+
+    pthread_mutex_lock(&fake_lock);
+    for (fd = 0; fd < FAKE_FDS; fd++)
+        if (fake[fd].open && fake[fd].streaming)
+            n += fake[fd].queued;
+    pthread_mutex_unlock(&fake_lock);
+    return n;
+}
+
+static void qbuf_fail_case(int err, int fails, const char *what)
+{
+    IMPFSChnAttr a = attr_for(640, 360, 3);
+    IMPFrameInfo *fi = NULL;
+    int64_t last_ts;
+    int i, got = 0, stale = 0, dbg[4], q;
+    uint64_t deadline;
+
+    fake_qbuf_fail_idx = -1;
+    fake_qbuf_requeued = 0;
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "%s: create", what);
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "%s: enable", what);
+    CHECK(IMP_FrameSource_GetFrame(0, (void **)&fi) == 0 && fi, "%s: GetFrame", what);
+    if (!fi)
+        goto out;
+    last_ts = fi->timeStamp;
+    pthread_mutex_lock(&fake_lock);
+    fake_qbuf_fail_err = err;
+    fake_qbuf_fail_n = fails;
+    pthread_mutex_unlock(&fake_lock);
+    IMP_FrameSource_ReleaseFrame(0, fi);
+    CHECK(fake_qbuf_fail_n == 0, "%s: release did not QBUF", what);
+    if (err == EINTR)
+        CHECK(fake_qbuf_requeued == 1, "%s: EINTR not retried in the release (%d)",
+              what, fake_qbuf_requeued);
+    deadline = now_ms() + 3000u;
+    while (got < 12 && now_ms() < deadline) {
+        fi = NULL;
+        if (IMP_FrameSource_GetFrame(0, (void **)&fi) != 0 || !fi)
+            continue;
+        got++;
+        if (fi->timeStamp <= last_ts)
+            stale++;
+        last_ts = fi->timeStamp;
+        IMP_FrameSource_ReleaseFrame(0, fi);
+    }
+    CHECK(got == 12, "%s: only %d frames after the failed QBUF", what, got);
+    CHECK(stale == 0, "%s: %d stale frames handed out again", what, stale);
+    CHECK(fake_qbuf_requeued >= 1, "%s: failed buffer never queued again", what);
+#if defined(PLATFORM_T20) || defined(PLATFORM_T30)
+    /* no frame completes now: every buffer is in the driver or in userspace */
+    fake_frame_budget = 0;
+    sleep_ms(100);
+    for (i = 0; i < 20; i++) {
+        q = fake_queued_total();
+        if (OpenIMP_FrameSource_DebugBuffers(0, dbg) == 0 &&
+            q + dbg[2] == dbg[0])
+            break;
+        sleep_ms(10);
+    }
+    CHECK(i < 20, "%s: buffer lost: driver %d + userspace %d != %d", what,
+          q, dbg[2], dbg[0]);
+    fake_frame_budget = -1;
+#else
+    (void)i; (void)q; (void)dbg;
+#endif
+out:
+    fake_qbuf_fail_n = 0;
+    fake_qbuf_fail_idx = -1;
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "%s: disable", what);
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "%s: destroy", what);
+    check_clean(what);
+}
+
+static void test_qbuf_fail(void)
+{
+    qbuf_fail_case(EINTR, 1, "qbuf EINTR");
+    qbuf_fail_case(EBUSY, 1, "qbuf EBUSY");
 }
 
 /* GetFrame waits for a frame (stock T20 3.12.0, T21 1.0.33, T30 1.0.5,
@@ -3034,6 +3133,7 @@ int main(void)
     RUN(create_while_enabled);
     RUN(bad_channels);
     RUN(stale_release);
+    RUN(qbuf_fail);
     RUN(getframe_wait);
     RUN(getframe_compact);
     RUN(pull_during_disable);
