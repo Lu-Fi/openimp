@@ -172,6 +172,8 @@ def main():
     ap.add_argument("-D", action="append", default=[], dest="defs")
     ap.add_argument("--header", action="append", default=None,
                     help="vendor header(s) under imp/ whose types are compared (default imp_common.h + imp_encoder.h)")
+    ap.add_argument("--type", action="append", default=[], metavar="HEADER:TYPE",
+                    help="one more vendor type from a header that is not compared whole (#2235)")
     a = ap.parse_args()
     a.header = a.header or ["imp_common.h", "imp_encoder.h"]
     for h in a.header:
@@ -188,6 +190,14 @@ def main():
     vend = {}
     for h in a.header:
         vend.update(parse(open(os.path.join(a.vendor, "imp", h)).read()))
+    for ht in a.type:
+        h, t = ht.split(":", 1)
+        if h not in INCLUDES:
+            INCLUDES.append(h)
+        got = parse(open(os.path.join(a.vendor, "imp", h)).read())
+        if t not in got:
+            sys.exit("probe: vendor %s has no type %s" % (h, t))
+        vend[t] = got[t]
     ours_txt = preprocess(a.cc, a.ours, defines)
     ours = parse(ours_txt)
 

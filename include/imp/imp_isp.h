@@ -315,6 +315,127 @@ int IMP_ISP_Tuning_SetISPRunningMode(IMPVI_NUM num, IMPISPRunningMode *mode);
 int IMP_ISP_Tuning_GetISPRunningMode(IMPVI_NUM num, IMPISPRunningMode *pmode);
 /* load another bin into one mode slot (enable 0: back to the default bin) */
 int IMP_ISP_Tuning_SwitchBin(IMPVI_NUM num, IMPISPBinAttr *attr);
+
+/*
+ * T32 2.x ISP draw / picture / mask blocks (#2235): layouts of the vendor
+ * T32 2.2.0 / T33 2.0.2.1 imp_isp.h, members of IMPOSDIspDraw in imp_osd.h.
+ * Checked by tests/t32/enc_abi_probe.py (make -C tests/t32 enc-abi).
+ */
+typedef enum {
+    IMPISP_MASK_TYPE_RGB = 0,
+    IMPISP_MASK_TYPE_YUV = 1,
+} IMPISP_MASK_TYPE;
+
+typedef struct color_value {
+    struct {
+        unsigned char r_value;
+        unsigned char g_value;
+        unsigned char b_value;
+    } argb;
+    struct {
+        unsigned char y_value;
+        unsigned char u_value;
+        unsigned char v_value;
+    } ayuv;
+} IMP_ISP_COLOR_VALUE;
+
+typedef struct isp_mask_block_par {
+    uint8_t chx;                /* channel 0..2 */
+    uint8_t pinum;              /* block 0..3 */
+    uint8_t mask_en;
+    uint16_t mask_pos_top;
+    uint16_t mask_pos_left;
+    uint16_t mask_width;
+    uint16_t mask_height;
+    IMPISP_MASK_TYPE mask_type;
+    IMP_ISP_COLOR_VALUE mask_value;
+} IMPISPMaskBlockAttr;
+
+typedef struct {
+    uint8_t pinum;              /* block 0..7 */
+    uint8_t osd_enable;
+    uint16_t osd_left;
+    uint16_t osd_top;
+    uint16_t osd_width;
+    uint16_t osd_height;
+    char *osd_image;
+    uint16_t osd_stride;        /* bytes per line */
+} IMPISPOSDBlockAttr;
+
+typedef struct {
+    uint8_t enable;
+    uint16_t left;
+    uint16_t top;
+    uint16_t width;
+    uint16_t height;
+    IMP_ISP_COLOR_VALUE color;
+    uint8_t line_width;
+    uint8_t alpha;              /* 3 bit */
+    uint8_t msk_en;             /* mosaic */
+} IMPISPDrawWindAttr;
+
+typedef struct {
+    uint8_t enable;
+    uint16_t left;
+    uint16_t top;
+    uint16_t width;
+    uint16_t height;
+    IMP_ISP_COLOR_VALUE color;
+    uint8_t line_width;
+    uint8_t alpha;              /* 3 bit */
+    uint16_t extend;
+    uint8_t msk_en;             /* mosaic */
+} IMPISPDrawRangAttr;
+
+typedef struct {
+    uint8_t enable;
+    uint16_t startx;
+    uint16_t starty;
+    uint16_t endx;
+    uint16_t endy;
+    IMP_ISP_COLOR_VALUE color;
+    uint8_t width;
+    uint8_t alpha;
+} IMPISPDrawLineAttr;
+
+#if !defined(PLATFORM_T33)
+/* T32 2.2.0 only: the T33 2.0.2.1 header has no cover draw */
+typedef struct {
+    uint8_t enable;
+    uint16_t x;
+    uint16_t y;
+    uint16_t width;
+    uint16_t height;
+    IMP_ISP_COLOR_VALUE color;
+    uint8_t line_width;
+    uint8_t alpha;
+    uint8_t msk_en;             /* mosaic */
+} IMPISPDrawCoverAttr;
+#endif
+
+typedef enum {
+    IMP_ISP_DRAW_WIND,
+    IMP_ISP_DRAW_RANGE,
+    IMP_ISP_DRAW_LINE,
+#if !defined(PLATFORM_T33)
+    IMP_ISP_DRAW_COVER,
+#endif
+} IMPISPDrawType;
+
+typedef struct {
+    uint8_t pinum;              /* block 0..19 */
+    uint8_t msk_size;           /* 8..64 */
+    IMPISPDrawType type;
+    IMPISP_MASK_TYPE color_type;
+    union {
+        IMPISPDrawWindAttr wind;
+        IMPISPDrawRangAttr rang;
+        IMPISPDrawLineAttr line;
+#if !defined(PLATFORM_T33)
+        IMPISPDrawCoverAttr cover;
+#endif
+    } cfg;
+} IMPISPDrawBlockAttr;
 #else
 /**
  * Add sensor to ISP (T21/T23/T31/C100)
