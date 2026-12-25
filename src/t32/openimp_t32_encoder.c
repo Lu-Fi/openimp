@@ -144,6 +144,7 @@ struct t32_enc_slot {
 
 struct t32_h264 {                       /* H.264 / H.265 channel state */
     uint8_t mq;                         /* #784: H.265 MotionQuality from the last IDR on */
+    uint8_t mq_level;                   /* #2408: its level (the H.265 controller) */
     T32VpuBuf list, ring, ebs, aux[T32_HERA5_AUX];
     T32VpuBuf grey;                     /* #788: Color2Grey chroma plane (0x80), T33 */
     uint32_t grey_fail;                 /* #788: the plane size whose allocation failed (logged once) */
@@ -438,6 +439,7 @@ static void e1_at_idr(struct t32_enc_chn *e)
             a->pps_len = t32_h265_pps(&a->seq5, a->pps);
         }
         a->mq = hd.motion_quality;      /* #784: P lists from this IDR on (vendor QEMU v5mq1 / v5mq0) */
+        a->mq_level = hd.motion_level;
     } else {
         if (a->seq.crop != hd.crop || a->seq.crop_x != hd.crop_x || a->seq.crop_y != hd.crop_y ||
             a->seq.crop_w != hd.crop_w || a->seq.crop_h != hd.crop_h) {
@@ -1562,6 +1564,8 @@ static int h265_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
     memset(&p, 0, sizeof(p));
     p.chroma_qp_offset = a->seq5.chroma_qp_offset;
     p.motion_quality = e->yuv ? e->yuv_mq : a->mq;
+    if (!e->yuv)                        /* #2408: the controller's motion search table (vendor 2.2.0 / 2.0.2.1 QEMU) */
+        t32_rc_motion(&a->rc, a->mq, a->mq_level);
     p.width = w;
     p.height = h;
     p.p_frame = !idr;
@@ -1595,8 +1599,18 @@ static int h265_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
     p.bs0 = t32_vpu_buf_pa(&a->ebs);
     p.bs1 = p.bs0 + a->section_kb * 1024u;
     p.section_kb = a->section_kb;
-    for (i = 0; i < T32_HERA5_AUX; i++)
-        p.aux[i] = t32_vpu_buf_pa(&a->aux[i]);
+    {
+        /* #2408: the controller's per-unit tables (GDR rows, ROI QP, AI, motion search) into the
+         * one work buffer at the vendor's offsets (H.264 copies its maps likewise, above) */
+        T32VpuBuf *b = &a->aux[T32_HERA5_CPS];
+        const uint8_t *tab = NULL;
+        uint32_t off[T65_TABLES], span = t32_rc_h265_tables(&a->rc, &tab, off), len;
+        uint32_t from = t32_hera_h265_work_fill(&p, t32_vpu_buf_pa(b), t32_vpu_buf_va(b), b->size, tab, off,
+                                                span, &len);
+
+        if (len)
+            OpenIMP_T32_VpuFlush(t32_vpu_buf_va(b) + from, len, OI_T32_VPU_FLUSH_WBACK);
+    }
 #ifdef PLATFORM_T33
     n = t33_h265_list(e, &p, idr);
 #else
@@ -2161,17 +2175,14 @@ static void h264_free(struct t32_enc_chn *e)
 /* the H.265 channel's analysis buffers and parameter sets: 0 or -1 */
 static int h265_setup(struct t32_enc_chn *e)
 {
-    static const char *const aux_tag[T32_HERA5_AUX] = {
-        "t32_hera5_cps", "t32_hera5_a24", "t32_hera5_qpt", "t32_hera5_ai", "t32_hera5_a2c" };
     struct t32_h264 *a = &e->avc;
     const IMPEncoderCHNAttr *at = &e->attr;
-    uint32_t sizes[T32_HERA5_AUX];
-    int i;
-
-    t32_hera_h265_aux_sizes(ALIGN16(at->encAttr.picWidth), (at->encAttr.picHeight + 7u) & ~7u, sizes);
-    for (i = 0; i < T32_HERA5_AUX; i++)
-        if (OpenIMP_T32_VpuBufAlloc(&a->aux[i], sizes[i], aux_tag[i]) != 0)
-            return -1;
+    /* #2408: one work buffer as the vendor (CPS, then the per-unit tables); aux[1..] unused */
+    if (OpenIMP_T32_VpuBufAlloc(&a->aux[T32_HERA5_CPS],
+                                t32_hera_h265_work_size(ALIGN16(at->encAttr.picWidth),
+                                                        (at->encAttr.picHeight + 7u) & ~7u),
+                                "t32_hera5_cps") != 0)
+        return -1;
     a->seq5.width = at->encAttr.picWidth;
     a->seq5.height = at->encAttr.picHeight;
     a->seq5.fps_num = at->rcAttr.outFrmRate.frmRateNum;

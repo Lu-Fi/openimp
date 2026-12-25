@@ -45,13 +45,21 @@ void t32_hera_aux_sizes(uint32_t width, uint32_t height, uint32_t size[4])
     (void)width; (void)height;
     size[0] = size[1] = size[2] = size[3] = 4096;
 }
-void t32_hera_h265_aux_sizes(uint32_t width, uint32_t height, uint32_t size[T32_HERA5_AUX])
+uint32_t t32_hera_h265_work_size(uint32_t width, uint32_t height)
+{
+    (void)width; (void)height;
+    return 4096;
+}
+uint32_t t32_hera_h265_work_fill(T32HeraH265Pic *p, uint32_t pa, uint8_t *va, uint32_t size,
+                                 const uint8_t *tab, const uint32_t *off, uint32_t span, uint32_t *n)
 {
     int i;
 
-    (void)width; (void)height;
+    (void)va; (void)size; (void)tab; (void)off; (void)span;
     for (i = 0; i < T32_HERA5_AUX; i++)
-        size[i] = 4096;
+        p->aux[i] = pa;
+    *n = 0;
+    return 0;
 }
 uint32_t t33_hera_ring_bytes(uint32_t width, uint32_t height) { (void)width; (void)height; return 4096; }
 void t33_hera_ring_layout(uint32_t width, uint32_t height, T33HeraRing *r) { (void)width; (void)height; memset(r, 0, sizeof(*r)); }
