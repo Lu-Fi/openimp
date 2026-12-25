@@ -14,6 +14,7 @@
  * libaudioProcess and the driver ioctl are stubbed; no audio device. */
 #include <assert.h>
 #include <pthread.h>
+#include <unistd.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -32,6 +33,7 @@ static int fake_ioctl(int fd, unsigned long request, long arg);
 #define N 320 /* 20 ms at 16 kHz */
 static int16_t written[N];
 static size_t written_len;
+static size_t written_total;
 static char order[32];
 static int agc_creates, agc_frees, agc_mode_seen, agc_rate_seen;
 static int hpf_count_seen;
@@ -52,9 +54,11 @@ static int fake_ioctl(int fd, unsigned long request, long arg)
     if ((uint32_t)request == (uint32_t)AMIC_AO_SET_STREAM) {
         P3AudioOutputStream *st = (P3AudioOutputStream *)arg;
 
-        assert(st->size <= sizeof(written));
-        memcpy(written, st->data, st->size);
+        written_total += st->size;
         written_len = st->size;
+        if (st->size > sizeof(written))
+            return 0;           /* resume writes the held frames at once */
+        memcpy(written, st->data, st->size);
     }
     return 0;
 }
@@ -178,6 +182,48 @@ static void test_polling(void)
     p3_audio.ai_channel_enabled = 0;
 }
 
+/* #2359 (A-32): vendor SendFrame keeps queueing while paused (frmNum
+ * nodes; BLOCK waits for a node, NOBLOCK fails), ResumeChn plays them */
+static IMPAudioFrame pause_frame;
+static volatile int pause_sender_ret = 99;
+static void *pause_sender(void *arg)
+{
+    (void)arg;
+    pause_sender_ret = IMP_AO_SendFrame(0, 0, &pause_frame, BLOCK);
+    return NULL;
+}
+
+static void test_pause(int16_t *pcm, size_t bytes)
+{
+    pthread_t sender;
+    size_t base;
+
+    memset(&pause_frame, 0, sizeof(pause_frame));
+    pause_frame.virAddr = (uint32_t *)(void *)pcm;
+    pause_frame.len = (int)bytes;
+    p3_audio.ao_attr.frmNum = 3;
+    base = written_total;
+    assert(IMP_AO_PauseChn(0, 0) == 0);
+    assert(IMP_AO_SendFrame(0, 0, &pause_frame, NOBLOCK) == 0);
+    assert(IMP_AO_SendFrame(0, 0, &pause_frame, NOBLOCK) == 0);
+    assert(IMP_AO_SendFrame(0, 0, &pause_frame, BLOCK) == 0);
+    assert(written_total == base);                  /* held, not played */
+    assert(IMP_AO_SendFrame(0, 0, &pause_frame, NOBLOCK) == -1);   /* full */
+    assert(pthread_create(&sender, NULL, pause_sender, NULL) == 0);
+    usleep(100000);
+    assert(pause_sender_ret == 99);                 /* BLOCK waits for room */
+    assert(IMP_AO_ResumeChn(0, 0) == 0);
+    pthread_join(sender, NULL);
+    assert(pause_sender_ret == 0);
+    assert(written_total == base + 4 * bytes);      /* 3 held + the waiter */
+    /* Clear drops what is held */
+    assert(IMP_AO_PauseChn(0, 0) == 0);
+    assert(IMP_AO_SendFrame(0, 0, &pause_frame, NOBLOCK) == 0);
+    assert(IMP_AO_ClearChnBuf(0, 0) == 0);
+    assert(IMP_AO_ResumeChn(0, 0) == 0);
+    assert(written_total == base + 4 * bytes);
+}
+
 int main(void)
 {
     IMPAudioIOAttr attr;
@@ -280,6 +326,7 @@ int main(void)
     for (i = 0; i < N; i++)
         assert(written[i] == 100);
 
+    test_pause(pcm, sizeof(pcm));
     test_polling();
     printf("audio-ao-fx: ok\n");
     return 0;

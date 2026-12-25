@@ -115,8 +115,19 @@ int main(void)
     CHECK(ba && !memcmp(ba, k8, sizeof(k8)));
     CHECK(IMP_AI_DisableHpf() == 0);
 
-    /* a cut-off designs the coefficients (Hpf_gen_filter_coefficients) */
+    /* #2359 (A-34), vendor T41 1.2.6 0x2bb4: SetHpfCoFrequency is dropped
+     * while AI is disabled, has no range check and returns 0; EnableHpf
+     * 0x2984 / 0x2990 refuses a negative cut-off or one above the rate */
     attr.samplerate = 16000;
+    CHECK(IMP_AI_SetHpfCoFrequency(300) == 0 && p3_audio.hpf_cutoff == 0);
+    p3_audio.ai_enabled = 1;
+    CHECK(IMP_AI_SetHpfCoFrequency(-5) == 0 && p3_audio.hpf_cutoff == -5);
+    CHECK(IMP_AI_EnableHpf(&attr) == -1);
+    CHECK(IMP_AI_SetHpfCoFrequency(16001) == 0 && IMP_AI_EnableHpf(&attr) == -1);
+    CHECK(IMP_AI_SetHpfCoFrequency(16000) == 0 && IMP_AI_EnableHpf(&attr) == 0);
+    CHECK(IMP_AI_DisableHpf() == 0);
+
+    /* a cut-off designs the coefficients (Hpf_gen_filter_coefficients) */
     CHECK(IMP_AI_SetHpfCoFrequency(300) == 0);
     CHECK(IMP_AI_EnableHpf(&attr) == 0);
     ba = ba_of(p3_audio.hpf_state);

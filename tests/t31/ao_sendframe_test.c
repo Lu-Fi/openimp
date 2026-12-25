@@ -333,6 +333,50 @@ static void clear_race(void)
           clear_during_write);
 }
 
+/* #2359 (A-32): vendor T31 1.1.6 SendFrame has no pause test, frames queue
+ * in the frmNum ring (BLOCK waits for a node, NOBLOCK fails); the play
+ * thread plays them after ResumeChn */
+static IMPAudioFrame pause_frame;
+static volatile int pause_ret = 99;
+static void *pause_sender(void *arg)
+{
+    (void)arg;
+    pause_ret = IMP_AO_SendFrame(0, 0, &pause_frame, BLOCK);
+    return NULL;
+}
+
+static void pause_queue(int depth)
+{
+    pthread_t sender;
+    int i, ok = 1;
+
+    memset(&pause_frame, 0, sizeof(pause_frame));
+    pause_frame.virAddr = (uint32_t *)(void *)pcm;
+    pause_frame.len = 1000;
+    sink_len = 0;
+    CHECK(IMP_AO_PauseChn(0, 0) == 0, "PauseChn");
+    for (i = 0; i < depth; i++)
+        ok &= IMP_AO_SendFrame(0, 0, &pause_frame, NOBLOCK) == 0;
+    CHECK(ok, "SendFrame while paused must queue (vendor)");
+    CHECK(sink_len == 0, "paused: %zu bytes reached the driver", sink_len);
+    CHECK(IMP_AO_SendFrame(0, 0, &pause_frame, NOBLOCK) == -1,
+          "paused + full: NOBLOCK must fail");
+    CHECK(pthread_create(&sender, NULL, pause_sender, NULL) == 0, "thread");
+    usleep(100000);
+    CHECK(pause_ret == 99, "paused + full: BLOCK must wait");
+    CHECK(IMP_AO_ResumeChn(0, 0) == 0, "ResumeChn");
+    pthread_join(sender, NULL);
+    CHECK(pause_ret == 0, "waiting sender after Resume: %d", pause_ret);
+    CHECK(IMP_AO_FlushChnBuf(0, 0) == 0 &&
+          sink_len >= (size_t)(depth + 1) * 1000u,
+          "resume played %zu bytes", sink_len);
+    /* ClearChnBuf drops the held frames */
+    CHECK(IMP_AO_PauseChn(0, 0) == 0 &&
+          IMP_AO_SendFrame(0, 0, &pause_frame, NOBLOCK) == 0 &&
+          IMP_AO_ClearChnBuf(0, 0) == 0 && IMP_AO_ResumeChn(0, 0) == 0,
+          "pause / clear / resume");
+}
+
 int main(void)
 {
     IMPAudioIOAttr attr;
@@ -410,6 +454,7 @@ int main(void)
     CHECK(stuck_writes == 0, "%d writes would have blocked the driver",
           stuck_writes);
 
+    pause_queue((int)attr.frmNum);
     clear_race();
 
     CHECK(IMP_AO_DisableChn(0, 0) == 0, "DisableChn");
