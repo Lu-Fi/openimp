@@ -124,7 +124,7 @@ static void inject(uint32_t id)
 /* wait until the waiter consumed the queue and is blocked again */
 static void settle(void)
 {
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 20000; ++i) { /* 10 s deadline: loaded hosts */
         int idle;
 
         pthread_mutex_lock(&fm);
@@ -189,11 +189,42 @@ static void *destroy_thread(void *e)
     return (void *)(intptr_t)AL_Codec_Encode_Destroy(e);
 }
 
-static volatile int process_done;
+static volatile int process_done, process_started, destroy_b_started;
+
+/* condition waits with a generous deadline instead of fixed sleeps (#1339) */
+static int core_lock_held(void)
+{
+    if (pthread_mutex_trylock(&g_t40_core_lock) != 0)
+        return 1;
+    pthread_mutex_unlock(&g_t40_core_lock);
+    return 0;
+}
+
+static int wait_for(int (*cond)(void), int want)
+{
+    for (int i = 0; i < 10000; ++i) { /* 10 s */
+        if (!!cond() == want)
+            return 1;
+        usleep(1000);
+    }
+    return 0;
+}
+
+static int flag_process_started(void) { return process_started; }
+static int flag_destroy_b_started(void) { return destroy_b_started; }
+
+static void *destroy_b_thread(void *e)
+{
+    destroy_b_started = 1;
+    return destroy_thread(e);
+}
 
 static void *process_thread(void *e)
 {
-    int r = AL_Codec_Encode_Process(e, NULL, NULL);
+    int r;
+
+    process_started = 1;
+    r = AL_Codec_Encode_Process(e, NULL, NULL);
 
     process_done = 1;
     return (void *)(intptr_t)r;
@@ -223,14 +254,18 @@ static void destroy_cases(void)
     CHECK(unblock_calls == 3 && g_tseries_irq_host == NULL);
 
     /* D2 (T4-02): two Destroys at once, a's command still on the core */
+    /* the result must not depend on where b is when a finishes */
+    g_t40_destroy_wait_ms = 10000u;
     a = mk_enc(9); b = mk_enc(9);
     quiet_counts();
     own(&a->avpu);
     a->avpu.pending_stream_count = 1;
     pthread_create(&ta, NULL, destroy_thread, a);
-    usleep(20000);
-    pthread_create(&tb, NULL, destroy_thread, b);
-    usleep(30000);
+    CHECK(wait_for(core_lock_held, 1)); /* a holds the core, waits */
+    destroy_b_started = 0;
+    pthread_create(&tb, NULL, destroy_b_thread, b);
+    CHECK(wait_for(flag_destroy_b_started, 1));
+    usleep(20000); /* lets b reach the lock; the result does not need it */
     a->avpu.pending_stream_count = 0; /* completion */
     pthread_join(ta, &ra);
     pthread_join(tb, &rb);
@@ -243,10 +278,13 @@ static void destroy_cases(void)
     own(&a->avpu);
     a->avpu.pending_stream_count = 1;
     pthread_create(&ta, NULL, destroy_thread, a);
-    usleep(20000);
-    process_done = 0;
+    CHECK(wait_for(core_lock_held, 1));
+    process_done = process_started = 0;
     pthread_create(&tb, NULL, process_thread, b);
-    usleep(30000);
+    CHECK(wait_for(flag_process_started, 1));
+    /* a keeps the core until pending is cleared, so with the fix this
+     * cannot turn red on a slow host (a slow host can only hide a bug) */
+    usleep(50000);
     CHECK(!process_done);
     a->avpu.pending_stream_count = 0;
     pthread_join(ta, &ra);
@@ -256,6 +294,7 @@ static void destroy_cases(void)
     CHECK(g_tseries_irq_host == NULL);
 
     /* D4 (T4-03): 500 ms timeout with a survivor - reset, mask restored */
+    g_t40_destroy_wait_ms = 50u;
     a = mk_enc(11); b = mk_enc(11);
     regs[AVPU_INTERRUPT_MASK / 4] = 0x10u;
     quiet_counts();
@@ -267,6 +306,46 @@ static void destroy_cases(void)
     CHECK(AL_Codec_Encode_Destroy(b) == 0);
     CHECK(regs[AVPU_INTERRUPT_MASK / 4] == 0);
     CHECK(g_tseries_irq_host == NULL);
+    g_t40_destroy_wait_ms = 500u;
+
+    /* D5 (T4-02, decision itself): the other session stopped being ready
+     * between the first look and the decision (here: while a waits for its
+     * command). The decision must look again under the lock and keep a as
+     * the last session, so a quiesces. D2 cannot tell this from the core
+     * lock (the lock alone serializes the two Destroys there). */
+    a = mk_enc(12); b = mk_enc(12);
+    quiet_counts();
+    g_t40_destroy_wait_ms = 10000u;
+    own(&a->avpu);
+    a->avpu.pending_stream_count = 1;
+    pthread_create(&ta, NULL, destroy_thread, a);
+    CHECK(wait_for(core_lock_held, 1));
+    usleep(20000); /* a is past its first look (b ready) or the result is the same */
+    b->avpu.session_ready = 0;
+    a->avpu.pending_stream_count = 0;
+    pthread_join(ta, &ra);
+    CHECK(ra == NULL);
+    CHECK(mask_zero_writes == 1 && reset_writes == 3 && gate_writes == 1);
+    CHECK(AL_Codec_Encode_Destroy(b) == 0);
+    CHECK(g_tseries_irq_host == NULL);
+    g_t40_destroy_wait_ms = 500u;
+
+    /* L1: the decision helper on its own */
+    {
+        ALAvpuContext x, y;
+
+        memset(&x, 0, sizeof(x));
+        memset(&y, 0, sizeof(y));
+        x.fd = y.fd = 13;
+        x.session_ready = 1;
+        CHECK(avpu_t41_irq_host_get(&x) == 0 && avpu_t41_irq_host_get(&y) == 0);
+        CHECK(avpu_t40_leave_shared_core(&x) == 0 && x.session_ready == 1);
+        y.session_ready = 1;
+        CHECK(avpu_t40_leave_shared_core(&x) == 1 && x.session_ready == 0);
+        avpu_t41_irq_host_put(&x);
+        avpu_t41_irq_host_put(&y);
+        CHECK(g_tseries_irq_host == NULL);
+    }
 }
 
 int main(void)
