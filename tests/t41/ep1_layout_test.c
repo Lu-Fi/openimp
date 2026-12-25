@@ -7,7 +7,7 @@
 
 /* The layout test exercises only the lambda prefix.  Initialization's
  * scaling-list calls are linked here as harmless host stubs. */
-int32_t AL_AVC_GenerateHwScalingList(void *scaling, int32_t scratch)
+int32_t AL_AVC_GenerateHwScalingList(void *scaling, void *scratch)
 {
     (void)scaling;
     (void)scratch;

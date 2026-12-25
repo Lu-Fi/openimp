@@ -239,7 +239,7 @@ int OpenIMP_AVC_Submit(OpenIMPAVCEncoder *encoder,
         frame->width != encoder->config.width ||
         frame->height != encoder->config.height ||
         frame->pixel_format != OPENIMP_AVC_PIXFMT_NV12 ||
-        frame->size < frame->width * frame->height * 3u / 2u)
+        frame->size < (uint64_t)frame->width * frame->height * 3u / 2u)
         return -EINVAL;
 
     encoder->frame.width = frame->width;
@@ -266,7 +266,6 @@ int OpenIMP_AVC_Submit(OpenIMPAVCEncoder *encoder,
 int OpenIMP_AVC_Dequeue(OpenIMPAVCEncoder *encoder,
                         OpenIMPAVCPacket *packet, uint32_t timeout_ms)
 {
-    struct timespec delay = { 0, 1000000L };
     OpenIMPAVCRawStream *raw;
     uint32_t attempt;
     uint32_t attempts;
@@ -284,9 +283,14 @@ int OpenIMP_AVC_Dequeue(OpenIMPAVCEncoder *encoder,
             break;
         if (ret > 0)
             return -EIO;
-        if (attempt + 1u < attempts)
+        if (attempt + 1u < attempts) {
+            /* fresh 1 ms per attempt: an EINTR leaves only the rest in
+             * delay, which must not shorten the later attempts (E1b-51) */
+            struct timespec delay = { 0, 1000000L };
+
             while (nanosleep(&delay, &delay) != 0 && errno == EINTR)
                 ;
+        }
     }
     if (!stream)
         return -EAGAIN;

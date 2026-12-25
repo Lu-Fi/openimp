@@ -81,7 +81,7 @@ void AL_sWriteFwdCoeffs(uint32_t **arg1, void *arg2, int32_t arg3, void *arg4);
 void AL_sWriteInvCoeff(void *arg1, void *arg2, int32_t arg3, uint32_t **arg4);
 int32_t AL_HEVC_WriteEncHwScalingList(void *arg1, void *arg2, uint32_t *arg3);
 
-int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
+int32_t AL_AVC_GenerateHwScalingList(void *arg1, void *arg2)
 {
     const int16_t *s2 = quant_coef4_2643;
     const int16_t *s3 = quant_coef8_2653;
@@ -92,7 +92,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
     while (1) {
         const int16_t *t2_1 = &s3[1];
         uint8_t *t1_1 = (uint8_t *)arg1 + 0x1bc;
-        uint8_t *a3_2 = (uint8_t *)(intptr_t)arg2 + s1 + 0x400;
+        uint8_t *a3_2 = (uint8_t *)arg2 + s1 + 0x400;
         const int16_t *t3_1 = t2_1;
         uint32_t v1_1 = v0_3;
 
@@ -104,7 +104,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
                 __builtin_trap();
             t1_1 = &t1_1[1];
             *(int32_t *)(a3_2 - 4) = (int32_t)(((v1_1 << 4) + (a2_1 >> 1)) / a2_1);
-            if (a3_2 == (uint8_t *)(intptr_t)arg2 + s1 + 0x500)
+            if (a3_2 == (uint8_t *)arg2 + s1 + 0x500)
                 break;
             v1_1 = (uint32_t)*t3_1;
             t3_1 = &t3_1[1];
@@ -112,7 +112,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
 
         {
             uint8_t *a3_3 = (uint8_t *)arg1 + 0x3c;
-            uint8_t *t1_3 = (uint8_t *)(intptr_t)arg2 + s1 + 0x700;
+            uint8_t *t1_3 = (uint8_t *)arg2 + s1 + 0x700;
             const int16_t *t3_2 = s2;
             uint32_t a0_1 = t0;
 
@@ -133,7 +133,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
 
         {
             uint8_t *a3_4 = (uint8_t *)arg1 + 0x7c;
-            uint8_t *t1_5 = (uint8_t *)(intptr_t)arg2 + s1 + 0x740;
+            uint8_t *t1_5 = (uint8_t *)arg2 + s1 + 0x740;
             const int16_t *t3_3 = s2;
             uint32_t a0_3 = t0;
 
@@ -154,7 +154,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
 
         {
             uint8_t *a3_5 = (uint8_t *)arg1 + 0xbc;
-            uint8_t *t1_7 = (uint8_t *)(intptr_t)arg2 + s1 + 0x780;
+            uint8_t *t1_7 = (uint8_t *)arg2 + s1 + 0x780;
             const int16_t *t3_4 = s2;
             uint32_t a0_5 = t0;
 
@@ -175,7 +175,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
 
         {
             uint8_t *a3_6 = (uint8_t *)arg1 + 0x27c;
-            uint8_t *a2_6 = (uint8_t *)(intptr_t)arg2 + s1 + 0x32e0;
+            uint8_t *a2_6 = (uint8_t *)arg2 + s1 + 0x32e0;
             uint32_t v1_14 = v0_3;
 
             while (1) {
@@ -186,7 +186,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
                     __builtin_trap();
                 a3_6 = &a3_6[1];
                 *(int32_t *)(a2_6 - 4) = (int32_t)(((v1_14 << 4) + (a0_7 >> 1)) / a0_7);
-                if (a2_6 == (uint8_t *)(intptr_t)arg2 + s1 + 0x33e0)
+                if (a2_6 == (uint8_t *)arg2 + s1 + 0x33e0)
                     break;
                 v1_14 = (uint32_t)*t2_1;
                 t2_1 = &t2_1[1];
@@ -195,7 +195,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
 
         {
             uint8_t *a0_8 = (uint8_t *)arg1 + 0xfc;
-            uint8_t *a2_8 = (uint8_t *)(intptr_t)arg2 + s1 + 0x35e0;
+            uint8_t *a2_8 = (uint8_t *)arg2 + s1 + 0x35e0;
             const int16_t *a3_7 = s2;
             uint32_t v1_16 = t0;
 
@@ -216,7 +216,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
 
         {
             uint8_t *a0_9 = (uint8_t *)arg1 + 0x13c;
-            uint8_t *a2_10 = (uint8_t *)(intptr_t)arg2 + s1 + 0x3620;
+            uint8_t *a2_10 = (uint8_t *)arg2 + s1 + 0x3620;
             const int16_t *a3_8 = s2;
             uint32_t v1_18 = t0;
 
@@ -237,7 +237,7 @@ int32_t AL_AVC_GenerateHwScalingList(void *arg1, int32_t arg2)
 
         {
             uint8_t *a0_10 = (uint8_t *)arg1 + 0x17c;
-            uint8_t *a2_12 = (uint8_t *)(intptr_t)arg2 + s1 + 0x3660;
+            uint8_t *a2_12 = (uint8_t *)arg2 + s1 + 0x3660;
             const int16_t *a3_9 = s2;
             uint32_t v1_20 = t0;
 

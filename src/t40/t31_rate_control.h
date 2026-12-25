@@ -19,6 +19,10 @@ typedef struct OpenIMPT31RateController {
     uint32_t min_qp;
     uint32_t max_qp;
     uint32_t current_qp;
+    /* model_p_*, smoothed_*_bits, completed_*pictures and
+     * virtual_buffer_bits are telemetry only (codec-t40.c rate-control
+     * log every 250 pictures, tests/t31/rate_control_test.c); the QP
+     * decision uses the GOP model and the counters below (E1b-50). */
     uint32_t model_p_bits;
     uint32_t model_p_qp;
     uint32_t smoothed_p_bits;

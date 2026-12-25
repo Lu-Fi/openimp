@@ -72,7 +72,7 @@ int openimp_t41_update_ep1_lambda_fixqp(void *ep1, size_t size, int intra,
     return 0;
 }
 
-int32_t AL_AVC_GenerateHwScalingList(void *scaling, int32_t scratch);
+int32_t AL_AVC_GenerateHwScalingList(void *scaling, void *scratch);
 int32_t AL_AVC_WriteEncHwScalingList(void *scaling, void *scratch,
                                      uint32_t *output);
 int32_t AL_AVC_WriteEncHwScalingListT41(void *scaling, void *scratch,
@@ -182,7 +182,7 @@ static int openimp_init_ep1(void *ep1, size_t size, int use_fixqp_lda,
                avc_default_scaling_4x4 + 0x10, 0x10);
     }
 
-    AL_AVC_GenerateHwScalingList(scaling, (int32_t)(intptr_t)scratch);
+    AL_AVC_GenerateHwScalingList(scaling, scratch);
     if (use_t41_layout)
         AL_AVC_WriteEncHwScalingListT41(
             scaling, scratch, (uint32_t *)((uint8_t *)ep1 + 0x100));

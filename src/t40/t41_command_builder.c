@@ -4,9 +4,10 @@
 #include <string.h>
 
 /*
- * T41 HEVC notes (vendor libimp T41 1.2.0: ChanParamToCmdRegs 0xc6dd0,
- * SliceParamToCmdRegsEnc1 0xc7128, encode1 0xb0104, PrepareCommand
- * 0xaf534; not yet checked against a live HEVC command capture).
+ * T41 HEVC notes (reference libimp T41 1.2.6, objects of the 1.2.6
+ * libimp.a: EncSliceParam.c.o ChanParamToCmdRegs 0x0,
+ * SliceParamToCmdRegsEnc1 0x358; the HEVC words below are pinned by the
+ * 1.2.6 capture of #604; first read on 1.2.0, E1b-53).
  *
  * - The packers are codec independent except: cmd[0] bits 2:0 = codec,
  *   TU/CU/CTB log2 sizes from the channel (HEVC defaults CTB 32, CU 8,
@@ -29,7 +30,8 @@
  * - Slice headers are software (OutputSlice); OpenIMP prewrites them with
  *   the T31 HEVC writer in front of the +0x220 payload.
  * - cmd[152] bit 6 is the channel scaling-list tool (on for AVC); HEVC
- *   runs without scaling lists.
+ *   sets it with the vendor 1.2.6 default scaling lists (hevc_vendor,
+ *   #604), else runs without them.
  */
 
 static uint32_t openimp_t41_align_up(uint32_t value, uint32_t alignment)

@@ -14,7 +14,7 @@
 #include "t40/t40_ep1.h"
 
 /* t40_ep1.c's scaling-list helpers live in the alcodec objects */
-int32_t AL_AVC_GenerateHwScalingList(void *s, int32_t t) { (void)s; return t; }
+int32_t AL_AVC_GenerateHwScalingList(void *s, void *t) { (void)s; (void)t; return 0; }
 int32_t AL_AVC_WriteEncHwScalingList(void *s, void *t, uint32_t *o)
 { (void)s; (void)t; (void)o; return 0; }
 int32_t AL_AVC_WriteEncHwScalingListT41(void *s, void *t, uint32_t *o)

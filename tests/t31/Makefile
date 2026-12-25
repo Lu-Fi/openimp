@@ -3,6 +3,7 @@ CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Werror
 PROJECT_DIR := ../..
 STREAM_LAYOUT_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-stream-layout-test
 RATE_CONTROL_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-rate-control-test
+AVC_DEQUEUE_TEST_BIN := $(PROJECT_DIR)/build/tests/avc-dequeue-test
 READY_EVENT_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-ready-event-test
 ACODEC_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-acodec-test
 # the same AENC/ADEC module with the other SoCs' vendor behaviour
@@ -60,7 +61,7 @@ DMIC_OSS3_TEST_BINS := $(PROJECT_DIR)/build/tests/dmic-oss3-test-t40 \
 
 .PHONY: check clean sanitize p2-jpeg-source bench
 
-check: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) \
+check: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) $(AVC_DEQUEUE_TEST_BIN) \
 	$(READY_EVENT_TEST_BIN) $(ACODEC_TEST_BIN) $(ACODEC_SOC_TEST_BINS) \
 	$(FRAME_PIN_TEST_BIN) \
 	$(AO_SENDFRAME_TEST_BIN) $(AO_CACHE_TEST_BIN) $(AI_STALE_TEST_BIN) $(HEVC_HEADERS_TEST_BIN) $(AEC_TEST_BIN) $(NV12_ROTATE_TEST_BIN) $(SIMD128_TEST_BIN) $(IPU_CSC_TEST_BIN) \
@@ -76,6 +77,7 @@ check: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) \
 	$(AL_RC_OVERLOAD_TEST_BIN)
 	sh ./ep3_runtime_guard.sh $(PROJECT_DIR)
 	$(RATE_CONTROL_TEST_BIN)
+	$(AVC_DEQUEUE_TEST_BIN)
 	$(READY_EVENT_TEST_BIN)
 	$(ACODEC_TEST_BIN)
 	for bin in $(ACODEC_SOC_TEST_BINS); do $$bin || exit 1; done
@@ -230,6 +232,13 @@ $(NV12_ROTATE_TEST_BIN): nv12_rotate_test.c \
 		$(PROJECT_DIR)/src/framesource/nv12_rotate.c \
 		$(PROJECT_DIR)/src/core/openimp_mxu2.c \
 		-o "$@" -lpthread
+
+# OpenIMP_AVC_* (src/t40/openimp_avc.c, T21/T23/T31/T41): the Dequeue loop is
+# layout-neutral; PLATFORM_T31 keeps the frame ABI asserts host-valid.
+$(AVC_DEQUEUE_TEST_BIN): avc_dequeue_test.c $(PROJECT_DIR)/src/t40/openimp_avc.c
+	mkdir -p "$(dir $@)"
+	$(CC) $(CFLAGS) -DPLATFORM_T31 -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
+		avc_dequeue_test.c -o "$@"
 
 $(RATE_CONTROL_TEST_BIN): rate_control_test.c \
 	$(PROJECT_DIR)/src/t40/t31_rate_control.c \
