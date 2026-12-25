@@ -1311,6 +1311,11 @@ int OpenIMP_T21_PpsWithChromaOffset(bs_t *bits, int offset)
 }
 #endif
 
+#if defined(HELIX_HOST_TEST)
+/* host tests: the next n header builds fail like an SPS NAL that does not fit */
+int openimp_helix_test_fail_headers;
+#endif
+
 static int t30_generate_headers(T30HelixEncoder *encoder)
 {
     uint8_t temporary[512];
@@ -1319,6 +1324,12 @@ static int t30_generate_headers(T30HelixEncoder *encoder)
 
     memset(temporary, 0, sizeof(temporary));
     encoder->headers_size = 0;
+#if defined(HELIX_HOST_TEST)
+    if (openimp_helix_test_fail_headers > 0) {
+        openimp_helix_test_fail_headers--;
+        return -1;
+    }
+#endif
     bs_init(&bits, temporary, sizeof(temporary));
     h264e_sps_write(&bits, &encoder->sps);
     length = t30_annexb_nal(&bits, encoder->headers,
@@ -4237,6 +4248,17 @@ static int t21_hs_plain(T30HelixEncoder *e)
 }
 #endif
 
+/* A failed parameter-set rebuild for a structure change: put the SPS / PPS of the
+ * running structure and their header bytes back, so that the switch is all or
+ * nothing and the next IDR tries it again (#2379, E2-31). */
+static void t20_hs_headers_restore(T30HelixEncoder *e, const h264_sps_t *sps, const h264_pps_t *pps)
+{
+    e->sps = *sps;
+    e->pps = *pps;
+    if (t30_generate_headers(e) != 0)
+        IMP_LOG_ERR("Encoder", "Helix: the parameter sets of the running structure could not be rebuilt");
+}
+
 /* Take the requested structure over at an IDR.  Returns 0 and sets hs_on, or -1 (the
  * structure is not started: the picture is then coded by the plain GOP logic). */
 static int t20_hs_apply(T30HelixEncoder *e)
@@ -4289,6 +4311,9 @@ static int t20_hs_apply(T30HelixEncoder *e)
             return -1;
         }
         if (need_sps) {
+            const h264_sps_t sps0 = e->sps;
+            const h264_pps_t pps0 = e->pps;
+
 #if defined(HELIX_T21_SYNTAX)
             e->sps.i_num_ref_frames = 2;
             e->sps.b_gaps_in_frame_num_value_allowed = 1;
@@ -4299,6 +4324,7 @@ static int t20_hs_apply(T30HelixEncoder *e)
 #endif
             if (t30_generate_headers(e) != 0) {
                 e->hs_on = 0;
+                t20_hs_headers_restore(e, &sps0, &pps0);
                 return -1;
             }
         }
@@ -4329,9 +4355,14 @@ static int t20_hs_apply(T30HelixEncoder *e)
         e->hs_type = 0;
         e->hs_m = e->hs_n = e->hs_same = 0;
         if (e->sps.i_num_ref_frames != t30_sps_num_ref(hp, 0)) {
+            const h264_sps_t sps0 = e->sps;
+            const h264_pps_t pps0 = e->pps;
+
             t30_init_parameter_sets(e);
-            if (t30_generate_headers(e) != 0)
+            if (t30_generate_headers(e) != 0) {
+                t20_hs_headers_restore(e, &sps0, &pps0);
                 return -1;
+            }
         }
 #endif
     }
