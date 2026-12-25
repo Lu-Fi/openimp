@@ -516,14 +516,17 @@ int main(void)
      * answers -1 on a created channel and changes nothing; before
      * CreateChn it only stores, CreateChn applies it. */
     stub_entropy_calls = 0;
-    CHECK(IMP_Encoder_SetChnEntropyMode(0, IMP_ENC_ENTROPY_MODE_CAVLC) == 0 &&
+    /* #2248: CAVLC is refused on the AVPU path until the slice-header
+     * splice exists (partial fix of #2212) */
+    CHECK(IMP_Encoder_SetChnEntropyMode(0, IMP_ENC_ENTROPY_MODE_CAVLC) == -1 &&
+          !p2_channels[0].entropy_mode_set, "CAVLC refused (#2248)");
+    CHECK(IMP_Encoder_SetChnEntropyMode(0, IMP_ENC_ENTROPY_MODE_CABAC) == 0 &&
           stub_entropy_calls == 0, "entropy mode stored before CreateChn");
     CHECK(IMP_Encoder_CreateChn(0, &video) == 0 && stub_entropy_calls == 1 &&
-          stub_entropy_mode == IMP_ENC_ENTROPY_MODE_CAVLC,
+          stub_entropy_mode == IMP_ENC_ENTROPY_MODE_CABAC,
           "CreateChn applies the stored entropy mode");
     CHECK(IMP_Encoder_SetChnEntropyMode(0, IMP_ENC_ENTROPY_MODE_CABAC) == -1 &&
-          stub_entropy_calls == 1 &&
-          p2_channels[0].entropy_mode == IMP_ENC_ENTROPY_MODE_CAVLC,
+          stub_entropy_calls == 1 && p2_channels[0].entropy_mode_set,
           "entropy mode refused on a created channel");
     CHECK(IMP_Encoder_DestroyChn(0) == 0, "video DestroyChn (entropy)");
     /* E1b-36: DestroyChn clears the stored mode (vendor memset of the
@@ -539,6 +542,17 @@ int main(void)
           stub_entropy_mode == IMP_ENC_ENTROPY_MODE_CABAC,
           "new stored mode applied once");
     CHECK(IMP_Encoder_DestroyChn(0) == 0, "video DestroyChn (entropy 3)");
+    /* #2248: an H.264 Baseline channel is refused cleanly */
+    {
+        IMPEncoderCHNAttr base = video;
+
+        base.encAttr.profile = IMP_ENC_PROFILE_AVC_BASELINE;
+        CHECK(IMP_Encoder_CreateChn(0, &base) == -1 && !p2_channels[0].created,
+              "Baseline CreateChn refused (#2248)");
+        base.encAttr.profile = IMP_ENC_PROFILE_AVC_HIGH;
+        CHECK(IMP_Encoder_CreateChn(0, &base) == 0, "High CreateChn");
+        CHECK(IMP_Encoder_DestroyChn(0) == 0, "High DestroyChn");
+    }
 
     if (failures) {
         fprintf(stderr, "p2_bufshare_test: %d FAILED\n", failures);
