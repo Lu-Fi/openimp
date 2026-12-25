@@ -38,6 +38,39 @@ static void scaled_rect(const T33OsdFrame *f, const T33OsdRgn *r, const T33OsdGr
 }
 
 /*
+ * Beyond vendor (O-21): the vendor scales the rectangle but reads the source
+ * 1:1, so a scale > 1 reads past the picture, which only holds the unscaled
+ * (|x1 - x0| + 1) x (|y1 - y0| + 1) pixels.  When the vendor read would leave
+ * the picture (RGB: rows * cols pixels at pitch cols; NV12: rows luma lines
+ * and rows / 2 chroma lines at pitch pw, cols wide), the picture is drawn
+ * 1:1 clipped to its own size instead.  Every read inside the picture keeps
+ * the vendor pixels.
+ */
+static void clamp_pic_read(const T33OsdRgn *r, int nv12, int half_pair, int32_t x0,
+                           int32_t y0, int32_t *x1, int32_t *y1)
+{
+    int64_t pw = (int64_t)imax(r->x1, r->x0) - imin(r->x1, r->x0) + 1;
+    int64_t ph = (int64_t)imax(r->y1, r->y0) - imin(r->y1, r->y0) + 1;
+    int64_t cols = (int64_t)*x1 - x0 + 1, rows = (int64_t)*y1 - y0 + 1;
+    int over;
+
+    /* half_pair: the NV12 global-alpha loop reads one chroma byte more at
+     * an odd width */
+    if (nv12)
+        over = (rows - 1) * pw + cols > pw * ph ||
+               (rows / 2 >= 1 && (rows / 2 - 1) * pw + cols + (half_pair && (cols & 1)) >
+                                     pw * (ph / 2));
+    else
+        over = rows * cols > pw * ph;
+    if (!over)
+        return;
+    if (cols > pw)
+        *x1 = x0 + (int32_t)pw - 1;
+    if (rows > ph)
+        *y1 = y0 + (int32_t)ph - 1;
+}
+
+/*
  * (x + 127) / 255 without a multiply for 0 <= x <= 65662 (checked for every
  * value; the blend sums stay <= 255 * 255), what the vendor gets from its
  * 0x80808081 multiply
@@ -148,6 +181,7 @@ int t33_osd_draw_pic_rgb(const T33OsdFrame *f, const T33OsdRgn *r, const T33OsdG
     if ((uint32_t)fmt > 25u || !((1u << fmt) & (0x2280000u | 0x3c000u)))
         return -1;
     galpha = g->alpha_en > 0 ? (uint8_t)g->fg_alpha : -1;
+    clamp_pic_read(r, 0, 0, x0, y0, &x1, &y1);
     stride = al16(f->width);
     uv0 = stride * al16(f->height);
     cols = x1 - x0 + 1;
@@ -169,7 +203,7 @@ int t33_osd_draw_pic(const T33OsdFrame *f, T33OsdRgn *r, T33OsdGrp *g)
 {
     int32_t x0, y0, x1, y1, rows, cols, picw, i;
     uint32_t stride, a = 0xff;
-    const uint8_t *src;
+    const uint8_t *src, *pend;
     uint8_t *dst;
 
     if (!f || !r || !g)
@@ -193,6 +227,7 @@ int t33_osd_draw_pic(const T33OsdFrame *f, T33OsdRgn *r, T33OsdGrp *g)
         if (!a)
             return 0;
     }
+    clamp_pic_read(r, 1, a != 0xff, x0, y0, &x1, &y1);
     stride = al16(f->width);
     picw = r->x1 - r->x0 + 1;
     rows = y1 - y0 + 1;
@@ -210,14 +245,20 @@ int t33_osd_draw_pic(const T33OsdFrame *f, T33OsdRgn *r, T33OsdGrp *g)
         return 0;
     dst = f->virt + (uint32_t)(y0 / 2) * stride + al16(f->height) * stride + (uint32_t)x0;
     src = (const uint8_t *)r->data + (uint32_t)((r->y1 - r->y0 + 1) * picw);
+    pend = src + (uint32_t)(((r->y1 - r->y0 + 1) / 2) * picw);
     for (i = 0; i < rows / 2; i++, dst += stride, src += picw) {
         if (a == 0xff)
             memcpy(dst, src, (size_t)cols);
         else {
             int pairs = (int)(((uint32_t)(x1 - x0) & ~1u) / 2u) + 1;
 
+            /* beyond vendor (O-22): an odd width ends with a half pair;
+             * its V byte at x1 + 1 is skipped when it is past the line
+             * (stride: the vendor writes the next line or past the frame)
+             * or past the picture */
             for (int k = 0; k < pairs; k++) {
-                dst[2 * k + 1] = (uint8_t)((src[2 * k + 1] * a + dst[2 * k + 1] * (0xffu - a)) >> 8);
+                if ((uint32_t)x0 + 2u * (uint32_t)k + 1u < stride && src + 2 * k + 1 < pend)
+                    dst[2 * k + 1] = (uint8_t)((src[2 * k + 1] * a + dst[2 * k + 1] * (0xffu - a)) >> 8);
                 dst[2 * k] = (uint8_t)((dst[2 * k] * (0xffu - a) + src[2 * k] * a) >> 8);
             }
         }

@@ -18,6 +18,8 @@ IVS_FRAMEWORK_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-ivs-framework-test
 QUERY_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-query-test
 SEI_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-sei-test
 OSD_CB_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-osd-callback-test
+# OSD IPU open / error recovery and close with the last group (O-10)
+OSD_IPU_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-osd-ipu-retry-test
 DGAIN_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-audio-dgain-test
 VOLUME_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-audio-volume-test
 VOLUME41_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-audio-volume-test
@@ -27,12 +29,13 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
 	$(SEI_TEST_BIN)
 	$(OSD_CB_TEST_BIN)
+	$(OSD_IPU_TEST_BIN)
 	$(DGAIN_TEST_BIN)
 	$(VOLUME_TEST_BIN)
 	$(VOLUME41_TEST_BIN)
@@ -112,6 +115,16 @@ $(OSD_CB_TEST_BIN): osd_callback_test.c $(PROJECT_DIR)/src/t23/openimp_t23_osd.c
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src osd_callback_test.c \
 		$(PROJECT_DIR)/src/t23/openimp_t23_osd.c $(PROJECT_DIR)/src/core/imp_log_emit.c \
 		-pthread -Wl,--unresolved-symbols=ignore-all -o "$@"
+
+$(OSD_IPU_TEST_BIN): osd_ipu_retry_test.c $(PROJECT_DIR)/src/t23/openimp_t23_osd.c \
+	$(PROJECT_DIR)/src/t23/openimp_t23_osd_ipu.h
+	mkdir -p "$(dir $@)"
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 \
+		'-D_Static_assert(c,m)=' -Wno-unused-result -fno-pie -no-pie \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src osd_ipu_retry_test.c \
+		$(PROJECT_DIR)/src/t23/openimp_t23_osd.c $(PROJECT_DIR)/src/core/imp_log_emit.c \
+		-pthread -Wl,--wrap=open,--wrap=close,--wrap=ioctl \
+		-Wl,--unresolved-symbols=ignore-all -o "$@"
 
 # AI/AO digital gain, the driver ioctl faked (no audio device)
 $(DGAIN_TEST_BIN): audio_dgain_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c

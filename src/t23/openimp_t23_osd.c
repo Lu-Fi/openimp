@@ -28,6 +28,7 @@
 #include "t23/openimp_t23_osd.h"
 #include "t23/openimp_t23_osd_abi.h"
 #include "t23/openimp_t23_osd_pack.h"
+#include "t23/openimp_t23_osd_ipu.h"
 
 #if defined(PLATFORM_T32)
 /* T32/T33 2.x: the vendor 2.2.0 hands the IPU src_w = x1 - x0 + 1
@@ -79,7 +80,6 @@ extern uint32_t OpenIMP_FS_FramePitch(uint32_t physical) __attribute__((weak));
 #define T23_OSD_GROUPS  9
 #define T23_OSD_REGIONS 512
 #endif
-#define T23_OSD_MAX_IPU_ERRORS 10
 
 #define T23_IPU_START            0x2000496aUL   /* _IO('I', 106) */
 #define T23_IPU_FMT_BGRA_8888    5u
@@ -144,9 +144,7 @@ static pthread_mutex_t osd_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct t23_osd_group osd_groups[T23_OSD_GROUPS];
 static struct t23_osd_region *osd_regions[T23_OSD_REGIONS];
 static int osd_pool_size;
-static int osd_ipu_fd = -1;
-static int osd_ipu_errors;
-static int osd_ipu_disabled;
+static struct t23_osd_ipu osd_ipu = T23_OSD_IPU_INIT;
 static int osd_state;               /* 0 unknown, 1 on, -1 off */
 
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40) || defined(PLATFORM_T32)
@@ -611,22 +609,37 @@ int IMP_OSD_SetMosaic(unsigned char *frame_virAddr, IMPOSDMosaicAttr *attr)
 
 /* ---- per-frame application -------------------------------------------- */
 
+static int ipu_dev_open(void)
+{
+    return open("/dev/ipu", O_RDWR | O_CLOEXEC);
+}
+
+static void ipu_dev_close(int fd)
+{
+    (void)close(fd);
+}
+
+static void ipu_log_event(int ev)
+{
+    if (ev == T23_OSD_IPU_WENT_DOWN)
+        IMP_LOG(LOG_WARNING, "OSD", "T23 OSD: /dev/ipu not usable, pictures and covers "
+                     "are not drawn; retrying every %d frames", T23_OSD_IPU_RETRY_FRAMES);
+    else if (ev == T23_OSD_IPU_CAME_BACK)
+        IMP_LOG(LOG_INFO, "OSD", "T23 OSD: /dev/ipu works again, pictures and covers "
+                     "are drawn");
+}
+
+/* O-10: retried open, see openimp_t23_osd_ipu.h */
 static int ipu_open_locked(void)
 {
-    if (osd_ipu_fd >= 0)
-        return 0;
-    if (osd_ipu_disabled)
-        return -1;
+    int ev;
+
 #if defined(PLATFORM_T33)
     /* T33 (#675): no IPU block; vendor 2.0.2.1 never uses /dev/ipu there */
-    osd_ipu_disabled = 1;
     return -1;
 #endif
-    osd_ipu_fd = open("/dev/ipu", O_RDWR | O_CLOEXEC);
-    if (osd_ipu_fd < 0) {
-        osd_ipu_disabled = 1;
-        IMP_LOG(LOG_WARNING, "OSD", "T23 OSD: cannot open /dev/ipu, pictures and "
-                     "covers are not drawn");
+    if (t23_osd_ipu_get(&osd_ipu, ipu_dev_open, &ev) < 0) {
+        ipu_log_event(ev);
         return -1;
     }
     return 0;
@@ -986,18 +999,15 @@ static void osd_apply_draw(int group, void *frame)
 #endif
             p.cmd |= 1u << k;
         }
-        if (ioctl(osd_ipu_fd, T23_IPU_START, &p) < 0) {
-            if (++osd_ipu_errors >= T23_OSD_MAX_IPU_ERRORS) {
-                osd_ipu_disabled = 1;
-                close(osd_ipu_fd);
-                osd_ipu_fd = -1;
-                IMP_LOG(LOG_WARNING, "OSD", "T23 OSD: repeated IPU errors, pictures "
-                             "and covers are no longer drawn");
+        {
+            int ev, rc = ioctl(osd_ipu.fd, T23_IPU_START, &p);
+
+            if (t23_osd_ipu_done(&osd_ipu, rc, ipu_dev_close, &ev)) {
+                ipu_log_event(ev);
                 count = i;
                 break;
             }
-        } else {
-            osd_ipu_errors = 0;
+            ipu_log_event(ev);
         }
     }
     for (i = 0; i < count; i++) {
@@ -1267,6 +1277,7 @@ int IMP_OSD_CreateGroup(int group)
 #endif
     pthread_mutex_lock(&osd_lock);
     osd_groups[group].created = 1;
+    t23_osd_ipu_rearm(&osd_ipu);
     pthread_mutex_unlock(&osd_lock);
     return 0;
 }
@@ -1288,6 +1299,11 @@ int IMP_OSD_DestroyGroup(int group)
             osd_regions[i]->registered &= ~(1u << group);
     }
     memset(&osd_groups[group], 0, sizeof(osd_groups[group]));
+    /* vendor ipu_deinit in DestroyGroup: close /dev/ipu with the last group */
+    for (i = 0; i < T23_OSD_GROUPS && !osd_groups[i].created; i++)
+        ;
+    if (i == T23_OSD_GROUPS)
+        t23_osd_ipu_release(&osd_ipu, ipu_dev_close);
     pthread_mutex_unlock(&osd_lock);
 #if defined(PLATFORM_T32)
     (void)OpenIMP_FrameSource_RegisterSink(DEV_ID_OSD, group, NULL, NULL);
