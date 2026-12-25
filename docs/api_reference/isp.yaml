@@ -673,11 +673,10 @@ functions:
     params:
       attribute: '`IMPISPSinterDenoiseAttr`: `type` (auto or manual), `sinter_strength`; on T10 and T20 also a range form
         (`sval_max`, `sval_min`).'
-    returns: 0 on success; -1 for a NULL pointer or, on T10 and T20, a tuning session that is not ready, or `sval_max` below
-      `sval_min`; otherwise the driver's result.
-    notes: T10 and T20 write the setting into the driver's shared tuning table; T21 sends a prepared block through a driver
-      control. On Get the library fills the attribute even when the driver call failed (as the vendor does). On T30 the value
-      is only remembered in the library. Not available on T23, T31, T40, T41.
+    returns: 0 on success; -1 for a NULL pointer or, on T10, T20 and T30, a tuning session that is not ready, or
+      (T10 and T20) `sval_max` below `sval_min`; otherwise the driver's result.
+    notes: T10 and T20 write the setting into the driver's shared tuning table; T21 and T30 send a prepared block through a
+      driver control. On Get the library fills the attribute even when the driver call failed (as the vendor does). Not available on T23, T31, T40, T41.
   ISP_Tuning_Get/SetTemperDnsAttr:
     group: nr
     summary: 'Reads or sets the temporal (3D, Temper) noise reduction: auto or manual mode and the strength.'

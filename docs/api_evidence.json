@@ -3070,7 +3070,7 @@
         "T20": "dev",
         "T21": "dev",
         "T23": "n.a.",
-        "T30": "rt",
+        "T30": "dev",
         "T31": "n.a.",
         "T32": "n.a.",
         "T33": "n.a.",
@@ -3091,12 +3091,12 @@
           "p†"
         ]
       },
-      "note": "T10+T20: reach the driver (agg-25, T20 vendor layout); T10 shares the build. T30 audit 2026-11-01 (OpenIMP claude/t30-audit, #14): Exported by the T30 1.0.5 vendor libimp and by OpenIMP's T30 build. QEMU T30 (sc4236 model, no camera): PASS (ISP_Tuning_GetSinterDnsAttr: ret=0 enable 1 type 0 strength 128; ISP_Tuning_SetSinterDnsAttr: ret=0 same value). T30 2026-11-13 (T30X lab b71, scene sc4236 640x360, vendor 1.0.5 and OpenIMP on the same camera, IMGFX_STATS): sinter-255 changes the frame histogram entropy against sinter-0 by H 13.08/13.37 on OpenIMP and 13.05/13.27 on the vendor (dY +0.0 / -0.0), below the apitest effect threshold (H(0) > H(255) * 1.03 + 0.05) on both stacks, so no measured effect; that OpenIMP run only stored the attribute (cache-only Set/Get, #2308). #2308 (2026-12-25): T30 Set/Get send tuning 0x800002c like the vendor 1.0.5 (0xc6860 / 0xc6b80; host test tests/t30/isp_gap_test.c), the open T30 driver serves it (open-tx-isp driver/t30 apical_isp_stab_s_attr, stab get); the apitest effect row now needs the effect. T30 dev -> rt until a device run shows the effect.",
+      "note": "T10+T20: reach the driver (agg-25, T20 vendor layout); T10 shares the build. T30 audit 2026-11-01 (OpenIMP claude/t30-audit, #14): Exported by the T30 1.0.5 vendor libimp and by OpenIMP's T30 build. QEMU T30 (sc4236 model, no camera): PASS (ISP_Tuning_GetSinterDnsAttr: ret=0 enable 1 type 0 strength 128; ISP_Tuning_SetSinterDnsAttr: ret=0 same value). T30 2026-11-13 (T30X lab b71, scene sc4236 640x360, vendor 1.0.5 and OpenIMP on the same camera, IMGFX_STATS): sinter-255 changes the frame histogram entropy against sinter-0 by H 13.08/13.37 on OpenIMP and 13.05/13.27 on the vendor (dY +0.0 / -0.0), below the apitest effect threshold (H(0) > H(255) * 1.03 + 0.05) on both stacks, so no measured effect; that OpenIMP run only stored the attribute (cache-only Set/Get, #2308). #2308 (2026-12-25): T30 Set/Get send tuning 0x800002c like the vendor 1.0.5 (0xc6860 / 0xc6b80; host test tests/t30/isp_gap_test.c), the open T30 driver serves it (open-tx-isp driver/t30 apical_isp_stab_s_attr, stab get); the apitest effect row now needs the effect. T30 rt -> dev (2026-12-26, T30 camera with IMX307, OpenIMP next 54c737ef4 with the #2308 fix, apitest case sinter): PASS 26 / FAIL 0, Get ret=0, Set/Get read-back equal, manual strength 0 vs 255 changes the frame detail H 100.117 -> 11.340. A vendor 1.0.5 run with this case is still open (vendor library not available on that camera).",
       "ref": {
         "T10": "apitest agg47-cases 2026-10-26 .31",
         "T20": "apitest agg47-cases 2026-10-26 .107",
         "T21": "apitest agg47-cases 2026-10-26 .24",
-        "T30": "T30X lab b71 2026-11-13 (apitest picture + IMGFX_STATS, vendor 1.0.5 and OpenIMP on the same camera, one power cycle, 0 oopses)"
+        "T30": "apitest sinter 2026-12-26 cam4 (IMX307, PASS 26/0, manual 0 vs 255: H 100.117 / 11.340)"
       }
     },
     "ISP_Tuning_Get/SetStatisConfig": {
