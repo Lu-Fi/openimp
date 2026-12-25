@@ -29,7 +29,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec audio-aec-race algo1739
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -189,6 +189,23 @@ audio-aec: audio_aec_test.c aec_standin_lib.c $(PROJECT_DIR)/src/t40/openimp_p3_
 			audio_aec_test.c $(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl -lm \
 			-o "$(PROJECT_DIR)/build/tests/audio-aec-test-$$soc" && \
 		AEC_TEST_LIB="$(AEC_STANDIN)" "$(PROJECT_DIR)/build/tests/audio-aec-test-$$soc" || exit 1; \
+	done
+
+# #2223 / #2224: AEC process vs free under the AEC lock (two threads, GetFrame
+# loop vs EnableAec/DisableAec loop; fails on the unlocked code), stereo
+# aecChn lane, vendor SetChnParam range checks, AMIC_DISABLE_AEC after a ring
+# failure.  Every P3 SoC (one shared openimp_p3_aec.inc).
+.PHONY: audio-aec-race
+audio-aec-race: audio_aec_race_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c \
+	$(PROJECT_DIR)/src/t40/openimp_p3_aec.inc
+	mkdir -p "$(PROJECT_DIR)/build/tests"
+	for soc in T40 T41 T32 T33; do \
+		def="-DPLATFORM_$$soc"; [ $$soc = T33 ] && def="-DPLATFORM_T32 -DPLATFORM_T33"; \
+		$(CC) -std=gnu99 -O1 -g -Wall -Wextra -Werror -Wno-unused-function $$def \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src -rdynamic \
+			audio_aec_race_test.c $(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl -lm \
+			-o "$(PROJECT_DIR)/build/tests/audio-aec-race-test-$$soc" && \
+		"$(PROJECT_DIR)/build/tests/audio-aec-race-test-$$soc" || exit 1; \
 	done
 
 # host-only: private ioctl fixture, no camera

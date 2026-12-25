@@ -55,6 +55,14 @@ static void *p3_effect_symbol(const char *name)
  * the reference comes back zeroed (the vendor returns a pointer into a NULL
  * ring); IMP_AI_Disable releases the AEC state. */
 
+/* vendor T40 1.3.1 ai.c.o: per-channel AEC mutex (chn+392, _ai_aec_lock
+ * 0x0 / _ai_aec_unlock 0x10) around fun_ai_aec_process in _ai_record_thread
+ * (0x6828..0x68b8), the aec_on clear in IMP_AI_DisableAec (0x51d0..0x51dc)
+ * and the create in IMP_AI_EnableAec (0x4e2c..0x4e90).  Here it covers the
+ * process call and the whole Enable/Disable (#2223); order: p3_aec_lock,
+ * then p3_cap_lock. */
+static pthread_mutex_t p3_aec_lock = PTHREAD_MUTEX_INITIALIZER;
+
 typedef struct {
     void *ref;
     void *mic;
@@ -68,10 +76,13 @@ static int p3_ai_enabled_chn(int device, int channel)
            p3_audio.ai_channel_enabled;
 }
 
-/* _ai_ref_enable: driver reference on, ring of depth reference frames */
+/* _ai_ref_enable: driver reference on, ring of depth reference frames;
+ * caller holds p3_aec_lock */
 static int p3_ai_ref_enable(void)
 {
     int offset = 0;
+    int zero = 0;
+    int first = !p3_audio.ref_on && !p3_audio.aec_on;
     unsigned char *ring;
 
     if (ioctl(p3_audio.fd, AMIC_ENABLE_AEC, &offset) != 0) {
@@ -82,15 +93,19 @@ static int p3_ai_ref_enable(void)
     pthread_mutex_lock(&p3_cap_lock);
     if (!p3_audio.cap_ref && p3_audio.cap_frame_bytes && p3_audio.cap_depth) {
         ring = calloc(p3_audio.cap_depth, p3_audio.cap_frame_bytes);
-        if (!ring) {
-            pthread_mutex_unlock(&p3_cap_lock);
-            return -1;
+        if (ring) {
+            memset(p3_audio.cap_ref_valid, 0, sizeof(p3_audio.cap_ref_valid));
+            p3_audio.cap_ref = ring;
         }
-        memset(p3_audio.cap_ref_valid, 0, sizeof(p3_audio.cap_ref_valid));
-        p3_audio.cap_ref = ring;
     }
+    ring = p3_audio.cap_ref;
     pthread_mutex_unlock(&p3_cap_lock);
-    return p3_audio.cap_ref ? 0 : -1;
+    if (ring)
+        return 0;
+    /* no ring: do not leave the driver copying the reference (#2224) */
+    if (first && ioctl(p3_audio.fd, AMIC_DISABLE_AEC, &zero) != 0)
+        IMP_LOG_LIMITED(LOG_ERR, "AI", "err: __ai_dev_disable_aec");
+    return -1;
 }
 
 /* _ai_ref_disable + the ring release of the Disable* callers; the record
@@ -119,6 +134,7 @@ static void p3_ai_aec_release(void)
 {
     void *handle;
 
+    pthread_mutex_lock(&p3_aec_lock);
     pthread_mutex_lock(&p3_cap_lock);
     handle = p3_audio.aec;
     p3_audio.aec = NULL;
@@ -130,6 +146,7 @@ static void p3_ai_aec_release(void)
     pthread_mutex_unlock(&p3_cap_lock);
     if (handle && p3_audio.aec_free)
         (void)p3_audio.aec_free(handle);
+    pthread_mutex_unlock(&p3_aec_lock);
 }
 
 /* the AEC on the handed-out frame; 1 when it ran (vendor: then no NS/AGC/HPF) */
@@ -145,14 +162,20 @@ static int p3_ai_aec_run(size_t bytes)
     int16_t *lane = NULL;
     unsigned int pick = (unsigned int)p3_audio.ai_channel.aecChn & 1U;
 
-    if (!p3_audio.aec_on || !p3_audio.aec || !p3_audio.ref_valid ||
-        !p3_audio.aec_process)
+    if (!p3_audio.ref_valid)
         return 0;
+    pthread_mutex_lock(&p3_aec_lock);
+    if (!p3_audio.aec_on || !p3_audio.aec || !p3_audio.aec_process) {
+        pthread_mutex_unlock(&p3_aec_lock);
+        return 0;
+    }
     if (stereo) {
         /* vendor: the aecChn lane goes through the AEC and back */
         lane = malloc(samples * sizeof(int16_t));
-        if (!lane)
+        if (!lane) {
+            pthread_mutex_unlock(&p3_aec_lock);
             return 0;
+        }
         for (i = 0; i < samples; i++)
             lane[i] = mic[2 * i + pick];
     }
@@ -168,12 +191,15 @@ static int p3_ai_aec_run(size_t bytes)
             mic[2 * i + pick] = lane[i];
         free(lane);
     }
+    pthread_mutex_unlock(&p3_aec_lock);
     return 1;
 }
 
+static int p3_ai_aec_enable_locked(void);
+
 int IMP_AI_EnableAec(int ai_device, int ai_channel, int ao_device, int ao_channel)
 {
-    void *handle;
+    int result;
 
     (void)ao_device;
     (void)ao_channel;
@@ -184,6 +210,16 @@ int IMP_AI_EnableAec(int ai_device, int ai_channel, int ao_device, int ao_channe
                         (int)p3_audio.ai_attr.bitwidth);
         return -1;
     }
+    pthread_mutex_lock(&p3_aec_lock);
+    result = p3_ai_aec_enable_locked();
+    pthread_mutex_unlock(&p3_aec_lock);
+    return result;
+}
+
+static int p3_ai_aec_enable_locked(void)
+{
+    void *handle;
+
     if (p3_audio.ref_on || p3_audio.aec_on)
         return 0;               /* vendor 0xda2: logged, nothing enabled */
     p3_audio.aec_create = (void *(*)(int, const char *))p3_effect_symbol(
@@ -218,19 +254,28 @@ int IMP_AI_EnableAec(int ai_device, int ai_channel, int ao_device, int ao_channe
 int IMP_AI_DisableAec(int ai_device, int ai_channel)
 {
     void *handle;
+    int result;
 
     if (!p3_ai_enabled_chn(ai_device, ai_channel))
         return -1;
-    if (!p3_audio.aec_on)
+    pthread_mutex_lock(&p3_aec_lock);
+    if (!p3_audio.aec_on) {
+        pthread_mutex_unlock(&p3_aec_lock);
         return 0;
+    }
     pthread_mutex_lock(&p3_cap_lock);
     handle = p3_audio.aec;
     p3_audio.aec = NULL;
     p3_audio.aec_on = 0;
     pthread_mutex_unlock(&p3_cap_lock);
+    /* no GetFrame can hold the handle now: p3_ai_aec_run reads it under
+     * p3_aec_lock (#2223) */
     if (handle && p3_audio.aec_free(handle) != 0)
-        return -1;
-    return p3_ai_ref_disable();
+        result = -1;
+    else
+        result = p3_ai_ref_disable();
+    pthread_mutex_unlock(&p3_aec_lock);
+    return result;
 }
 
 int IMP_AI_EnableAecRefFrame(int ai_device, int ai_channel, int ao_device,
@@ -240,29 +285,38 @@ int IMP_AI_EnableAecRefFrame(int ai_device, int ai_channel, int ao_device,
     (void)ao_channel;
     if (!p3_ai_enabled_chn(ai_device, ai_channel))
         return -1;
+    pthread_mutex_lock(&p3_aec_lock);
     if (p3_audio.aec_on) {
+        pthread_mutex_unlock(&p3_aec_lock);
         IMP_LOG_LIMITED(LOG_ERR, "AI",
                         "Internal AEC has enabled. AEC and Ref can not enable both.");
         return -1;
     }
-    if (p3_ai_ref_enable() != 0)
+    if (p3_ai_ref_enable() != 0) {
+        pthread_mutex_unlock(&p3_aec_lock);
         return -1;
+    }
     pthread_mutex_lock(&p3_cap_lock);
     p3_audio.ref_on = 1;
     pthread_mutex_unlock(&p3_cap_lock);
+    pthread_mutex_unlock(&p3_aec_lock);
     return 0;
 }
 
 int IMP_AI_DisableAecRefFrame(int ai_device, int ai_channel, int ao_device,
                               int ao_channel)
 {
+    int result = 0;
+
     (void)ao_device;
     (void)ao_channel;
     if (!p3_ai_enabled_chn(ai_device, ai_channel))
         return -1;
-    if (!p3_audio.ref_on)
-        return 0;
-    return p3_ai_ref_disable();
+    pthread_mutex_lock(&p3_aec_lock);
+    if (p3_audio.ref_on)
+        result = p3_ai_ref_disable();
+    pthread_mutex_unlock(&p3_aec_lock);
+    return result;
 }
 
 int IMP_AI_GetFrameAndRef(int device, int channel, IMPAudioFrame *frame,
