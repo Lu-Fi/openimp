@@ -163,9 +163,15 @@ static int stub_streams;
 static int stub_busy;
 static int stub_released;       /* streams given back to the codec */
 
+static int stub_create_fail;     /* #2358: the next codec create fails */
 int AL_Codec_Encode_Create(void **codec, void *params)
 {
     (void)params;
+    if (stub_create_fail) {
+        stub_create_fail = 0;
+        *codec = NULL;
+        return -1;
+    }
     *codec = calloc(1, sizeof(StubCodec));
     return *codec ? 0 : -1;
 }
