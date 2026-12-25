@@ -126,17 +126,12 @@ uint32_t t32_hera_qpg_dlt(uint32_t qp)
     return hera_qpg_dlt(qp);
 }
 
+/* straight into the caller's (per-channel) buffer like the vendor's
+ * i264e_cabac_context_init (2.2.0 0x61384: memcpy to cb + 36, 460 bytes);
+ * a shared static scratch raced between channel threads (#2278) */
 void t32_hera_cabac_states(int p_frame, int qp, uint8_t state[460])
 {
-    static h264_cabac_t cb;             /* 1 KiB of states: not on a thread's stack */
-    static int ready;
-
-    if (!ready) {
-        h264_cabac_init();
-        ready = 1;
-    }
-    h264_cabac_context_init(&cb, p_frame ? 0 : 2, qp, 0);       /* SLICE_TYPE_P 0, I 2 */
-    memcpy(state, cb.state, 460);
+    h264_cabac_context_states(state, p_frame ? 0 : 2, qp, 0);  /* SLICE_TYPE_P 0, I 2 */
 }
 
 void t32_hera_aux_sizes(uint32_t width, uint32_t height, uint32_t size[4])
