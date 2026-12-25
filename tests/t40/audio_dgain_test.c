@@ -11,6 +11,8 @@ int64_t IMP_System_GetTimeStamp(void) { return 0; }
 static unsigned long fake_req;
 static uint32_t fake_words[3];
 static int fake_calls, fake_fail;
+static unsigned long fake_en_req;     /* last AMIC_ENABLE_AEC request */
+static uint32_t fake_en_word;
 
 static int fake_ioctl(int fd, unsigned long request, long arg);
 #define ioctl(fd, req, arg) fake_ioctl((fd), (req), (long)(arg))
@@ -27,6 +29,10 @@ static int fake_ioctl(int fd, unsigned long request, long arg)
         /* AMIC_ENABLE_AEC / AMIC_DISABLE_AEC: pointer to one int (#681);
          * enable returns the AEC sample offset through it */
         memcpy(fake_words, (const void *)arg, sizeof(int));
+        if ((request & 0xffffu) == 0x505du) {
+            fake_en_req = request;
+            fake_en_word = fake_words[0];
+        }
         if ((request & 0xffffu) == 0x505du && !fake_fail)
             *(int *)arg = 160;
         fake_calls++;
@@ -47,10 +53,11 @@ int main(void)
      * pointer to an int (__ai_dev_enable_aec / __ai_dev_disable_aec,
      * 0x4004505d / 0x4004505c, T33 2.0.2.1, T40 1.3.1, T41 1.2.5); a literal
      * 1 crashes the fake.  No capture ring here, so the enable itself fails
-     * after the ioctl. */
+     * after the ioctl and turns the driver reference off again (#2224). */
     fake_words[0] = 0xdead;
     (void)p3_ai_ref_enable();
-    assert((uint32_t)fake_req == (uint32_t)AMIC_ENABLE_AEC && (fake_req & 0xffffu) == 0x505du && fake_words[0] == 0);
+    assert((uint32_t)fake_en_req == (uint32_t)AMIC_ENABLE_AEC && (fake_en_req & 0xffffu) == 0x505du && fake_en_word == 0);
+    assert((uint32_t)fake_req == (uint32_t)AMIC_DISABLE_AEC && fake_words[0] == 0);
     assert(p3_audio.aec_sample_offset == 160);
     fake_words[0] = 0xdead;
     assert(p3_ai_ref_disable() == 0);
