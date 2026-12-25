@@ -8626,12 +8626,22 @@ static uint32_t avpu_stream_buffer_effective_size(ALAvpuContext *ctx, int buf_id
 #if defined(PLATFORM_T40)
     {
         const uint32_t payload_offset = 0x220u;
-        uint32_t header_size = ctx->stream_header_offset;
+        uint32_t header_size;
         uint8_t *mutable_stream = (uint8_t *)ctx->stream_bufs[buf_idx].map;
 
-        if (buf_idx >= 0 && buf_idx < 16 &&
-            ctx->stream_header_offset_by_buf[buf_idx] != 0u)
-            header_size = ctx->stream_header_offset_by_buf[buf_idx];
+        /* #2287, the T31 rule: only the header written for this slot's
+         * submit describes the payload. The context-wide
+         * stream_header_offset belongs to the picture prepared last (IDR
+         * and P differ); a slot whose prewrite failed (reset at acquire)
+         * is dropped instead of publishing an AU with a zeroed or foreign
+         * header prefix. */
+        if (buf_idx < 0 || buf_idx >= 16 ||
+            ctx->stream_header_offset_by_buf[buf_idx] == 0u) {
+            LOG_CODEC("AVPU: refusing completion without a header for buf=%d",
+                      buf_idx);
+            return 0u;
+        }
+        header_size = ctx->stream_header_offset_by_buf[buf_idx];
 #if defined(PLATFORM_T41)
         {
             uint32_t t41_payload_size =
@@ -14137,16 +14147,16 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                 return -1;
             }
 
+            /* Set by avpu_prewrite_stream_headers() for this submit only;
+             * a failed prewrite leaves 0 and the completion is dropped
+             * (all platforms, #2287). */
+            ctx->stream_header_offset_by_buf[buf_idx] = 0u;
 #if defined(PLATFORM_T31)
             ctx->t31_payload_size_by_buf[buf_idx] = 0u;
-            /* Set by avpu_prewrite_stream_headers() for this submit only. */
-            ctx->stream_header_offset_by_buf[buf_idx] = 0u;
 #elif defined(PLATFORM_T41)
             /* A reused buffer must not inherit the preceding completion's
              * payload count if an IRQ arrives without a valid writeback. */
             ctx->t41_payload_size_by_buf[buf_idx] = 0u;
-#elif defined(PLATFORM_T31)
-            ctx->t31_payload_size_by_buf[buf_idx] = 0u;
 #endif
 
             /* Prepare host-owned stream bytes through the cached mapping.
