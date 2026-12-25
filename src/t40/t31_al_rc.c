@@ -389,10 +389,13 @@ static int32_t predict_size_limited(uint32_t size, uint32_t model_qp,
 }
 
 /* llli 0x51fa4: refine a one-QP size ratio from two measurements */
+#define OPENIMP_AL_RC_NEWTON_CAP 256u
+
 static uint32_t refine_ratio(uint32_t model_size, uint32_t model_qp,
                              uint32_t size, uint32_t qp, uint32_t ratio,
                              int32_t rmin, int32_t rmax)
 {
+    uint32_t iteration;
     uint32_t t0 = model_qp & 0xffffu, s2 = qp & 0xffffu;
     uint32_t s1 = ratio, v0, s8;
     uint64_t num;
@@ -419,8 +422,15 @@ static uint32_t refine_ratio(uint32_t model_size, uint32_t model_qp,
     num = U64(v0) * 10000u;
     s6 = (int32_t)s2 < 2;
     s8 = s2 - 1u;
-    for (;;) {
+    for (iteration = 0u;; ++iteration) {
         uint32_t a2, s0, v1, q;
+
+        /* Beyond vendor (#2370): the 32-bit power can make the vendor's
+         * Newton loop cycle forever (16934 -> 16405 -> 15892 -> 17479).
+         * Terminating inputs need <= 44 steps (80 M host cases); after
+         * OPENIMP_AL_RC_NEWTON_CAP steps keep the last in-bound ratio. */
+        if (iteration >= OPENIMP_AL_RC_NEWTON_CAP)
+            return s1;
 
         if (!s6) {
             uint32_t a0 = 10000u, i;

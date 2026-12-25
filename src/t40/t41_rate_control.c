@@ -228,6 +228,8 @@ static uint32_t openimp_t41_rate_control_clamp_scale(
     return scale;
 }
 
+#define OPENIMP_T41_RC_NEWTON_CAP 256u
+
 int openimp_t41_rate_control_update_model_scale(
     uint32_t previous_bits, int16_t previous_qp,
     uint32_t completed_bits, int16_t completed_qp,
@@ -237,6 +239,7 @@ int openimp_t41_rate_control_update_model_scale(
     uint64_t ratio;
     uint64_t product;
     uint32_t ratio_base;
+    uint32_t iteration;
     uint32_t distance;
     uint32_t scale;
 
@@ -268,12 +271,20 @@ int openimp_t41_rate_control_update_model_scale(
     ratio = (uint64_t)ratio_base * 10000u;
     scale = current_scale;
 
-    for (;;) {
+    for (iteration = 0u;; ++iteration) {
         uint32_t power = 10000u;
         uint32_t candidate;
         uint32_t quotient;
         uint32_t numerator;
         uint32_t step;
+
+        /* Beyond vendor (#2370): the 32-bit power can make the OEM Newton
+         * loop cycle forever; terminating inputs need <= 44 steps (80 M
+         * host cases).  After the cap keep the last in-bound scale. */
+        if (iteration >= OPENIMP_T41_RC_NEWTON_CAP) {
+            *updated_scale = scale;
+            return 0;
+        }
 
         /* Fixed-point scale^(distance - 1).  Each OEM __udivdi3 return is
          * consumed through v0, so retain its low 32 bits at every step. */
