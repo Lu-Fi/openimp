@@ -147,6 +147,20 @@ int main(void)
     ROW(IMP_Encoder_DestroyChn(0), "destroy channel 0", 0);
     ROW(IMP_Encoder_DestroyGroup(0), "destroy group 0", 0);
 
+    /* #2357 (review E1b-44): DestroyChn of a registered, receiving channel
+     * stops and unregisters it itself (T41 1.2.6 0x9200 / 0x9220, T40 1.3.1
+     * 0x6050 / 0x6070) and returns 0; the channel can be created again */
+    ROW(IMP_Encoder_CreateGroup(0), "create group 0", 0);
+    ROW(IMP_Encoder_CreateChn(0, &attr), "create channel 0", 0);
+    ROW(IMP_Encoder_RegisterChn(0, 0), "register", 0);
+    ROW(IMP_Encoder_StartRecvPic(0), "start", 0);
+    ROW(IMP_Encoder_DestroyChn(0), "destroy registered + receiving", 0);
+    ROW(p2_channels[0].created | p2_channels[0].registered, "channel gone", 0);
+    ROW(IMP_Encoder_CreateChn(0, &attr), "create again", 0);
+    ROW(IMP_Encoder_RegisterChn(0, 0), "register again", 0);
+    ROW(IMP_Encoder_DestroyChn(0), "destroy registered", 0);
+    ROW(IMP_Encoder_DestroyGroup(0), "destroy group 0", 0);
+
     for (i = 0; i < nrows; i++)
         CHECK(rows[i].got == rows[i].want, "%s [%s]: got 0x%08x want 0x%08x",
               rows[i].call, rows[i].cond, (unsigned int)rows[i].got,
