@@ -23,18 +23,17 @@ typedef struct E33 {
     uint32_t frame;         /* scratch area (arena address) */
     uint32_t calloc_addr;   /* where the state block goes */
     int fault;              /* accesses outside the regions */
+    uint8_t sink[8];        /* target of such an access: per controller, not shared */
 } E33;
 
 static inline uint8_t *e33_at(E33 *X, uint32_t a, uint32_t n)
 {
-    static uint8_t sink[8];
-
     for (int i = 0; i < 3; i++)
         if (a - X->rb[i] < X->rs[i] && X->rs[i] - (a - X->rb[i]) >= n)
             return X->r[i] + (a - X->rb[i]);
     X->fault++;
-    memset(sink, 0, sizeof(sink));
-    return sink;
+    memset(X->sink, 0, sizeof(X->sink));
+    return X->sink;
 }
 
 #define E33_ACC(N, T)                                                                   \
