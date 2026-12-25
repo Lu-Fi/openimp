@@ -5,6 +5,17 @@
 
 #include "t40/t41_rate_control.h"
 
+#include <signal.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+static void newton_alarm(int sig)
+{
+    (void)sig;
+    fputs("FAIL: update_model_scale did not end (Newton cycle)\n", stderr);
+    _exit(1);
+}
+
 static void write_u32(uint8_t *base, size_t offset, uint32_t value)
 {
     memcpy(base + offset, &value, sizeof(value));
@@ -320,6 +331,18 @@ static void test_oem_picture_model_scale_update(void)
                1u, -1, 1u, 39, 11225u, 11180u, 20000u, &scale) == -1);
     assert(openimp_t41_rate_control_update_model_scale(
                1u, 38, 1u, 39, 11225u, 11180u, 20000u, NULL) == -1);
+
+    /* #2370 (E1b-56): the OEM 32-bit power cycles 16934 -> 16405 ->
+     * 15892 -> 17479 for this input; the capped loop ends in bounds
+     * (old code: SIGALRM after 5 s) */
+    signal(SIGALRM, newton_alarm);
+    alarm(5);
+    scale = 0u;
+    assert(openimp_t41_rate_control_update_model_scale(
+               3756394u, 10, 7804u, 42, 19843u, 11180u, 20000u,
+               &scale) == 0);
+    alarm(0);
+    assert(scale > 11180u && scale < 20000u);
 }
 
 static void init_oem_p_model_updater(
