@@ -541,15 +541,20 @@ static void p3_audio_maybe_close(void)
 #endif
 }
 
+static int p3_attr_valid(const IMPAudioIOAttr *attribute)
+{
+    return attribute && attribute->samplerate > 0 &&
+           attribute->bitwidth == AUDIO_BIT_WIDTH_16 &&
+           (attribute->soundmode == AUDIO_SOUND_MODE_MONO ||
+            attribute->soundmode == AUDIO_SOUND_MODE_STEREO);
+}
+
 static int p3_audio_parameter(int command, const IMPAudioIOAttr *attribute)
 {
     P3AudioParameter parameter;
     int fd;
 
-    if (!attribute || attribute->samplerate <= 0 ||
-        attribute->bitwidth != AUDIO_BIT_WIDTH_16 ||
-        (attribute->soundmode != AUDIO_SOUND_MODE_MONO &&
-         attribute->soundmode != AUDIO_SOUND_MODE_STEREO))
+    if (!p3_attr_valid(attribute))
         return -1;
     fd = p3_command_fd(command);
     if (fd < 0)
@@ -646,7 +651,8 @@ static void p3_process_effects(int16_t *samples, int count)
 int IMP_AI_SetPubAttr(int device, IMPAudioIOAttr *attribute)
 {
     (void)device;
-    if (p3_audio.ai_enabled || p3_audio_parameter(AMIC_AI_SET_PARAM, attribute))
+    /* vendor stores the attribute only; __ai_dev_init sends it (#2360) */
+    if (p3_audio.ai_enabled || !p3_attr_valid(attribute))
         return -1;
     p3_audio.ai_attr = *attribute;
     return 0;
@@ -666,8 +672,13 @@ int IMP_AI_Enable(int device)
     (void)device;
     if (p3_audio.ai_enabled)
         return 0;
-    if (p3_audio_open() != 0 || ioctl(p3_audio.fd, AMIC_AI_ENABLE_STREAM, 1))
+    /* SET_PARAM before every ENABLE: the oss3 driver zeroes the rate on
+     * disable (vendor __ai_dev_init 0x40085071 then 0x40045060, #2360) */
+    if (p3_audio_parameter(AMIC_AI_SET_PARAM, &p3_audio.ai_attr) != 0 ||
+        ioctl(p3_audio.fd, AMIC_AI_ENABLE_STREAM, 1)) {
+        p3_audio_maybe_close();
         return -1;
+    }
     p3_audio.ai_enabled = 1;
     return 0;
 }
@@ -1251,7 +1262,7 @@ int IMP_AI_Set_WebrtcProfileIni_Path(char *path)
 int IMP_AO_SetPubAttr(int device, IMPAudioIOAttr *attribute)
 {
     (void)device;
-    if (p3_audio.ao_enabled || p3_audio_parameter(AMIC_AO_SET_PARAM, attribute))
+    if (p3_audio.ao_enabled || !p3_attr_valid(attribute))
         return -1;
     p3_audio.ao_attr = *attribute;
     return 0;
@@ -1273,8 +1284,12 @@ int IMP_AO_Enable(int device)
     (void)device;
     if (p3_audio.ao_enabled)
         return 0;
-    if (p3_audio_open() != 0 || ioctl(p3_audio.fd, AMIC_AO_ENABLE_STREAM, 1))
+    /* vendor __ao_dev_init: 0x4008506f then 0x4004505e (#2360) */
+    if (p3_audio_parameter(AMIC_AO_SET_PARAM, &p3_audio.ao_attr) != 0 ||
+        ioctl(p3_audio.fd, AMIC_AO_ENABLE_STREAM, 1)) {
+        p3_audio_maybe_close();
         return -1;
+    }
     p3_audio.ao_enabled = 1;
     return 0;
 }
