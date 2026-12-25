@@ -5296,6 +5296,9 @@ int IMP_ISP_SetFixedContraster(int mode)
  *                                  handle(priv, info, attr), integration time in us (unit 1) ->
  *                                  lines with the sensor words at info+1984 / +1988, ioctl
  *                                  0x800456dc {cookie, 0, IMPISPAeAttr}; ends on an ioctl error.
+ *                                  Beyond vendor: ETIMEDOUT / EINTR of a get (the open T31 driver
+ *                                  bounds its frame wait to 2 s, stock waits forever) and EINTR of a
+ *                                  set are retried after 10 ms (both workers); other errors end it.
  *   AWB worker (impisp_algo_thread5) ioctl 0xc00456e1 {cookie, 0, IMPISPAwbInfo} (0x2c3),
  *                                  handle(priv, info, attr), ioctl 0xc00456e2 {cookie, 0, attr}.
  *   IMP_ISP_DisableSensor          *_close: cancel + join the worker, ioctl 0x800456de /
@@ -5381,12 +5384,37 @@ static uint32_t ts_rd32(const unsigned char *p)
     return v;
 }
 
+/* Transient worker ioctl error (beyond vendor, the vendor worker ends on any error): a get that
+ * timed out without a frame (open T31 driver: -ETIMEDOUT after 2 s) or any ioctl hit by a signal.
+ * Returns 1 to retry (after 10 ms, a cancellation point), 0 to end the worker.  Logs the first
+ * error of a run of failures and then every 64th, and the recovery once. */
+static int ts_algo_retry(const char *what, int get, unsigned *streak)
+{
+    int e = errno;
+
+    if (e != EINTR && !(get && e == ETIMEDOUT))
+        return 0;
+    if ((*streak)++ % 64 == 0)
+        fprintf(stderr, "openimp-algo: %s ioctl: %s (retry %u)\n", what, strerror(e), *streak);
+    usleep(10000);
+    return 1;
+}
+
+static void ts_algo_ok(const char *what, unsigned *streak)
+{
+    if (*streak) {
+        fprintf(stderr, "openimp-algo: %s resumed after %u retries\n", what, *streak);
+        *streak = 0;
+    }
+}
+
 static void *ts_algo_ae_worker(void *arg)
 {
     TSeriesAlgo *a = arg;
     uint32_t buf[(TS_AE_INFO_BYTES + 3) / 4];
     uint32_t set[14];               /* cookie, 0, IMPISPAeAttr (12 words) */
     uint32_t *attr = set + 2;
+    unsigned streak = 0;
 
     prctl(PR_SET_NAME, (unsigned long)"impisp_algo", 0, 0, 0);
     memset(buf, 0, sizeof(buf));
@@ -5396,9 +5424,12 @@ static void *ts_algo_ae_worker(void *arg)
     for (;;) {
         pthread_testcancel();
         if (ioctl(a->fd, TS_AE_GET, buf) != 0) {
+            if (ts_algo_retry("AE get handle", 1, &streak))
+                continue;
             fprintf(stderr, "openimp-algo: AE get handle ioctl failed: %s\n", strerror(errno));
             break;
         }
+        ts_algo_ok("AE worker", &streak);
         if (a->rec.handle)
             a->rec.handle(a->rec.priv, (const unsigned char *)buf + 8, attr);
         if (attr[1] == 1) {         /* AeIntegrationTimeUnit == ISP_CORE_EXPR_UNIT_US */
@@ -5412,6 +5443,8 @@ static void *ts_algo_ae_worker(void *arg)
             }
         }
         if (ioctl(a->fd, TS_AE_SET, set) != 0) {
+            if (ts_algo_retry("AE set handle", 0, &streak))
+                continue;           /* the next frame computes a new result */
             fprintf(stderr, "openimp-algo: AE set handle ioctl failed: %s\n", strerror(errno));
             break;
         }
@@ -5424,6 +5457,7 @@ static void *ts_algo_awb_worker(void *arg)
     TSeriesAlgo *a = arg;
     uint32_t buf[(TS_AWB_INFO_BYTES + 3) / 4 + 1];
     uint32_t set[6];                /* cookie, 0, IMPISPAwbAttr (4 words) */
+    unsigned streak = 0;
 
     prctl(PR_SET_NAME, (unsigned long)"impisp_algo", 0, 0, 0);
     memset(buf, 0, sizeof(buf));
@@ -5433,12 +5467,17 @@ static void *ts_algo_awb_worker(void *arg)
     for (;;) {
         pthread_testcancel();
         if (ioctl(a->fd, TS_AWB_GET, buf) != 0) {
+            if (ts_algo_retry("AWB get handle", 1, &streak))
+                continue;
             fprintf(stderr, "openimp-algo: AWB get handle ioctl failed: %s\n", strerror(errno));
             break;
         }
+        ts_algo_ok("AWB worker", &streak);
         if (a->rec.handle)
             a->rec.handle(a->rec.priv, (const unsigned char *)buf + 8, set + 2);
         if (ioctl(a->fd, TS_AWB_SET, set) != 0) {
+            if (ts_algo_retry("AWB set handle", 0, &streak))
+                continue;           /* the next frame computes a new result */
             fprintf(stderr, "openimp-algo: AWB set handle ioctl failed: %s\n", strerror(errno));
             break;
         }

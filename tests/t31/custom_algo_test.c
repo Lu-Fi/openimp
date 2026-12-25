@@ -4,7 +4,9 @@
  * registration without ioctl, the open ioctls + open callbacks at IMP_ISP_EnableSensor, the
  * worker loops (get handle -> handle callback -> set handle, cookie 0x336ac, us -> lines like
  * the vendor), the FPS notify, the close at IMP_ISP_DisableSensor and the OPENIMP_ISP_ALGO_FUNC
- * switch.  Built twice (PLATFORM_T31 / PLATFORM_T23) against a fake ioctl() driver.
+ * switch, and the error path: ETIMEDOUT / EINTR of a get and EINTR of a set are retried (the
+ * open T31 driver ends its frame wait after 2 s, openimp I-11), other errors end the worker.
+ * Built twice (PLATFORM_T31 / PLATFORM_T23) against a fake ioctl() driver.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -30,6 +32,20 @@ static uint32_t ae_open_cookie = 0xffffffffU, ae_set_cookie, awb_set_cookie, ae_
 static void *awb_open_arg = (void *)1;
 static int open_on_enabled;
 static ISPDevice dev;
+static int inj_ae_get, inj_ae_set, inj_awb_get, inj_err, inj_err2; /* injected failures left */
+
+static int inject(uint32_t req)
+{
+    int *n = req == 0x800456dbU ? &inj_ae_get : req == 0x800456dcU ? &inj_ae_set :
+             req == 0xc00456e1U ? &inj_awb_get : NULL;
+
+    if (!n || *n == 0)
+        return 0;
+    if (*n > 0)
+        (*n)--;                         /* < 0: fail forever */
+    errno = (req == 0x800456dcU || (*n & 1)) ? inj_err2 : inj_err;
+    return 1;
+}
 
 int __wrap_ioctl(int fd, unsigned long req, ...)
 {
@@ -41,6 +57,11 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
     p = __builtin_va_arg(ap, uint32_t *);
     __builtin_va_end(ap);
     pthread_mutex_lock(&lk);
+    if (inject((uint32_t)req)) {
+        pthread_mutex_unlock(&lk);
+        usleep(1000);
+        return -1;
+    }
     switch ((uint32_t)req) {
     case 0x800456dd:                    /* AE open: the driver fills the init attribute */
         n_ae_open++; ae_open_cookie = p[0];
@@ -145,6 +166,31 @@ int main(void)
     tseries_algo_notify_fps();
     CHECK(c_ae_notify == 1, "FPS change notify of the active AE");
 
+    {                                   /* I-11: 2 s without a frame / a signal must not end the workers */
+        int h_ae, h_awb;
+
+        pthread_mutex_lock(&lk);
+        inj_err = ETIMEDOUT;
+        inj_err2 = EINTR;
+        inj_ae_get = 6;                 /* ETIMEDOUT / EINTR alternating */
+        inj_awb_get = 6;
+        pthread_mutex_unlock(&lk);
+        usleep(200000);
+        pthread_mutex_lock(&lk);
+        CHECK(inj_ae_get == 0 && inj_awb_get == 0, "injected get failures consumed");
+        inj_ae_set = 3;                 /* EINTR on the set */
+        pthread_mutex_unlock(&lk);
+        usleep(100000);
+        pthread_mutex_lock(&lk);
+        CHECK(inj_ae_set == 0, "injected set failures consumed");
+        pthread_mutex_unlock(&lk);
+        h_ae = c_ae_handle;
+        h_awb = c_awb_handle;
+        wait_for(&c_ae_handle, h_ae + 5);
+        wait_for(&c_awb_handle, h_awb + 5);
+        CHECK(c_ae_handle >= h_ae + 5 && c_awb_handle >= h_awb + 5, "workers survive ETIMEDOUT / EINTR (beyond vendor)");
+    }
+
     CHECK(IMP_ISP_DisableSensor() == 0, "DisableSensor");
     CHECK(n_ae_close == 1 && n_awb_close == 1, "close ioctls 0x800456de / 0xc00456e4");
     CHECK(c_ae_close == 1 && c_awb_close == 1, "close callbacks");
@@ -158,6 +204,27 @@ int main(void)
     CHECK(c_ae_notify == 1, "no notify after the close");
     CHECK(IMP_ISP_EnableSensor() == 0 && n_ae_open == 1 && n_awb_open == 1, "record gone after the close (vendor)");
     CHECK(IMP_ISP_DisableSensor() == 0 && n_ae_close == 1, "nothing to close");
+
+    {                                   /* a real error still ends the worker (vendor) */
+        int h;
+
+        CHECK(IMP_ISP_SetAeAlgoFunc(&ae) == 0 && IMP_ISP_EnableSensor() == 0, "re-register + EnableSensor");
+        wait_for(&c_ae_handle, c_ae_handle + 3);
+        pthread_mutex_lock(&lk);
+        inj_err = inj_err2 = EFAULT;
+        inj_ae_get = -1;
+        pthread_mutex_unlock(&lk);
+        usleep(50000);
+        h = c_ae_handle;
+        usleep(50000);
+        CHECK(c_ae_handle == h, "EFAULT ends the AE worker");
+        pthread_mutex_lock(&lk);
+        inj_ae_get = 0;
+        pthread_mutex_unlock(&lk);
+        usleep(50000);
+        CHECK(c_ae_handle == h, "ended worker stays ended");
+        CHECK(IMP_ISP_DisableSensor() == 0 && n_ae_close == 2, "DisableSensor joins the ended worker");
+    }
 
     if (failures == 0)
         printf("%s custom algo: all checks passed\n",
