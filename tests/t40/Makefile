@@ -29,7 +29,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings audio-aec-race
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings audio-aec-race audio-ao-fx
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -170,6 +170,19 @@ audio-capture: audio_capture_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c
 			$(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl \
 			-o "$(PROJECT_DIR)/build/tests/audio-capture-test-$$soc" && \
 		"$(PROJECT_DIR)/build/tests/audio-capture-test-$$soc" || exit 1; \
+	done
+
+# #2272 / #2273: AO AGC/HPF own state applied in SendFrame (not the AI
+# chain), AI PollingFrame waits up to the timeout.  T40 + T41.
+.PHONY: audio-ao-fx
+audio-ao-fx: audio_ao_fx_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c
+	mkdir -p "$(PROJECT_DIR)/build/tests"
+	for soc in T40 T41; do \
+		$(CC) -std=gnu99 -O1 -g -Wall -Wextra -Werror -Wno-unused-function -DPLATFORM_$$soc \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src audio_ao_fx_test.c \
+			$(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl -lm \
+			-o "$(PROJECT_DIR)/build/tests/audio-ao-fx-test-$$soc" && \
+		"$(PROJECT_DIR)/build/tests/audio-ao-fx-test-$$soc" || exit 1; \
 	done
 
 # #1930: IMP_AI_EnableAec cancels a known echo end to end (reference
