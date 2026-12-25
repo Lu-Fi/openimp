@@ -1,5 +1,9 @@
 CC ?= cc
 CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Werror
+# many tests here only assert(): with NDEBUG they pass without testing (#2384)
+ifneq ($(findstring -DNDEBUG,$(CC) $(CFLAGS)),)
+$(error -DNDEBUG switches the assert() tests off)
+endif
 PROJECT_DIR := ../..
 # Vendor T41 1.2.0 headers for p3-controls.  Without T41_HEADERS it was skipped
 # silently (#351), so auto-detect the thingino-raptor-hal tree of a local build.
@@ -202,6 +206,7 @@ $(COMMAND_TEST_BIN): command_layout_test.c \
 		$(PROJECT_DIR)/src/t40/t41_hw_rate_control.c \
 		-o "$@"
 
+# traces/rc_cbr_40.trc: vendor controller states, from oracle/rc_cbr_oracle.py
 $(RATE_CONTROL_TEST_BIN): rate_control_test.c \
 	$(PROJECT_DIR)/src/t40/t41_rate_control.c \
 	$(PROJECT_DIR)/src/t40/t41_rate_control.h
