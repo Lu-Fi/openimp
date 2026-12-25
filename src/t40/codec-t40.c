@@ -14935,19 +14935,20 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
         int force_idr;
         HWFrameBuffer hw_frame;
 
-#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
         /* The software H.264 stub writes a grey Baseline 3.1 picture whose
          * P slices are non-reference yet advance frame_num, so decoders
-         * report "reference frames (0+2) exceeds max (1)".  On T40/T41 it
-         * can only be reached after the AVPU setup failed (e.g. rmem
-         * exhausted); report that failure instead of a corrupt stream. */
+         * report "reference frames (0+2) exceeds max (1)".  It can only be
+         * reached after the hardware setup failed (T31/T40/T41 AVPU, e.g.
+         * rmem exhausted; T23 Helix worker init): report that failure on
+         * every picture, as the vendor does, instead of a grey stream that
+         * looks like a working encoder (#2283). */
         if (codec_type != IMP_ENC_TYPE_JPEG) {
-            static unsigned int t41_sw_refusals;
-            unsigned int n = __sync_add_and_fetch(&t41_sw_refusals, 1);
+            static unsigned int sw_video_refusals;
+            unsigned int n = __sync_add_and_fetch(&sw_video_refusals, 1);
 
             if (n == 1u || (n % 250u) == 0u)
                 IMP_LOG_ERR("Codec",
-                            "chn%d %ux%u: AVPU unavailable (err=%d), no software video fallback on T40/T41 [#%u]\n",
+                            "chn%d %ux%u: hardware encoder unavailable (err=%d), no software video fallback [#%u]\n",
                             enc->channel_id - 1, width, height,
                             enc->last_error, n);
             if (enc->last_error == 0)
@@ -14955,7 +14956,6 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
             errno = ENODEV;
             return -1;
         }
-#endif
         force_idr = __sync_lock_test_and_set(&enc->force_next_idr, 0);
 
         /* reserved[] carries AVPU user_data when explicitly populated.
