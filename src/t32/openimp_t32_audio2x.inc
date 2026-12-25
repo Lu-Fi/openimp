@@ -577,6 +577,7 @@ static struct {
     int hpf_enabled;
     int hpf_cutoff;
     int16_t hpf_state[16];
+    int16_t hpf_coefficients[5];
     void *agc;
     int agc_enabled;
     void *ns;
@@ -1241,12 +1242,9 @@ int IMP_AO_EnableHpf(IMPAudioIOAttr *attribute)
     if (!t32_ao_attr_ok(attribute) || t32_ao.hpf_cutoff < 0 ||
         t32_ao.hpf_cutoff > (int)attribute->samplerate || p3_effects_load() != 0)
         return -1;
-    memset(t32_ao.hpf_state, 0, sizeof(t32_ao.hpf_state));
-    p3_audio.hpf_create(t32_ao.hpf_state, t32_ao.hpf_state + 8, 0, 0, 8, 8);
-    if (p3_audio.effects_neo && t32_ao.hpf_cutoff > 0 &&
-        (int64_t)t32_ao.hpf_cutoff * 2 < (int64_t)attribute->samplerate)
-        p3_hpf_neo_overlay(t32_ao.hpf_state, attribute->samplerate,
-                           t32_ao.hpf_cutoff);
+    /* vendor 2.x _ao_InitializeFilter layout (#2361) */
+    p3_hpf_setup(t32_ao.hpf_state, t32_ao.hpf_coefficients,
+                 attribute->samplerate, t32_ao.hpf_cutoff);
     if (p3_audio.ao_enabled)
         t32_ao.hpf_enabled = 1;
     return 0;

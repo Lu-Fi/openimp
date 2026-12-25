@@ -189,6 +189,7 @@ static struct {
     int16_t hpf_state[16];
     int hpf_enabled;
     int hpf_cutoff;                 /* IMP_AI_SetHpfCoFrequency, 0 = default */
+    int16_t hpf_coefficients[5];    /* vendor AiCoefficients (state +12) */
     int effects_neo;                /* libaudioProcess-neo (has drc_create) */
     P3NsCreate ns_create;
     P3NsSetConfig ns_set_config;
@@ -209,6 +210,7 @@ static struct {
     int16_t ao_hpf_state[16];
     int ao_hpf_enabled;
     int ao_hpf_cutoff;              /* IMP_AO_SetHpfCoFrequency, 0 = default */
+    int16_t ao_hpf_coefficients[5]; /* vendor AoCoefficients (state +12) */
     void *ao_agc;
     int ao_agc_enabled;
     int ao_agc_mode;                /* AGC_AO set_mode (0 = unset -> 2) */
@@ -1200,18 +1202,78 @@ static void p3_hpf_neo_overlay(int16_t state[16], int sample_rate, int cutoff)
     memcpy(state, bq, sizeof(bq));
 }
 
+/* Ingenic's libaudioProcess (WebRTC HighPassFilter) runs on {int16 y[4];
+ * int16 x[2]; const int16 *ba;} and dereferences ba at +12: vendor
+ * _ai_InitializeFilter / _ao_InitializeFilter (T41 1.2.6 ai.c.o 0x111c,
+ * T40 1.3.1 0xf78, T32/T33 0x1778; ao.c.o likewise) point it at
+ * kFilterCoefficients, kFilterCoefficients8kHz (8 kHz) or the coefficients
+ * Hpf_gen_filter_coefficients designs for a cut-off, then call
+ * create(state + 8 bytes, state, 0, 0, 2, 4).  The values and the design
+ * are the T31 file's (t31_hpf_coefficients, t31_hpf_design); the neo
+ * overlays its float biquad on the same 32 bytes (#2361). */
+static const int16_t p3_hpf_coefficients[5] = { 3665, -7330, 3665, 7285, -3280 };
+static const int16_t p3_hpf_coefficients_8k[5] = { 3798, -7596, 3798, 7807, -3733 };
+
+static double p3_tan(double x)
+{
+    double sine = x, cosine = 1.0, term_s = x, term_c = 1.0;
+    int n;
+
+    for (n = 1; n < 24; n++) {
+        term_s *= -x * x / (double)((2 * n) * (2 * n + 1));
+        term_c *= -x * x / (double)((2 * n - 1) * (2 * n));
+        sine += term_s;
+        cosine += term_c;
+    }
+    return sine / cosine;
+}
+
+/* libimp Hpf_gen_filter_coefficients (= t31_hpf_design): 2nd-order
+ * Butterworth high pass, bilinear transform, 4096 = 1.0 */
+static void p3_hpf_design(int16_t coefficients[5], int sample_rate, int cutoff)
+{
+    float k = (float)p3_tan((double)((float)cutoff / (float)sample_rate) *
+                            3.14159265358979311600);
+    double ks = (double)k * 1.41421356237309514547;
+    float k2 = k * k;
+    float denominator = (float)((double)k2 + ks + 1.0);
+    float pole = (float)((double)k2 - ks + 1.0);
+    float a1 = -((k + k) * k - 2.0f);
+    int16_t b0 = (int16_t)(int)(1.0f / denominator * 4096.0f);
+
+    coefficients[0] = b0;
+    coefficients[1] = (int16_t)(-2 * b0);
+    coefficients[2] = b0;
+    coefficients[3] = (int16_t)(int)(a1 / denominator * 4096.0f);
+    coefficients[4] = (int16_t)(int)(-pole / denominator * 4096.0f);
+}
+
+static void p3_hpf_setup(int16_t state[16], int16_t coefficients[5],
+                         int sample_rate, int cutoff)
+{
+    const int16_t *ba = coefficients;
+
+    if (cutoff > 0 && sample_rate > 0)
+        p3_hpf_design(coefficients, sample_rate, cutoff);
+    else
+        memcpy(coefficients,
+               sample_rate == 8000 ? p3_hpf_coefficients_8k : p3_hpf_coefficients,
+               5 * sizeof(int16_t));
+    memset(state, 0, 16 * sizeof(int16_t));
+    p3_audio.hpf_create(state + 4, state, 0, 0, 2, 4);
+    if (p3_audio.effects_neo && cutoff > 0 && sample_rate > 0 &&
+        (int64_t)cutoff * 2 < (int64_t)sample_rate)
+        p3_hpf_neo_overlay(state, sample_rate, cutoff);
+    else
+        memcpy((unsigned char *)state + 12, &ba, sizeof(ba));
+}
+
 static int p3_ai_enable_hpf_locked(IMPAudioIOAttr *attribute)
 {
     if (!attribute || p3_effects_load() != 0)
         return -1;
-    memset(p3_audio.hpf_state, 0, sizeof(p3_audio.hpf_state));
-    p3_audio.hpf_create(p3_audio.hpf_state, p3_audio.hpf_state + 8,
-                        0, 0, 8, 8);
-    if (p3_audio.effects_neo && p3_audio.hpf_cutoff > 0 &&
-        attribute->samplerate > 0 &&
-        (int64_t)p3_audio.hpf_cutoff * 2 < (int64_t)attribute->samplerate)
-        p3_hpf_neo_overlay(p3_audio.hpf_state, attribute->samplerate,
-                           p3_audio.hpf_cutoff);
+    p3_hpf_setup(p3_audio.hpf_state, p3_audio.hpf_coefficients,
+                 attribute->samplerate, p3_audio.hpf_cutoff);
     p3_audio.hpf_enabled = 1;
     return 0;
 }
@@ -1805,13 +1867,8 @@ int IMP_AO_EnableHpf(IMPAudioIOAttr *attribute)
         p3_effects_load() != 0)
         return -1;
     pthread_mutex_lock(&p3_audio.ao_mute_lock);
-    memset(p3_audio.ao_hpf_state, 0, sizeof(p3_audio.ao_hpf_state));
-    p3_audio.hpf_create(p3_audio.ao_hpf_state, p3_audio.ao_hpf_state + 8,
-                        0, 0, 8, 8);
-    if (p3_audio.effects_neo && cutoff > 0 &&
-        (int64_t)cutoff * 2 < (int64_t)attribute->samplerate)
-        p3_hpf_neo_overlay(p3_audio.ao_hpf_state, attribute->samplerate,
-                           cutoff);
+    p3_hpf_setup(p3_audio.ao_hpf_state, p3_audio.ao_hpf_coefficients,
+                 attribute->samplerate, cutoff);
     if (p3_audio.ao_enabled)
         p3_audio.ao_hpf_enabled = 1;
     pthread_mutex_unlock(&p3_audio.ao_mute_lock);
