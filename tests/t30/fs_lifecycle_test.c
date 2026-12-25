@@ -964,7 +964,9 @@ static void qbuf_fail_case(int err, int fails, const char *what)
     if (err == EINTR)
         CHECK(fake_qbuf_requeued == 1, "%s: EINTR not retried in the release (%d)",
               what, fake_qbuf_requeued);
-    deadline = now_ms() + 3000u;
+    /* 60 s stall deadline (#2416): a starved test (nice 19 on busy CPUs)
+     * gets only a few frames in a fixed 3 s window; the checks are unchanged */
+    deadline = now_ms() + 60000u;
     while (got < 12 && now_ms() < deadline) {
         fi = NULL;
         if (IMP_FrameSource_GetFrame(0, (void **)&fi) != 0 || !fi)
@@ -982,14 +984,19 @@ static void qbuf_fail_case(int err, int fails, const char *what)
     /* no frame completes now: every buffer is in the driver or in userspace */
     fake_frame_budget = 0;
     sleep_ms(100);
-    for (i = 0; i < 20; i++) {
+    deadline = now_ms() + 60000u;   /* poll until settled (#2416), was 20 x 10 ms */
+    for (i = 0;; i++) {
         q = fake_queued_total();
         if (OpenIMP_FrameSource_DebugBuffers(0, dbg) == 0 &&
             q + dbg[2] == dbg[0])
             break;
+        if (now_ms() >= deadline) {
+            i = -1;
+            break;
+        }
         sleep_ms(10);
     }
-    CHECK(i < 20, "%s: buffer lost: driver %d + userspace %d != %d", what,
+    CHECK(i >= 0, "%s: buffer lost: driver %d + userspace %d != %d", what,
           q, dbg[2], dbg[0]);
     fake_frame_budget = -1;
 #else
