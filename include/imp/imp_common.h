@@ -326,6 +326,7 @@ typedef enum {
     PT_H265 = 2,
 } IMPPayloadType;
 
+#if !defined(PLATFORM_T32)
 /**
  * Rectangle structure
  */
@@ -336,6 +337,7 @@ typedef struct {
     int height;         /**< Height */
 } IMPRect;
 
+#endif
 /**
  * Point structure
  */
@@ -343,6 +345,18 @@ typedef struct {
     int x;              /**< X coordinate */
     int y;              /**< Y coordinate */
 } IMPPoint;
+#if defined(PLATFORM_T32)
+
+/**
+ * Rectangle, T32 2.2.0 / T33 2.0.2.1: two inclusive corners (width =
+ * p1.x - p0.x + 1), as the vendor library reads it in OSD SetRgnAttr,
+ * IVS move and encoder ROI (#2222)
+ */
+typedef struct {
+    IMPPoint p0;        /**< Upper left corner */
+    IMPPoint p1;        /**< Lower right corner (inclusive) */
+} IMPRect;
+#endif
 
 #if defined(PLATFORM_T32)
 /* T32 2.2.0 / T33 2.0.2.1 (#2222) */
