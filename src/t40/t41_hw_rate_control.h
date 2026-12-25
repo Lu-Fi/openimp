@@ -17,23 +17,45 @@ typedef struct OpenIMPT41HWRCLevelState {
     uint32_t level;
 } OpenIMPT41HWRCLevelState;
 
-/* Initialize the three picture-class tables recovered from OEM
- * PreprocessHwRateCtrl. Returns the initialized per-core byte count. */
+#define OPENIMP_T41_HWRC_DEFAULT_CPB        270000u   /* 90 kHz ticks */
+
+/* The vendor AL_TRCParam fields GetTargetSize reads.  max_picture_bits is
+ * pMaxPictureSize per picture class in bits (0 B, 1 P, 2 I; 0 = budget
+ * from the bit rate); cpb_ticks 0 = the vendor default 270000. */
+typedef struct OpenIMPT41HwrcBudget {
+    uint32_t bitrate;
+    uint32_t fps_num;
+    uint32_t fps_den;
+    uint32_t gop_length;
+    uint32_t cpb_ticks;
+    uint32_t max_picture_bits[3];
+} OpenIMPT41HwrcBudget;
+
+/* Vendor channel create: unset P / B entries from the I entry (P = I / 1.4,
+ * B = P / 1.3, then neighbours). */
+void openimp_t41_hwrc_derive_max_picture_bits(uint32_t max_picture_bits[3]);
+
+/* Vendor GetTargetSize: picture budget in bits of picture class type
+ * (0 B, 1 P, 2 I), already scaled by 95 % / 85 %. */
+uint32_t openimp_t41_hwrc_target_size(const OpenIMPT41HwrcBudget *budget,
+                                      unsigned int type);
+
+/* Initialize the three picture-class tables (OEM PreprocessHwRateCtrl).
+ * Returns the initialized per-core byte count, 0 for a bad ring. */
+size_t openimp_t41_hwrc_ring_init_budget(void *ring, size_t ring_size,
+                                         const OpenIMPT41HwrcBudget *budget);
+
+/* Rewrite the tables at run time (OEM AL_ApplyNewGOPAndRCParams); the
+ * history is kept, the level cleared.  Returns 0, or -1 for a bad ring. */
+int openimp_t41_hwrc_ring_retarget_budget(void *ring, size_t ring_size,
+                                          const OpenIMPT41HwrcBudget *budget);
+
+/* As the _budget forms with uMaxPictureSize = bitrate (IMP default
+ * attributes) and P / B derived from it. */
 size_t openimp_t41_hwrc_ring_init(void *ring, size_t ring_size,
                                   uint32_t bitrate);
-
-/* Rewrite the row thresholds for a new target bit rate at run time (OEM
- * AL_ApplyNewGOPAndRCParams); the history is kept, the level cleared.
- * Returns 0, or -1 for a bad ring. */
 int openimp_t41_hwrc_ring_retarget(void *ring, size_t ring_size,
                                    uint32_t bitrate);
-
-/* As _retarget, with uMaxPictureSize per picture class in bits
- * (max_picture_bits[slot], slot 0 B, 1 P, 2 I; 0 = bit rate based): the
- * OEM GetTargetSize takes it as the row target when it is set. */
-int openimp_t41_hwrc_ring_retarget_max(void *ring, size_t ring_size,
-                                       uint32_t bitrate,
-                                       const uint32_t max_picture_bits[3]);
 
 /* These helpers reproduce the OEM manager's scalar transition. The caller
  * must provide a cache-coherent or explicitly synchronized EP3 mapping. */

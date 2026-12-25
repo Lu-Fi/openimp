@@ -1,4 +1,5 @@
 #include "t41_command_builder.h"
+#include "t41_hw_rate_control.h"
 
 #include <limits.h>
 #include <string.h>
@@ -310,12 +311,22 @@ int openimp_t41_build_command(void *slot, size_t slot_size,
     openimp_t41_get_hwrc_grid(params->width, params->height, log2_ctb,
                               &group_count, &columns_per_group);
 
-    target = params->bitrate;
-    if (!params->is_idr)
-        target = target * 5u / 7u;
-    if (params->max_picture_bits)
-        target = params->max_picture_bits;
-    target = (uint32_t)((uint64_t)target * 95u / 100u);
+    /* Vendor T41 1.2.6 UpdateHwRateCtrlParam (RateCtrl_19.c.o 0x7c-0x1bc):
+     * GetTargetSize of the picture class over the HWRC groups; P takes the
+     * I value when the GOP length is below 2 (0xe8-0xf8). */
+    {
+        OpenIMPT41HwrcBudget budget;
+
+        memset(&budget, 0, sizeof(budget));
+        budget.bitrate = params->bitrate;
+        budget.fps_num = params->fps_num;
+        budget.fps_den = params->fps_den;
+        budget.gop_length = params->gop_length;
+        memcpy(budget.max_picture_bits, params->max_picture_bits,
+               sizeof(budget.max_picture_bits));
+        target = openimp_t41_hwrc_target_size(
+            &budget, (params->is_idr || params->gop_length < 2u) ? 2u : 1u);
+    }
     target = target * group_count / lcu_count;
     if ((uint64_t)params->bitrate >
         UINT64_MAX / params->fps_den / group_count)
