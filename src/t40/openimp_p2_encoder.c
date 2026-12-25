@@ -9988,9 +9988,13 @@ int IMP_Encoder_SetChnCrop(int channel, const IMPEncoderCropCfg *cfg)
     }
 #endif
     if (ch->created && ch->codec_type == IMP_ENC_TYPE_AVC && ch->codec) {
-        if (cfg->enable && (!cfg->w || !cfg->h ||
-                            cfg->x + cfg->w > ch->attr.encAttr.picWidth ||
-                            cfg->y + cfg->h > ch->attr.encAttr.picHeight))
+        uint32_t pw = ch->attr.encAttr.picWidth;
+        uint32_t ph = ch->attr.encAttr.picHeight;
+
+        /* x > pw || w > pw - x: no uint32 wrap (#2276) */
+        if (cfg->enable && (!cfg->w || !cfg->h || cfg->x > pw ||
+                            cfg->w > pw - cfg->x || cfg->y > ph ||
+                            cfg->h > ph - cfg->y))
             ret = -1;
         else
             ret = AL_Codec_Encode_SetCrop(ch->codec, cfg->enable != 0, cfg->x,
