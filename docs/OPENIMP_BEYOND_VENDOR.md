@@ -860,3 +860,8 @@ Why: these SoCs have no AO play thread in OpenIMP (T32 / T33 have one and queue 
 What: allocations for a pool are carved out of its block (vendor-equal, see the CHANGELOG entry of #2322); releasing the pool while one of them is still allocated returns -1 and keeps the block, so a running channel never keeps DMA addresses of freed rmem.
 Vendor: `IMP_MemPool_Release` (T32 2.2.0 0x24b6c -> `release_mempool` 0x249b4) was not compared in detail; the vendor allocations live in the same block (`IMP_PoolAlloc` 0x24e40 -> `get_Jz_mempool` 0x2461c -> pool method +204, `mempool_continuous_alloc` 0x25fb4).
 Why: the old OpenIMP release freed the block regardless; with carved buffers that would hand live frame memory to the next rmem user.
+
+### 6.x (#2320) `IMP_PoolFlushCache` writes the cache lines back (T23, T31, T32, T33, T40, T41, 2026-12-25, review S-06; standing beyond-vendor OK 2026-12-22)
+What: `IMP_PoolFlushCache(ptr, size)` refuses NULL / 0 (-1) and otherwise writes the CPU cache lines of the range back (`IMP_FlushCache(ptr, size, 1)`); T23 / T31 / T32 / T33 return 0 like the vendor, T40 / T41 return the flush result (unchanged).
+Vendor: a stub that returns 0 and flushes nothing (T23 1.3.0 0x17f48, T31 1.1.6 0x196e8, T32 2.2.0 0x253f4, T33 2.0.2.1 0x29788, T40 1.3.1 0x18e6c: `jr ra; move v0,zero`).
+Why: a caller that flushes a pool buffer before handing it to hardware gets what it asked for; the write-back is harmless for callers that do not need it. `IMP_FlushCache(vaddr, size, dir)` itself is vendor-equal (dir passed to the driver, result returned).
