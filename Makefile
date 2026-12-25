@@ -62,6 +62,7 @@ CHECK_STEPS := \
 	"-f tests/core/su_base_wkup.mk check" \
 	"-f tests/core/su_sysutils.mk check" \
 	"-f tests/core/p2_fair_lock_cancel.mk check" \
+	"-f tests/core/p2_fps_ratio.mk check" \
 	"-f tests/su_time/su_time.mk check" \
 	"-f tests/t30/ts_delta.mk check" \
 	"-C tests/eprc check" \

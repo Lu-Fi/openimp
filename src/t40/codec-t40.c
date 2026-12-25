@@ -118,6 +118,7 @@ static pthread_mutex_t codec_crop_lock = PTHREAD_MUTEX_INITIALIZER;
 #include <sys/mman.h>
 #include <sys/syscall.h> /* for SYS_ioctl */
 #include "watermark/watermark.h"
+#include "p2_fps_ratio.h"
 
 /*
  * T41 reuses the T4 encoder implementation, EP tables, IRQ owner and device
@@ -9488,8 +9489,16 @@ static uint32_t codec_param_read_fps_num(const uint8_t *param)
         return 25;
 
     memcpy(&fps_num16, param + 0x78, sizeof(fps_num16));
-    if (fps_num16 != 0)
-        return (uint32_t)fps_num16;
+    if (fps_num16 != 0) {
+        uint16_t fps_clk16 = 0;
+        uint32_t num = 0, den = 0;
+
+        memcpy(&fps_clk16, param + 0x7a, sizeof(fps_clk16));
+        if (fps_clk16 == 0)
+            return (uint32_t)fps_num16;
+        p2_fps_from_al(fps_num16, fps_clk16, &num, &den);
+        return num;
+    }
 
     memcpy(&fps_num32, param + 0x7c, sizeof(fps_num32));
     if (fps_num32 > 0 && fps_num32 <= 240u)
@@ -9508,6 +9517,15 @@ static uint32_t codec_param_read_fps_den(const uint8_t *param)
 
     memcpy(&fps_clk16, param + 0x7a, sizeof(fps_clk16));
     if (fps_clk16 != 0) {
+        uint16_t fps_num16 = 0;
+
+        memcpy(&fps_num16, param + 0x78, sizeof(fps_num16));
+        if (fps_num16 != 0) {
+            uint32_t num = 0, den = 0;
+
+            p2_fps_from_al(fps_num16, fps_clk16, &num, &den);
+            return den;
+        }
         if (fps_clk16 >= 1000u && (fps_clk16 % 1000u) == 0u)
             return (uint32_t)(fps_clk16 / 1000u);
         return 1;
@@ -9590,21 +9608,15 @@ static void codec_param_write_input_resolution(uint8_t *param, uint32_t width, u
 
 static void codec_param_write_fps(uint8_t *param, const IMPEncoderFrmRate *rate)
 {
-    uint32_t num;
-    uint32_t den;
-    uint32_t clk;
+    uint16_t frame_rate;
+    uint16_t clk_ratio;
 
     if (!param || !rate)
         return;
 
-    num = rate->frmRateNum ? rate->frmRateNum : 25u;
-    den = rate->frmRateDen ? rate->frmRateDen : 1u;
-    clk = den * 1000u;
-    if (clk > 0xffffu)
-        clk = 0xffffu;
-
-    *(uint16_t *)(param + 0x78) = (uint16_t)num;
-    *(uint16_t *)(param + 0x7a) = (uint16_t)clk;
+    p2_fps_to_al(rate->frmRateNum, rate->frmRateDen, &frame_rate, &clk_ratio);
+    *(uint16_t *)(param + 0x78) = frame_rate;
+    *(uint16_t *)(param + 0x7a) = clk_ratio;
 }
 
 static void codec_param_write_bitrate_bps(uint8_t *param, uint32_t bitrate_bps)
