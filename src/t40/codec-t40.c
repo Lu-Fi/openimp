@@ -9956,9 +9956,15 @@ static void avpu_sync_runtime_encode_state(AL_CodecEncode *enc)
         if (avpu_avc_profile_coherency(profile_idc, &avc_profile,
                                        &avc_entropy)) {
             if (!avc_entropy) {
-                LOG_CODEC_THROTTLE(&enc->avpu,
-                                   "AVPU: AVC profile_idc %u CAVLC not supported yet (#2248), coding CABAC",
-                                   profile_idc);
+                static int cavlc_warned;
+
+                if (!__sync_lock_test_and_set(&cavlc_warned, 1))
+                    IMP_LOG_WARN("Codec", "H.264 %s/CAVLC is not supported yet (#2248): "
+                                 "encoded as %s/CABAC\n",
+                                 profile_idc == 66u ? "Baseline" :
+                                 profile_idc == 77u ? "Main" : "High",
+                                 profile_idc == 66u ? "High" :
+                                 profile_idc == 77u ? "Main" : "High");
                 avpu_avc_cabac_fallback(&avc_profile, &avc_entropy);
             }
             enc->avpu.profile = (int)avc_profile;
