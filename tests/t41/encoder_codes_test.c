@@ -1,0 +1,160 @@
+/*
+ * IMP_Encoder_* error codes per (call, condition): T41 returns the codes of
+ * the vendor libimp 1.2.6 imp_encoder.c.o (addresses in
+ * src/t40/openimp_p2_encoder.c at each entry point), the T40 build keeps -1.
+ * The expected values are written out here, not taken from the P2_EC_*
+ * macros, so a wrong macro fails the test.  Re-uses the stub codec and
+ * FrameSource of yuv_encode_test.c (its main is renamed and not run).
+ */
+#define main yuv_encode_main
+#include "yuv_encode_test.c"
+#undef main
+
+#if defined(PLATFORM_T41)
+#define V(code) ((int)(code))
+#define VT40(code, t40) ((int)(code))
+#else
+#define V(code) (-1)
+#define VT40(code, t40) (t40)
+#endif
+
+typedef struct {
+    const char *call;
+    const char *cond;
+    int got;
+    int want;
+} CodeRow;
+
+static CodeRow rows[96];
+static int nrows;
+
+#define ROW(callexpr, condtext, wantv) do {                             \
+        rows[nrows].call = #callexpr;                                   \
+        rows[nrows].cond = (condtext);                                  \
+        rows[nrows].got = (callexpr);                                   \
+        rows[nrows].want = (wantv);                                     \
+        nrows++;                                                        \
+    } while (0)
+
+int main(void)
+{
+    IMPEncoderCHNAttr attr, chn_attr;
+    IMPEncoderStream stream;
+    IMPEncoderCHNStat stat;
+    IMPEncoderJpegeQl ql;
+    IMPEncoderRoiAttr roi;
+    IMPEncoderMapRoiAttr map;
+    IMPEncoderEncType type;
+    int n, i;
+
+    memset(&stream, 0, sizeof(stream));
+    memset(&ql, 0, sizeof(ql));
+    memset(&roi, 0, sizeof(roi));
+    memset(&map, 0, sizeof(map));
+
+    /* SetDefaultParam (vendor 0x6184) */
+    ROW(IMP_Encoder_SetDefaultParam(&attr, (IMPEncoderProfile)(5u << 24),
+                                    IMP_ENC_RC_MODE_CBR, 640, 368, 25, 1, 50,
+                                    2, -1, 1000),
+        "encode type > 4", V(0x80040002u));
+    ROW(IMP_Encoder_SetDefaultParam(&attr, IMP_ENC_PROFILE_AVC_MAIN,
+                                    IMP_ENC_RC_MODE_CBR, 640, 368, 25, 0, 50,
+                                    2, -1, 1000),
+        "frmRateDen 0", V(0x80040040u));
+    ROW(IMP_Encoder_SetDefaultParam(&attr, IMP_ENC_PROFILE_AVC_MAIN,
+                                    (IMPEncoderRcMode)9, 640, 368, 25, 1, 50,
+                                    2, -1, 1000),
+        "rc mode > 8, AVC", V(0x80040002u));
+    ROW(IMP_Encoder_SetDefaultParam(&attr, IMP_ENC_PROFILE_JPEG,
+                                    (IMPEncoderRcMode)9, 640, 368, 25, 1, 50,
+                                    2, 75, 0),
+        "rc mode > 8, JPEG", 0);
+    ROW(IMP_Encoder_SetDefaultParam(NULL, IMP_ENC_PROFILE_AVC_MAIN,
+                                    IMP_ENC_RC_MODE_CBR, 640, 368, 25, 1, 50,
+                                    2, -1, 1000),
+        "NULL attr (OpenIMP only)", -1);
+
+    /* groups */
+    ROW(IMP_Encoder_CreateGroup(P2_MAX_GROUPS), "group >= 6 (T40: 8)", V(0x80040002u));
+    ROW(IMP_Encoder_DestroyGroup(P2_MAX_GROUPS), "group >= 6 (T40: 8)", V(0x80040002u));
+    ROW(IMP_Encoder_DestroyGroup(1), "group not created", V(0x80040008u));
+
+    /* nothing created: channel 8 = bad number, channel 0 = not created */
+    IMP_Encoder_SetDefaultParam(&attr, IMP_ENC_PROFILE_AVC_MAIN,
+                                IMP_ENC_RC_MODE_CBR, 640, 368, 25, 1, 50,
+                                2, -1, 1000);
+    ROW(IMP_Encoder_CreateChn(8, &attr), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_CreateChn(0, NULL), "NULL attr", V(0x80040010u));
+    ROW(IMP_Encoder_DestroyChn(8), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_DestroyChn(0), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_RegisterChn(P2_MAX_GROUPS, 0), "group >= 6 (T40: 8)", V(0x80040001u));
+    ROW(IMP_Encoder_RegisterChn(0, 8), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_RegisterChn(0, 0), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_UnRegisterChn(8), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_UnRegisterChn(0), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_StartRecvPic(8), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_StartRecvPic(0), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_StopRecvPic(8), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_StopRecvPic(0), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_PollingStream(8, 0), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_PollingStream(0, 0), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_GetStream(8, &stream, 0), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_GetStream(0, &stream, 0), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_ReleaseStream(8, &stream), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_ReleaseStream(0, &stream), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_RequestIDR(8), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_RequestIDR(0), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_Query(8, &stat), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_Query(0, &stat), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_GetChnAttr(8, &chn_attr), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_GetChnAttr(0, &chn_attr), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_FlushStream(8), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_FlushStream(0), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_SetJpegeQl(8, &ql), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_SetJpegeQl(0, NULL), "NULL", V(0x80040010u));
+    ROW(IMP_Encoder_GetJpegeQl(8, &ql), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_GetJpegeQl(0, NULL), "NULL", V(0x80040010u));
+    ROW(IMP_Encoder_SetMaxStreamCnt(8, 2), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_GetMaxStreamCnt(8, &n), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_SetStreamBufSize(8, 1 << 20), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_GetStreamBufSize(8, &n), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_SetChnRoiAttr(8, &roi), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_SetChnRoiAttr(0, &roi), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_SetChnMapRoi(8, NULL), "NULL before channel", V(0x80040010u));
+    ROW(IMP_Encoder_SetChnMapRoi(8, &map), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_SetChnMapRoi(0, &map), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_GetChnRoiAttr(8, &roi), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_SetChnResizeMode(8, 0), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_SetChnResizeMode(0, 0), "not created (T40 takes it)",
+        VT40(0x80040008u, 0));
+    ROW(IMP_Encoder_GetChnEncType(8, &type), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_GetChnEncType(0, &type), "not created", V(0x80040008u));
+    ROW(IMP_Encoder_GetFd(8), "channel >= 8", V(0x80040001u));
+    ROW(IMP_Encoder_GetFd(0), "not created", V(0x80040008u));
+
+    /* group 0 and channel 0 created, not registered */
+    ROW(IMP_Encoder_CreateGroup(0), "create group 0", 0);
+    ROW(IMP_Encoder_CreateChn(0, &attr), "create channel 0", 0);
+    ROW(IMP_Encoder_CreateChn(0, &attr), "already created", V(0x80040004u));
+    ROW(IMP_Encoder_GetChnAttr(0, NULL), "NULL attr", V(0x80040010u));
+    ROW(IMP_Encoder_SetMaxStreamCnt(0, 2), "created", V(0x80040004u));
+    ROW(IMP_Encoder_SetStreamBufSize(0, 1 << 20), "created", V(0x80040004u));
+    ROW(IMP_Encoder_PollingStream(0, 0), "not registered", V(0x80040020u));
+    ROW(IMP_Encoder_RegisterChn(0, 0), "register", 0);
+    ROW(IMP_Encoder_RegisterChn(0, 0), "already registered", V(0x80040080u));
+    ROW(IMP_Encoder_GetStream(0, &stream, 0), "no stream", V(0x80044000u));
+    ROW(IMP_Encoder_UnRegisterChn(0), "unregister", 0);
+    ROW(IMP_Encoder_DestroyChn(0), "destroy channel 0", 0);
+    ROW(IMP_Encoder_DestroyGroup(0), "destroy group 0", 0);
+
+    for (i = 0; i < nrows; i++)
+        CHECK(rows[i].got == rows[i].want, "%s [%s]: got 0x%08x want 0x%08x",
+              rows[i].call, rows[i].cond, (unsigned int)rows[i].got,
+              (unsigned int)rows[i].want);
+    if (failures) {
+        fprintf(stderr, "encoder codes: %d of %d rows wrong\n", failures, nrows);
+        return 1;
+    }
+    printf("encoder codes: %d rows OK\n", nrows);
+    return 0;
+}

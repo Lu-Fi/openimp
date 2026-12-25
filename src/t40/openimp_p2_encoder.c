@@ -2124,6 +2124,42 @@ static int p2_valid_channel_at(int channel, const char *function)
 #define p2_valid_group(group) p2_valid_group_at((group), __func__)
 #define p2_valid_channel(channel) p2_valid_channel_at((channel), __func__)
 
+/* Entry-point error codes.  T41 1.2.6 imp_encoder.c.o returns 0x8004xxxx
+ * codes (addresses at the users below); the other SoCs keep -1.  A refusal
+ * the vendor does not have (NULL output pointer, closing channel, ...)
+ * stays -1 on every SoC (docs/OPENIMP_BEYOND_VENDOR.md). */
+#if defined(PLATFORM_T41)
+#define P2_EC_CHN    ((int)0x80040001u) /* channel >= 8 (RegisterChn: or group >= 6) */
+#define P2_EC_GRP    ((int)0x80040002u) /* group >= 6, bad argument value */
+#define P2_EC_EXIST  ((int)0x80040004u) /* channel already created */
+#define P2_EC_NOCHN  ((int)0x80040008u) /* channel / group not created */
+#define P2_EC_NULL   ((int)0x80040010u) /* NULL argument the vendor tests */
+#define P2_EC_NOREG  ((int)0x80040020u) /* channel not registered */
+#define P2_EC_PARAM  ((int)0x80040040u) /* bad parameter / codec refused */
+#define P2_EC_REG    ((int)0x80040080u) /* channel already registered */
+#define P2_EC_NOSTRM ((int)0x80044000u) /* no stream in the queue */
+#else
+#define P2_EC_CHN    (-1)
+#define P2_EC_GRP    (-1)
+#define P2_EC_EXIST  (-1)
+#define P2_EC_NOCHN  (-1)
+#define P2_EC_NULL   (-1)
+#define P2_EC_NOREG  (-1)
+#define P2_EC_PARAM  (-1)
+#define P2_EC_REG    (-1)
+#define P2_EC_NOSTRM (-1)
+#endif
+
+/* channel number, then "created" (unlocked read, as the vendor): 0 or the
+ * code above */
+static int p2_chn_code_at(int channel, const char *function)
+{
+    if (!p2_valid_channel_at(channel, function))
+        return P2_EC_CHN;
+    return p2_channels[channel].created ? 0 : P2_EC_NOCHN;
+}
+#define p2_chn_code(channel) p2_chn_code_at((channel), __func__)
+
 #if defined(PLATFORM_T41)
 /* T41 1.2.6 libimp: the rate-control calls return 0x80040001 for a channel
  * number >= 8 and 0x80040008 for a channel that was not created (checked on
@@ -2916,10 +2952,13 @@ int IMP_System_GetBindbyDest(IMPCell *destination, IMPCell *source)
     return -1;
 }
 
+/* T41 1.2.6 0x535c: group >= 6 is 0x80040002 (0x53d4); 0x80040008
+ * (0x5488) is "encoder module not initialised", which cannot happen here
+ * (EncoderInit below). */
 int IMP_Encoder_CreateGroup(int group)
 {
     if (!p2_valid_group(group))
-        return -1;
+        return P2_EC_GRP;
     EncoderInit();
     pthread_mutex_lock(&p2_state_lock);
     p2_groups[group] = 1;
@@ -2932,8 +2971,13 @@ int IMP_Encoder_DestroyGroup(int group)
 {
     int i;
 
-    if (!p2_valid_group(group) || !p2_groups[group])
-        return -1;
+    /* T41 1.2.6 0x54f4: group >= 6 0x80040002 (0x55b0), group not created
+     * 0x80040008 (0x567c); a group with registered channels is refused by
+     * OpenIMP only (-1) */
+    if (!p2_valid_group(group))
+        return P2_EC_GRP;
+    if (!p2_groups[group])
+        return P2_EC_NOCHN;
     for (i = 0; i < P2_MAX_CHANNELS; i++)
         if (p2_channels[i].registered && p2_channels[i].group == group)
             return -1;
@@ -3071,8 +3115,17 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr);
 int IMP_Encoder_CreateChn(int channel, IMPEncoderCHNAttr *attr)
 {
     P2_STARTUP_MARKER("openimp/P2 marker C0 CreateChn entry\n");
-    if (!p2_valid_channel(channel) || p2_null_arg(__func__, attr))
-        return -1;
+    /* T41 1.2.6 0x666c: channel >= 8 0x80040001 (0x66c4), NULL attr
+     * 0x80040010 (0x6758), already created 0x80040004 (0x67d0), in this
+     * order and before the attribute tests */
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+    if (p2_null_arg(__func__, attr))
+        return P2_EC_NULL;
+#if defined(PLATFORM_T41)
+    if (p2_channels[channel].created)
+        return P2_EC_EXIST;
+#endif
     return p2_create_chn(channel, attr);
 }
 
@@ -3336,7 +3389,7 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     p2_startup_trace("openimp/P2 startup: CreateChn channel lock acquired\n");
     if (ch->created) {
         pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return P2_EC_EXIST;
     }
     P2_STARTUP_MARKER("openimp/P2 marker C5 before codec params\n");
     p2_codec_params(params, attr, hw_rc_mode, channel);
@@ -4048,10 +4101,15 @@ int IMP_Encoder_DestroyChn(int channel)
     int ret;
 #endif
 
+    /* T41 1.2.6 0x9094: channel >= 8 0x80040001 (0x9158), not created
+     * 0x80040008 (0x91e4) */
     if (!p2_valid_channel(channel))
-        return -1;
+        return P2_EC_CHN;
 #if defined(PLATFORM_T41)
+    if (!p2_channels[channel].created)
+        return P2_EC_NOCHN;
     ret = p2_destroy_chn(channel);
+
     if (ret == 0)
         OpenIMP_T41_IvdcEncDestroy(channel);
     return ret;
@@ -4127,13 +4185,18 @@ int IMP_Encoder_RegisterChn(int group, int channel)
 {
     P2EncoderChannel *ch;
 
+    /* T41 1.2.6 0x7bb0: group >= 6 or channel >= 8 0x80040001 (0x7c28),
+     * not created 0x80040008 (0x7ce0), already registered 0x80040080
+     * (0x7d4c) */
     if (!p2_valid_group(group) || !p2_valid_channel(channel))
-        return -1;
+        return P2_EC_CHN;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
     if (!ch->created || ch->registered) {
+        int code = ch->created ? P2_EC_REG : P2_EC_NOCHN;
+
         pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return code;
     }
     ch->registered = 1;
     ch->group = group;
@@ -4162,8 +4225,10 @@ int IMP_Encoder_UnRegisterChn(int channel)
 {
     P2EncoderChannel *ch;
 
+    /* T41 1.2.6 0x7e20: channel >= 8 0x80040001 (0x7e94), not created
+     * 0x80040008 (0x7f18); the other refusals below are OpenIMP's (-1) */
     if (!p2_valid_channel(channel))
-        return -1;
+        return P2_EC_CHN;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
     if (ch->evt_open && !ch->receiving) {
@@ -4180,8 +4245,10 @@ int IMP_Encoder_UnRegisterChn(int channel)
         || ch->held_n
 #endif
         ) {
+        int code = ch->created ? -1 : P2_EC_NOCHN;
+
         pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return code;
     }
     ch->registered = 0;
     ch->group = -1;
@@ -4269,13 +4336,17 @@ int IMP_Encoder_StartRecvPic(int channel)
     int mark_src = -1;
 #endif
 
+    /* T41 1.2.6 0x7fc0: channel >= 8 0x80040001 (0x803c), not created
+     * 0x80040008 (0x80c8); created but not registered is OpenIMP's -1 */
     if (!p2_valid_channel(channel))
-        return -1;
+        return P2_EC_CHN;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
     if (!ch->registered) {
+        int code = ch->created ? -1 : P2_EC_NOCHN;
+
         pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return code;
     }
     ch->source_channel = p2_find_source_channel(ch->group);
     ch->osd_group = p2_find_osd_group(ch->group);
@@ -4336,13 +4407,15 @@ int IMP_Encoder_StopRecvPic(int channel)
 {
     P2EncoderChannel *ch;
 
+    /* T41 1.2.6 0x8dc8: channel >= 8 0x80040001 (0x8e44), not created
+     * 0x80040008 (0x8f14) */
     if (!p2_valid_channel(channel))
-        return -1;
+        return P2_EC_CHN;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
     if (!ch->created) {
         pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return P2_EC_NOCHN;
     }
     ch->receiving = 0;
     ch->next_frame_due_us = 0;
@@ -5411,7 +5484,7 @@ int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
     if (!p2_valid_channel(channel)) {
         IMP_LOG_LIMITED(LOG_ERR, "Encoder", "Invalid Channel Num: %d",
                         channel);
-        return -1;
+        return P2_EC_CHN;
     }
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
@@ -5420,20 +5493,23 @@ int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
      * never created has nothing to poll. Vendor 0x85774/0x85810 (log line
      * 2479): `lbu a1,264(a1); beqz a1` then refuses an unregistered
      * channel. Both paths return -1; OpenIMP used to fall through into the
-     * poll and report a timeout instead. */
+     * poll and report a timeout instead.  T41 1.2.6 0x8c08 returns codes:
+     * 0x80040001 (0x8c70), not created 0x80040008 (0x8cfc), record +284
+     * (registered, cleared by UnRegisterChn 0x7f70) zero 0x80040020
+     * (0x8d68); "closing" below is OpenIMP's -1. */
     if (!ch->created) {
         pthread_mutex_unlock(&ch->lock);
         IMP_LOG_LIMITED(LOG_ERR, "Encoder",
                         "%s: Encoder Channel%d hasn't been created",
                         "IMP_Encoder_PollingStream", channel);
-        return -1;
+        return P2_EC_NOCHN;
     }
     if (!ch->registered) {
         pthread_mutex_unlock(&ch->lock);
         IMP_LOG_LIMITED(LOG_ERR, "Encoder",
                         "%s: Encoder Channel%d hasn't been registed",
                         "IMP_Encoder_PollingStream", channel);
-        return -1;
+        return P2_EC_NOREG;
     }
     if (ch->closing) {
         pthread_mutex_unlock(&ch->lock);
@@ -6710,7 +6786,16 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
     uint32_t pack_count;
 #endif
 
-    if (!p2_valid_channel(channel) || p2_null_arg(__func__, stream))
+    /* T41 1.2.6 GetStream_Impl 0x82bc: channel >= 8 0x80040001 (0x8344),
+     * not created 0x80040008 (0x83f0), no stream 0x80044000 (0x8684, after
+     * Fifo_Dequeue); the NULL test is OpenIMP's (-1) */
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+#if defined(PLATFORM_T41)
+    if (!p2_channels[channel].created)
+        return P2_EC_NOCHN;
+#endif
+    if (p2_null_arg(__func__, stream))
         return -1;
     ch = &p2_channels[channel];
 #if defined(PLATFORM_T31)
@@ -6726,8 +6811,12 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
             return -1;
     }
 #endif
-    if (!ch->raw_stream && block && IMP_Encoder_PollingStream(channel, 1000) != 0)
-        return -1;
+    if (!ch->raw_stream && block) {
+        int ret = IMP_Encoder_PollingStream(channel, 1000);
+
+        if (ret != 0)
+            return ret < 0 ? ret : -1;
+    }
     pthread_mutex_lock(&ch->lock);
     raw = (P2HWStream *)ch->raw_stream;
 #if defined(PLATFORM_T31)
@@ -6736,7 +6825,7 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
 #endif
     if (!raw) {
         pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return P2_EC_NOSTRM;
     }
     is_idr = ch->codec_type != IMP_ENC_TYPE_JPEG &&
 #if defined(PLATFORM_T41)
@@ -6993,7 +7082,15 @@ int IMP_Encoder_ReleaseStream(int channel, IMPEncoderStream *stream)
     void *user;
     void *frame;
 
-    if (!p2_valid_channel(channel) || p2_null_arg(__func__, stream))
+    /* T41 1.2.6 0x89f4: channel >= 8 0x80040001 (0x8a54), not created
+     * 0x80040008 (0x8ba8); the NULL test is OpenIMP's (-1) */
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+#if defined(PLATFORM_T41)
+    if (!p2_channels[channel].created)
+        return P2_EC_NOCHN;
+#endif
+    if (p2_null_arg(__func__, stream))
         return -1;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
@@ -7127,8 +7224,10 @@ int IMP_Encoder_RequestIDR(int channel)
     void *codec;
     int ret;
 
+    /* T41 1.2.6 0x9534: channel >= 8 0x80040001 (0x959c), not created
+     * 0x80040008 (0x9628) */
     if (!p2_valid_channel(channel))
-        return -1;
+        return P2_EC_CHN;
     ch = &p2_channels[channel];
     /* An RTSP thread asks for an IDR while the stream thread may be in
      * DestroyChn: take the codec under the channel lock so it cannot be
@@ -7137,7 +7236,7 @@ int IMP_Encoder_RequestIDR(int channel)
     codec = ch->created ? ch->codec : NULL;
     if (!codec) {
         pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return P2_EC_NOCHN;
     }
     if (ch->codec_type == IMP_ENC_TYPE_JPEG) {
         pthread_mutex_unlock(&ch->lock);
@@ -7157,7 +7256,14 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
 {
     P2EncoderChannel *ch;
 
-    if (!p2_valid_channel(channel) || !stat || !p2_channels[channel].created)
+    int code;
+
+    /* T41 1.2.6 0x8160: channel >= 8 0x80040001 (0x81d4), not created
+     * 0x80040008 (0x825c); the vendor does not test the pointer (-1 here) */
+    code = p2_chn_code(channel);
+    if (code)
+        return code;
+    if (!stat)
         return -1;
     ch = &p2_channels[channel];
 #if defined(PLATFORM_T40)
@@ -7393,8 +7499,14 @@ int IMP_Encoder_SetFrameRelease(int channel, int num, int den)
 
 int IMP_Encoder_GetChnAttr(int channel, IMPEncoderChnAttr *attr)
 {
-    if (!p2_valid_channel(channel) || !attr || !p2_channels[channel].created)
-        return -1;
+    /* T41 1.2.6 0x7a38: channel >= 8 0x80040001 (0x7aa0), not created
+     * 0x80040008 (0x7b30), NULL attr 0x80040010 (0x7b90) */
+    int code = p2_chn_code(channel);
+
+    if (code)
+        return code;
+    if (!attr)
+        return P2_EC_NULL;
     *attr = p2_channels[channel].attr;
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40)
     if (p2_channels[channel].rb_hold) {
@@ -7416,29 +7528,36 @@ int IMP_Encoder_SetDefaultParam(IMPEncoderChnAttr *attr, IMPEncoderProfile profi
 {
     uint32_t codec_type;
 
-    if (!attr || width <= 0 || height <= 0 || fps_num <= 0 || fps_den <= 0)
+    /* The vendor does not test attr (NULL faults there); OpenIMP: -1. */
+    if (!attr)
         return -1;
     codec_type = ((uint32_t)profile >> 24) & 0xffu;
-    /* Vendor 0x831bc/0x831ec (log line 1784). `srl s2,a1,0x18` takes the
+    /* Addresses 0x831bc.. below are of a linked libimp.so whose version was
+     * not recorded (the -1 returns hold for T31/T40); T41 1.2.6
+     * imp_encoder.c.o IMP_Encoder_SetDefaultParam 0x6184 makes the same three
+     * tests in the same order with codes: type 0x80040002 (sltiu 0x61a0,
+     * 0x6214), frmRateDen 0 0x80040040 (0x6224, 0x6270), rc mode
+     * 0x80040002 (sltiu 0x62b4, exit 0x62dc -> 0x61f8).
+     * Vendor 0x831bc/0x831ec (log line 1784). `srl s2,a1,0x18` takes the
      * encode type out of the top byte of the profile and `sltiu v0,s2,5`
      * refuses every type but 0..4 (AVC, HEVC, JPEG and the two pack
-     * pseudo-types). The vendor returns -1 without touching *attr, so the
+     * pseudo-types). The vendor returns without touching *attr, so the
      * caller's buffer stays as it was. */
     if (codec_type > 4u) {
         IMP_LOG_LIMITED(LOG_ERR, "Encoder",
                         "unsupported encode type:%d, we only support avc, "
                         "hevc and jpeg type", (int)codec_type);
-        return -1;
+        return P2_EC_GRP;
     }
     /* Vendor 0x831f4 (log line 1789). `lw s3,112(sp); beqz s3` refuses a
      * zero frame-rate denominator; the message prints frmRateNum and then
      * frmRateDen as the constant 0 (the vendor re-uses the value it just
-     * tested). OpenIMP already rejected it above without a message. */
+     * tested). */
     if (fps_den == 0) {
         IMP_LOG_LIMITED(LOG_ERR, "Encoder",
                         "invalid parameters:frmRateNum = %d, frmRateDen = %d",
                         fps_num, fps_den);
-        return -1;
+        return P2_EC_PARAM;
     }
     /* Vendor 0x8320c/0x83210 (log line 1798). `sltiu s7,a2,9` only runs
      * after the `beq s2,v0(=4),0x8337c` at 0x83204, so JPEG accepts any rc
@@ -7447,8 +7566,13 @@ int IMP_Encoder_SetDefaultParam(IMPEncoderChnAttr *attr, IMPEncoderProfile profi
         IMP_LOG_LIMITED(LOG_ERR, "Encoder",
                         "unsupported rcmode:%d, we only support fixqp, cbr, "
                         "vbr, capped vbr, capped quality", (int)rc_mode);
-        return -1;
+        return P2_EC_GRP;
     }
+    /* OpenIMP only (no vendor test): width, height, frmRateNum <= 0 and a
+     * negative frmRateDen are refused with -1 */
+    if (width <= 0 || height <= 0 || fps_num <= 0 || fps_den < 0)
+        return -1;
+
     /* Deliberate OpenIMP deviation: the stock code reads the height with
      * `lhu s5,104(sp)` and the width with `andi s8,a3,0xffff` and never
      * tests either for zero (it would just compute a zero-size stream), so
@@ -7629,10 +7753,15 @@ int IMP_Encoder_FlushStream(int channel)
 {
     P2EncoderChannel *ch;
 
-    if (!p2_valid_channel(channel) || !p2_channels[channel].created)
-        return -1;
-    if (IMP_Encoder_RequestIDR(channel) < 0)
-        return -1;
+    /* T41 1.2.6 0x9640: 0x80040001 (0x9664), 0x80040008 (0x96f4), then the
+     * code of Query / RequestIDR (0x975c, 0x97c8) */
+    int code = p2_chn_code(channel);
+
+    if (code)
+        return code;
+    code = IMP_Encoder_RequestIDR(channel);
+    if (code < 0)
+        return code;
     ch = &p2_channels[channel];
     p2_drop_unread_stream(ch);
     return 0;
@@ -7768,10 +7897,15 @@ int IMP_Encoder_SetbufshareChn(int channel, int share_channel)
 #endif
 }
 
+/* T41 1.2.6 0xb7d4 / 0xb950: channel >= 8 0x80040001 (0xb83c, 0xb974),
+ * NULL 0x80040010 (0xb8a8, 0xb9ec), ijpege_set/get_param failure
+ * 0x80040040 (0xb944, 0xba80) */
 int IMP_Encoder_SetJpegeQl(int channel, IMPEncoderJpegeQl *quality)
 {
-    if (!p2_valid_channel(channel) || !quality)
-        return -1;
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+    if (!quality)
+        return P2_EC_NULL;
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30) || defined(PLATFORM_T41) || \
     defined(PLATFORM_T21)
     {
@@ -7786,6 +7920,10 @@ int IMP_Encoder_SetJpegeQl(int channel, IMPEncoderJpegeQl *quality)
                                                quality->user_ql_en,
                                                quality->qmem_table);
         pthread_mutex_unlock(&ch->lock);
+#if defined(PLATFORM_T41)
+        if (result != 0)
+            return P2_EC_PARAM;
+#endif
         return result;
     }
 #else
@@ -7796,8 +7934,10 @@ int IMP_Encoder_SetJpegeQl(int channel, IMPEncoderJpegeQl *quality)
 
 int IMP_Encoder_GetJpegeQl(int channel, IMPEncoderJpegeQl *quality)
 {
-    if (!p2_valid_channel(channel) || !quality)
-        return -1;
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+    if (!quality)
+        return P2_EC_NULL;
     *quality = p2_channels[channel].jpeg_quality;
     return 0;
 }
@@ -7806,7 +7946,11 @@ int IMP_Encoder_SetMaxStreamCnt(int channel, int count)
 {
     P2EncoderChannel *ch;
 
-    if (!p2_valid_channel(channel) || count <= 0 || count > 16)
+    /* T41 1.2.6 0x9858: channel >= 8 0x80040001 (0x98c0), created
+     * 0x80040004 (0x9948); the count range is OpenIMP's (-1) */
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+    if (count <= 0 || count > 16)
         return -1;
     EncoderInit();
     ch = &p2_channels[channel];
@@ -7817,7 +7961,7 @@ int IMP_Encoder_SetMaxStreamCnt(int channel, int count)
      * T40 1.3.1 libimp: channel index >= 0 -> -1, count unchanged). */
     if (ch->created) {
         pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return P2_EC_EXIST;
     }
 #endif
     if (ch->codec &&
@@ -7833,30 +7977,41 @@ int IMP_Encoder_SetMaxStreamCnt(int channel, int count)
     return 0;
 }
 
+/* T41 1.2.6 0x9960 / 0x9b08: only channel >= 8 0x80040001 (0x99cc,
+ * 0x9b74); the NULL test is OpenIMP's (-1) */
 int IMP_Encoder_GetMaxStreamCnt(int channel, int *count)
 {
-    if (!p2_valid_channel(channel) || !count)
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+    if (!count)
         return -1;
     EncoderInit();
     *count = p2_channels[channel].max_stream_count;
     return 0;
 }
 
+/* T41 1.2.6 0x9a00: channel >= 8 0x80040001 (0x9a68), created 0x80040004
+ * (0x9af0); size <= 0 is OpenIMP's (-1) */
 int IMP_Encoder_SetStreamBufSize(int channel, int size)
 {
-    if (!p2_valid_channel(channel) || size <= 0)
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+    if (size <= 0)
         return -1;
     EncoderInit();
     if (p2_channels[channel].created)
-        return -1;
+        return P2_EC_EXIST;
     p2_channels[channel].stream_buf_size = (uint32_t)size;
     return 0;
 }
 
 int IMP_Encoder_GetStreamBufSize(int channel, int *size)
 {
-    if (!p2_valid_channel(channel) || !size)
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+    if (!size)
         return -1;
+
     EncoderInit();
     *size = (int)p2_channels[channel].stream_buf_size;
     return 0;
@@ -8782,7 +8937,13 @@ int IMP_Encoder_SetChnRoiAttr(int channel, IMPEncoderRoiAttr *attr)
     P2EncoderChannel *ch;
     int ret;
 
-    if (!attr || !p2_valid_channel(channel) || !p2_channels[channel].created)
+    /* T41 1.2.6 0xca1c: channel >= 8 0x80040001 (0xca98), not created
+     * 0x80040008 (0xcb3c), a bad window 0x80040002 (0xcc28); the NULL and
+     * codec-type tests are OpenIMP's (-1) */
+    ret = p2_chn_code(channel);
+    if (ret)
+        return ret;
+    if (!attr)
         return -1;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
@@ -8794,7 +8955,7 @@ int IMP_Encoder_SetChnRoiAttr(int channel, IMPEncoderRoiAttr *attr)
     if (ret == 0)
         ch->roi_attr = *attr;
     pthread_mutex_unlock(&ch->lock);
-    return ret == 0 ? 0 : -1;
+    return ret == 0 ? 0 : P2_EC_GRP;
 }
 
 /* Vendor T41 1.2.6 / T40 1.3.1 IMP_Encoder_SetChnMapRoi (docs/ROI.md): AVC
@@ -8808,8 +8969,15 @@ int IMP_Encoder_SetChnMapRoi(int channel, IMPEncoderMapRoiAttr *attr)
     P2EncoderChannel *ch;
     int ret;
 
-    if (!attr || !p2_valid_channel(channel) || !p2_channels[channel].created)
-        return -1;
+    /* T41 1.2.6 0xcd64: NULL 0x80040010 (0xcdd8) before the channel tests,
+     * channel >= 8 0x80040001 (0xcf4c), not created 0x80040008 (0xcfc8);
+     * the map tests of the codec (vendor 0x80040002 / 0x80040100, not
+     * traced one by one) stay -1 here */
+    if (!attr)
+        return P2_EC_NULL;
+    ret = p2_chn_code(channel);
+    if (ret)
+        return ret;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
     if (ch->codec_type != IMP_ENC_TYPE_AVC) {
@@ -8826,7 +8994,11 @@ int IMP_Encoder_GetChnRoiAttr(int channel, IMPEncoderRoiAttr *attr)
 {
     P2EncoderChannel *ch;
 
-    if (!attr || !p2_valid_channel(channel) || !p2_channels[channel].created)
+    /* T41 1.2.6 0xcc9c: only channel >= 8 0x80040001 (0xcd0c); NULL and
+     * "not created" are OpenIMP's -1 */
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+    if (!attr || !p2_channels[channel].created)
         return -1;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
@@ -8901,7 +9073,15 @@ int IMP_Encoder_SetChnResizeMode(int channel, int enabled)
         return -1;
     enabled = enabled != 0;
 #else
-    if (!p2_valid_channel(channel) || (enabled != 0 && enabled != 1))
+    /* T41 1.2.6 0xb3a4: channel >= 8 0x80040001 (0xb41c), not created
+     * 0x80040008 (0xb4a4); the value test is OpenIMP's (-1) */
+    if (!p2_valid_channel(channel))
+        return P2_EC_CHN;
+#if defined(PLATFORM_T41)
+    if (!p2_channels[channel].created)
+        return P2_EC_NOCHN;
+#endif
+    if (enabled != 0 && enabled != 1)
         return -1;
 #endif
     EncoderInit();
@@ -9003,10 +9183,17 @@ int IMP_Encoder_GetChnEncType(int channel, IMPPayloadType *type)
 int IMP_Encoder_GetChnEncType(int channel, IMPEncoderEncType *type)
 #endif
 {
-    if (!p2_valid_channel(channel) || !type || !p2_channels[channel].created)
+    /* T41 1.2.6 0x9ff0: channel >= 8 0x80040001 (0xa058), not created
+     * 0x80040008 (0xa0e4); the NULL test is OpenIMP's (-1) */
+    int code = p2_chn_code(channel);
+
+    if (code)
+        return code;
+    if (!type)
         return -1;
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
     switch (p2_channels[channel].codec_type) {
+
     case IMP_ENC_TYPE_JPEG:
         *type = PT_JPEG;
         break;
@@ -10442,8 +10629,10 @@ int IMP_Encoder_GetFd(int channel)
     int fds[2];
     int i;
 
+    /* T41 1.2.6 0x93e8: channel >= 8 0x80040001 (0x9458), not created
+     * 0x80040008 (0x94ec) */
     if (!p2_valid_channel(channel))
-        return -1;
+        return P2_EC_CHN;
     EncoderInit();
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
@@ -10451,8 +10640,9 @@ int IMP_Encoder_GetFd(int channel)
         pthread_mutex_unlock(&ch->lock);
         IMP_LOG_LIMITED(LOG_ERR, "Encoder",
                         "GetFd(%d): channel not created", channel);
-        return -1;
+        return P2_EC_NOCHN;
     }
+
     if (ch->evt_open) {
         int fd = ch->evt_rd;
 
