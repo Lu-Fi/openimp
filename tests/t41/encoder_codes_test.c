@@ -25,7 +25,7 @@ typedef struct {
     int want;
 } CodeRow;
 
-static CodeRow rows[96];
+static CodeRow rows[128];
 static int nrows;
 
 #define ROW(callexpr, condtext, wantv) do {                             \
@@ -143,9 +143,47 @@ int main(void)
     attr.bEnableIvdc = 0;
     ROW(p2_channels[0].created, "not created after IVDC failure", 0);
 #endif
+    /* #2383: vendor AL_Codec_Encode_ValidateGopParam (T40 / T41
+     * lib_codec.c.o 0x7c-0xac) fails the create for a GOP control mode
+     * other than 2 / 4 / 16 (SMARTP 0xfe is mapped to 2 before) */
+    attr.gopAttr.uGopCtrlMode = 0x33u;
+    ROW(IMP_Encoder_CreateChn(0, &attr), "GOP mode 0x33", V(0x80048008u));
+    ROW(p2_channels[0].created, "not created after GOP mode refusal", 0);
+    attr.gopAttr.uGopCtrlMode = 0u;
+    ROW(IMP_Encoder_CreateChn(0, &attr), "GOP mode 0", V(0x80048008u));
+    attr.gopAttr.uGopCtrlMode = IMP_ENC_GOP_CTRL_MODE_DEFAULT;
     /* group 0 and channel 0 created, not registered */
     ROW(IMP_Encoder_CreateGroup(0), "create group 0", 0);
     ROW(IMP_Encoder_CreateChn(0, &attr), "create channel 0", 0);
+    /* #2383 run time: stored by the vendor, refused by the glue's
+     * SetGopParam: 0, nothing applied, the GOP in effect is read back */
+    {
+        IMPEncoderGopAttr g, back;
+        int calls;
+
+        memset(&back, 0, sizeof(back));
+        IMP_Encoder_GetChnGopAttr(0, &back);
+        g = back;
+        g.uGopCtrlMode = 0x33u;
+        g.uGopLength = (uint16_t)(back.uGopLength + 25u);
+        calls = stub_gop_calls;
+        ROW(IMP_Encoder_SetChnGopAttr(0, &g), "SetChnGopAttr mode 0x33", 0);
+        ROW(stub_gop_calls - calls, "mode 0x33 not applied", 0);
+        memset(&g, 0, sizeof(g));
+        IMP_Encoder_GetChnGopAttr(0, &g);
+        ROW((int)g.uGopCtrlMode, "mode kept after refusal",
+            IMP_ENC_GOP_CTRL_MODE_DEFAULT);
+        ROW((int)g.uGopLength, "length kept after refusal",
+            (int)back.uGopLength);
+        g = back;
+        g.uGopCtrlMode = IMP_ENC_GOP_CTRL_MODE_PYRAMIDAL;
+        calls = stub_gop_calls;
+        ROW(IMP_Encoder_SetChnGopAttr(0, &g), "SetChnGopAttr PYRAMIDAL", 0);
+        ROW(stub_gop_calls - calls, "PYRAMIDAL applied (coded as DEFAULT)", 1);
+        g.uGopCtrlMode = IMP_ENC_GOP_CTRL_MODE_SMARTP;
+        ROW(IMP_Encoder_SetChnGopAttr(0, &g), "SetChnGopAttr SMARTP", 0);
+        ROW(stub_gop_calls - calls, "SMARTP applied as DEFAULT", 2);
+    }
     ROW(IMP_Encoder_CreateChn(0, &attr), "already created", V(0x80040004u));
     ROW(IMP_Encoder_GetChnAttr(0, NULL), "NULL attr", V(0x80040010u));
     ROW(IMP_Encoder_SetMaxStreamCnt(0, 2), "created", V(0x80040004u));

@@ -7427,7 +7427,7 @@
         "T40": "dev",
         "T41": "dev"
       },
-      "note": "audit: userspace implementation",
+      "note": "audit: userspace implementation. T40/T41 (#2383): uGopCtrlMode checked as the vendor ValidateGopParam (2 DEFAULT, 4 PYRAMIDAL, 16; SMARTP 0xfe runs as 2): another mode fails CreateChn, SetChnGopAttr returns 0 and keeps the GOP in effect. Gap (below vendor): PYRAMIDAL / mode 16 B-picture GOPs and long-term references (bEnableLT, uFreqLT, bLTRC) are not coded, every accepted mode codes the DEFAULT I/P GOP",
       "ref": {
         "T31": "apitest rc3gaps2 2026-10-27 .26",
         "T40": "apitest t40pass 2026-11-04 .184",

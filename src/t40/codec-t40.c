@@ -264,9 +264,12 @@ static unsigned int g_t40_destroy_wait_ms = 500u;
 #endif
 #if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
 /* Users of the shared waiter (codecs, and on T31 the hardware JPEG path).
- * Sized for every P2 channel plus the JPEG path, so a join cannot fail for
- * lack of a slot. */
-static ALAvpuContext *g_t41_irq_users[10];
+ * Sized for every codec instance (CODEC_MAX_INSTANCES, checked below) plus
+ * the T31 JPEG path, so a join cannot fail for lack of a slot: T40 runs 13
+ * channels since #2294, an unlisted 11th one lost its IRQs and was not
+ * counted as a session of the core (#2412). */
+#define AVPU_IRQ_USERS_MAX (32 + 1)
+static ALAvpuContext *g_t41_irq_users[AVPU_IRQ_USERS_MAX];
 #endif
 #if defined(PLATFORM_T31)
 /* T31's mainline AVPU driver exposes one physical encoder channel. */
@@ -7975,7 +7978,7 @@ static int avpu_t41_irq_host_get(ALAvpuContext *ctx)
     int slot = -1, ret;
 
     pthread_mutex_lock(&g_tseries_irq_host_lock);
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < AVPU_IRQ_USERS_MAX; ++i) {
         if (g_t41_irq_users[i] == ctx) {
             pthread_mutex_unlock(&g_tseries_irq_host_lock);
             return 0;
@@ -8016,7 +8019,7 @@ static unsigned int avpu_t41_irq_host_put(ALAvpuContext *ctx)
     unsigned int users = 0;
 
     pthread_mutex_lock(&g_tseries_irq_host_lock);
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < AVPU_IRQ_USERS_MAX; ++i) {
         if (g_t41_irq_users[i] == ctx)
             g_t41_irq_users[i] = NULL;
         if (g_t41_irq_users[i])
@@ -8046,7 +8049,7 @@ static unsigned int avpu_t40_other_ready_sessions(const ALAvpuContext *ctx)
     unsigned int n = 0;
 
     pthread_mutex_lock(&g_tseries_irq_host_lock);
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < AVPU_IRQ_USERS_MAX; ++i)
         if (g_t41_irq_users[i] && g_t41_irq_users[i] != ctx &&
             g_t41_irq_users[i]->session_ready)
             n++;
@@ -8061,7 +8064,7 @@ static int avpu_t40_leave_shared_core(ALAvpuContext *ctx)
     int left = 0;
 
     pthread_mutex_lock(&g_tseries_irq_host_lock);
-    for (int i = 0; i < 10 && !left; ++i)
+    for (int i = 0; i < AVPU_IRQ_USERS_MAX && !left; ++i)
         if (g_t41_irq_users[i] && g_t41_irq_users[i] != ctx &&
             g_t41_irq_users[i]->session_ready)
             left = 1;
@@ -11071,6 +11074,10 @@ static pthread_mutex_t g_codec_mutex = PTHREAD_MUTEX_INITIALIZER;
  * (AL_SchedulerEnc_Init T40 1.3.1 0x4a7dc..0x4a82c).  Six slots made the 7th channel fail although the IMP layer
  * allows 8 / 9 / 13 channels plus 4 YUV slots (T40 / T41). */
 #define CODEC_MAX_INSTANCES 32
+#if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
+_Static_assert(AVPU_IRQ_USERS_MAX >= CODEC_MAX_INSTANCES + 1,
+               "IRQ user table must hold every codec plus the T31 JPEG path");
+#endif
 static AL_CodecEncode *g_codec_instances[CODEC_MAX_INSTANCES] = {NULL};
 
 /**
@@ -15936,6 +15943,22 @@ int AL_Codec_Encode_SetBitRate(void *codec, int targetBitrate, int maxBitrate)
 #endif
     enc->hw_params.bitrate = bitrate_bps;
     enc->avpu.bitrate = bitrate_bps;
+#if defined(OPENIMP_AL_ALLEGRO_RC)
+    /* #2405: vendor AL_Codec_Encode_SetBitRate (T41 1.2.5 lib_codec.c.o
+     * 0x2930-0x29a4, T40 1.3.1 0x250c-0x2580): AL rc mode 1 (CBR) stores
+     * the target as the maximum too, modes 2 / 4 / 8 (VBR, capped VBR,
+     * capped quality) store maxBitRate, other modes keep the maximum.
+     * Word 178 (T41), the T40 EP3 targets and the Allegro RC read it at
+     * the next picture. */
+    if (enc->rc_al_mode == 1u) {
+        enc->rc_max_bitrate = bitrate_bps;
+        enc->avpu.t31_max_bitrate = bitrate_bps;
+    } else if (enc->rc_al_mode == 2u || enc->rc_al_mode == 4u ||
+               enc->rc_al_mode == 8u) {
+        enc->rc_max_bitrate = (uint32_t)maxBitrate;
+        enc->avpu.t31_max_bitrate = (uint32_t)maxBitrate;
+    }
+#endif
     codec_param_write_bitrate_bps(enc->codec_param, bitrate_bps);
     codec_sync_rc_cache(enc);
     codec_set_error(enc, 0);

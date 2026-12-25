@@ -10,6 +10,8 @@
  * #2380 (T41): SetChnMaxPictureSize on a channel created without a maximum
  * is applied (beyond vendor, docs/OPENIMP_BEYOND_VENDOR.md): the vendor
  * either ignores it or fails every later picture.
+ *
+ * #2405 (T40, T41): run-time SetBitRate updates uMaxBitRate as the vendor.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -110,6 +112,48 @@ static void test_t41_runtime_max_without_create_max(void)
 }
 #endif
 
+/* #2405: run-time SetBitRate updates the maximum as vendor
+ * AL_Codec_Encode_SetBitRate (T41 1.2.5 lib_codec.c.o 0x2930-0x29a4, T40
+ * 1.3.1 0x250c-0x2580): CBR max = target, VBR / capped VBR / capped
+ * quality max = maxBitRate, other modes unchanged. The maximum feeds word
+ * 178 (T41), the T40 EP3 targets and the Allegro RC parameters. */
+static void test_runtime_max_bitrate(void)
+{
+    static const uint32_t modes[] = { 2u, 4u, 8u };
+    AL_CodecEncode *enc = calloc(1, sizeof(*enc));
+    T31AlRcParam p;
+    T31AlGopParam g;
+
+    if (!enc) {
+        fails++;
+        return;
+    }
+    for (unsigned int i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        enc->rc_al_mode = modes[i];
+        enc->rc_max_bitrate = enc->avpu.t31_max_bitrate = 1500000u;
+        enc->avpu.rc_mode = HW_RC_MODE_VBR;
+        CHECK(AL_Codec_Encode_SetBitRate(enc, 1000000, 3000000) == 0);
+        CHECK(enc->avpu.bitrate == 1000000u);
+        CHECK(enc->rc_max_bitrate == 3000000u);
+        CHECK(enc->avpu.t31_max_bitrate == 3000000u);
+        avpu_t31_al_param(&enc->avpu, &p, &g);
+        CHECK(p.target_bitrate == 1000000u && p.max_bitrate == 3000000u);
+    }
+    /* CBR: the target is the maximum, whatever maxBitRate says */
+    enc->rc_al_mode = 1u;
+    enc->avpu.rc_mode = HW_RC_MODE_CBR;
+    CHECK(AL_Codec_Encode_SetBitRate(enc, 2000000, 5000000) == 0);
+    CHECK(enc->rc_max_bitrate == 2000000u &&
+          enc->avpu.t31_max_bitrate == 2000000u);
+    /* other AL modes (FIXQP): the maximum stays */
+    enc->rc_al_mode = 0u;
+    enc->rc_max_bitrate = enc->avpu.t31_max_bitrate = 1234000u;
+    CHECK(AL_Codec_Encode_SetBitRate(enc, 800000, 900000) == 0);
+    CHECK(enc->rc_max_bitrate == 1234000u &&
+          enc->avpu.t31_max_bitrate == 1234000u);
+    free(enc);
+}
+
 int main(void)
 {
 #if defined(AVPU_T40_NATIVE)
@@ -118,6 +162,7 @@ int main(void)
 #if defined(PLATFORM_T41)
     test_t41_runtime_max_without_create_max();
 #endif
+    test_runtime_max_bitrate();
     if (fails) {
         fprintf(stderr, "hwrc-vendor: %d failure(s)\n", fails);
         return 1;
