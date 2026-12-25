@@ -330,12 +330,34 @@ int openimp_t41_build_command(void *slot, size_t slot_size,
             &budget, (params->is_idr || params->gop_length < 2u) ? 2u : 1u);
     }
     target = target * group_count / lcu_count;
-    if ((uint64_t)params->bitrate >
-        UINT64_MAX / params->fps_den / group_count)
-        return -1;
-    long_term = (uint64_t)params->bitrate * params->fps_den * group_count /
-                ((uint64_t)lcu_count * params->fps_num);
-    if (target > 0x00ffffffu || long_term > 0x00ffffffu)
+    /* #2381: vendor UpdateHwRateCtrlParam (RateCtrl_19.c.o 0x108-0x15c)
+     * stores uMaxBitRate (rc +20) * groups / (frameRate (rc +12, the reduced
+     * numerator, no clkRatio) * LCUs) in 32-bit arithmetic at entry word 3;
+     * AL_HwRC_UpdateSliceParam copies it to slice +180 and
+     * SliceParamToCmdRegsEnc1 (EncSliceParam.c.o 0xc70-0xc84) packs its low
+     * 24 bits into word 178. */
+    {
+        uint32_t max_bitrate = params->max_bitrate ? params->max_bitrate
+                                                   : params->bitrate;
+        uint32_t a = params->fps_num;
+        uint32_t b = params->fps_den;
+        uint32_t frame_rate;
+        uint32_t divisor;
+
+        while (b) {
+            uint32_t r = a % b;
+
+            a = b;
+            b = r;
+        }
+        frame_rate = (uint16_t)(params->fps_num / a);
+        divisor = frame_rate * lcu_count;
+        if (divisor == 0u)
+            return -1;
+        long_term = (uint32_t)(max_bitrate * group_count) / divisor;
+        long_term &= 0x00ffffffu;
+    }
+    if (target > 0x00ffffffu)
         return -1;
 
     memset(slot, 0, OPENIMP_T41_CL_SLOT_SIZE);

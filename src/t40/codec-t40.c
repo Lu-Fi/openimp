@@ -1762,6 +1762,20 @@ static size_t avpu_t40_init_ep3_ring(ALAvpuContext *ctx)
     static const uint8_t row_percent[11] = {
         150u, 130u, 120u, 110u, 105u, 100u, 95u, 90u, 80u, 70u, 50u,
     };
+#if defined(AVPU_T40_NATIVE)
+    /* #2382: vendor T40 1.3.1 PreprocessHwRateCtrl (RateCtrl_7.c.o
+     * 0x210-0x228): F = 0x200000 when pMaxPictureSize of the type is 0 (or
+     * AL rc mode 3, never set by the IMP layer), else 0; rows 0-6 word 2 =
+     * F * pct / 100 (0x434-0x55c), rows 0-5 word 4 = (F * 3 / 4) * pct / 100
+     * (0x56c-0x69c); row 6 word 4 stays 0.  Same values as T41 1.2.6. */
+    static const uint8_t row_word2_percent[7] = {
+        150u, 140u, 130u, 120u, 110u, 100u, 90u,
+    };
+    static const uint8_t row_word4_percent[6] = {
+        125u, 120u, 115u, 110u, 105u, 100u,
+    };
+    uint32_t q20 = 0x200000u;
+#endif
     uint8_t *base;
     uint32_t bitrate;
     unsigned int slot;
@@ -1780,8 +1794,10 @@ static size_t avpu_t40_init_ep3_ring(ALAvpuContext *ctx)
      * #604: GetTargetSize has no codec test, H.264 CBR the same. */
     if (ctx->rc_mode != HW_RC_MODE_FIXQP &&
         ctx->t40_max_picture_bits &&
-        avpu_t40_knob(AVPU_T40_KNOB_HEVC_HWRC_QP, "OPENIMP_T40_HEVC_HWRC_QP"))
+        avpu_t40_knob(AVPU_T40_KNOB_HEVC_HWRC_QP, "OPENIMP_T40_HEVC_HWRC_QP")) {
         bitrate = ctx->t40_max_picture_bits;
+        q20 = 0u;   /* pMaxPictureSize set for I, P and B (derived) */
+    }
 #elif defined(PLATFORM_T31)
     /* #604 (vendor 1.1.6 PreprocessHwRateCtrl 0x59d64, T31L capture CBR
      * 1000 / 384 kbit): a set pMaxPictureSize replaces GetTargetSize as the
@@ -1812,6 +1828,14 @@ static size_t avpu_t40_init_ep3_ring(ALAvpuContext *ctx)
             record[1] = avpu_t40_ep3_qp_words[row][0];
             record[3] = avpu_t40_ep3_qp_words[row][1];
             record[5] = avpu_t40_ep3_qp_words[row][2];
+#if defined(AVPU_T40_NATIVE)
+            if (row < 7u)
+                record[2] = (uint32_t)((uint64_t)q20 *
+                                       row_word2_percent[row] / 100u);
+            if (row < 6u)
+                record[4] = (uint32_t)((uint64_t)(q20 * 3u / 4u) *
+                                       row_word4_percent[row] / 100u);
+#endif
         }
         words[11u * 8u] = 1u;
         words[11u * 8u + 1u] = avpu_t40_ep3_qp_words[11][0];
@@ -4920,6 +4944,10 @@ static int avpu_t41_fill_command(ALAvpuContext *ctx, void *slot,
     params.width = ctx->enc_w;
     params.height = ctx->enc_h;
     params.bitrate = ctx->bitrate ? ctx->bitrate : 2000000u;
+    /* #2381: word 178 takes uMaxBitRate; vendor CBR keeps it equal to the
+     * target (AL_Codec_Encode_SetBitRate lib_codec.c.o 0x2b50-0x2b58). */
+    params.max_bitrate = ctx->rc_mode == HW_RC_MODE_CBR
+        ? params.bitrate : ctx->t31_max_bitrate;
     params.fps_num = ctx->fps_num ? ctx->fps_num : 25u;
     params.fps_den = ctx->fps_den ? ctx->fps_den : 1u;
     params.min_qp = min_qp;
