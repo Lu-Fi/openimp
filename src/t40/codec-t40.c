@@ -8309,6 +8309,20 @@ static uint32_t avpu_stream_buffer_effective_size(ALAvpuContext *ctx, int buf_id
                 : ctx->stream_header_offset,
             t40_payload_status, &t40_layout) == 0)
         have_t40_layout = 1;
+    /* #2288: refuse a missing, zero or overflowing count like T31 / T41
+     * instead of publishing what a zero scan finds (a truncated AU on a
+     * stream-buffer overflow). The scan stays behind
+     * OPENIMP_T40_IGNORE_STATUS_SIZE for diagnosis. The buffer stays
+     * marked unknown (stream_dirty 0): the next acquire clears it all. */
+    if (!ignore_t40_status_size && !have_t40_layout) {
+        LOG_CODEC("AVPU: refusing T40 completion with invalid payload status=0x%08x read=%d capacity=%u buf=%d",
+                  t40_payload_status, have_t40_payload_size,
+                  ctx->stream_buf_size > 0x220
+                      ? (uint32_t)ctx->stream_buf_size - 0x220u : 0u,
+                  buf_idx);
+        ctx->stream_dirty_by_buf[buf_idx] = 0u;
+        return 0u;
+    }
 #endif
 
     /* Invalidate CPU cache so the completed AVPU DMA is visible. Exact T31,
