@@ -1312,7 +1312,8 @@ static int rc_test(void)
 }
 
 /* IMP_Encoder_YuvSetCrop on the native encoder: SPS frame cropping.  Writes
- * three pictures (full, cropped 320x200 at 16,8, cleared) to OUT.h264;
+ * four pictures (full, cropped 320x200 at 16,8, cleared, cropped 96x40 at
+ * 528,8) to OUT.h264;
  * every change is followed by an IDR carrying the new SPS. */
 static int crop_test(const char *path)
 {
@@ -1330,7 +1331,13 @@ static int crop_test(const char *path)
     assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
     assert(OpenIMP_T30_HelixSetCrop(encoder, 1, 15, 8, 320, 200) != 0);
     assert(OpenIMP_T30_HelixSetCrop(encoder, 1, 16, 8, 640, 200) != 0);
-    for (frame = 0; frame < 9; frame++) {
+    /* wrapped windows: x + w and y + h overflow uint32 (#2276) */
+    assert(OpenIMP_T30_HelixSetCrop(encoder, 1, 0xfffffff0u, 0, 0x20, 16) != 0);
+    assert(OpenIMP_T30_HelixSetCrop(encoder, 1, 0, 0xfffffff0u, 16, 0x20) != 0);
+    assert(OpenIMP_T30_HelixSetCrop(encoder, 1, 0, 0, 0xfffffffeu, 16) != 0);
+    assert(OpenIMP_T30_HelixGetCrop(encoder, &en, &x, &y, &w, &h) == 0);
+    assert(!en);
+    for (frame = 0; frame < 12; frame++) {
         if (frame == 3) {
             assert(OpenIMP_T30_HelixSetCrop(encoder, 1, 16, 8, 320, 200) == 0);
             assert(OpenIMP_T30_HelixGetCrop(encoder, &en, &x, &y, &w, &h) == 0);
@@ -1340,6 +1347,11 @@ static int crop_test(const char *path)
             assert(OpenIMP_T30_HelixSetCrop(encoder, 0, 0, 0, 0, 0) == 0);
             assert(OpenIMP_T30_HelixGetCrop(encoder, &en, &x, &y, &w, &h) == 0);
             assert(!en && w == WIDTH && h == HEIGHT);
+        }
+        if (frame == 9) {
+            /* SPS crop offsets >= 255 (left 528 -> 264, bottom 320 -> 160):
+             * long ue codes (#2275) */
+            assert(OpenIMP_T30_HelixSetCrop(encoder, 1, 528, 8, 96, 40) == 0);
         }
         make_frame(mem, (uint32_t)frame);
         memset(&info, 0, sizeof(info));

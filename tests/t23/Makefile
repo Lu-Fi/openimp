@@ -74,7 +74,7 @@ check: $(ISP_TUNING_TEST_BIN) $(ACODEC_TEST_BIN) $(ZERO_COPY_TEST_BIN) \
 	@if command -v ffprobe >/dev/null 2>&1; then \
 		test "$$(ffprobe -v error -flags unaligned -show_entries frame=width,height \
 			-of csv=p=0 $(BUILD)/t23-helix-crop.h264 | tr '\n' ' ')" = \
-			"640,360 640,360 640,360 320,200 320,200 320,200 640,360 640,360 640,360 "; \
+			"640,360 640,360 640,360 320,200 320,200 320,200 640,360 640,360 640,360 96,40 96,40 96,40 "; \
 	fi
 	@if command -v ffmpeg >/dev/null 2>&1; then \
 		ffmpeg -v error -err_detect explode -y \
