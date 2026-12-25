@@ -163,7 +163,9 @@ struct t32_fs_chn {
     int ex_want;
     struct t32_fs_buf *ex_buf;
     IMPFrameInfo ex_frame;
-    int suspended;              /* PM_Suspend (F1): frame thread stopped */
+    /* PM state (F1, #2307): 0 running or off, FS_PM_STOPPING while PM_Suspend joins the frame thread,
+     * FS_PM_SUSPENDED after it (vendor state word +52 = 3); always 0 while the channel is not enabled */
+    int suspended;
     /* T32 I2D (#445): EnableChn arms it from the channel's i2dattr */
     int i2d_on;
     IMPFSI2DAttr i2d_attr;
@@ -1227,6 +1229,7 @@ int IMP_FrameSource_CreateChn(int chnNum, IMPFSChnAttr *chn_attr)
     }
     c->fd = fd;
     c->attr = *chn_attr;
+    c->suspended = 0;
     c->created = 1;
     pthread_mutex_unlock(&fs_lock);
     return 0;
@@ -1253,6 +1256,7 @@ int IMP_FrameSource_DestroyChn(int chnNum)
     close(c->fd);
     c->fd = -1;
     c->created = 0;
+    c->suspended = 0;
     c->depth = 0;
     c->maxdelay = c->delay = c->fifo_type = 0;
     memset(&c->attr, 0, sizeof(c->attr));
@@ -1490,6 +1494,14 @@ int IMP_FrameSource_DisableChn(int chnNum)
         pthread_mutex_unlock(&fs_lock);
         return 0;
     }
+    if (c->suspended) {
+        /* vendor T32 2.2.0 IMP_FrameSource_DisableChn 0xcdf8-0xce00 (framesource_tseries.c.o) and T33 2.0.2.1
+         * 0x140370-0x140378: chn state (+52) != 2 -> 0x80010040; PM_Suspend left 3 there.  The frame thread is
+         * already joined: no second cancel / join of a stale thread id (#2307) */
+        pthread_mutex_unlock(&fs_lock);
+        IMP_LOG_ERR(TAG, "DisableChn chn %d: channel suspended (PM_Resume first)", chnNum);
+        return (int)0x80010040;
+    }
     c->run = 0;
     /* stream-off, then REQBUFS 0 as the vendor library: the open driver
      * ends LISTEN_BUF at the stream-off, the vendor tx-isp-t32.ko only when
@@ -1510,6 +1522,7 @@ int IMP_FrameSource_DisableChn(int chnNum)
     fs_free_dma(&c->ivdc);
     fs_cache_free_locked(c);
     c->enabled = 0;
+    c->suspended = 0;
     c->direct = 0;
     fs_slots_sync_locked(c);
     IMP_LOG_INFO(TAG, "chn %d off: %u frames, %u copies, %u to sinks",
