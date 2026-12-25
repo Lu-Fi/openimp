@@ -24,16 +24,19 @@
 /*
  * si:       the 0x1204-byte parameter block (t30_radix_sliceinfo.h).  Like the
  *           vendor function the builder stores md_bc_close (= !sobel_en).
- * list:     output, T30_RADIX_CMDLIST_MAX_WORDS() words.
+ * list:     output buffer of cap words (T30_RADIX_CMDLIST_MAX_WORDS() is
+ *           always enough).  Unlike the vendor function the builder checks
+ *           every pair against cap before writing it (#2379).
  * state:    the CABAC context state bytes (at least 0x99); the vendor reads
  *           them through the pointer at 0x11c.
  * qp_table: the per-CTB QP table words when qp_table_len is non-zero (the
  *           vendor reads them through the pointer at 0xb4).
  *           NULL for either means "use the pointer in the block" (32-bit
  *           targets only).
- * Returns the number of words written (always even).
+ * Returns the number of words written (always even), or 0 when the list
+ * does not fit into cap words (nothing is written past list[cap - 1]).
  */
-size_t t30_radix_build_cmdlist(uint8_t *si, uint32_t *list,
+size_t t30_radix_build_cmdlist(uint8_t *si, uint32_t *list, size_t cap,
                                const uint8_t *state,
                                const uint32_t *qp_table);
 

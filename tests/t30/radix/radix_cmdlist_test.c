@@ -90,7 +90,7 @@ int main(void)
         uint32_t h;
 
         radix_make_case(c, si, state, qpt);
-        n = t30_radix_build_cmdlist(si, list, state, qpt);
+        n = t30_radix_build_cmdlist(si, list, 8192, state, qpt);
         h = radix_hash(list, n);
         if (n != vendor_lists[c].words || h != vendor_lists[c].hash) {
             printf("case %d: %zu words hash %08x, vendor %zu words hash %08x\n", c,

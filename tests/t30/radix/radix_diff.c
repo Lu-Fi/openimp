@@ -65,7 +65,7 @@ int main(int argc, char **argv)
             printf("    { %4zu, 0x%08xu },\n", nv, radix_hash(lv, nv));
             continue;
         }
-        no = t30_radix_build_cmdlist(si_o, lo, NULL, NULL);
+        no = t30_radix_build_cmdlist(si_o, lo, sizeof(lo) / sizeof(lo[0]), NULL, NULL);
         if (nv != no || memcmp(lv, lo, no * 4) || memcmp(si_v, si_o, sizeof(si_o))) {
             if (++bad <= 5) {
                 printf("case %d (%ux%u type %u qlen %u bu_len %u): vendor %zu words, ours %zu\n",

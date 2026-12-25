@@ -723,8 +723,9 @@ int OpenIMP_T30_RadixEncode(T30RadixEncoder *e, const IMPFrameInfo *frame,
         radix_picture_fields(e, frame, idr, qp);
         words = t30_radix_build_cmdlist(e->block,
                                         (uint32_t *)(uintptr_t)e->cmdlist.virt_addr,
+                                        RADIX_CMDLIST_BYTES / 4u,
                                         e->state, (const uint32_t *)e->qpmap);
-        if (words * 4u > RADIX_CMDLIST_BYTES ||
+        if (words == 0 || words * 4u > RADIX_CMDLIST_BYTES ||
             DMA_RmemFlushCache((void *)(uintptr_t)e->cmdlist.virt_addr,
                                (uint32_t)(words * 4u), 1) != 0) {
             radix_drop(e);

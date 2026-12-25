@@ -53,6 +53,7 @@ dmic_t30_test
 isp_t31_awbzone_test
 nv12_compact_test
 radix_cmdlist_test
+radix_cmdlist_cap_test
 radix_diff
 radix_cabac_test
 hevc_diff
