@@ -83,8 +83,18 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 # frame time stamp from the DQBUF capture time (#1655)
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
-.PHONY: check check-drv vui enc-lock enc-abi rect-abi
-check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
+.PHONY: check check-main check-timing check-drv vui enc-lock enc-abi rect-abi
+# check = check-main + check-timing.  The top-level `make check` runs check-main in its parallel part and
+# check-timing (encoder stream queue drain, encoder lock / E1 API threads: timing-sensitive under host load) alone in
+# its serial part (#2348).
+check: check-main
+	@$(MAKE) --no-print-directory check-timing
+
+check-timing: $(ENCQ_BIN)
+	$(ENCQ_BIN)
+	$(MAKE) enc-lock
+
+check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
 	sh check_ex_server.sh
@@ -93,10 +103,8 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $
 	$(FSTS_BIN)
 	sh check_enc_pad.sh
 	sh check_vpu_fill_wb.sh
-	$(ENCQ_BIN)
 	$(TEST_BIN)
 	$(MAKE) vui
-	$(MAKE) enc-lock
 	$(MAKE) enc-abi
 	$(MAKE) rect-abi
 	# T32 offline LDC parameter file guard (#978, beyond vendor): checks + mutants + wiring in the job code

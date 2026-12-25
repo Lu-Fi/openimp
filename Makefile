@@ -21,7 +21,7 @@ ifdef OPENIMP_T23_HELIX_BRIDGE
 export OPENIMP_T23_HELIX_BRIDGE
 endif
 
-.PHONY: all t20 t21 t23 t30 t31 t32 t40 t41 check export-check release-check clean install apitest
+.PHONY: all t20 t21 t23 t30 t31 t32 t40 t41 check check-steps export-check release-check clean install apitest
 
 all:
 	./build-for-device.sh $(PLATFORM)
@@ -73,9 +73,13 @@ CHECK_STEPS := \
 	"-C tests/watermark check" \
 	"-C tests/t20 check" \
 	"-C tests/t23 check" \
-	"-C tests/t30 check" \
-	"-C tests/t31 check" \
-	"-C tests/t32 check" \
+	"-C tests/t30 check-jpeg" \
+	"-C tests/t30 check-main" \
+	"-C tests/t30 check-timing" \
+	"-C tests/t31 check-main" \
+	"-C tests/t31 check-timing" \
+	"-C tests/t32 check-main" \
+	"-C tests/t32 check-timing" \
 	"-C tests/t32 check-drv" \
 	"-C tests/t33 check" \
 	"-C tests/t40 check" \
@@ -86,14 +90,20 @@ CHECK_STEPS := \
 	"-C tests/device check" \
 	"-C tests/tdwatch check"
 
+# tests/t30, t31, t32: `check` = check-main + check-timing (t30 also check-jpeg), separate steps here.
+# Steps run CHECK_JOBS at a time (default nproc, max 8; CHECK_JOBS=1 = serial as before); CHECK_SERIAL steps (timing-sensitive
+# tests: lock order, push threads, AEC frame windows, enc-lock waits; #2221, #2262, #2348) run one by one after the parallel part.
+# Per-step log block in CHECK_STEPS order + "=== step <st>: PASS|FAIL <s> s", a duration table, then the summary.
+CHECK_SERIAL ?= -C tests/t30 check-timing|-C tests/t31 check-timing|-C tests/t32 check-timing|-f tests/core/p2_fair_lock_cancel.mk check
+# CHECK_JOBS is also the -j of a jobserver the steps share, so the test binaries of one step build in parallel too
+# (the test runs inside a step stay in recipe order).
+CHECK_JOBS ?= $(shell n=$$(nproc 2>/dev/null || echo 4); [ "$$n" -gt 8 ] && n=8; echo $$n)
+
 check:
-	@np=0; nf=0; failed=""; \
-	for st in $(CHECK_STEPS); do \
-		echo "=== make $$st"; \
-		if $(MAKE) --no-print-directory $$st; then np=$$((np+1)); else nf=$$((nf+1)); failed="$$failed [$$st]"; echo "=== FAILED: make $$st"; fi; \
-	done; \
-	echo; echo "check summary: $$np passed, $$nf failed"; \
-	if [ $$nf -ne 0 ]; then echo "FAILED:$$failed"; exit 1; fi
+	@$(MAKE) --no-print-directory -j$(CHECK_JOBS) check-steps
+
+check-steps:
+	@+CHECK_JOBS='$(CHECK_JOBS)' CHECK_SERIAL='$(CHECK_SERIAL)' MAKE='$(MAKE)' bash tools/check_steps.sh $(CHECK_STEPS)
 
 # Device test app (tools/apitest): make apitest PLATFORM=T31 TOOLCHAIN_PREFIX=<host/bin/mipsel-linux> APITEST_HEADERS=<ingenic-headers root>
 # [DESTDIR=<dir>] builds build/<soc>/openimp-apitest against the libimp built before (T10: PLATFORM=T20 APITEST_SOC=T10) and, with
