@@ -972,6 +972,12 @@ const uint8_t *t32_rc_map(T32Rc *rc, int which, uint32_t *len)
     return rc->on && rc->t33 ? t32_rc33_map(rc->t33, which, len) : NULL;
 }
 
+uint32_t t32_rc_h265_tables(T32Rc *rc, const uint8_t **tab, uint32_t off[T65_TABLES])
+{
+    *tab = NULL;
+    return rc->on && rc->t65 ? t32_rc65_tables(rc->t65, tab, off) : 0u;
+}
+
 int t32_rc_set_param(T32Rc *rc, unsigned id, const uint32_t *a)
 {
     uint32_t *st = rc->stash;
@@ -1066,15 +1072,20 @@ void t32_rc_pskip(T32Rc *rc, uint32_t thr, uint8_t en, uint8_t req, uint32_t max
         t32_rc65_set_pskip(rc->t65, thr, en, req, max_frames);
 }
 
+void t32_rc_motion(T32Rc *rc, int on, int level)
+{
+    if (rc->on && rc->t65)
+        t32_rc65_set_motion(rc->t65, on != 0, (uint8_t)(level < 0 ? 0 : level > 3 ? 3 : level));
+}
+
 void t32_rc_gdr(T32Rc *rc, uint8_t gate, uint8_t req, uint8_t en, uint32_t req_frames, uint32_t frames,
                 uint32_t cycle)
 {
     if (rc->on && rc->t33)
         t32_rc33_set_gdr(rc->t33, gate, req, en, req_frames, frames, cycle);
-#ifdef PLATFORM_T33
+    /* H.265: T33 since #784; T32 too (#2408: vendor 2.2.0 QEMU, the same mask words and rows) */
     if (rc->on && rc->t65)
         t32_rc65_set_gdr(rc->t65, gate, req, en, req_frames, frames, cycle);
-#endif
 }
 
 void t32_rc_roi(T32Rc *rc, const uint8_t rec[16][9])

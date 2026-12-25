@@ -282,6 +282,10 @@ void t32_rc65_set_gdr(T32Rc65 *c, uint8_t gate, uint8_t req, uint8_t en, uint32_
  * 0x22ee / 0x22ef / 0x22f0), taken by the next rcStart (cur+0x3c8 / 0x3cd /
  * 0x3ce / 0x3d0) */
 void t32_rc65_set_pskip(T32Rc65 *c, uint32_t thr, uint8_t en, uint8_t req, uint32_t max_frames);
+/* #2408: the picture's MotionQuality (P+0x35c the SetMotionQualityEnable word, frame
+ * F+0x22f4 on / F+0x22f5 level 0..3): rcStart hands them to the controller (cur+0x348 /
+ * 0x349), whose vpi_emc_mce_cfg writes the motion search table (EMC 0x9002c) */
+void t32_rc65_set_motion(T32Rc65 *c, uint8_t on, uint8_t level);
 int t32_rc65_start(T32Rc65 *c, int idr);
 /* the row words rcEnd reads: revision 6 after an I picture the coded size
  * of every 64-line row as for H.264 (T33_HERA_ROW_SEL / T33_HERA_ROW);
@@ -300,5 +304,14 @@ uint32_t t32_rc65_rc_word(T32Rc65 *c, uint32_t off);
  * T32 revision 6 #720) */
 #define T65_SLICE_BYTES 0xdc0u
 const uint8_t *t32_rc65_slice(T32Rc65 *c);
+/* #2408: the per-unit tables the controller wrote for the picture, in the
+ * vendor's one work buffer (slice block s+0x2e0 the base, its CPS area
+ * first): @tab the arena bytes from the base, @off the byte offsets of the
+ * GDR intra rows (s+0x2c0, EMC 0x90024), ROI QP table (s+0x2c4, 0x90028),
+ * AI table (s+0x2b4, 0x90050), motion search table (s+0x2bc, 0x9002c) and
+ * the 0x90018 area (s+0x2f4: the AI table, after it with the still map);
+ * the bytes from the base to the last table's end, 0 before a picture */
+enum { T65_TAB_GDR, T65_TAB_QPT, T65_TAB_AI, T65_TAB_MCE, T65_TAB_AIM, T65_TABLES };
+uint32_t t32_rc65_tables(T32Rc65 *c, const uint8_t **tab, uint32_t off[T65_TABLES]);
 
 #endif

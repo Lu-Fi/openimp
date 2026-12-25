@@ -73,6 +73,7 @@ struct t32_e1 {
     int roi_new;
     IMPEncoderMotionQuality mq;
     uint8_t mq_on;                      /* #784: SetMotionQuality enable latched at the IDR */
+    uint8_t mq_level;                   /* #2408: and its level */
     uint32_t ud_cnt, ud_size, ud_head, ud_n, ud_len[T32_E1_UD_MAX];
     uint8_t ud[T32_E1_UD_MAX][T32_E1_UD_BYTES];
 };
@@ -202,6 +203,7 @@ int OpenIMP_T32_E1AtIdr(int encChn, T32Vui *vui)
     x->qpg = x->qpg_pend;
     x->srd = x->srd_pend;
     x->mq_on = x->mq.enable ? 1 : 0;   /* #784: vendor takes MotionQuality at the next IDR */
+    x->mq_level = (uint8_t)x->mq.level;
     memcpy(x->roi, x->roi_pend, sizeof(x->roi));
     pthread_mutex_unlock(&e1_lock);
     return v;
@@ -217,6 +219,7 @@ void OpenIMP_T32_E1Hdr(int encChn, T32E1Hdr *h)
     h->chroma265 = E1.trans265.chroma_cr_qp_offset;
     h->crop = E1.crop.enable ? 1 : 0;
     h->motion_quality = E1.mq_on;
+    h->motion_level = E1.mq_level;
     if (h->crop) {
         h->crop_x = E1.crop.x;
         h->crop_y = E1.crop.y;

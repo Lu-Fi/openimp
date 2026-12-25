@@ -35,6 +35,9 @@ HERA_MT_SRC := hera_mt_test.c $(filter-out hera_list_test.c,$(HERA_SRC))
 # #2396 / #2397: chroma QP offset, QpgAI row, SDE_CFG1 bit 6, H.265 MotionQuality vs vendor 2.2.0 (QEMU)
 H96_BIN := $(BUILD)/t32-hera2396-test
 H96_SRC := hera2396_test.c $(filter-out hera_list_test.c,$(HERA_SRC))
+# #2408: the H.265 controller's per-unit tables into the analysis work buffer (vendor offsets, QEMU dump)
+AUX08_BIN := $(BUILD)/t32-aux2408-test
+AUX08_SRC := aux2408_test.c $(filter-out hera_list_test.c,$(HERA_SRC))
 # rate control (#295): attribute mapping, closed loop, vendor 2.2.0 sequences
 RC_BIN := $(BUILD)/t32-rc-test
 RC33_SRC := $(PROJECT_DIR)/src/t32/openimp_t32_rc33.c $(PROJECT_DIR)/src/eprc/eprc_t33_h264.c \
@@ -118,7 +121,7 @@ check-timing: $(ENCQ_BIN)
 	$(MAKE) enc-lock
 	$(MAKE) enc-codes
 
-check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(HERA_MT_BIN) $(H96_BIN)
+check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
 	sh check_ex_server.sh
@@ -174,6 +177,7 @@ check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN
 	$(HERA_BIN) $(BUILD)/t32-hera-lists.txt vendor-2.2.0-h264-headers.txt vendor-2.2.0-h265-headers.txt
 	$(HERA_MT_BIN)
 	$(H96_BIN)
+	$(AUX08_BIN)
 	for p in T32 T31 T41 T23; do $(CC) $(PROFILE_FLAGS) -DPLATFORM_$$p -I$(PROJECT_DIR)/include \
 		encoder_profile_test.c || exit 1; done; echo "encoder profile numbering (T32 2.x, T31/T41/T23): ok"
 	python3 $(PROJECT_DIR)/tools/t32/t32_ioctl_seq.py check vendor-2.2.0-ioctl-seq-*.txt
@@ -255,6 +259,11 @@ $(YUVRC_BIN): yuvrc_test.c $(RC_DEPS)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -std=gnu99 -ffp-contract=off -DPLATFORM_T32 '-D_Static_assert(c,m)=' -I$(PROJECT_DIR)/include \
 		-I$(PROJECT_DIR)/src -o $@ yuvrc_test.c $(filter-out rc_test.c,$(RC_SRC)) -lm
+
+$(AUX08_BIN): $(AUX08_SRC) $(RC_DEPS) $(HERA_DEPS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -std=gnu99 -ffp-contract=off -DPLATFORM_T32 '-D_Static_assert(c,m)=' -I$(PROJECT_DIR)/include \
+		-I$(PROJECT_DIR)/src -o $@ $(AUX08_SRC) $(filter-out rc_test.c,$(RC_SRC)) -lm
 
 $(RC65_BIN): rc65_test.c $(RC_DEPS)
 	@mkdir -p $(BUILD)

@@ -1362,6 +1362,15 @@ void t32_rc65_set_pskip(T32Rc65 *c, uint32_t thr, uint8_t en, uint8_t req, uint3
     e33_st_U32(X, A5_F + 0x22f0, max_frames);
 }
 
+void t32_rc65_set_motion(T32Rc65 *c, uint8_t on, uint8_t level)
+{
+    E33 *X = &c->X;
+
+    SP32(0x35c, on != 0);
+    e33_st_U8(X, A5_F + 0x22f4, on != 0);
+    e33_st_U8(X, A5_F + 0x22f5, level);
+}
+
 void t32_rc65_set_gdr(T32Rc65 *c, uint8_t gate, uint8_t req, uint8_t en, uint32_t req_frames, uint32_t frames,
                       uint32_t cycle)
 {
@@ -1490,6 +1499,35 @@ uint32_t t32_rc65_rc_word(T32Rc65 *c, uint32_t off)
 const uint8_t *t32_rc65_slice(T32Rc65 *c)
 {
     return c->mem ? e33_at(&c->X, A5_SL, T65_SLICE_BYTES) : NULL;
+}
+
+uint32_t t32_rc65_tables(T32Rc65 *c, const uint8_t **tab, uint32_t off[T65_TABLES])
+{
+    static const uint16_t at[T65_TABLES] = { 0x2c0, 0x2c4, 0x2b4, 0x2bc, 0x2f4 };
+    static const uint8_t per[T65_TABLES] = { 0x10, 4, 0x10, 0x10, 0x10 };
+    E33 *X = &c->X;
+    uint32_t base, n32, span = 0;
+
+    *tab = NULL;
+    if (!c->mem)
+        return 0;
+    base = e33_ld_U32(X, A5_SL + 0x2e0);
+    n32 = (uint32_t)((e33_ld_U16(X, A5_SL + 6) + 0x1fu) >> 5) * ((e33_ld_U16(X, A5_SL + 8) + 0x1fu) >> 5);
+    if (!base || !n32 || base - R0 >= X->rs[0])
+        return 0;               /* no picture started yet */
+    for (unsigned i = 0; i < T65_TABLES; i++) {
+        uint32_t a = e33_ld_U32(X, A5_SL + at[i]), end;
+
+        if (a < base || a - base > X->rs[0])
+            return 0;
+        off[i] = a - base;
+        end = off[i] + per[i] * n32;
+        span = end > span ? end : span;
+    }
+    if (X->rs[0] - (base - R0) < span)
+        return 0;
+    *tab = c->mem + (base - R0);
+    return span;
 }
 
 unsigned t32_rc65_idr_rows(T32Rc65 *c)

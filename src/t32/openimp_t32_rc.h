@@ -143,6 +143,8 @@ void t32_rc_qpgai(T32Rc *rc, int on, const uint8_t *map, uint32_t size, uint32_t
 /* the picture's intra-refresh (GDR) fields to the controller (#784; T33 H.265 too) */
 /* the picture's P-skip fields to the controller (#784; T33 H.265 too) */
 void t32_rc_pskip(T32Rc *rc, uint32_t thr, uint8_t en, uint8_t req, uint32_t max_frames);
+/* #2408: H.265 SetMotionQuality (enable latched at the IDR, level 0..3) to the controller */
+void t32_rc_motion(T32Rc *rc, int on, int level);
 void t32_rc_gdr(T32Rc *rc, uint8_t gate, uint8_t req, uint8_t en, uint32_t req_frames, uint32_t frames,
                 uint32_t cycle);
 
@@ -151,5 +153,7 @@ void t32_rc_gdr(T32Rc *rc, uint8_t gate, uint8_t req, uint8_t en, uint32_t req_f
  * maps (T33_MAP_*, NULL when not in use) */
 const uint8_t *t32_rc_slice(T32Rc *rc);
 const uint8_t *t32_rc_map(T32Rc *rc, int which, uint32_t *len);
+/* #2408: the H.265 controller's per-unit tables (t32_rc65_tables); 0 without one */
+uint32_t t32_rc_h265_tables(T32Rc *rc, const uint8_t **tab, uint32_t off[T65_TABLES]);
 
 #endif
