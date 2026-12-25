@@ -91,12 +91,10 @@ static struct t32_e1 e1_tab[T32_E1_CHNS];
  * vendor 2.0.2.1 i264e_reconfig_roi_set 0x82660 / I265eReconfig::setRoi 0x98ef8, the same
  * offsets */
 static struct { uint8_t *map; uint32_t size, cap; int fresh; } e1_map[T32_E1_CHNS];
-#ifndef PLATFORM_T33
 /* #977: the SetChnQpgAI map (vendor 2.2.0 i264e_reconfig_qpgai_set 0x81874: a malloc'ed copy of
  * width x height bytes at h+0x2c4c, +0x2c50 width, +0x2c54 height, +0x2c58 / +0x2c59 the modes
  * clipped to 0..2 / 0..3, flag 0x200000) */
 static struct { uint8_t *map; uint32_t size, cap, w, h; uint8_t fore, mark; int fresh; } e1_qai[T32_E1_CHNS];
-#endif
 #define E1 e1_tab[encChn]
 
 static const uint8_t e1_uuid264[16] = { 0xd7, 0x3e, 0xba, 0x3d, 0xe6, 0xa6, 0x4c, 0x80,
@@ -125,10 +123,8 @@ void OpenIMP_T32_E1Reset(int encChn, const T32EncChnInfo *ci)
     memset(x, 0, sizeof(*x));
     e1_map[encChn].size = 0;
     e1_map[encChn].fresh = 0;
-#ifndef PLATFORM_T33
     e1_qai[encChn].size = 0;
     e1_qai[encChn].fresh = 0;
-#endif
     x->auto_vui_last = 0xffffffffu;
     x->hskip.n = 1;
     if (ci->codec == 2)
@@ -1325,7 +1321,6 @@ int OpenIMP_T32_E1MapTake(int encChn, int take, const uint8_t **map, uint32_t *s
     return n;
 }
 
-#ifndef PLATFORM_T33
 int OpenIMP_T32_E1QpgAITake(int encChn, int take, T32E1QpgAI *q)
 {
     int n;
@@ -1348,7 +1343,6 @@ int OpenIMP_T32_E1QpgAITake(int encChn, int take, T32E1QpgAI *q)
     pthread_mutex_unlock(&e1_lock);
     return n;
 }
-#endif
 
 int IMP_Encoder_SetChnMapRoi(int encChn, IMPEncoderMapRoiCfg *m, IMPEncoderMappingList *list)
 {
@@ -1568,7 +1562,6 @@ int IMP_Encoder_SetChnQpgAI(int encChn, IMPEncoderQpgAICfg *q)
         rc = E1_ERR_OFF;
     else if (!rc && ci.codec == 0)
         rc = T32_ENC_ERR_MODE;
-#ifndef PLATFORM_T33
     /* #977: i264e_set_param(0x15) -> i264e_reconfig_qpgai_set (vendor 2.2.0 0x81874; P+0x260..0x26d,
      * i264e_reconfig flag 0x200000), i265e_set_param(0x16) -> I265eReconfig_setQpgAi (0x975a4) */
     if (!rc && ci.codec != 0) {
@@ -1593,6 +1586,5 @@ int IMP_Encoder_SetChnQpgAI(int encChn, IMPEncoderQpgAICfg *q)
         }
         pthread_mutex_unlock(&e1_lock);
     }
-#endif
     return rc;
 }

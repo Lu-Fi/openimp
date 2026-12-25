@@ -85,9 +85,7 @@ void OpenIMP_T32_EncSections(int jpeg, uint32_t jpeg_bs, uint32_t *section_kb, u
 #include "t32/openimp_t32_ivdc.h"
 #include "t32/openimp_t32_vpu.h"
 #include "t32/openimp_t32_enc_e1.h"
-#ifndef PLATFORM_T33
 int OpenIMP_T32_EncQpgAIOn(int encChn);         /* SetChnQpgAIEnable (openimp_t32_fs_enc_ext.c) */
-#endif
 #ifdef PLATFORM_T33
 #include "t32/openimp_t33_resize.h"
 #endif
@@ -872,14 +870,13 @@ static void rc_setup(struct t32_enc_chn *e, const IMPEncoderAttrRcMode *m, int a
 
     /* #977: a new controller keeps the SetChnMapRoi / QpgAI maps (vendor: P+0x250.. survive
      * i264e_ratecontrol_init; H.265 i265e+0x1a0.., +0x2d4).  T33 (#99): the map the same
-     * (2.0.2.1 i264e_reconfig 0x818e4 / I265eReconfig::ReconfigPFrame 0x983ec), QpgAI T32 only */
+     * (2.0.2.1 i264e_reconfig 0x818e4 / I265eReconfig::ReconfigPFrame 0x983ec); QpgAI on the T33 too (#2374) */
     if (r == 0) {
         const uint8_t *mp;
         uint32_t ms;
 
         (void)OpenIMP_T32_E1MapTake(chn_no(e), 0, &mp, &ms);
         t32_rc_map_roi(&a->rc, mp, ms);
-#ifndef PLATFORM_T33
         T32E1QpgAI qa;
 
         (void)OpenIMP_T32_E1QpgAITake(chn_no(e), 0, &qa);
@@ -887,7 +884,6 @@ static void rc_setup(struct t32_enc_chn *e, const IMPEncoderAttrRcMode *m, int a
             qa.map = NULL;              /* I265e: rcStart clears +0x2d8 after the picture it went into */
         t32_rc_qpgai(&a->rc, OpenIMP_T32_EncQpgAIOn(chn_no(e)), qa.map, qa.size, qa.width, qa.height, qa.fore,
                      qa.mark);
-#endif
     }
     if (r != 0)
         IMP_LOG_WARN(TAG, "rate control init failed: fixed QP %d", a->qp_p);
@@ -1039,13 +1035,11 @@ static int rc_picture_qp(struct t32_enc_chn *e, int idr)
 
         if (OpenIMP_T32_E1MapTake(chn_no(e), 1, &mp, &ms))
             t32_rc_map_roi(&a->rc, mp, ms);
-#ifndef PLATFORM_T33
         T32E1QpgAI qa;
 
         if (OpenIMP_T32_E1QpgAITake(chn_no(e), 1, &qa) && qa.map)
             t32_rc_qpgai(&a->rc, OpenIMP_T32_EncQpgAIOn(chn_no(e)), qa.map, qa.size, qa.width, qa.height,
                          qa.fore, qa.mark);
-#endif
     }
     if (a->rc.on && (q = t32_rc_start(&a->rc, idr, a->gop_pos)) >= 0)
         qp = q;
@@ -1059,13 +1053,11 @@ static int rc_picture_qp(struct t32_enc_chn *e, int idr)
 
         if (OpenIMP_T32_E1MapTake(chn_no(e), 1, &mp, &ms))
             t32_rc_map_roi(&a->rc, mp, ms);
-#ifndef PLATFORM_T33
         T32E1QpgAI qa;
 
         if (OpenIMP_T32_E1QpgAITake(chn_no(e), 1, &qa) && qa.map)     /* flag 0x200000 */
             t32_rc_qpgai(&a->rc, OpenIMP_T32_EncQpgAIOn(chn_no(e)), qa.map, qa.size, qa.width, qa.height,
                          qa.fore, qa.mark);
-#endif
     }
     return qp;
 }

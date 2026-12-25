@@ -203,8 +203,8 @@ static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, co
          * s+0x42c, a refresh or skipped picture s+0x2c4 */
         case 0x40438u:
             return (v & ~1u) | (sl[0x42c] & 1u);
-        case 0x30048u:
-            return rd32(sl + 0x2c4) ? v : v & ~(1u << 23);
+        case 0x30048u:                  /* #2375: 2.2.0 0x3e6e0: s+0x2c4 << 18 | (s+0x2c0 << 2 & 0xffff) */
+            return rd32(sl + 0x2c4) << 18 | (rd32(sl + 0x2c0) & 0x3fffu) << 2;
         case EFE_FRM_QP:                /* QP, MB QP min, max (vendor: s+0x153; the slice header's QP) */
             return (sl[0x18] & 0x1fu) | qp << 8 | (uint32_t)sl[0x826] << 16 | (uint32_t)sl[0x825] << 24;
         /* #977: vendor 2.2.0 H264E_T32V_SliceInit (0x48968, revision 6 branch at 0x4a0xx / 0x4d9xx):

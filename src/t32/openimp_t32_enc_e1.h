@@ -30,15 +30,13 @@ int OpenIMP_T32_E1RoiTake(int encChn, uint8_t rec[16][9]);
 /* #977: 1 when SetChnMapRoi gave a new map not yet taken (@take: mark it taken);
  * @map / @size: the channel's map copy (NULL / 0: none); T32 and T33 (#99) */
 int OpenIMP_T32_E1MapTake(int encChn, int take, const uint8_t **map, uint32_t *size);
-#ifndef PLATFORM_T33
-/* #977: the channel's SetChnQpgAI map (map NULL: none), 1 when not yet taken */
+/* #977: the channel's SetChnQpgAI map (map NULL: none), 1 when not yet taken; T32 and T33 (#2374) */
 typedef struct {
     const uint8_t *map;
     uint32_t size, width, height;
     uint8_t fore, mark;
 } T32E1QpgAI;
 int OpenIMP_T32_E1QpgAITake(int encChn, int take, T32E1QpgAI *q);
-#endif
 
 /* what the next IDR's headers / pictures carry (#784): the crop window (SPS frame cropping /
  * conformance window) and the H.264 chroma QP offset (PPS, HERA) */

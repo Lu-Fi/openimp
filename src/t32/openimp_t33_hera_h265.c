@@ -205,8 +205,10 @@ static int t33_h265_rc_field(const uint8_t *sl, uint32_t reg, uint32_t *v)
             *v += (uint32_t)(sl[0x55 + 7u * i] & 1u) << i;
         return 1;
     case EFE_MBQP_CFG:                  /* the rate-control fields and the ROI enable (s+0x1c9) */
-        *v = (*v & ~(EFE_MBQP_RC | 1u << 3)) | (sl[0x90a] & 1u) << 22 | (sl[0xb4f] & 0x3fu) << 16 |
-             (sl[0xb4e] & 0x3fu) << 10 | (sl[0xb4d] & 1u) << 9 | (sl[0x1c9] & 1u) << 3;
+        /* #2374: + the SMART / QpgAI still map s+0x172 (bit 8) and its level s+0x173 (bits 7:4) */
+        *v = (*v & ~(EFE_MBQP_RC | 1u << 8 | 0xf0u | 1u << 3)) | (sl[0x90a] & 1u) << 22 | (sl[0xb4f] & 0x3fu) << 16 |
+             (sl[0xb4e] & 0x3fu) << 10 | (sl[0xb4d] & 1u) << 9 | (sl[0x172] & 1u) << 8 | (sl[0x173] & 0xfu) << 4 |
+             (sl[0x1c9] & 1u) << 3;
         return 1;
     case RC_ROW_CFG:
         *v = (uint32_t)sl[0x910] << 23 | (sl[0x90a] & 1u) | 0x400000u | ((rd32(sl + 0x90c) - 1u) & 0xffffu) << 4;
@@ -508,10 +510,13 @@ size_t t33_hera_h265_list(const T33HeraH265Pic *t, uint32_t *list)
                 v = t33_h265_skip_bits(sl, e->reg, v);
                 /* SetChnMapRoi (#99): the byte map's enables, s+0x1c8 into 0x20038 bit 1 and
                  * s+0x2ae into 0x90000 bit 6 (H265E_T32V_SliceInit 0x59298, revision 7 sums) */
+                /* #2373: + the MB QP window s+0x1c4 (max, bits 13:8) / s+0x1c5 (min, bits 19:14);
+                 * #2374: + the still map s+0x2ad into 0x90000 bit 12 */
                 if (reg == 0x20038u)
-                    v = (v & ~2u) | (sl[0x1c8] & 1u) << 1;
+                    v = (v & ~(2u | 0xfff00u)) | (sl[0x1c8] & 1u) << 1 | (sl[0x1c4] & 0x3fu) << 8 |
+                        (sl[0x1c5] & 0x3fu) << 14;
                 else if (reg == EMC_CTRL)
-                    v = (v & ~0x40u) | (sl[0x2ae] & 1u) << 6;
+                    v = (v & ~(0x40u | 0x1000u)) | (sl[0x2ae] & 1u) << 6 | (sl[0x2ad] & 1u) << 12;
             }
             v = t33_h265_mq(p, reg, v);
 
