@@ -59,8 +59,19 @@ by the constant deltas above, for every slice-structure field perturbed one
 at a time (about 6,800 single-field variations, I and P, several picture
 sizes). The only data-dependent T23 differences belong to features OpenIMP
 does not use: the direct-connect (IVDC) mode (slice field +449 into
-0x30000), shared reference buffers (+1116 into 0x60004 bit 30) and an
-optional 0x3001c write (+856).
+0x30000), shared reference buffers (+1116 into 0x60004 bit 30) and the
+basic-unit mode of the macroblock rate control (slice +856, #2295): with
++856 non-zero the builder also writes 0x3001c, 0x30048 and the 18 EFE
+registers 0x40128..0x4016c. +856 comes from bits 8..11 of the controller
+mode word (A+208 IDR / A+212 P), which the vendor fills from its
+rate-control file defaults (0x30: basic-unit mode 0; T23 1.3.0 li t0,48 at
+0x7b14, T21 1.0.33 li a2,48 at 0x70c4 in eprc_default_set_T21). No IMP call
+reaches another mode word, so the vendor default never writes these
+registers and OpenIMP does not either (`src/eprc/eprc_mbrc.c` writes +856 =
+0). Not ported: the vendor rate-control file as an input
+(`i264e_ratecontrolfile_init`, reached from `i264e_idr_reconfig` behind an
+`access()` check); which file key could set another mode word was not
+traced (see [T23_EPRC.md](T23_EPRC.md) "Macroblock rate control").
 
 ### How the OEM builders were compared
 
