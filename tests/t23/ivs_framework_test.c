@@ -538,6 +538,39 @@ static void test_shared_interface(void)
     IMP_IVS_DestroyMoveInterface(inf);
 }
 
+/* #2318 (O-02): UnRegisterChn like the vendor: 0 for a created channel in
+ * no group and for a receiving one, which then leaves the group, so the
+ * vendor-legal teardown without StopRecvPic first works; -1 only for a
+ * channel that was not created. */
+static void test_unregister_order(void)
+{
+    IMP_IVS_MoveParam p;
+    IMPIVSInterface *inf;
+
+    memset(&p, 0, sizeof(p));
+    p.frameInfo.width = W;
+    p.frameInfo.height = H;
+    p.sense[0] = 4;
+    p.roiRect[0].p1.x = W - 1;
+    p.roiRect[0].p1.y = H - 1;
+    p.roiRectCnt = 1;
+    inf = IMP_IVS_CreateMoveInterface(&p);
+    CHECK(inf != NULL, "move interface");
+    if (!inf)
+        return;
+    CHECK(IMP_IVS_UnRegisterChn(5) < 0, "UnRegisterChn of a channel never created");
+    CHECK(IMP_IVS_CreateGroup(0) == 0, "CreateGroup");
+    CHECK(IMP_IVS_CreateChn(0, inf) == 0, "CreateChn");
+    CHECK(IMP_IVS_UnRegisterChn(0) == 0, "UnRegisterChn of an unregistered channel (vendor 0)");
+    CHECK(IMP_IVS_RegisterChn(0, 0) == 0, "RegisterChn");
+    CHECK(IMP_IVS_StartRecvPic(0) == 0, "StartRecvPic");
+    CHECK(IMP_IVS_UnRegisterChn(0) == 0, "UnRegisterChn while receiving (vendor 0)");
+    CHECK(IMP_IVS_DestroyGroup(0) == 0, "DestroyGroup after UnRegisterChn");
+    CHECK(IMP_IVS_StopRecvPic(0) == 0, "StopRecvPic after UnRegisterChn");
+    CHECK(IMP_IVS_DestroyChn(0) == 0, "DestroyChn");
+    IMP_IVS_DestroyMoveInterface(inf);
+}
+
 int main(void)
 {
     /* compares against the vendor algorithm: motion v2 is on by default */
@@ -546,6 +579,7 @@ int main(void)
     test_base_move();
     test_base_set_param();
     test_shared_interface();
+    test_unregister_order();
     test_back_to_back();
     if (failures) {
         fprintf(stderr, "%d check(s) failed\n", failures);

@@ -1375,14 +1375,16 @@ int IMP_IVS_UnRegisterChn(int channel)
         return ivs_fail(EINVAL);
     c = &ivs_channels[channel];
     pthread_mutex_lock(&ivs_lock);
-    if (c->state != IVS_CHN_ACTIVE || c->group < 0) {
+    if (c->state != IVS_CHN_ACTIVE) {
         pthread_mutex_unlock(&ivs_lock);
         return ivs_fail(ENOENT);
     }
-    if (c->enabled) {
-        pthread_mutex_unlock(&ivs_lock);
-        return ivs_fail(EBUSY);
-    }
+    /* Vendor (T31 1.1.6 0xc84e0, T23 1.3.0 0xb3c64, T41 1.2.5 0x9d914): only
+     * "created" is tested; a channel in no group is logged and still 0, and
+     * a receiving channel is unregistered as well (the frame loops skip
+     * group -1; StopRecvPic / DestroyChn do not need the group) (#2318). */
+    if (c->group < 0)
+        IMP_LOG_WARN("IVS", "UnRegisterChn(%d): channel is not registered", channel);
     c->group = -1;
     pthread_mutex_unlock(&ivs_lock);
     return 0;
