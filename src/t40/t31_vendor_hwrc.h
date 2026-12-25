@@ -10,6 +10,7 @@
  * Addresses are the vendor-libimp-t31-116.so symbol values (nm).
  */
 #include <stdint.h>
+#include "p2_fps_ratio.h"
 
 /* Channel rate as the vendor builds the AL frame rate (0x7098c,
  * c_reduce_fraction): uFrameRate = reduced numerator (u16), uClkRatio =
@@ -18,20 +19,18 @@ static inline void t31_vendor_al_rate(uint32_t num, uint32_t den,
                                       uint32_t *frame_rate,
                                       uint32_t *clk_ratio)
 {
-    uint32_t a = num, b = den, t;
+    uint16_t fr, clk;
 
-    if (!a || !b) {
+    if (!num || !den) {
         *frame_rate = 0u;
         *clk_ratio = 0u;
         return;
     }
-    while (b) {
-        t = a % b;
-        a = b;
-        b = t;
-    }
-    *frame_rate = (num / a) & 0xffffu;
-    *clk_ratio = ((den / a) * 1000u) & 0xffffu;
+    /* #2220: vendor bytes when they fit, else 30000/1001 -> 30/1001 (the
+     * vendor truncates den * 1000: ClkRatio 17960, budget / 56). */
+    p2_fps_to_al(num, den, &fr, &clk);
+    *frame_rate = fr;
+    *clk_ratio = clk;
 }
 
 /*
@@ -53,7 +52,9 @@ static inline uint32_t t31_vendor_idr_distance(uint32_t gop,
     t31_vendor_al_rate(num, den, &fr, &clk);
     if (!clk)
         return gop;
-    rate = fr * 1000u / clk;
+    /* vendor bytes (ClkRatio = den * 1000): the vendor's truncation;
+     * #2220 beyond-vendor pair (30/1001): round up, GOP 30 stays 30 */
+    rate = clk % 1000u ? (fr * 1000u + clk - 1u) / clk : fr * 1000u / clk;
     if (!rate || rate >= 1000u || !gop)
         return gop;
     freq = (same_scene ? same_scene : 1u) * gop;

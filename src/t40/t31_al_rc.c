@@ -6,6 +6,7 @@
  * instructions.  Divisions by zero that would trap in the OEM yield 0 here.
  */
 #include "t31_al_rc.h"
+#include "p2_fps_ratio.h"
 
 #include <math.h>
 #ifdef T31_AL_RC_DEBUG
@@ -2074,26 +2075,7 @@ void t31_al_rc_status_from_regs(T31AlRcStatus *status, const uint8_t *regs,
 void t31_al_rc_frame_rate(uint32_t num, uint32_t den, uint16_t *frame_rate,
                           uint16_t *clk_ratio)
 {
-    /* c_reduce_fraction 0x349e4 */
-    if (num != 0u && den != 0u) {
-        uint32_t a = num, b = den, r = a % b;
-
-        if (r != 0u) {
-            uint32_t x = b, y = r;
-
-            for (;;) {
-                uint32_t m = x % y;
-
-                if (m == 0u)
-                    break;
-                x = y;
-                y = m;
-            }
-            b = y;
-        }
-        num /= b;
-        den /= b;
-    }
-    *frame_rate = (uint16_t)num;
-    *clk_ratio = (uint16_t)(den * 1000u);
+    /* c_reduce_fraction 0x349e4 + vendor bytes; reduced den > 65 beyond
+     * vendor (#2220, p2_fps_ratio.h) */
+    p2_fps_to_al(num, den, frame_rate, clk_ratio);
 }
