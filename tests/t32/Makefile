@@ -83,7 +83,7 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 # frame time stamp from the DQBUF capture time (#1655)
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
-.PHONY: check check-drv vui enc-lock enc-abi
+.PHONY: check check-drv vui enc-lock enc-abi rect-abi
 check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
@@ -98,6 +98,7 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $
 	$(MAKE) vui
 	$(MAKE) enc-lock
 	$(MAKE) enc-abi
+	$(MAKE) rect-abi
 	# T32 offline LDC parameter file guard (#978, beyond vendor): checks + mutants + wiring in the job code
 	sh ./ldc_par_mut.sh $(PROJECT_DIR)/src/t32/openimp_t32_ldc_par.h ldc_par_test.c $(PROJECT_DIR)/src
 	grep -q 'ldc_par_check(buf, n, sizeof(buf), j->w, j->h)' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
@@ -290,8 +291,9 @@ ENC_ABI_CC ?= $(lastword $(sort $(wildcard $(PROJECT_DIR)/../../thingino-out/*/h
 ENC_ABI_DL = $(wildcard /mnt/NVMe/git/thingino-firmware-LuFi/dl/thingino-raptor-hal/git/ingenic-headers/$(1)/en)
 ENC_ABI_T32 := $(or $(T32_HEADERS),$(call ENC_ABI_DL,T32/2.2.0),$(T32_VUI_HEADERS))
 ENC_ABI_T33 := $(or $(T33_HEADERS),$(call ENC_ABI_DL,T33/2.0.2.1),$(T33_VUI_HEADERS))
-ENC_ABI = python3 enc_abi_probe.py --ours $(PROJECT_DIR)/include --allow enc_abi_allow.txt
-enc-abi: enc_abi_probe.py enc_abi_allow.txt $(PROJECT_DIR)/include/imp/imp_encoder.h $(PROJECT_DIR)/include/imp/imp_common.h
+ENC_ABI = python3 enc_abi_probe.py --ours $(PROJECT_DIR)/include --allow enc_abi_allow.txt \
+	--header imp_common.h --header imp_encoder.h --header imp_ivs.h --header imp_ivs_move.h
+enc-abi: enc_abi_probe.py enc_abi_allow.txt $(wildcard $(PROJECT_DIR)/include/imp/imp_*.h)
 ifneq ($(ENC_ABI_T32),)
 	$(ENC_ABI) --vendor $(ENC_ABI_T32) --cc $(CC) --ours-flag='-D_Static_assert(c,m)=' -D PLATFORM_T32
 	$(if $(ENC_ABI_CC),$(ENC_ABI) --vendor $(ENC_ABI_T32) --cc $(ENC_ABI_CC) -D PLATFORM_T32,@echo "t32 enc-abi: no mipsel compiler, host layout only")
@@ -304,3 +306,17 @@ ifneq ($(ENC_ABI_T33),)
 else
 	@echo "WARNING: t33 enc-abi probe SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
 endif
+
+# #2222: a caller built with our public IMPRect (T32 / T33: inclusive corners p0 / p1, vendor 2.x) hands the OSD and
+# IVS move units (their private vendor-layout types) the same words; no vendor headers needed
+RECT_CC = $(CC) -std=gnu99 -O2 -Wall -Wextra -Werror '-D_Static_assert(c,m)=' $(2)
+define rect_abi_run
+	@mkdir -p $(BUILD)
+	$(call RECT_CC,$(1),$(2)) -I$(PROJECT_DIR)/include -c rect_abi_pub.c -o $(BUILD)/$(1)-rect-pub.o
+	$(call RECT_CC,$(1),$(2)) -I$(PROJECT_DIR)/src -c rect_abi_test.c -o $(BUILD)/$(1)-rect-test.o
+	$(CC) -o $(BUILD)/$(1)-rect-abi-test $(BUILD)/$(1)-rect-pub.o $(BUILD)/$(1)-rect-test.o
+	$(BUILD)/$(1)-rect-abi-test
+endef
+rect-abi: rect_abi_pub.c rect_abi_test.c
+	$(call rect_abi_run,t32,-DPLATFORM_T32)
+	$(call rect_abi_run,t33,-DPLATFORM_T32 -DPLATFORM_T33)

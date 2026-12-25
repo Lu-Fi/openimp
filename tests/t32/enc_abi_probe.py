@@ -118,8 +118,11 @@ def parse(text):
     return types
 
 
+INCLUDES = ["imp_common.h", "imp_encoder.h"]
+
+
 def preprocess(cc, incdir, defines):
-    src = '#include <imp/imp_common.h>\n#include <imp/imp_encoder.h>\n'
+    src = "".join("#include <imp/%s>\n" % h for h in INCLUDES)
     r = subprocess.run([cc, "-E", "-P", "-dD", "-x", "c", "-I", incdir] + defines + ["-"],
                        input=src, capture_output=True, text=True)
     if r.returncode:
@@ -128,8 +131,8 @@ def preprocess(cc, incdir, defines):
 
 
 def values(cc, incdir, defines, exprs, extra):
-    lines = ['#include <stddef.h>', '#include <imp/imp_common.h>', '#include <imp/imp_encoder.h>',
-             'const unsigned int oi_abi_probe[] = {']
+    lines = ['#include <stddef.h>'] + ['#include <imp/%s>' % h for h in INCLUDES] + \
+        ['const unsigned int oi_abi_probe[] = {']
     lines += ['    (unsigned int)(%s),' % e for e in exprs] + ['    0u', '};', '']
     with tempfile.TemporaryDirectory() as td:
         c = os.path.join(td, "probe.c")
@@ -171,6 +174,9 @@ def main():
                     help="vendor header(s) under imp/ whose types are compared (default imp_common.h + imp_encoder.h)")
     a = ap.parse_args()
     a.header = a.header or ["imp_common.h", "imp_encoder.h"]
+    for h in a.header:
+        if h not in INCLUDES:
+            INCLUDES.append(h)
     defines = ["-D" + d for d in a.defs]
     allow = set()
     if a.allow:
