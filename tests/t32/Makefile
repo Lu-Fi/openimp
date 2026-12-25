@@ -21,6 +21,9 @@ HERA_SRC := hera_list_test.c $(PROJECT_DIR)/src/t32/openimp_t32_hera.c $(PROJECT
 HERA_DEPS := $(HERA_SRC) $(PROJECT_DIR)/src/t32/openimp_t32_hera.h $(PROJECT_DIR)/src/t32/openimp_t32_hera_tab.h \
 	$(PROJECT_DIR)/src/t32/openimp_t32_h264.h $(PROJECT_DIR)/src/t32/openimp_t32_h265.h \
 	$(PROJECT_DIR)/src/t32/openimp_t32_hera_h265.h $(PROJECT_DIR)/src/t32/openimp_t32_hera_h265_tab.h
+# two channel threads build lists at once (E3-22): no shared static scratch
+HERA_MT_BIN := $(BUILD)/t32-hera-mt-test
+HERA_MT_SRC := hera_mt_test.c $(filter-out hera_list_test.c,$(HERA_SRC))
 # rate control (#295): attribute mapping, closed loop, vendor 2.2.0 sequences
 RC_BIN := $(BUILD)/t32-rc-test
 RC33_SRC := $(PROJECT_DIR)/src/t32/openimp_t32_rc33.c $(PROJECT_DIR)/src/eprc/eprc_t33_h264.c \
@@ -84,7 +87,7 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
 .PHONY: check check-drv vui enc-lock enc-abi rect-abi
-check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
+check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(HERA_MT_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
 	sh check_ex_server.sh
@@ -130,6 +133,7 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $
 	# headers vs vendor 2.2.0
 	gzip -dc vendor-2.2.0-hera-h264.txt.gz vendor-2.2.0-hera-h265.txt.gz vendor-2.2.0-hera-noshare.txt.gz vendor-2.2.0-hera-yuv.txt.gz > $(BUILD)/t32-hera-lists.txt
 	$(HERA_BIN) $(BUILD)/t32-hera-lists.txt vendor-2.2.0-h264-headers.txt vendor-2.2.0-h265-headers.txt
+	$(HERA_MT_BIN)
 	for p in T32 T31 T41 T23; do $(CC) $(PROFILE_FLAGS) -DPLATFORM_$$p -I$(PROJECT_DIR)/include \
 		encoder_profile_test.c || exit 1; done; echo "encoder profile numbering (T32 2.x, T31/T41/T23): ok"
 	python3 $(PROJECT_DIR)/tools/t32/t32_ioctl_seq.py check vendor-2.2.0-ioctl-seq-*.txt
@@ -171,6 +175,10 @@ $(DEC_BIN): $(DEC_DEPS)
 $(HERA_BIN): $(HERA_DEPS)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(INC) -o $@ $(HERA_SRC) -lm
+
+$(HERA_MT_BIN): hera_mt_test.c $(HERA_DEPS) $(PROJECT_DIR)/src/eprc/eprc_t33_mem.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -o $@ $(HERA_MT_SRC) -pthread -lm
 
 # host build: the 32-bit stream ABI asserts of imp_encoder.h do not hold on
 # a 64-bit host (the rate-control attributes hold no pointers)

@@ -1336,7 +1336,7 @@ void h264_cabac_init(void)
 /*****************************************************************************
  *
  *****************************************************************************/
-void h264_cabac_context_init(h264_cabac_t *cb, int i_slice_type, int i_qp, int i_model )
+void h264_cabac_context_states(uint8_t state[460], int i_slice_type, int i_qp, int i_model)
 {
     const int8_t (*cabac_context_init)[1024][2] =
         i_slice_type == SLICE_TYPE_I ? &h264_cabac_context_init_I
@@ -1345,7 +1345,12 @@ void h264_cabac_context_init(h264_cabac_t *cb, int i_slice_type, int i_qp, int i
     int j;
 
     for( j = 0; j < 460; j++ )
-        cb->state[j] = (uint8_t)c_clip3( (((*cabac_context_init)[j][0] * qp) >> 4) + (*cabac_context_init)[j][1], 1, 126 );
+        state[j] = (uint8_t)c_clip3( (((*cabac_context_init)[j][0] * qp) >> 4) + (*cabac_context_init)[j][1], 1, 126 );
+}
+
+void h264_cabac_context_init(h264_cabac_t *cb, int i_slice_type, int i_qp, int i_model )
+{
+    h264_cabac_context_states(cb->state, i_slice_type, i_qp, i_model);
 }
 
 #if 0
