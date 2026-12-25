@@ -29,7 +29,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host sw-fallback
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -270,6 +270,17 @@ irq-host:
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src irq_host_test.c -pthread \
 		-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-irq-host-test
 	timeout 60 $(PROJECT_DIR)/build/tests/t40-irq-host-test
+
+.PHONY: sw-fallback
+# #2283: no grey software H.264 after a failed hardware start (T31, T23, T40)
+sw-fallback:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	set -e; for p in T31 T23 T40; do \
+		$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_$$p \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src sw_fallback_host_test.c $(PROJECT_DIR)/src/openimp_profile.c -pthread \
+			-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-sw-fallback-$$p; \
+		echo "PLATFORM_$$p:"; timeout 30 $(PROJECT_DIR)/build/tests/t40-sw-fallback-$$p; \
+	done
 
 .PHONY: fs-hold
 fs-hold:
