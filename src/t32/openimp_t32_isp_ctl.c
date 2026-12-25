@@ -345,18 +345,15 @@ int32_t IMP_ISP_WDR_OPEN(IMPVI_NUM num, IMPISPWdrOpenAttr *attr)
  * (AE_ALGO 0xc004541d) start at the next EnableSensor.  T33 (#784 group 4): the record also
  * goes to src/t40/openimp_p1_algo.c (PLATFORM_T33 variant), which opens it at EnableSensor,
  * runs the worker threads and closes it at DisableSensor as the vendor 2.0.2.1 does.
- * T32: stored only (the T32 2.2.0 thread is not checked against its binary yet). */
-#ifdef PLATFORM_T33
+ * T32 (#2331 #2310): the same file, its T32 2.2.0 threads (isp_client_ae/awb_algo_thread 0x100b98 / 0x100eb0)
+ * checked against the binary (addresses in openimp_p1_algo.c). */
 extern int OpenIMP_P1_AlgoRegister(int num, int kind, const void *rec);
-#endif
 int32_t IMP_ISP_SetAeAlgoFunc(IMPVI_NUM num, IMPISPAeAlgoFunc *ae_func)
 {
     if (OpenIMP_T32_IspFd() < 0 || (unsigned)num >= VI_MAX)
         return E_STATE;
-#ifdef PLATFORM_T33
     if (OpenIMP_P1_AlgoRegister((int)num, 0, ae_func))
         return -1;
-#endif
     pthread_mutex_lock(&ctl_lock);
     if (!ae_func)
         algo[num].ae_on = 0;
@@ -372,10 +369,8 @@ int32_t IMP_ISP_SetAwbAlgoFunc(IMPVI_NUM num, IMPISPAwbAlgoFunc *awb_func)
 {
     if (OpenIMP_T32_IspFd() < 0 || (unsigned)num >= VI_MAX)
         return E_STATE;
-#ifdef PLATFORM_T33
     if (OpenIMP_P1_AlgoRegister((int)num, 1, awb_func))
         return -1;
-#endif
     pthread_mutex_lock(&ctl_lock);
     if (!awb_func)
         algo[num].awb_on = 0;
