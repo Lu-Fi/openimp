@@ -79,6 +79,7 @@ size_t t32_hera_h264_list(const T32HeraH264Pic *p, uint32_t *list);
  * ROI slots' control bytes (0x20054..0x20060) */
 uint32_t t32_hera_cplx_qp(uint32_t qp, int which);
 uint32_t t32_hera_roi_info(int qp);
+uint32_t t32_hera_qpg_row(const uint8_t *sl, unsigned k);   /* QpgAI delta row word k (#2396) */
 
 /* one pair's command word */
 uint32_t t32_hera_cmd(uint32_t reg, uint32_t value, int term);
