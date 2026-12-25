@@ -66,3 +66,4 @@ radix_hevc_headers.265
 codec_rc_helix_test
 p2_t30_enc_test
 ncu_test
+dma_lookup_uaf_test

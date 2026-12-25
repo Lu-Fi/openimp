@@ -169,26 +169,30 @@ static void unregister_buffer(DMABufferRecord *buf) {
     pthread_mutex_unlock(&g_registry_mutex);
 }
 
-/**
- * Lookup buffer by physical address
+/*
+ * Lookups copy the record while g_registry_mutex is held and return the
+ * copy: a concurrent IMP_Free/DMA_FreeDescriptor frees the heap record as
+ * soon as the lock is dropped, so callers must never keep the pointer
+ * (#2323, S-09).
  */
-static DMABufferRecord* lookup_buffer_by_phys(uint32_t phys_addr) {
+static int lookup_buffer_by_phys(uint32_t phys_addr, DMABufferRecord *out) {
     pthread_mutex_lock(&g_registry_mutex);
 
     for (int i = 0; i < MAX_DMA_BUFFERS; i++) {
         if (g_buffer_registry[i] != NULL &&
             g_buffer_registry[i]->phys_addr == phys_addr) {
-            DMABufferRecord *buf = g_buffer_registry[i];
+            *out = *g_buffer_registry[i];
             pthread_mutex_unlock(&g_registry_mutex);
-            return buf;
+            return 1;
         }
     }
 
     pthread_mutex_unlock(&g_registry_mutex);
-    return NULL;
+    return 0;
 }
 
-static DMABufferRecord* lookup_buffer_containing_phys(uint32_t phys_addr, uint32_t *offset_out) {
+static int lookup_buffer_containing_phys(uint32_t phys_addr, uint32_t *offset_out,
+                                         DMABufferRecord *out) {
     pthread_mutex_lock(&g_registry_mutex);
 
     for (int i = 0; i < MAX_DMA_BUFFERS; i++) {
@@ -200,16 +204,18 @@ static DMABufferRecord* lookup_buffer_containing_phys(uint32_t phys_addr, uint32
             if (offset_out != NULL) {
                 *offset_out = phys_addr - buf->phys_addr;
             }
+            *out = *buf;
             pthread_mutex_unlock(&g_registry_mutex);
-            return buf;
+            return 1;
         }
     }
 
     pthread_mutex_unlock(&g_registry_mutex);
-    return NULL;
+    return 0;
 }
 
-static DMABufferRecord* lookup_buffer_containing_virt(const void *virt_addr, uint32_t *offset_out) {
+static int lookup_buffer_containing_virt(const void *virt_addr, uint32_t *offset_out,
+                                         DMABufferRecord *out) {
     uintptr_t virt = (uintptr_t)virt_addr;
 
     pthread_mutex_lock(&g_registry_mutex);
@@ -226,13 +232,14 @@ static DMABufferRecord* lookup_buffer_containing_virt(const void *virt_addr, uin
             if (offset_out != NULL) {
                 *offset_out = (uint32_t)(virt - base);
             }
+            *out = *buf;
             pthread_mutex_unlock(&g_registry_mutex);
-            return buf;
+            return 1;
         }
     }
 
     pthread_mutex_unlock(&g_registry_mutex);
-    return NULL;
+    return 0;
 }
 
 /* Finds the live record for an address and takes it out of the registry in
@@ -985,16 +992,16 @@ int IMP_Get_Info(void *info_out, uint32_t phys_addr) {
     }
 
     /* Look up buffer by physical address */
-    DMABufferRecord *buf = lookup_buffer_by_phys(phys_addr);
-    if (buf == NULL) {
+    DMABufferRecord rec;
+    if (!lookup_buffer_by_phys(phys_addr, &rec)) {
         LOG_DMA("Get_Info: buffer not found for phys=0x%x", phys_addr);
         return -1;
     }
 
-    fill_dma_info((IMPDMABufferInfo*)info_out, buf);
+    fill_dma_info((IMPDMABufferInfo*)info_out, &rec);
 
     LOG_DMA("Get_Info: phys=0x%x, virt=%p, size=%u",
-            phys_addr, buf->virt_addr, buf->size);
+            phys_addr, rec.virt_addr, rec.size);
 
     return 0;
 }
@@ -1045,15 +1052,15 @@ int DMA_FreePhys(uint32_t phys_addr)
 void *DMA_PhysToVirt(uint32_t phys_addr)
 {
     uint32_t offset = 0;
-    DMABufferRecord *buf;
+    DMABufferRecord rec;
 
     if (phys_addr == 0) {
         return NULL;
     }
 
-    buf = lookup_buffer_containing_phys(phys_addr, &offset);
-    if (buf != NULL && buf->virt_addr != NULL) {
-        return (void*)((uintptr_t)buf->virt_addr + offset);
+    if (lookup_buffer_containing_phys(phys_addr, &offset, &rec) &&
+        rec.virt_addr != NULL) {
+        return (void*)((uintptr_t)rec.virt_addr + offset);
     }
 
     if (dma_init() == 0 && g_is_rmem && g_rmem_virt_base != NULL &&
@@ -1068,16 +1075,15 @@ void *DMA_PhysToVirt(uint32_t phys_addr)
 uint32_t DMA_VirtToPhys(const void *virt_addr)
 {
     uint32_t offset = 0;
-    DMABufferRecord *buf;
+    DMABufferRecord rec;
     uintptr_t virt;
 
     if (virt_addr == NULL) {
         return 0;
     }
 
-    buf = lookup_buffer_containing_virt(virt_addr, &offset);
-    if (buf != NULL) {
-        return buf->phys_addr + offset;
+    if (lookup_buffer_containing_virt(virt_addr, &offset, &rec)) {
+        return rec.phys_addr + offset;
     }
 
     virt = (uintptr_t)virt_addr;
@@ -1309,13 +1315,14 @@ int DMA_RmemFlushCache(void *virt_addr, uint32_t size, int dir)
 
     if (g_is_avpu) {
         struct avpu_flush_cache_info info;
-        DMABufferRecord *buf;
+        DMABufferRecord rec;
+        const DMABufferRecord *buf = NULL;
         uint32_t offset = 0;
 
-        buf = lookup_buffer_containing_virt(virt_addr, &offset);
-        if (buf == NULL)
-            buf = lookup_buffer_containing_phys((uint32_t)(uintptr_t)virt_addr,
-                                                &offset);
+        if (lookup_buffer_containing_virt(virt_addr, &offset, &rec) ||
+            lookup_buffer_containing_phys((uint32_t)(uintptr_t)virt_addr,
+                                          &offset, &rec))
+            buf = &rec;
         if (buf == NULL || buf->virt_addr == NULL) {
             LOG_DMA("AvpuFlushCache: address %p is outside DMA allocations",
                     virt_addr);
