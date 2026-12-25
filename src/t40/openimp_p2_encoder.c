@@ -3264,18 +3264,6 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     attr = &t31_attr;
 #endif
 
-#if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
-    /* #2212 partial fix: Baseline needs CAVLC, and the AVPU path does not
-     * splice the non-aligned CAVLC slice-header tail into Enc2 yet (#2248;
-     * device proofs T31 + T40: undecodable).  Refuse it cleanly (the vendor
-     * codes it) instead of a broken stream; Main / High work. */
-    if (p2_attr_codec_type(attr) == IMP_ENC_TYPE_AVC &&
-        (p2_attr_profile(attr) & 0xffu) == IMP_ENC_AVC_PROFILE_IDC_BASELINE) {
-        IMP_LOG_ERR("Encoder", "CreateChn(%d): H.264 Baseline (CAVLC) is not "
-                    "supported yet (#2248); use Main or High\n", channel);
-        return -1;
-    }
-#endif
 
 #if !defined(PLATFORM_T31) && !defined(PLATFORM_T40) && \
     !defined(PLATFORM_T41)
@@ -8907,13 +8895,6 @@ int IMP_Encoder_SetChnEntropyMode(int channel, IMPEncoderEntropyMode mode)
         IMP_LOG_ERR("Encoder", "%s: chn %d already created\n", __func__,
                     channel);
         result = -1;
-#if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
-    } else if (mode == IMP_ENC_ENTROPY_MODE_CAVLC) {
-        /* CAVLC not supported yet on the AVPU path (#2248) */
-        IMP_LOG_ERR("Encoder", "%s: chn %d CAVLC is not supported yet "
-                    "(#2248)\n", __func__, channel);
-        result = -1;
-#endif
     } else {
         ch->entropy_mode = (int)mode;
         ch->entropy_mode_set = 1;
