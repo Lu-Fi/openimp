@@ -39,7 +39,7 @@ typedef struct OpenIMPAVCConfig {
     uint8_t initial_qp;
     uint8_t min_qp;
     uint8_t max_qp;
-    uint8_t entropy_coding; /* 0 = profile default (Baseline CAVLC, Main/High CABAC), 1 = CABAC */
+    uint8_t entropy_coding; /* 0 = profile default (Main/High CABAC), 1 = CABAC; Baseline is refused until #2248 */
 } OpenIMPAVCConfig;
 
 typedef struct OpenIMPAVCFrame {

@@ -5,7 +5,8 @@
  * CABAC.  The codec layer is stubbed; the stub Create sets the default
  * entropy like codec-t40.c AL_Codec_Encode_Create (the Makefile greps that
  * line), the result goes through the vendor coherency of
- * avpu_avc_profile.h like avpu_sync_runtime_encode_state.
+ * avpu_avc_profile.h and the #2248 CABAC fallback like
+ * avpu_sync_runtime_encode_state.
  */
 #include <assert.h>
 #include <stdint.h>
@@ -78,6 +79,7 @@ static void run(uint8_t profile, uint8_t entropy_coding,
     hw_entropy = codec_entropy;
     assert(avpu_avc_profile_coherency(codec_profile_idc, &hw_profile,
                                       &hw_entropy) == 1);
+    avpu_avc_cabac_fallback(&hw_profile, &hw_entropy); /* #2248 */
     if (hw_profile != want_profile || hw_entropy != want_entropy) {
         fprintf(stderr, "profile %u entropy_coding %u: hw profile %u entropy %u\n",
                 profile, entropy_coding, hw_profile, hw_entropy);
@@ -92,11 +94,27 @@ int main(void)
     run(OPENIMP_AVC_PROFILE_HIGH, 0u, AVPU_AVC_PROFILE_HIGH, 1u);
     assert(entropy_calls == 0);
     run(OPENIMP_AVC_PROFILE_MAIN, 0u, AVPU_AVC_PROFILE_MAIN, 1u);
-    run(OPENIMP_AVC_PROFILE_BASELINE, 0u, AVPU_AVC_PROFILE_BASELINE, 0u);
-    /* CABAC request; Baseline stays CAVLC (vendor coherency) */
+    /* Baseline (CAVLC) is refused until #2248 */
+    {
+        OpenIMPAVCConfig config;
+        OpenIMPAVCEncoder *encoder = NULL;
+
+        memset(&config, 0, sizeof(config));
+        config.width = 1920;
+        config.height = 1080;
+        config.fps_num = 25;
+        config.fps_den = 1;
+        config.bitrate = 3000000;
+        config.gop_length = 50;
+        config.profile = OPENIMP_AVC_PROFILE_BASELINE;
+        config.initial_qp = 30;
+        config.min_qp = 20;
+        config.max_qp = 45;
+        assert(OpenIMP_AVC_Create(&encoder, &config) != 0 && !encoder);
+    }
+    /* CABAC request */
     run(OPENIMP_AVC_PROFILE_HIGH, 1u, AVPU_AVC_PROFILE_HIGH, 1u);
     assert(entropy_calls == 1);
-    run(OPENIMP_AVC_PROFILE_BASELINE, 1u, AVPU_AVC_PROFILE_BASELINE, 0u);
     puts("avc create entropy test: PASS");
     return 0;
 }
