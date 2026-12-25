@@ -9696,6 +9696,71 @@ int AL_Codec_Encode_SetFisheye(void *codec, int enable)
     return 0;
 }
 
+/* Lazy AVPU init (first picture): reset the session context, but keep what
+ * the application set between CreateChn and that picture.  #556/#604/#1020:
+ * the attribute QP window and uMaxPictureSize; #2281: the ROI windows, the
+ * ROI map (else its table leaked) and the T40 SEI attribute, which the
+ * setters store under their locks and report back through the getters. */
+static void avpu_reset_session_context(ALAvpuContext *ctx)
+{
+#if defined(AVPU_T40_NATIVE)
+    uint32_t attr_min_qp = ctx->t40_attr_min_qp;
+    uint32_t attr_max_qp = ctx->t40_attr_max_qp;
+    uint32_t max_picture_bits = ctx->t40_max_picture_bits;
+    OpenIMPT40Sei sei;
+#endif
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41)
+    uint32_t hwrc_attr_min = ctx->hwrc_attr_min_qp;
+    uint32_t hwrc_attr_max = ctx->hwrc_attr_max_qp;
+#endif
+#if defined(PLATFORM_T31)
+    uint32_t t31_max_picture_bits = ctx->t31_max_picture_bits;
+#endif
+    AvpuRoiWin roi_win[10];
+    int roi_pending;
+    int8_t *roi_map;
+    uint32_t roi_map_n, roi_base_qp;
+
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(AVPU_T40_NATIVE)
+    pthread_mutex_lock(&avpu_roi_lock);
+#endif
+#if defined(AVPU_T40_NATIVE)
+    pthread_mutex_lock(&codec_sei_lock);
+    sei = ctx->sei;
+#endif
+    memcpy(roi_win, ctx->roi_win, sizeof(roi_win));
+    roi_pending = ctx->roi_pending;
+    roi_map = ctx->roi_map;
+    roi_map_n = ctx->roi_map_n;
+    roi_base_qp = ctx->roi_base_qp;
+    memset(ctx, 0, sizeof(*ctx));
+    memcpy(ctx->roi_win, roi_win, sizeof(roi_win));
+    ctx->roi_map = roi_map;
+    ctx->roi_map_n = roi_map_n;
+    ctx->roi_base_qp = roi_base_qp;
+    /* rewrite the (fresh, zero) QP table before the first picture */
+    ctx->roi_pending = roi_pending;
+#if defined(AVPU_T40_NATIVE)
+    ctx->sei = sei;
+    pthread_mutex_unlock(&codec_sei_lock);
+#endif
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(AVPU_T40_NATIVE)
+    pthread_mutex_unlock(&avpu_roi_lock);
+#endif
+#if defined(AVPU_T40_NATIVE)
+    ctx->t40_attr_min_qp = attr_min_qp;
+    ctx->t40_attr_max_qp = attr_max_qp;
+    ctx->t40_max_picture_bits = max_picture_bits;
+#endif
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41)
+    ctx->hwrc_attr_min_qp = hwrc_attr_min;
+    ctx->hwrc_attr_max_qp = hwrc_attr_max;
+#endif
+#if defined(PLATFORM_T31)
+    ctx->t31_max_picture_bits = t31_max_picture_bits;
+#endif
+}
+
 static void avpu_sync_runtime_encode_state(AL_CodecEncode *enc)
 {
     uint32_t profile_idc;
@@ -13135,39 +13200,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                         "openimp/codec startup: device pool open fd=%d\n", fd);
                     if (fd >= 0) {
                         /* Initialize AVPU context directly (OEM parity: no ALAvpu_Init wrapper) */
-#if defined(AVPU_T40_NATIVE)
-                        /* #556: the channel-attribute QP window (set at
-                         * Create / SetRcParam) survives the context reset. */
-                        uint32_t attr_min_qp = enc->avpu.t40_attr_min_qp;
-                        uint32_t attr_max_qp = enc->avpu.t40_attr_max_qp;
-                        uint32_t max_picture_bits = enc->avpu.t40_max_picture_bits;
-#endif
-#if defined(PLATFORM_T31) || defined(PLATFORM_T41)
-                        /* #604: the attribute window survives as on T40 */
-                        uint32_t hwrc_attr_min = enc->avpu.hwrc_attr_min_qp;
-                        uint32_t hwrc_attr_max = enc->avpu.hwrc_attr_max_qp;
-#endif
-#if defined(PLATFORM_T31)
-                        /* #1020: the CreateChn uMaxPictureSize (EP3 base,
-                         * vendor PreprocessHwRateCtrl 0x59d64) survives too;
-                         * the reset dropped it and the CBR tables fell back
-                         * to the bit rate: half the vendor values, I frames
-                         * capped at 0.95 x bit rate by the HWRC. */
-                        uint32_t t31_max_picture_bits = enc->avpu.t31_max_picture_bits;
-#endif
-                        memset(&enc->avpu, 0, sizeof(enc->avpu));
-#if defined(AVPU_T40_NATIVE)
-                        enc->avpu.t40_attr_min_qp = attr_min_qp;
-                        enc->avpu.t40_attr_max_qp = attr_max_qp;
-                        enc->avpu.t40_max_picture_bits = max_picture_bits;
-#endif
-#if defined(PLATFORM_T31) || defined(PLATFORM_T41)
-                        enc->avpu.hwrc_attr_min_qp = hwrc_attr_min;
-                        enc->avpu.hwrc_attr_max_qp = hwrc_attr_max;
-#endif
-#if defined(PLATFORM_T31)
-                        enc->avpu.t31_max_picture_bits = t31_max_picture_bits;
-#endif
+                        avpu_reset_session_context(&enc->avpu);
                         enc->avpu.fd = fd;
                         enc->avpu.event_fd = enc->event ? (int)(uintptr_t)enc->event : -1;
                         enc->avpu.cl_ring.dmabuf_fd = -1;
