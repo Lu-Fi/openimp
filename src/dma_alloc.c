@@ -40,7 +40,7 @@ typedef struct {
     uint32_t size;              /* 0x88: Buffer size */
     uint32_t flags;             /* 0x8c: Flags */
     uint32_t pool_id;           /* 0x90: Pool ID */
-    uint32_t extra_refs;        /* references taken with IMP_Sp_Alloc (T20/T21/T10); each IMP_Free drops one before the buffer goes */
+    uint32_t extra_refs;        /* references taken with IMP_Sp_Alloc (all SoCs of this file); each IMP_Free drops one before the buffer goes */
 } DMABufferRecord;
 
 /* ioctl commands for memory allocation */
@@ -1512,11 +1512,12 @@ typedef struct {
 static AllocAttr g_alloc_attr = {0x1000, 0}; /* Default: 4K alignment, cached */
 static AllocAttr g_pool_alloc_attr = {0x1000, 0};
 
-#if defined(PLATFORM_T20) || defined(PLATFORM_T21)
-/* T10/T20/T21 vendor form (libimp 3.12.0 / 1.0.33, spAllocMem): the second argument is the PHYSICAL address of a live
- * allocation.  The call takes one more reference on that buffer (the vendor counter at node +16), fills the descriptor and
- * returns 0; -1 for an unknown address.  Every IMP_Sp_Alloc is paired with one more IMP_Free; the buffer is released by the
- * last one. */
+/* Vendor form on every SoC that builds this file (spAllocMem; T20 3.12.0 / T21 1.0.33, T23 1.3.0 IMP_Sp_Alloc 0x155c0/0x155c8,
+ * T30 1.0.5 0x1dcb8/0x1dcc0, T31 1.1.6 0x16f40/0x16f48, T32 2.2.0 0x208a4/0x208ac, T33 2.0.2.1 0x27148/0x27150: info and address
+ * must be non-zero, then the allocator method and IMP_Get_Info(info, addr)).  The second argument is the PHYSICAL address of a live
+ * allocation; the call takes one more reference on that buffer (vendor counter at node +16 on T20/T21, +48 on T31 spAllocMem
+ * 0x13a5c..0x13a68), fills the descriptor and returns 0; -1 for an unknown address.  Every IMP_Sp_Alloc is paired with one more
+ * IMP_Free; the buffer is released by the last one.  Before #2321 T23/T30/T31/T32/T33 exported a (size, tag) form instead. */
 int IMP_Sp_Alloc(IMPDMABufferInfo *info, uintptr_t phys_addr) {
     DMABufferRecord *buf = NULL;
     int i;
@@ -1528,29 +1529,15 @@ int IMP_Sp_Alloc(IMPDMABufferInfo *info, uintptr_t phys_addr) {
         if (g_buffer_registry[i] != NULL && g_buffer_registry[i]->phys_addr == (uint32_t)phys_addr) {
             buf = g_buffer_registry[i];
             buf->extra_refs++;
+            fill_dma_info(info, buf);   /* under the lock: a concurrent IMP_Free may drop the record */
             break;
         }
     }
     pthread_mutex_unlock(&g_registry_mutex);
     if (buf == NULL)
         return -1;
-    fill_dma_info(info, buf);
     return 0;
 }
-#else
-uintptr_t IMP_Sp_Alloc(int size, char *tag) {
-    IMPDMABufferInfo info;
-
-    /* T23 library form: special-purpose allocation, same as IMP_Alloc but with specific flags.
-     * Routes through the same DMA allocator. */
-    if (size <= 0)
-        return 0;
-    memset(&info, 0, sizeof(info));
-    if (DMA_AllocDescriptor(&info, size, tag) != 0)
-        return 0;
-    return (uintptr_t)info.virt_addr;
-}
-#endif
 
 int IMP_Alloc_Set_Attr(uint32_t alignment, uint32_t cache_policy) {
     g_alloc_attr.alignment = (alignment > 0) ? alignment : 0x1000;

@@ -3231,11 +3231,7 @@ static void cs_alloc(void)
 {
     uintptr_t (*a_alloc)(void *, intptr_t, char *) = (uintptr_t (*)(void *, intptr_t, char *))dsym("IMP_Alloc");
     int (*a_free)(uintptr_t) = (int (*)(uintptr_t))dsym("IMP_Free");
-#if defined(PLATFORM_T10) || defined(PLATFORM_T20) || defined(PLATFORM_T21)
-    int (*a_sp)(void *, uintptr_t) = (int (*)(void *, uintptr_t))dsym("IMP_Sp_Alloc");    /* vendor form: (descriptor, physical address of a live buffer) = one more reference */
-#else
-    uintptr_t (*a_sp)(int, char *) = (uintptr_t (*)(int, char *))dsym("IMP_Sp_Alloc");
-#endif
+    int (*a_sp)(void *, uintptr_t) = (int (*)(void *, uintptr_t))dsym("IMP_Sp_Alloc");    /* vendor form on every SoC (#2321): (descriptor, physical address of a live buffer) = one more reference */
     void *(*p2v)(uint32_t) = (void *(*)(uint32_t))dsym("IMP_Phys_to_Virt");
     uint32_t (*v2p)(void *) = (uint32_t (*)(void *))dsym("IMP_Virt_to_Phys");
     int (*flush)(void *, uint32_t) = (int (*)(void *, uint32_t))dsym("IMP_FlushCache");
@@ -3290,7 +3286,6 @@ static void cs_alloc(void)
             rep(LBL("IMP_Free"), r, r == 0 ? V_PASS : V_FAIL, "freed (ret %ld)", r);
         } else if (v) a_free(v);
     } else { ALN("IMP_Alloc"); ALN("IMP_Free"); ALN("IMP_Virt_to_Phys"); ALN("IMP_Phys_to_Virt"); ALN("IMP_FlushCache"); ALN("IMP_Alloc_Dump"); ALN("IMP_Alloc_Dump_To_File"); }
-#if defined(PLATFORM_T10) || defined(PLATFORM_T20) || defined(PLATFORM_T21)
     if (a_sp && a_alloc && a_free) {
         at_dmainfo *d3 = (at_dmainfo *)gnew(sizeof(at_dmainfo));
         uintptr_t st = a_alloc(d, 4096, "apitest-sp"), v = (uintptr_t)d->virt;
@@ -3310,14 +3305,6 @@ static void cs_alloc(void)
             d->phys, s1, d3->phys == d->phys, s1b, s2, bad0, bad1, f1, f2, f3);
         gfree(d3);
     } else ALN("IMP_Sp_Alloc");
-#else
-    if (a_sp && a_free) {
-        uintptr_t v = at_gate("alloc_sp") ? 0 : a_sp(4096, "apitest");
-        if (v) memset((void *)v, 0x5a, 4096);
-        r = v ? a_free(v) : -1;
-        rep(LBL("IMP_Sp_Alloc"), r, (v != 0 && r == 0) ? V_PASS : V_FAIL, "4096 bytes at %p written and freed", (void *)v);
-    } else ALN("IMP_Sp_Alloc");
-#endif
     /* --- pools */
     if (pset && pget) {
         uint32_t a0 = 0, c0 = 0;
