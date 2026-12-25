@@ -830,10 +830,94 @@ static int avpu_read_reg_quiet(int fd, unsigned int off, unsigned int *out)
     return avpu_read_reg_internal(fd, off, out, 0);
 }
 
+/* #2290: the AVPU drivers free GET_DMA_MMAP buffers only in release() of
+ * the /dev/avpu file, i.e. when the last pool user closes it (the T31
+ * hardware JPEG keeps it open for the process, any other channel keeps it
+ * open while it exists); munmap does not free them. Unmapped buffers are
+ * kept here with the pool generation they belong to and mapped again by
+ * their id for the next coherent allocation that fits, so a channel
+ * restart reuses its old buffers instead of allocating new ones each
+ * time. Entries of an older generation were freed by the kernel and are
+ * dropped. */
+#define AVPU_COH_FREE_MAX 48
+static struct {
+    unsigned int gen;
+    int off;
+    uint32_t phys;
+    size_t cap;
+} g_avpu_coh_free[AVPU_COH_FREE_MAX];
+static unsigned int g_avpu_coh_free_n;
+static pthread_mutex_t g_avpu_coh_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void avpu_coh_put(unsigned int gen, int off, uint32_t phys, size_t cap)
+{
+    if (!gen || !cap)
+        return;
+    pthread_mutex_lock(&g_avpu_coh_lock);
+    if (g_avpu_coh_free_n < AVPU_COH_FREE_MAX) {
+        g_avpu_coh_free[g_avpu_coh_free_n].gen = gen;
+        g_avpu_coh_free[g_avpu_coh_free_n].off = off;
+        g_avpu_coh_free[g_avpu_coh_free_n].phys = phys;
+        g_avpu_coh_free[g_avpu_coh_free_n].cap = cap;
+        g_avpu_coh_free_n++;
+    }
+    pthread_mutex_unlock(&g_avpu_coh_lock);
+}
+
+/* Map the smallest kept buffer of this generation that holds size bytes. */
+static int avpu_coh_take(int fd, unsigned int gen, size_t size,
+                         AvpuDMABuf *out)
+{
+    unsigned int i, n, best;
+    int ret = -1;
+
+    pthread_mutex_lock(&g_avpu_coh_lock);
+    for (i = n = 0; i < g_avpu_coh_free_n; i++)    /* drop older opens */
+        if (g_avpu_coh_free[i].gen == gen)
+            g_avpu_coh_free[n++] = g_avpu_coh_free[i];
+    g_avpu_coh_free_n = n;
+    while (ret != 0) {
+        void *map;
+
+        best = n;
+        for (i = 0; i < n; i++)
+            if (g_avpu_coh_free[i].cap >= size &&
+                (best == n || g_avpu_coh_free[i].cap < g_avpu_coh_free[best].cap))
+                best = i;
+        if (best == n)
+            break;
+        map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
+                   (off_t)g_avpu_coh_free[best].off);
+        if (map != MAP_FAILED) {
+            out->phy_addr = g_avpu_coh_free[best].phys;
+            out->mmap_off = g_avpu_coh_free[best].off;
+            out->dmabuf_fd = -1;
+            out->map = map;
+            out->uncached_map = NULL;
+            out->size = size;
+            out->from_rmem = 0;
+            out->shared = 0;
+            out->pool_gen = gen;
+            out->coh_cap = g_avpu_coh_free[best].cap;
+            ret = 0;
+        }
+        g_avpu_coh_free[best] = g_avpu_coh_free[--n];   /* used or unusable */
+    }
+    g_avpu_coh_free_n = n;
+    pthread_mutex_unlock(&g_avpu_coh_lock);
+    return ret;
+}
+
 /* Allocate a coherent DMA buffer from AVPU driver via GET_DMA_MMAP and mmap it */
 static int avpu_alloc_mmap(int fd, size_t size, AvpuDMABuf* out)
 {
     if (fd < 0 || !out || size == 0) return -1;
+    unsigned int gen = AL_DevicePool_Generation(fd);
+    if (avpu_coh_take(fd, gen, size, out) == 0) {
+        LOG_CODEC("AVPU: dma-mmap reuse phys=0x%08x off=0x%x size=%zu cap=%zu",
+                  out->phy_addr, out->mmap_off, size, out->coh_cap);
+        return 0;
+    }
     struct avpu_dma_info info __attribute__((aligned(4)));
     memset(&info, 0, sizeof(info));
     info.size = (uint32_t)size;
@@ -862,6 +946,9 @@ static int avpu_alloc_mmap(int fd, size_t size, AvpuDMABuf* out)
             tries++;
             continue;
         }
+        /* the kernel buffer stays allocated: keep it for a later try */
+        if (info.fd != 0)
+            avpu_coh_put(gen, info.fd, info.phy_addr, size);
         return -1;
     }
 
@@ -872,6 +959,9 @@ static int avpu_alloc_mmap(int fd, size_t size, AvpuDMABuf* out)
     out->uncached_map = NULL;
     out->size = size;
     out->from_rmem = 0;
+    out->shared = 0;
+    out->pool_gen = gen;
+    out->coh_cap = size;
     LOG_CODEC("AVPU: dma-mmap ok phys=0x%08x off=0x%x size=%zu map=%p", info.phy_addr, info.fd, size, map);
     return 0;
 }
@@ -1058,6 +1148,9 @@ static void avpu_release_dma_buf(AvpuDMABuf *buf)
     if (!buf->from_rmem && buf->map && buf->map != MAP_FAILED) {
         munmap(buf->map, buf->size);
         buf->map = NULL;
+        /* #2290: munmap does not free a GET_DMA_MMAP buffer */
+        avpu_coh_put(buf->pool_gen, buf->mmap_off, buf->phy_addr,
+                     buf->coh_cap ? buf->coh_cap : buf->size);
     }
     if (buf->dmabuf_fd >= 0) {
         close(buf->dmabuf_fd);
@@ -1070,6 +1163,8 @@ static void avpu_release_dma_buf(AvpuDMABuf *buf)
     buf->mmap_off = 0;
     buf->size = 0;
     buf->from_rmem = 0;
+    buf->pool_gen = 0;
+    buf->coh_cap = 0;
 }
 
 /* Re-map a DMA buffer as UNCACHED via /dev/mem.

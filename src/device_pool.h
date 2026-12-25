@@ -32,6 +32,9 @@ int AL_DevicePool_Open(const char *device_path);
  */
 int AL_DevicePool_Close(int fd);
 
+/* Open generation of a pooled fd (new on every real open), 0 if closed. */
+unsigned int AL_DevicePool_Generation(int fd);
+
 #ifdef __cplusplus
 }
 #endif
