@@ -12493,10 +12493,11 @@ static int t31_encode_jpeg(AL_CodecEncode *enc, HWFrameBuffer *frame,
 
 /* The 0x8400-0x8428 block plus 0x85F0/0x85E4 is the stock libimp's JPEG core
  * (core index 1) command zone; the OEM trace this was copied from had JPEG
- * channels running alongside AVC. OPENIMP_T31_COMPANION_STAGE=0 skips it so
- * AVC can be compared with and without the extra JPEG-core kick. It is always
- * off while hardware JPEG is enabled (the default), which owns that core;
- * OPENIMP_T31_HW_JPEG=0 brings it back. */
+ * channels running alongside AVC, and the vendor starts that core only for
+ * a JPEG channel. Off by default (#2289: the job writes into another AVC
+ * stream buffer of the channel, which can hold an unread AU);
+ * OPENIMP_T31_COMPANION_STAGE=1 brings it back for A/B traces. It is always
+ * off while hardware JPEG is enabled (the default), which owns that core. */
 static int avpu_t31_companion_stage_enabled(void)
 {
     static int enabled = -1;
@@ -12504,7 +12505,7 @@ static int avpu_t31_companion_stage_enabled(void)
     if (enabled < 0) {
         const char *value = getenv("OPENIMP_T31_COMPANION_STAGE");
 
-        enabled = !(value && value[0] == '0' && value[1] == '\0') &&
+        enabled = value && value[0] == '1' && value[1] == '\0' &&
                   !t31_hwjpeg_requested();
         IMP_LOG_INFO("Codec", "AVPU: T31 companion stage %s",
                   enabled ? "enabled" : "disabled");

@@ -68,7 +68,8 @@ check: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) \
 	$(P2_RC_MODE_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HOLD_TEST_BIN) $(MASK_RGB2YUV_TEST_BIN) $(AL_RC_TRACE_TEST_BIN) $(AL_RC_OVERLOAD_TEST_BIN) \
 	$(LOG_LIMIT_TEST_BIN) $(LOG_LEVEL_TEST_BIN) $(LOG_LEVEL_DBG_TEST_BIN) $(ISP_AE_ATTR_TEST_BIN) $(VIDEO_DROP_TEST_BIN) $(VBM_DELAY_TEST_BIN) $(ROI_CLAMP_TEST_BIN) \
 	$(FIXED_CONTRAST_TEST_BIN) $(EVAL_INFO_TEST_BIN) $(BIN_PATH_TEST_BIN) $(LOG_SINK_TEST_BIN) \
-	$(DMIC_SWITCH_TEST_BINS) $(DMIC_OSS3_TEST_BINS) $(CUSTOM_ALGO_TEST_BINS)
+	$(DMIC_SWITCH_TEST_BINS) $(DMIC_OSS3_TEST_BINS) $(CUSTOM_ALGO_TEST_BINS) \
+	companion-stage
 	$(STREAM_LAYOUT_TEST_BIN)
 	for bin in $(DMIC_SWITCH_TEST_BINS); do $$bin || exit 1; done
 	for bin in $(DMIC_OSS3_TEST_BINS); do $$bin || exit 1; done
@@ -416,6 +417,19 @@ $(PROJECT_DIR)/build/tests/dmic-oss3-test-t33: $(DMIC_OSS3_DEPS)
 $(PROJECT_DIR)/build/tests/dmic-oss3-test-%: $(DMIC_OSS3_DEPS)
 	mkdir -p "$(dir $@)"
 	$(DMIC_OSS3_CC) -DPLATFORM_$(shell echo $* | tr a-z A-Z) dmic_oss3_test.c -o "$@" -pthread -ldl -lm
+
+.PHONY: companion-stage
+# #2289: no JPEG-core companion job per H.264 picture unless asked for
+companion-stage:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_T31 \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src companion_stage_test.c \
+		$(PROJECT_DIR)/src/openimp_profile.c -pthread \
+		-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t31-companion-stage-test
+	env -u OPENIMP_T31_HW_JPEG -u OPENIMP_T31_COMPANION_STAGE $(PROJECT_DIR)/build/tests/t31-companion-stage-test 0
+	env -u OPENIMP_T31_COMPANION_STAGE OPENIMP_T31_HW_JPEG=0 $(PROJECT_DIR)/build/tests/t31-companion-stage-test 0
+	OPENIMP_T31_HW_JPEG=0 OPENIMP_T31_COMPANION_STAGE=1 $(PROJECT_DIR)/build/tests/t31-companion-stage-test 1
+	env -u OPENIMP_T31_HW_JPEG OPENIMP_T31_COMPANION_STAGE=1 $(PROJECT_DIR)/build/tests/t31-companion-stage-test 0
 
 clean:
 	$(RM) $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) \
