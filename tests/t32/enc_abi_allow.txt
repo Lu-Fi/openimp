@@ -5,3 +5,10 @@
 # src/t32/openimp_t32_rc.c), so the end-of-list sentinel is 7; the 2.2.0 / 2.0.2.1 en header has no
 # QVBR and ends at 6.  No struct carries the sentinel; only the value of the name differs.
 enum IMPEncoderRcMode.ENC_RC_MODE_INV
+
+# IMPRect: the vendor 2.x header has two corner points p0 / p1 (inclusive, p1 = p0 + size - 1); ours keeps
+# x / y / width / height (same size 16, words 2 and 3 differ in meaning).  Our OSD / IVS / encoder units that
+# are built with include/ use x / y / width / height, so the rename would change library code: kept, decision
+# owed (#2222, review E3-18c).
+missing-member IMPRect.p0
+missing-member IMPRect.p1

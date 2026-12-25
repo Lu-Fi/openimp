@@ -65,7 +65,7 @@ if [ -z "${T33_HEADERS:-}" ]; then
         fi
     done
 fi
-: "${T33_HEADERS:?set T33_HEADERS to the vendor T32 2.2.0 header root (ingenic-headers T33/2.0.2.1/en)}"
+: "${T33_HEADERS:?set T33_HEADERS to the vendor T33 2.0.2.1 header root (ingenic-headers T33/2.0.2.1/en)}"
 test -f "$T33_HEADERS/imp/imp_isp.h"
 
 objects=

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Encoder header ABI probe (#2222, review E3-15).
 
-Compares our include/imp/imp_encoder.h with the vendor imp_encoder.h of the
-same SoC: every typedef'd struct / union / enum of the vendor header must
+Compares our include/imp/imp_common.h + imp_encoder.h with the vendor
+headers of the same SoC: every typedef'd struct / union / enum of the vendor header must
 exist in ours with the same sizeof, every struct member with the same
 offsetof and every enumerator with the same value.  Both headers are
 compiled with the same compiler (the mipsel cross compiler when one is
@@ -167,7 +167,10 @@ def main():
     ap.add_argument("--allow", help="file: one '<kind> <type>[.<member>]' per allowed difference (# comments)")
     ap.add_argument("--ours-flag", action="append", default=[], help="extra flag for our header only")
     ap.add_argument("-D", action="append", default=[], dest="defs")
+    ap.add_argument("--header", action="append", default=None,
+                    help="vendor header(s) under imp/ whose types are compared (default imp_common.h + imp_encoder.h)")
     a = ap.parse_args()
+    a.header = a.header or ["imp_common.h", "imp_encoder.h"]
     defines = ["-D" + d for d in a.defs]
     allow = set()
     if a.allow:
@@ -176,7 +179,9 @@ def main():
             if ln:
                 allow.add(" ".join(ln.split()[:2]))
 
-    vend = parse(open(os.path.join(a.vendor, "imp", "imp_encoder.h")).read())
+    vend = {}
+    for h in a.header:
+        vend.update(parse(open(os.path.join(a.vendor, "imp", h)).read()))
     ours_txt = preprocess(a.cc, a.ours, defines)
     ours = parse(ours_txt)
 
