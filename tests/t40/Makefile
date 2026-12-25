@@ -29,7 +29,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings rmem-flush t40-completion coherent-reuse audio-aec-race audio-ao-fx osd-exit-cycle vendor-hdr-guard avc-profile avc-create-entropy audio-enable-param audio-fx-lock audio-hpf-stock audio-pubattr
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings hwrc-vendor rmem-flush t40-completion coherent-reuse audio-aec-race audio-ao-fx osd-exit-cycle vendor-hdr-guard avc-profile avc-create-entropy audio-enable-param audio-fx-lock audio-hpf-stock audio-pubattr
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -406,6 +406,19 @@ enc-settings:
 			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src enc_settings_host_test.c -pthread \
 			-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/enc-settings-$$p || exit 1; \
 		$(PROJECT_DIR)/build/tests/enc-settings-$$p || exit 1; \
+	done
+
+.PHONY: hwrc-vendor
+# #2382 (E1b-59): T40 EP3 Q20 words 2 / 4 without pMaxPictureSize (vendor
+# 1.3.1 PreprocessHwRateCtrl); #2380: T41 run-time maximum on a channel
+# created without one is applied (beyond vendor).
+hwrc-vendor:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	for p in T40 T41; do \
+		$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_$$p \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src hwrc_vendor_host_test.c $(PROJECT_DIR)/src/t40/t41_hw_rate_control.c -pthread \
+			-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/hwrc-vendor-$$p || exit 1; \
+		$(PROJECT_DIR)/build/tests/hwrc-vendor-$$p || exit 1; \
 	done
 
 .PHONY: rmem-flush
