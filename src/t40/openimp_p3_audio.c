@@ -203,6 +203,17 @@ static struct {
     void *agc;
     int agc_enabled;
     int agc_mode;                   /* webrtc_profile.ini set_mode (2 default) */
+    /* AO effects: own state as the vendor ao.c.o (handle_ao_hpf,
+     * handle_ao_agc, ao_agc_mode, aoDev +0x118 cut-off, +0x11c AGC on,
+     * +0x120 HPF on), applied in IMP_AO_SendFrame; guarded by ao_mute_lock */
+    int16_t ao_hpf_state[16];
+    int ao_hpf_enabled;
+    int ao_hpf_cutoff;              /* IMP_AO_SetHpfCoFrequency, 0 = default */
+    void *ao_agc;
+    int ao_agc_enabled;
+    int ao_agc_mode;                /* AGC_AO set_mode (0 = unset -> 2) */
+    int ao_agc_rate;
+    int ao_agc_block;               /* vendor agc_sample_o: 80 or 160 */
     unsigned char *raw_buffer;      /* IMP_AI_GetFrameAndRaw: before effects */
     size_t raw_capacity;
     int raw_enabled;                /* IMP_AI_EnableGetRaw */
@@ -755,14 +766,46 @@ int IMP_AI_GetChnParam(int device, int channel, IMPAudioIChnParam *parameter)
 }
 
 #if !defined(PLATFORM_T32)
+/* vendor T40 1.3.1 ai.c.o 0x42fc / T41 1.2.5 ai.c.o 0x5408: device >= 2,
+ * channel not enabled: -1; else _ai_polling_frame_wait (T41 0xe94) waits on
+ * the channel cond for a ring node with a fixed 5 s deadline that ignores
+ * timeout_ms, then loops on ETIMEDOUT (logging) until a frame comes, and the
+ * call always returns 0.  OpenIMP waits up to timeout_ms like the T31 file
+ * and returns -1 when no frame arrived (#2273, BEYOND_VENDOR). */
 int IMP_AI_PollingFrame(int device, int channel, unsigned int timeout_ms)
 {
-    (void)device;
-    (void)timeout_ms;
-    return channel == 0 && p3_audio.ai_channel_enabled &&
-                   !p3_audio.frame_outstanding
-               ? 0
-               : -1;
+    struct timespec deadline;
+    int ready;
+
+    if (device >= 2 || channel != 0 || !p3_audio.ai_channel_enabled ||
+        p3_audio.frame_outstanding)
+        return -1;
+    pthread_mutex_lock(&p3_cap_lock);
+    if (!p3_audio.cap_running) {
+        unsigned int channels =
+            p3_audio.ai_attr.soundmode == AUDIO_SOUND_MODE_STEREO ? 2U : 1U;
+        size_t bytes = (size_t)p3_audio.ai_attr.numPerFrm * channels *
+                       sizeof(int16_t);
+
+        pthread_mutex_unlock(&p3_cap_lock);
+        if (!bytes || p3_capture_start(bytes, 0) != 0)
+            return -1;
+        pthread_mutex_lock(&p3_cap_lock);
+    }
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += (time_t)(timeout_ms / 1000U);
+    deadline.tv_nsec += (long)(timeout_ms % 1000U) * 1000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
+        deadline.tv_sec++;
+        deadline.tv_nsec -= 1000000000L;
+    }
+    while (p3_audio.cap_running && !p3_audio.cap_count &&
+           !p3_audio.cap_error && !p3_audio.cap_exited &&
+           pthread_cond_timedwait(&p3_cap_cond, &p3_cap_lock, &deadline) == 0)
+        ;
+    ready = p3_audio.cap_count > 0;
+    pthread_mutex_unlock(&p3_cap_lock);
+    return ready ? 0 : -1;
 }
 #endif
 
@@ -1319,6 +1362,8 @@ int IMP_AO_DisableChn(int device, int channel)
     return 0;
 }
 
+static void p3_ao_process_effects(int16_t *samples, int count);
+
 int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
                      IMPBlock block)
 {
@@ -1353,9 +1398,11 @@ int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
         return result;
     }
 #if !defined(PLATFORM_T32)
-    /* vendor T40 / T41 IMP_AO_SendFrame: software volume on a copy (#518) */
+    /* vendor T40 / T41 IMP_AO_SendFrame: HPF, AGC, software volume on a
+     * copy (#518, #2272) */
     pthread_mutex_lock(&p3_audio.ao_mute_lock);
-    if (p3_audio.ao_vgain != 1.0) {
+    if (p3_audio.ao_vgain != 1.0 || p3_audio.ao_hpf_enabled ||
+        p3_audio.ao_agc_enabled) {
         int result;
 
         if ((size_t)frame->len > p3_audio.ao_scaled_size) {
@@ -1368,8 +1415,11 @@ int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
             p3_audio.ao_scaled = grown;
             p3_audio.ao_scaled_size = (size_t)frame->len;
         }
+        memcpy(p3_audio.ao_scaled, frame->virAddr, (size_t)frame->len);
+        p3_ao_process_effects((int16_t *)(void *)p3_audio.ao_scaled,
+                              frame->len / (int)sizeof(int16_t));
         p3_soft_volume((int16_t *)(void *)p3_audio.ao_scaled,
-                       (const int16_t *)(const void *)frame->virAddr,
+                       (const int16_t *)(const void *)p3_audio.ao_scaled,
                        frame->len / (int)sizeof(int16_t), p3_audio.ao_vgain);
         result = openimp_ao_cache_submit(&p3_audio.ao_cache,
                                          p3_audio.ao_scaled,
@@ -1587,29 +1637,140 @@ int IMP_AO_Soft_UNMute(int device, int channel)
     return IMP_AO_SetVolMute(device, channel, 0);
 }
 
+/* AO effects (#2272): own state, not the AI one.  Vendor T41 1.2.5 ao.c.o
+ * (T40 1.3.1 the same at other addresses):
+ * - IMP_AO_SetHpfCoFrequency 0x1a88: AO device not enabled -> log, 0, value
+ *   not kept; else kept (any value), 0.
+ * - IMP_AO_EnableHpf 0x17d8: cut-off < 0 or samplerate < cut-off -> -1;
+ *   library/symbol failure -> -1; filter set up; AO device not enabled ->
+ *   log and 0 without switching it on; else on, 0.
+ * - IMP_AO_DisableHpf 0x1b14: off (vendor: only while the device is
+ *   enabled), no hpf_free, 0.
+ * - IMP_AO_EnableAgc 0x1344: create, samplerate 8000 -> 80-sample blocks,
+ *   16000/32000/48000 -> 160, others -> -1; set_config(h, 0, 255,
+ *   ao_agc_mode, rate, {target, gain, limiter 1}) != 0 -> -1; AO device not
+ *   enabled -> log and 0 without switching it on; else on, 0.
+ * - IMP_AO_DisableAgc 0x1674: no handle -> 0; else free, off, 0.
+ * - IMP_AO_SendFrame 0x2808: on its copy of the frame _ao_HPF_Filter
+ *   (0x10a4), then _ao_Agc_Process (0x1174, in place), then the volume. */
+#define P3_AO_LOG(...) IMP_LOG_LIMITED(LOG_WARNING, "AO", __VA_ARGS__)
+
+static void p3_ao_process_effects(int16_t *samples, int count)
+{
+    int offset, block = p3_audio.ao_agc_block;
+
+    /* the whole frame in one call, as on the AI side: the vendor
+     * _ao_HPF_Filter steps 160 BYTES per 160-sample block (overlapping
+     * halves, the frame tail unfiltered) */
+    if (p3_audio.ao_hpf_enabled)
+        p3_audio.hpf_process(p3_audio.ao_hpf_state, samples, count);
+    /* 32/48 kHz: the vendor feeds 160-sample blocks the WebRTC AGC rejects
+     * and SendFrame fails; OpenIMP plays such frames without the AGC */
+    if (p3_audio.ao_agc_enabled && p3_audio.ao_agc && block > 0 &&
+        p3_audio.ao_agc_rate <= 16000) {
+        for (offset = 0; offset + block <= count; offset += block) {
+            const int16_t *inputs[1] = { samples + offset };
+            int16_t *outputs[1] = { samples + offset };
+            int32_t output_level = 0;
+            uint8_t saturated = 0;
+
+            (void)p3_audio.agc_process(p3_audio.ao_agc, inputs, 1,
+                                       (size_t)block, outputs, 127,
+                                       &output_level, 0, &saturated);
+        }
+    }
+}
+
 int IMP_AO_EnableHpf(IMPAudioIOAttr *attribute)
 {
-    return IMP_AI_EnableHpf(attribute);
+    int cutoff = p3_audio.ao_hpf_cutoff;
+
+    if (!attribute || cutoff < 0 ||
+        (unsigned int)attribute->samplerate < (unsigned int)cutoff ||
+        p3_effects_load() != 0)
+        return -1;
+    pthread_mutex_lock(&p3_audio.ao_mute_lock);
+    memset(p3_audio.ao_hpf_state, 0, sizeof(p3_audio.ao_hpf_state));
+    p3_audio.hpf_create(p3_audio.ao_hpf_state, p3_audio.ao_hpf_state + 8,
+                        0, 0, 8, 8);
+    if (p3_audio.effects_neo && cutoff > 0 &&
+        (int64_t)cutoff * 2 < (int64_t)attribute->samplerate)
+        p3_hpf_neo_overlay(p3_audio.ao_hpf_state, attribute->samplerate,
+                           cutoff);
+    if (p3_audio.ao_enabled)
+        p3_audio.ao_hpf_enabled = 1;
+    pthread_mutex_unlock(&p3_audio.ao_mute_lock);
+    if (!p3_audio.ao_enabled)
+        P3_AO_LOG("IMP_AO_EnableHpf: Ao device is no enabled.");
+    return 0;
 }
 
 int IMP_AO_DisableHpf(void)
 {
-    return IMP_AI_DisableHpf();
+    pthread_mutex_lock(&p3_audio.ao_mute_lock);
+    p3_audio.ao_hpf_enabled = 0;
+    pthread_mutex_unlock(&p3_audio.ao_mute_lock);
+    return 0;
 }
 
 int IMP_AO_SetHpfCoFrequency(int frequency)
 {
-    return IMP_AI_SetHpfCoFrequency(frequency);
+    if (!p3_audio.ao_enabled) {
+        P3_AO_LOG("IMP_AO_SetHpfCoFrequency: Ao device is no enabled.");
+        return 0;
+    }
+    p3_audio.ao_hpf_cutoff = frequency;
+    return 0;
 }
 
 int IMP_AO_EnableAgc(IMPAudioIOAttr *attribute, IMPAudioAgcConfig configuration)
 {
-    return IMP_AI_EnableAgc(attribute, configuration);
+    P3WebRtcAgcConfig config;
+    int block, rate;
+
+    if (!attribute || p3_effects_load() != 0)
+        return -1;
+    rate = attribute->samplerate;
+    pthread_mutex_lock(&p3_audio.ao_mute_lock);
+    if (!p3_audio.ao_agc)
+        p3_audio.ao_agc = p3_audio.agc_create();
+    if (!p3_audio.ao_agc)
+        goto fail;
+    if (rate == 8000)
+        block = 80;
+    else if (rate == 16000 || rate == 32000 || rate == 48000)
+        block = 160;
+    else
+        goto fail;
+    config.target_level_dbfs = (int16_t)configuration.TargetLevelDbfs;
+    config.compression_gain_db = (int16_t)configuration.CompressionGaindB;
+    config.limiter_enable = 1;
+    if (p3_audio.agc_set_config(p3_audio.ao_agc, 0, 255,
+                                p3_audio.ao_agc_mode ? p3_audio.ao_agc_mode : 2,
+                                rate, config) != 0)
+        goto fail;
+    p3_audio.ao_agc_rate = rate;
+    p3_audio.ao_agc_block = block;
+    if (p3_audio.ao_enabled)
+        p3_audio.ao_agc_enabled = 1;
+    pthread_mutex_unlock(&p3_audio.ao_mute_lock);
+    if (!p3_audio.ao_enabled)
+        P3_AO_LOG("IMP_AO_EnableAgc: Ao device is no enabled.");
+    return 0;
+fail:
+    pthread_mutex_unlock(&p3_audio.ao_mute_lock);
+    return -1;
 }
 
 int IMP_AO_DisableAgc(void)
 {
-    return IMP_AI_DisableAgc();
+    pthread_mutex_lock(&p3_audio.ao_mute_lock);
+    if (p3_audio.ao_agc)
+        p3_audio.agc_free(p3_audio.ao_agc);
+    p3_audio.ao_agc = NULL;
+    p3_audio.ao_agc_enabled = 0;
+    pthread_mutex_unlock(&p3_audio.ao_mute_lock);
+    return 0;
 }
 #endif /* !PLATFORM_T32 */
 
@@ -1617,8 +1778,7 @@ int IMP_AO_DisableAgc(void)
 
 /* hooks for src/t23/openimp_t23_audio_ext.c (IMP_A[IO]_EnableAlgo and
  * IMP_AI_EnableHs, shared with T23): the webrtc_profile.ini directory and the
- * AGC mode it names.  The T40/T41 AO AGC is the AI one (IMP_AO_EnableAgc),
- * so both modes land in the same field. */
+ * AGC mode it names.  AO and AI keep their own mode (vendor ao_agc_mode). */
 const char *openimp_t23_audio_profile(void);
 const char *openimp_t23_audio_profile(void)
 {
@@ -1628,7 +1788,7 @@ const char *openimp_t23_audio_profile(void)
 void openimp_audio_set_ao_agc_mode(int mode);
 void openimp_audio_set_ao_agc_mode(int mode)
 {
-    p3_audio.agc_mode = mode;
+    p3_audio.ao_agc_mode = mode;
 }
 
 void openimp_p3_set_ai_agc_mode(int mode);
