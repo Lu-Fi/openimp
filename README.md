@@ -113,7 +113,7 @@ make t31                    # or t20 t21 t23 t30 t40 t41; equivalent: ./build-fo
 - Output: `build/<soc>/libimp.so` and `build/<soc>/openimp-tuningd`. A build is rejected if the library depends on an OEM `libimp.so`.
 - `make t21 OPENIMP_SW_JPEG=1` builds the software JPEG fallback for T20/T21/T23/T30.
 - `make install PLATFORM=T31 PREFIX=...` installs headers, library and tuning daemon.
-- `make check` runs the host tests (rate-control oracles, T23/T30/T31/T40/T41 checks).
+- `make check` runs the host tests (rate-control oracles, T23/T30/T31/T40/T41 checks). The steps run `CHECK_JOBS` at a time (default nproc, max 8; `CHECK_JOBS=1` = one by one); the timing-sensitive steps in `CHECK_SERIAL` run one by one after the parallel part. Each step prints one output block in `CHECK_STEPS` order, a `=== step <st>: PASS|FAIL <s> s` line and a duration table; the exit code fails when any step fails.
 - `BUILD.md` describes an older host build and is outdated; the scripts above are authoritative.
 
 ## QEMU scene AE/AWB regression
