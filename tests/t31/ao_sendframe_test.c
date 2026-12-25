@@ -17,6 +17,7 @@
  *   - a driver error makes SendFrame fail.
  */
 #define _GNU_SOURCE
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,6 +32,7 @@
 #define FRAGMENT   320u         /* 10 ms of 16 kHz mono S16 */
 
 #define T31_AO_SET_STREAM 0x40085069UL
+#define T31_AO_CLEAR_STREAM 0x4004506aUL
 #define T31_AI_DISABLE_AEC 0x40045064UL
 #define T31_AI_ENABLE_AEC 0x40045065UL
 #define T31_AI_GET_STREAM 0x400c5068UL
@@ -60,6 +62,7 @@ static size_t sink_len;
 static int fail_writes;
 static int set_calls;
 static int stuck_writes;
+static volatile int slow_writes, in_write, clear_during_write;
 
 int __real_open(const char *path, int flags, ...);
 int __real_ioctl(int fd, unsigned long request, void *arg);
@@ -88,6 +91,13 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
         set_calls++;
         if (fail_writes)
             return -1;
+        if (slow_writes) {
+            /* a driver write that blocks while the DMA ring is full */
+            in_write = 1;
+            usleep(300);
+            in_write = 0;
+            return 0;
+        }
         if (!take || take % FRAGMENT) {
             stuck_writes++;     /* the real driver never returns */
             return -1;
@@ -140,6 +150,8 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
         usleep(1000);
         return 0;
     }
+    if (request == T31_AO_CLEAR_STREAM && in_write)
+        clear_during_write++;
     return 0;                   /* SPEED/CHANNELS/SETFMT/ENABLE/GAIN... */
 }
 
@@ -279,6 +291,46 @@ static void aec_checks(void)
     IMP_AI_Disable(0);
 }
 
+/* #2359 A-31: ClearChnBuf from a second thread while SendFrame writes
+ * (vendor T31 1.1.6 IMP_AO_ClearChnBuf holds the channel mutex) */
+static volatile int race_stop;
+
+static void *clear_loop(void *arg)
+{
+    (void)arg;
+    while (!race_stop) {
+        (void)IMP_AO_ClearChnBuf(0, 0);
+        usleep(50);
+    }
+    return NULL;
+}
+
+static void clear_race(void)
+{
+    IMPAudioFrame frame;
+    pthread_t thread;
+    int i;
+
+    slow_writes = 1;
+    race_stop = 0;
+    if (pthread_create(&thread, NULL, clear_loop, NULL)) {
+        CHECK(0, "clear thread");
+        return;
+    }
+    for (i = 0; i < 200 && !clear_during_write; i++) {
+        memset(&frame, 0, sizeof(frame));
+        frame.virAddr = (uint32_t *)(void *)pcm;
+        frame.len = 1280; /* one period: one driver write per call */
+        (void)IMP_AO_SendFrame(0, 0, &frame, BLOCK);
+    }
+    race_stop = 1;
+    pthread_join(thread, NULL);
+    slow_writes = 0;
+    CHECK(clear_during_write == 0,
+          "ClearChnBuf ran %d times inside a SendFrame driver write",
+          clear_during_write);
+}
+
 int main(void)
 {
     IMPAudioIOAttr attr;
@@ -355,6 +407,8 @@ int main(void)
     fail_writes = 0;
     CHECK(stuck_writes == 0, "%d writes would have blocked the driver",
           stuck_writes);
+
+    clear_race();
 
     CHECK(IMP_AO_DisableChn(0, 0) == 0, "DisableChn");
     CHECK(IMP_AO_Disable(0) == 0, "Disable");
