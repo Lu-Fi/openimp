@@ -791,6 +791,11 @@ What: a T23 JPEG picture that reaches `JPGC_MAX_BS` (kernel bit 29 in `max_bs_ac
 Vendor: T23 1.3.0 `do_channel_process_jpege` 0x49720 drops the picture and lowers the channel quality by 5 for the following pictures (`lw v0,2216(s0)`; `addiu v0,v0,-5` at 0x49a4c; `sw` back at 0x49a50; tables rebuilt by `MakeTables_Imp` 0x46510, called at 0x49adc), down to 0.
 Why: a snapshot request gets a picture instead of nothing, and one busy scene does not lower the quality of every later snapshot. Visible difference: such a picture has a coarser quality than the application set, and nothing marks it. Status: `src/t30/helix_jpeg.c` (retry loop after `helix_jpeg_job_locked`); host test `tests/t30/helix_jpeg_test.c` (bit 29 case: repeated with coarser quantizers, header tables match).
 
+### 6.x (#2379) T10 / T20 classic Helix: the motion estimation of an I picture points at the picture's own reconstruction (T10 descriptor path, 2026-12-26, review E2-33; standing beyond-vendor OK 2026-12-22)
+What: in an I list `T10_H264_BuildDescriptor` writes the MCE reference registers 0x50304 / 0x50b04 as the current reconstruction plane plus the border offset. An I picture does not use the reference; P lists are vendor-equal.
+Vendor: `H264E_T10_SliceInit` adds the border offset to a base that is zero or stale in an I picture; the recorded stock list `tests/t30/fixtures/t10_stock_I.txt` has the bare offsets 0x5300 / 0x2980 (1280x720).
+Why: the registers never hold an address outside the encoder's own buffers. Status: `tests/t30` `descriptor_test` pins both values.
+
 
 
 
