@@ -121,11 +121,13 @@ static IMPISPDrcAttr tseries_raw_drc = {
     .white_level = 0xfff,
 };
 #endif
+#if !defined(PLATFORM_T30)
 static IMPISPSinterDenoiseAttr tseries_sinter_dns = {
     .enable = IMPISP_TUNING_OPS_MODE_ENABLE,
     .type = IMPISP_TUNING_OPS_TYPE_AUTO,
     .sinter_strength = 128,
 };
+#endif
 static IMPISPTemperDenoiseAttr tseries_temper_dns = {
     .type = IMPISP_TEMPER_AUTO,
     .temper_strength = 128,
@@ -3564,6 +3566,77 @@ int IMP_ISP_Tuning_GetRawDRC(IMPISPDrcAttr *attribute)
 }
 #endif
 
+#if defined(PLATFORM_T30)
+/* T30 1.0.5 SetSinterDnsAttr (0xc6860) / GetSinterDnsAttr (0xc6b80), #2308:
+ * the 112-byte system-table block through tuning CID 0x800002c (layout in
+ * isp_t21_sinter.h, same as T21 1.0.33). -1 without tuning, NULL attribute
+ * or tuning state != 2; otherwise the ioctl result. Set ignores the enable
+ * field and sends an empty block for an unknown type; Get fills the
+ * attribute also when the ioctl failed. The open T30 driver serves the
+ * control (apical_isp_stab_s_attr / stab get, open-tx-isp driver/t30). */
+#define TSERIES_T30_CID_SINTER_DNS 0x800002c
+int IMP_ISP_Tuning_SetSinterDnsAttr(IMPISPSinterDenoiseAttr *attribute)
+{
+    uint8_t block[T21_SINTER_BLOCK_SIZE];
+    ISPDevice *isp;
+    int result;
+
+    if (tseries_get_isp(&isp) != 0 || isp->tuning == NULL || attribute == NULL) {
+        imp_log_fun(6, IMP_Log_Get_Option(), 2, "IMP-ISP",
+            "/home/user/git/proj/sdk-lv3/src/imp/isp/isp_tseries.c", 0x5a0,
+            "IMP_ISP_Tuning_SetSinterDnsAttr", "tuning not enabled or NULL\n");
+        return -1;
+    }
+    if (isp->tuning_state != 2)
+        return -1;
+    memset(block, 0, sizeof(block));
+    if (attribute->type == IMPISP_TUNING_OPS_TYPE_AUTO) {
+        t21_sinter_fill_block(block, 0, 0);
+    } else if (attribute->type == IMPISP_TUNING_OPS_TYPE_MANUAL) {
+        t21_sinter_fill_block(block, 1, attribute->sinter_strength);
+    } else {
+        imp_log_fun(6, IMP_Log_Get_Option(), 2, "IMP-ISP",
+            "/home/user/git/proj/sdk-lv3/src/imp/isp/isp_tseries.c", 0x5bb,
+            "IMP_ISP_Tuning_SetSinterDnsAttr", "unknown sinter type %d\n",
+            (int)attribute->type);
+    }
+    result = tseries_tuning_set_ptr(TSERIES_T30_CID_SINTER_DNS, block);
+    if (result != 0)
+        imp_log_fun(6, IMP_Log_Get_Option(), 2, "IMP-ISP",
+            "/home/user/git/proj/sdk-lv3/src/imp/isp/isp_tseries.c", 0x5c2,
+            "IMP_ISP_Tuning_SetSinterDnsAttr", "ioctl sinter attr failed\n");
+    return result;
+}
+
+int IMP_ISP_Tuning_GetSinterDnsAttr(IMPISPSinterDenoiseAttr *attribute)
+{
+    uint8_t block[T21_SINTER_BLOCK_SIZE];
+    ISPDevice *isp;
+    int result;
+
+    if (tseries_get_isp(&isp) != 0 || isp->tuning == NULL || attribute == NULL) {
+        imp_log_fun(6, IMP_Log_Get_Option(), 2, "IMP-ISP",
+            "/home/user/git/proj/sdk-lv3/src/imp/isp/isp_tseries.c", 0x5d0,
+            "IMP_ISP_Tuning_GetSinterDnsAttr", "tuning not enabled or NULL\n");
+        return -1;
+    }
+    if (isp->tuning_state != 2)
+        return -1;
+    memset(block, 0, sizeof(block));
+    result = tseries_tuning_get_ptr(TSERIES_T30_CID_SINTER_DNS, block);
+    if (result != 0)
+        imp_log_fun(6, IMP_Log_Get_Option(), 2, "IMP-ISP",
+            "/home/user/git/proj/sdk-lv3/src/imp/isp/isp_tseries.c", 0x5df,
+            "IMP_ISP_Tuning_GetSinterDnsAttr", "ioctl sinter attr failed\n");
+    attribute->enable = IMPISP_TUNING_OPS_MODE_ENABLE;
+    attribute->type = block[T21_SINTER_B_MANUAL] != 0 ? IMPISP_TUNING_OPS_TYPE_MANUAL
+                                                     : IMPISP_TUNING_OPS_TYPE_AUTO;
+    attribute->sinter_strength = block[T21_SINTER_B_STRENGTH];
+    return result;
+}
+#else
+/* T23/T31: no SinterDnsAttr export in the vendor libs (T23 1.1.0-1.3.0, T31
+ * 1.1.5-1.1.6): an OpenIMP-only cache API, unchanged by #2308. */
 int IMP_ISP_Tuning_SetSinterDnsAttr(IMPISPSinterDenoiseAttr *attribute)
 {
     if (!attribute || attribute->enable > IMPISP_TUNING_OPS_MODE_ENABLE ||
@@ -3580,6 +3653,7 @@ int IMP_ISP_Tuning_GetSinterDnsAttr(IMPISPSinterDenoiseAttr *attribute)
     *attribute = tseries_sinter_dns;
     return 0;
 }
+#endif
 
 #if defined(PLATFORM_T30)
 /* T30 1.0.5 SetTemperDnsAttr (0xd6520): tuning SET 0x8000083 with the caller's
