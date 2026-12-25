@@ -855,3 +855,8 @@ Why: refusing is safe; a mapping of the vendor config to neo's dB / band arrays 
 What: `IMP_AO_SendFrame` on a paused channel holds up to frmNum frames (NOBLOCK fails when full, BLOCK waits up to 5 s) like the vendor; `IMP_AO_ResumeChn` writes them to the driver in the caller's thread, so it returns after the driver took them.
 Vendor: frames queue in the channel ring (T41 1.2.6 ao.c.o `_ao_chn_enable` 0xd74, `_ao_get_emptybuf` 0x2680; T31 1.1.6 0xd70); only `_ao_play_thread` tests the pause flag and plays the ring in its own thread after ResumeChn, so the vendor ResumeChn returns at once.
 Why: these SoCs have no AO play thread in OpenIMP (T32 / T33 have one and queue already); writing in ResumeChn keeps the order without a new thread.
+
+### 6.x (#2322) T32 / T33 `IMP_System_MemPoolFree` / `IMP_MemPool_Release` refuse while carved buffers live (T32, T33, 2026-12-25, review S-08; standing beyond-vendor OK 2026-12-22)
+What: allocations for a pool are carved out of its block (vendor-equal, see the CHANGELOG entry of #2322); releasing the pool while one of them is still allocated returns -1 and keeps the block, so a running channel never keeps DMA addresses of freed rmem.
+Vendor: `IMP_MemPool_Release` (T32 2.2.0 0x24b6c -> `release_mempool` 0x249b4) was not compared in detail; the vendor allocations live in the same block (`IMP_PoolAlloc` 0x24e40 -> `get_Jz_mempool` 0x2461c -> pool method +204, `mempool_continuous_alloc` 0x25fb4).
+Why: the old OpenIMP release freed the block regardless; with carved buffers that would hand live frame memory to the next rmem user.
