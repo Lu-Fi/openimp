@@ -82,7 +82,7 @@ static FakeAllocation allocations[16];
 static uint32_t run_40040, run_50040, run_50060, run_70064, run_5004c;   /* T20: the last command list's QP cap and ME words */
 #endif
 static uint32_t run_raw_c;          /* chroma input address of the last RUN */
-static uint8_t payload[1u << 20];
+static uint8_t payload[2u << 20];   /* #2297: T20 pictures above 1 MiB */
 static uint32_t payload_length;
 static int run_result;
 static int run_sets_length = 1;
@@ -204,6 +204,8 @@ static unsigned int third_ref_refusals;
 /* #1265: fresh buffers hold this byte instead of zeros (what rmem really
  * holds is whatever the last owner left there) */
 static int poison_allocations;
+/* #2297: refuse shared bitstream buffers above this size (0 = off) */
+static uint32_t fail_bs_above;
 #define POISON_BYTE 0xa5
 /* cache operations that covered a whole reference picture, by direction */
 static unsigned int ref_flushes[3];
@@ -238,6 +240,8 @@ int DMA_AllocDescriptor(IMPDMABufferInfo *info, int size, const char *tag)
             return -1;
         }
     }
+    if (fail_bs_above && !strcmp(tag, "helix-bs") && (uint32_t)size > fail_bs_above)
+        return -1;
     mapping = fake_rmem_map((size_t)size);
     for (i = 0; i < 16u; i++) {
         if (!allocations[i].mapping) {
@@ -1721,6 +1725,9 @@ static void test_t10_rate_control(void)
 }
 #endif
 
+#if defined(PLATFORM_T20)
+#define T20_BS_1080P ((1920u * 1080u * 2u + 4095u) & ~4095u)
+#endif
 static void test_dma_footprint(void)
 {
     unsigned int top_before = top_allocations;
@@ -1753,11 +1760,23 @@ static void test_dma_footprint(void)
 #else
     assert(allocation("t30-helix-emc") == NULL);
 #if defined(PLATFORM_T20)
-    /* T20/T10: no buffer of its own; the shared "vpuBs" is the stock
-     * 0x12c000 pool (libimp 3.12.0), the 1 MiB window fits */
+    /* T20/T10: no buffer of its own; the shared "vpuBs" (stock 0x12c000
+     * pool, libimp 3.12.0) has no end register: like the T30 (#697) it is
+     * width x height x 2 of the channel (#2297), and a picture above the
+     * stock pool fits */
     assert(allocation("t30-helix-bs") == NULL);
-    assert(allocation("helix-bs")->size == 0x12c000u);
     assert(OpenIMP_HelixBitstream_PoolSize() == 0x12c000u);
+    {
+        PictureInfo info;
+
+        /* it grows at the first picture, after CreateChn (an earlier larger
+         * channel may have grown it already: it never shrinks) */
+        assert(encode(encoder, &info) == 0);
+        assert(allocation("helix-bs")->size >= T20_BS_1080P);
+        fill_payload(0x140000u, 30);    /* above the stock 0x12c000 pool */
+        assert(encode(encoder, &info) == 0);
+        fill_payload(5000, 30);
+    }
 #endif
 #endif
     OpenIMP_T30_HelixDestroy(encoder);
@@ -1765,20 +1784,44 @@ static void test_dma_footprint(void)
     /* a second channel adds no buffer; SetPoolSize stores like stock
      * (<= 0 refused), a pool below the window grows to the window */
     {
+        uint32_t bs = allocation("helix-bs")->size;
         T30HelixEncoder *second = create(1280, 720, 25, 25);
         PictureInfo info;
 
-        assert(second && allocation("helix-bs")->size == 0x12c000u);
+        assert(second && allocation("helix-bs")->size == bs);
         assert(encode(second, &info) == 0);
         OpenIMP_T30_HelixDestroy(second);
     }
+    /* #2297: without rmem for w x h x 2 the stock pool and the 1 MiB
+     * picture limit as before */
+    OpenIMP_HelixBitstream_Exit();
+    fail_bs_above = 0x200000u;
+    encoder = create(1920, 1080, 25, 25);
+    assert(encoder && allocation("helix-bs")->size == 0x12c000u);
+    {
+        PictureInfo info;
+
+        assert(encode(encoder, &info) == 0);
+        assert(allocation("helix-bs")->size == 0x12c000u);
+        run_length_override = 0x12c000u;            /* refused: past its end */
+        assert(encode(encoder, &info) != 0);
+        run_length_override = 0;
+        assert(encode(encoder, &info) == 0);
+    }
+    OpenIMP_T30_HelixDestroy(encoder);
+    fail_bs_above = 0;
     assert(IMP_Encoder_SetPoolSize(0) == -1);
     assert(IMP_Encoder_SetPoolSize(-5) == -1);
     OpenIMP_HelixBitstream_Exit();
     assert(IMP_Encoder_SetPoolSize(600000) == 0);
     assert(OpenIMP_HelixBitstream_PoolSize() == 600000u);
     encoder = create(1920, 1080, 25, 25);
-    assert(allocation("helix-bs")->size == (1u << 20));
+    {
+        PictureInfo info;
+
+        assert(encode(encoder, &info) == 0);
+    }
+    assert(allocation("helix-bs")->size == T20_BS_1080P);   /* #2297: w x h x 2 wins */
     OpenIMP_T30_HelixDestroy(encoder);
     OpenIMP_HelixBitstream_Exit();
     assert(IMP_Encoder_SetPoolSize(0x12c000) == 0);

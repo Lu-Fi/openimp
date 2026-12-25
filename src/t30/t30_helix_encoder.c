@@ -471,6 +471,9 @@ struct T30HelixEncoder {
     uint32_t scratch_size;
     uint32_t bitstream_kib;     /* EMC bitstream window (0x30040) */
 #endif
+#if defined(PLATFORM_T20)
+    int bs_short_logged;        /* #2297: no rmem for w x h x 2 (logged) */
+#endif
 #if !defined(PLATFORM_T23)
     uint32_t failures;          /* consecutive failed pictures */
     uint32_t input_rejects;     /* frames refused for their size */
@@ -1139,7 +1142,8 @@ static uint32_t t30_bitstream_bytes(const T30HelixEncoder *encoder)
 {
 #if defined(PLATFORM_T20)
     /* T20/T10: the command list has no window size; the 1 MiB window of
-     * the earlier per-channel buffer, slice header area included */
+     * the earlier per-channel buffer, slice header area included (the
+     * floor; t20_bitstream_lock takes more when rmem has it, #2297) */
     (void)encoder;
     return T30_BITSTREAM_WINDOW;
 #elif defined(PLATFORM_T30)
@@ -4614,6 +4618,40 @@ __attribute__((unused)) static void t30_dbg_job(T30HelixEncoder *encoder, uint64
             (unsigned long long)encoder->dbg_cpu_max, encoder->dbg_over20);
 }
 
+#if defined(PLATFORM_T20)
+/* T20/T10 (#2297): the command list has no bitstream end either (same
+ * i264e family as the T30), so a noisy picture above the stock 0x12c000
+ * vpuBs was written past the buffer.  Like the T30 (#697) the shared buffer
+ * grows to width x height x 2 of the channel (or the pool size when
+ * larger).  It grows at the first picture, after CreateChn allocated the
+ * references, and without rmem for it the picture uses the buffer it has
+ * (at least the 1 MiB window).  Every picture gets the whole buffer. */
+static int t20_bitstream_lock(T30HelixEncoder *encoder)
+{
+    uint32_t pool = OpenIMP_HelixBitstream_PoolSize();
+    uint64_t need = (uint64_t)encoder->params.width *
+                    encoder->params.height * 2u;
+
+    if (need > UINT32_MAX - 4096u)
+        need = UINT32_MAX - 4096u;
+    if (need < pool)
+        need = pool;
+    if (need < t30_bitstream_bytes(encoder))
+        need = t30_bitstream_bytes(encoder);
+    if (OpenIMP_HelixBitstream_Lock((uint32_t)need, &encoder->temporary) == 0)
+        return 0;
+    if (!encoder->bs_short_logged) {
+        encoder->bs_short_logged = 1;
+        IMP_LOG_WARN("Encoder", "Helix: no rmem for a %u-byte bitstream "
+                     "buffer (%ux%u x 2), using the smaller one",
+                     (uint32_t)need, encoder->params.width,
+                     encoder->params.height);
+    }
+    return OpenIMP_HelixBitstream_Lock(t30_bitstream_bytes(encoder),
+                                       &encoder->temporary);
+}
+#endif
+
 int OpenIMP_T30_HelixEncode(T30HelixEncoder *encoder,
                             const IMPFrameInfo *frame,
                             HWStreamBuffer **stream_out)
@@ -4627,8 +4665,12 @@ int OpenIMP_T30_HelixEncode(T30HelixEncoder *encoder,
     dbg_t0 = t30_dbg_on() ? t30_dbg_now() : 0u;
     /* The picture's bitstream goes to the shared buffer: hold it from the
      * slice header to the copy into the access unit. */
+#if defined(PLATFORM_T20)
+    if (t20_bitstream_lock(encoder) != 0) {
+#else
     if (OpenIMP_HelixBitstream_Lock(t30_bitstream_bytes(encoder),
                                     &encoder->temporary) != 0) {
+#endif
         LOG_CODEC("T30 Helix: no shared bitstream buffer");
         return -1;
     }
@@ -4636,8 +4678,9 @@ int OpenIMP_T30_HelixEncode(T30HelixEncoder *encoder,
     encoder->dbg_run_us = 0;
     /* this picture's part of the shared buffer: the slice header area and
      * the window, so cache maintenance and the length check cover the
-     * window and not the whole (2 MB) buffer */
-#if !defined(PLATFORM_T30)
+     * window and not the whole (2 MB) buffer; T20: the whole buffer
+     * (Lock() filled the size, #2297) */
+#if !defined(PLATFORM_T30) && !defined(PLATFORM_T20)
     encoder->temporary.size = t30_bitstream_bytes(encoder);
 #endif
     /* T30: the whole shared buffer (Lock() filled the size; the pool size
