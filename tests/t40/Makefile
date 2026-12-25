@@ -295,6 +295,19 @@ p2-pace:
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -I$(PROJECT_DIR)/src p2_fps_mask_test.c -o $(PROJECT_DIR)/build/tests/p2-fps-mask-test
 	$(PROJECT_DIR)/build/tests/p2-fps-mask-test
 
+.PHONY: sw-fallback
+check: sw-fallback
+# #2283: no grey software H.264 after a failed hardware start (T31, T23, T40)
+sw-fallback:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	set -e; for p in T31 T23 T40; do \
+		$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_$$p \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src sw_fallback_host_test.c $(PROJECT_DIR)/src/openimp_profile.c -pthread \
+			-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-sw-fallback-$$p; \
+		echo "PLATFORM_$$p:"; timeout 30 $(PROJECT_DIR)/build/tests/t40-sw-fallback-$$p; \
+	done
+
+
 .PHONY: mempool
 mempool:
 	mkdir -p $(PROJECT_DIR)/build/tests
