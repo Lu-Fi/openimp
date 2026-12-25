@@ -11,7 +11,7 @@ SOURCES := \
 	$(ROOT)/src/t30/h264enc/common.c \
 	$(ROOT)/src/t30/h264enc/set.c
 
-.PHONY: radix-diff radix-smoke check clean ivs-bench sanitize
+.PHONY: radix-diff radix-smoke check check-main check-jpeg check-timing clean ivs-bench sanitize
 
 # PLATFORM_T30: the T30 build defines it (build-t30.sh); the T30-only
 # REG_MCE_FSC rule (#236) is under test here.
@@ -421,11 +421,22 @@ radix-smoke:
 		$(ROOT)/src/eprc/eprc_t30.c $(ROOT)/src/dma_alloc.c $(ROOT)/src/core/imp_log_emit.c \
 		-lpthread -lm -o radix_smoke
 
-check: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test ref_ring_test ref_ring_test_t23 descriptor_test annexb_test level_test nv12_compact_test helix_encoder_test \
+# check = check-main + check-jpeg + check-timing.  The top-level `make check` runs check-main in its parallel part and
+# check-timing (lock order, push thread, FrameSource lifecycle: timing-sensitive under host load, #2221) alone in its
+# serial part (#2348).
+check: check-main check-jpeg
+	@$(MAKE) --no-print-directory check-timing
+
+# The Helix JPEG runs take minutes: their own step, so the top-level `make check` runs them in parallel (#2348).
+check-jpeg: helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23
+	./helix_jpeg_test_t21
+	./helix_jpeg_test_t20
+	./helix_jpeg_test_t23
+
+check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test ref_ring_test ref_ring_test_t23 descriptor_test annexb_test level_test nv12_compact_test helix_encoder_test \
 	helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
-	t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23 \
+	t21_sinter_map_test t21_front_crop_test \
 	ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
-	fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31 \
 	system_test rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
 	p2_gap_test_t21 p2_gap_test_t20 osd_attach_test isp_gap_test_t21 isp_gap_test_t20 \
 	p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test radix_cmdlist_test radix_cmdlist_cap_test radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test codec_rc_helix_test ncu_test
@@ -448,15 +459,7 @@ check: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p
 	./isp_t30_movestate_test
 	./isp_t31_awbzone_test
 	./p2_t1x_test_t20
-	./p2_push_t20_test
-	OPENIMP_T20_PUSH_RELEASE_THREAD=0 ./p2_push_t20_test
 	./p2_t1x_test_t21
-	./timed_retry.sh ./p2_lock_order_t21_test
-	OPENIMP_T20_PUSH=0 ./timed_retry.sh ./p2_lock_order_t21_test
-	P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
-	OPENIMP_T20_PUSH=0 P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
-	OPENIMP_T21_EARLY_UNLOCK=1 ./timed_retry.sh ./p2_lock_order_t21_test
-	OPENIMP_T21_EARLY_UNLOCK=1 P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
 	./p2_t30_enc_test
 	./rmem_highwater_test
 	./ref_ring_test
@@ -474,21 +477,10 @@ check: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p
 	./t21_sinter_map_test
 	./t21_front_crop_test
 	./helix_encoder_test_t20 t20_gop_vectors.txt
-	./helix_jpeg_test_t21
-	./helix_jpeg_test_t20
-	./helix_jpeg_test_t23
 	./ivs_framework_test_t21
 	./ivs_framework_test_t20
 	./ivs_framework_test_t30
 	./ivs_move_bench_t20 equiv
-	./fs_lifecycle_test_t21
-	./fs_lifecycle_test_t20
-	# #896 opt-in OPENIMP_FS_RT=1 (SCHED_FIFO capture worker, refused on a
-	# host without the right: the worker must still run the push model)
-	OPENIMP_FS_RT=1 FS_TEST_ONLY=listen_buf,push_reader ./fs_lifecycle_test_t20
-	./fs_lifecycle_test_t23
-	./fs_lifecycle_test_t30
-	./fs_lifecycle_test_t31
 	./system_test
 	./rc_readback_test_t21
 	./rc_readback_test_t20
@@ -504,6 +496,24 @@ check: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p
 	./decoder_test_t30
 	./dmic_t30_test
 	./check_exports.sh
+
+check-timing: p2_push_t20_test p2_lock_order_t21_test fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31
+	./p2_push_t20_test
+	OPENIMP_T20_PUSH_RELEASE_THREAD=0 ./p2_push_t20_test
+	./timed_retry.sh ./p2_lock_order_t21_test
+	OPENIMP_T20_PUSH=0 ./timed_retry.sh ./p2_lock_order_t21_test
+	P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
+	OPENIMP_T20_PUSH=0 P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
+	OPENIMP_T21_EARLY_UNLOCK=1 ./timed_retry.sh ./p2_lock_order_t21_test
+	OPENIMP_T21_EARLY_UNLOCK=1 P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
+	./fs_lifecycle_test_t21
+	./fs_lifecycle_test_t20
+	# #896 opt-in OPENIMP_FS_RT=1 (SCHED_FIFO capture worker, refused on a
+	# host without the right: the worker must still run the push model)
+	OPENIMP_FS_RT=1 FS_TEST_ONLY=listen_buf,push_reader ./fs_lifecycle_test_t20
+	./fs_lifecycle_test_t23
+	./fs_lifecycle_test_t30
+	./fs_lifecycle_test_t31
 
 # T30 SetChnAttrRcMode on an H.265 channel: the H.265 attribute layout (#228,
 # src/t40/codec_rc_helix.h).

@@ -59,9 +59,17 @@ DMIC_OSS3_TEST_BINS := $(PROJECT_DIR)/build/tests/dmic-oss3-test-t40 \
 	$(PROJECT_DIR)/build/tests/dmic-oss3-test-t32 \
 	$(PROJECT_DIR)/build/tests/dmic-oss3-test-t33
 
-.PHONY: check clean sanitize p2-jpeg-source bench
+.PHONY: check check-main check-timing clean sanitize p2-jpeg-source bench
 
-check: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) $(AVC_DEQUEUE_TEST_BIN) \
+# check = check-main + check-timing.  The top-level `make check` runs check-main in its parallel part and
+# check-timing (DMIC switch AEC-frame window: timing-sensitive under host load, #2262) alone in its serial part (#2348).
+check: check-main
+	@$(MAKE) --no-print-directory check-timing
+
+check-timing: $(DMIC_SWITCH_TEST_BINS)
+	for bin in $(DMIC_SWITCH_TEST_BINS); do $$bin || exit 1; done
+
+check-main: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) $(AVC_DEQUEUE_TEST_BIN) \
 	$(READY_EVENT_TEST_BIN) $(ACODEC_TEST_BIN) $(ACODEC_SOC_TEST_BINS) \
 	$(FRAME_PIN_TEST_BIN) \
 	$(AO_SENDFRAME_TEST_BIN) $(AO_CACHE_TEST_BIN) $(AI_STALE_TEST_BIN) $(HEVC_HEADERS_TEST_BIN) $(AEC_TEST_BIN) $(NV12_ROTATE_TEST_BIN) $(SIMD128_TEST_BIN) $(IPU_CSC_TEST_BIN) \
@@ -69,10 +77,9 @@ check: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) $(AVC_DEQUEUE_TEST_BIN
 	$(P2_RC_MODE_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HOLD_TEST_BIN) $(MASK_RGB2YUV_TEST_BIN) $(AL_RC_TRACE_TEST_BIN) $(AL_RC_OVERLOAD_TEST_BIN) \
 	$(LOG_LIMIT_TEST_BIN) $(LOG_LEVEL_TEST_BIN) $(LOG_LEVEL_DBG_TEST_BIN) $(ISP_AE_ATTR_TEST_BIN) $(VIDEO_DROP_TEST_BIN) $(VBM_DELAY_TEST_BIN) $(ROI_CLAMP_TEST_BIN) \
 	$(FIXED_CONTRAST_TEST_BIN) $(EVAL_INFO_TEST_BIN) $(BIN_PATH_TEST_BIN) $(LOG_SINK_TEST_BIN) \
-	$(DMIC_SWITCH_TEST_BINS) $(DMIC_OSS3_TEST_BINS) $(CUSTOM_ALGO_TEST_BINS) \
+	$(DMIC_OSS3_TEST_BINS) $(CUSTOM_ALGO_TEST_BINS) \
 	companion-stage
 	$(STREAM_LAYOUT_TEST_BIN)
-	for bin in $(DMIC_SWITCH_TEST_BINS); do $$bin || exit 1; done
 	for bin in $(DMIC_OSS3_TEST_BINS); do $$bin || exit 1; done
 	$(AL_RC_TRACE_TEST_BIN) traces
 	$(AL_RC_OVERLOAD_TEST_BIN)
