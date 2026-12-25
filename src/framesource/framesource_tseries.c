@@ -2580,6 +2580,13 @@ int IMP_FrameSource_EnableChn(int chnNum)
     fmt.scaler_enable = ctx->attr.scaler.enable;
     fmt.scaler_outwidth = ctx->attr.scaler.outwidth;
     fmt.scaler_outheight = ctx->attr.scaler.outheight;
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+    fmt.fcrop_enable = ctx->attr.fcrop.enable;      /* #2313 */
+    fmt.fcrop_x = ctx->attr.fcrop.left;
+    fmt.fcrop_y = ctx->attr.fcrop.top;
+    fmt.fcrop_width = ctx->attr.fcrop.width;
+    fmt.fcrop_height = ctx->attr.fcrop.height;
+#endif
 
     if (fs_set_format(ctx->fd, &fmt) < 0) {
         fs_trace("libimp/FS: enable set-format-fail ch=%d fd=%d\n", chnNum, ctx->fd);

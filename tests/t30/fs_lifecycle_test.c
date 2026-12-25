@@ -298,6 +298,9 @@ static int fake_fail(int error)
 static uint32_t fake_fmt_set[0x5c / 4];
 static int fake_fmt_sets, fake_fmt_gets, fake_fmt_wrong;
 #endif
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+static uint32_t fake_fmt70[0x70 / 4];      /* #2313: last SET_FMT block */
+#endif
 
 int __wrap_ioctl(int fd, unsigned long request, void *arg)
 {
@@ -447,6 +450,15 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
             c->queued--;
         }
         break;
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+    case 0xc07056c3u:                           /* SET_FMT, 0x70 bytes */
+        if (fake_inject == INJ_SET_FMT) {
+            ret = fake_fail(EINVAL);
+            break;
+        }
+        memcpy(fake_fmt70, arg, sizeof(fake_fmt70));
+        break;
+#endif
 #if defined(PLATFORM_T30)
     case 0xc05c56c3u:                           /* SET_FMT, 0x5c bytes */
         if (fake_inject == INJ_SET_FMT) {
@@ -2901,6 +2913,40 @@ static void test_depth_getframe_only(void)
 }
 #endif
 
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+/* #2313: IMPFSChnAttr.fcrop reaches SET_FMT as the vendor sends it
+ * (T31 1.1.6 / T23 1.3.0 EnableChn: +0x5c enable byte, +0x60 top,
+ * +0x64 left, +0x68 width, +0x6c height). */
+static void test_fcrop_format(void)
+{
+    IMPFSChnAttr a = attr_for(1280, 720, 2);
+
+    a.fcrop.enable = 5;                 /* the vendor sends enable != 0 */
+    a.fcrop.left = 320;
+    a.fcrop.top = 180;
+    a.fcrop.width = 1280;
+    a.fcrop.height = 720;
+    memset(fake_fmt70, 0xee, sizeof(fake_fmt70));
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "fcrop: create");
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "fcrop: enable");
+    CHECK(fake_fmt70[0x5c / 4] == 1 && fake_fmt70[0x60 / 4] == 180 &&
+          fake_fmt70[0x64 / 4] == 320 && fake_fmt70[0x68 / 4] == 1280 &&
+          fake_fmt70[0x6c / 4] == 720,
+          "fcrop: SET_FMT +0x5c..+0x6c = %u %u %u %u %u (want 1 180 320 1280 720)",
+          fake_fmt70[0x5c / 4], fake_fmt70[0x60 / 4], fake_fmt70[0x64 / 4],
+          fake_fmt70[0x68 / 4], fake_fmt70[0x6c / 4]);
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "fcrop: disable");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "fcrop: destroy");
+    a.fcrop.enable = 0;
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "fcrop off: create");
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "fcrop off: enable");
+    CHECK(fake_fmt70[0x5c / 4] == 0, "fcrop off: enable word %u", fake_fmt70[0x5c / 4]);
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "fcrop off: disable");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "fcrop off: destroy");
+    check_clean("fcrop");
+}
+#endif
+
 int main(void)
 {
     /* rotate spares (opt-in on a device): the record / release paths */
@@ -2930,6 +2976,9 @@ int main(void)
     RUN(create_while_enabled);
     RUN(bad_channels);
     RUN(stale_release);
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+    RUN(fcrop_format);
+#endif
     RUN(getframe_wait);
     RUN(getframe_compact);
     RUN(pull_during_disable);
