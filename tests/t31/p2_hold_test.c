@@ -14,6 +14,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+#include <unistd.h>
 
 #include <imp/imp_encoder.h>
 #include <imp/imp_system.h>
@@ -352,6 +354,46 @@ static int hold_all(int n, IMPEncoderStream *s, int max)
     return h;
 }
 
+/* #2356 (review E1b-43): PollingStream(chn, 0) waits without a limit like
+ * vendor 1.1.6 (0x6430 -> 0x6438 sem_wait); StopRecvPic ends the wait */
+static volatile int poll0_done;
+static volatile int poll0_ret;
+
+static void *poll0_thread(void *arg)
+{
+    (void)arg;
+    poll0_ret = IMP_Encoder_PollingStream(0, 0);
+    __atomic_store_n(&poll0_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+/* with every stream held: the poll waits, StopRecvPic ends it */
+static void poll0_check(int n)
+{
+    pthread_t t;
+    int i, waited;
+
+    poll0_done = 0;
+    poll0_ret = 12345;
+    if (pthread_create(&t, NULL, poll0_thread, NULL) != 0) {
+        CHECK(0, "N=%d poll thread", n);
+        return;
+    }
+    usleep(300000);
+    waited = !__atomic_load_n(&poll0_done, __ATOMIC_ACQUIRE);
+    CHECK(waited, "N=%d PollingStream(0, 0) returned at once (0x%08x), vendor waits", n,
+          (unsigned int)poll0_ret);
+    CHECK(IMP_Encoder_StopRecvPic(0) == 0, "N=%d stop", n);
+    for (i = 0; i < 200 && !__atomic_load_n(&poll0_done, __ATOMIC_ACQUIRE); i++)
+        usleep(10000);
+    CHECK(poll0_done, "N=%d StopRecvPic did not end PollingStream(0, 0)", n);
+    if (poll0_done)
+        pthread_join(t, NULL);
+    else
+        pthread_detach(t);
+    CHECK(!waited || poll0_ret != 0, "N=%d ended wait returned 0", n);
+}
+
 int main(void)
 {
     int n;
@@ -390,6 +432,8 @@ int main(void)
             CHECK(s[h - 1].pack == p && p[0].length == len, "N=%d newest packs kept", n);
             CHECK(s[0].pack != s[h - 1].pack, "N=%d new stream own packs", n);
         }
+        if (n == 2)
+            poll0_check(n);
         CHECK(IMP_Encoder_StopRecvPic(0) == 0, "N=%d stop", n);
         CHECK(IMP_Encoder_UnRegisterChn(0) != 0, "N=%d unregister with held streams refused", n);
         for (k = h - 1; k >= 0; k--)
