@@ -83,7 +83,7 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 # frame time stamp from the DQBUF capture time (#1655)
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
-.PHONY: check check-drv vui
+.PHONY: check check-drv vui enc-lock
 check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
@@ -96,6 +96,7 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $
 	$(ENCQ_BIN)
 	$(TEST_BIN)
 	$(MAKE) vui
+	$(MAKE) enc-lock
 	# T32 offline LDC parameter file guard (#978, beyond vendor): checks + mutants + wiring in the job code
 	sh ./ldc_par_mut.sh $(PROJECT_DIR)/src/t32/openimp_t32_ldc_par.h ldc_par_test.c $(PROJECT_DIR)/src
 	grep -q 'ldc_par_check(buf, n, sizeof(buf), j->w, j->h)' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
@@ -245,4 +246,35 @@ ifneq ($(T33_VUI_HEADERS),)
 	$(BUILD)/t33-vui-test
 else
 	@echo "WARNING: t33 VUI test SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
+endif
+
+# #2210 (review E3-01): enc_lock / e1_lock order: the real frame sink of an H.264 channel and the E1 API calls run
+# side by side for 3 s and must both stop when asked (the old order deadlocked within ms).  The encoder core uses
+# include/ (64-bit host: ABI asserts off), the E1 file the vendor headers, like the VUI test.
+ENC_LOCK_SRC := enc_lock_test.c enc_lock_e1.c enc_lock_stubs.c $(PROJECT_DIR)/src/t32/openimp_t32_encoder.c \
+	$(PROJECT_DIR)/src/t32/openimp_t32_enc_e1.c
+ENC_LOCK_CC = $(CC) -std=gnu99 -O1 -g -Wall -Wextra -Werror -DPLATFORM_T32 $(2)
+define enc_lock_run
+	@mkdir -p $(BUILD)/enc-lock-$(1)
+	$(call ENC_LOCK_CC,$(1),$(2)) '-D_Static_assert(c,m)=' -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+		-c $(PROJECT_DIR)/src/t32/openimp_t32_encoder.c -o $(BUILD)/enc-lock-$(1)/enc.o
+	$(call ENC_LOCK_CC,$(1),$(2)) '-D_Static_assert(c,m)=' -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+		-c enc_lock_test.c -o $(BUILD)/enc-lock-$(1)/test.o
+	$(call ENC_LOCK_CC,$(1),$(2)) -c enc_lock_stubs.c -o $(BUILD)/enc-lock-$(1)/stubs.o
+	$(call ENC_LOCK_CC,$(1),$(2)) -I$(3) -I$(PROJECT_DIR)/src -c enc_lock_e1.c -o $(BUILD)/enc-lock-$(1)/e1t.o
+	$(call ENC_LOCK_CC,$(1),$(2)) -I$(3) -I$(PROJECT_DIR)/src -c $(PROJECT_DIR)/src/t32/openimp_t32_enc_e1.c \
+		-o $(BUILD)/enc-lock-$(1)/e1.o
+	$(CC) -o $(BUILD)/$(1)-enc-lock-test $(BUILD)/enc-lock-$(1)/*.o -lpthread
+	$(BUILD)/$(1)-enc-lock-test 3
+endef
+enc-lock: $(ENC_LOCK_SRC)
+ifneq ($(T32_VUI_HEADERS),)
+	$(call enc_lock_run,t32,,$(T32_VUI_HEADERS))
+else
+	@echo "WARNING: t32 enc-lock test SKIPPED (set T32_HEADERS to the vendor T32 2.2.0 en headers)"
+endif
+ifneq ($(T33_VUI_HEADERS),)
+	$(call enc_lock_run,t33,-DPLATFORM_T33,$(T33_VUI_HEADERS))
+else
+	@echo "WARNING: t33 enc-lock test SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
 endif

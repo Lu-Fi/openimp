@@ -78,6 +78,9 @@ struct t32_e1 {
     uint8_t ud[T32_E1_UD_MAX][T32_E1_UD_BYTES];
 };
 
+/* Lock order (#2210): e1_lock, then the encoder's enc_lock (e1_get -> OpenIMP_T32_EncChnQuery).  The encoder
+ * never takes e1_lock while it holds enc_lock: what its frame sink needs (OpenIMP_T33_EncPadOn) is read without
+ * e1_lock. */
 static pthread_mutex_t e1_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct t32_e1 e1_tab[T32_E1_CHNS];
 /* #977: the map SetChnMapRoi copied (vendor 2.2.0 i264e_reconfig_roi_set 0x7fae0, kind 1:
@@ -984,17 +987,13 @@ int IMP_Encoder_SetChnRcTrigLevel(int encChn, uint32_t level, int mode)
 /* T32 2.2.0 and T33 2.0.2.1 alike (#99: T32 QEMU A/B 2026-11-28, vendor 2.2.0 PadFrame 0xe7718 -> 0x80044000 at 0xe7a1c) */
 #define T33_ENC_ERR_PADQ ((int)0x80044000)
 
-/* SetPadFrameAttr(on) of an H.264 channel: the encoder codes no picture (see IMP_Encoder_PadFrame) */
+/* SetPadFrameAttr(on) of an H.264 channel: the encoder codes no picture (see IMP_Encoder_PadFrame).
+ * Called by the frame sink with enc_lock held: an atomic read, no e1_lock (#2210, lock order above). */
 int OpenIMP_T33_EncPadOn(int encChn)
 {
-    int r = 0;
-
-    if (encChn >= 0 && encChn < T32_E1_CHNS) {
-        pthread_mutex_lock(&e1_lock);
-        r = E1.pad;
-        pthread_mutex_unlock(&e1_lock);
-    }
-    return r;
+    if (encChn < 0 || encChn >= T32_E1_CHNS)
+        return 0;
+    return __atomic_load_n(&E1.pad, __ATOMIC_ACQUIRE);
 }
 
 int IMP_Encoder_SetPadFrameAttr(int encChn, int enable, const void *attr)
@@ -1005,7 +1004,7 @@ int IMP_Encoder_SetPadFrameAttr(int encChn, int enable, const void *attr)
     pthread_mutex_lock(&e1_lock);
     rc = e1_get(encChn, &ci);
     if (!rc && ci.codec == 1) {
-        E1.pad = enable != 0;
+        __atomic_store_n(&E1.pad, enable != 0, __ATOMIC_RELEASE);     /* read by EncPadOn without e1_lock */
         if (attr)
             memcpy(E1.pad_attr, attr, sizeof(E1.pad_attr));
     }
