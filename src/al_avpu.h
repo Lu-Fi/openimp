@@ -68,6 +68,8 @@ typedef struct AvpuDMABuf {
     size_t size;         /* size in bytes */
     int from_rmem;       /* 1 if allocated via rmem/IMP_Alloc (do not munmap) */
     int shared;          /* 1: alias of the IMP_Encoder_SetAvpuBsShare region (T41), owns nothing */
+    unsigned int pool_gen; /* GET_DMA_MMAP: /dev/avpu pool open it belongs to (#2290) */
+    size_t coh_cap;      /* GET_DMA_MMAP: kernel buffer size (>= size) */
 } AvpuDMABuf;
 
 /* ---- LinuxIpControl vtable (OEM: LinuxIpControlVtable at AL_Board_Create) ----
