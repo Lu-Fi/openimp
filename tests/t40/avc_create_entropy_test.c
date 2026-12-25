@@ -94,27 +94,12 @@ int main(void)
     run(OPENIMP_AVC_PROFILE_HIGH, 0u, AVPU_AVC_PROFILE_HIGH, 1u);
     assert(entropy_calls == 0);
     run(OPENIMP_AVC_PROFILE_MAIN, 0u, AVPU_AVC_PROFILE_MAIN, 1u);
-    /* Baseline (CAVLC) is refused until #2248 */
-    {
-        OpenIMPAVCConfig config;
-        OpenIMPAVCEncoder *encoder = NULL;
-
-        memset(&config, 0, sizeof(config));
-        config.width = 1920;
-        config.height = 1080;
-        config.fps_num = 25;
-        config.fps_den = 1;
-        config.bitrate = 3000000;
-        config.gop_length = 50;
-        config.profile = OPENIMP_AVC_PROFILE_BASELINE;
-        config.initial_qp = 30;
-        config.min_qp = 20;
-        config.max_qp = 45;
-        assert(OpenIMP_AVC_Create(&encoder, &config) != 0 && !encoder);
-    }
+    /* Baseline: CAVLC by the vendor rule, encoded as High/CABAC (#2248) */
+    run(OPENIMP_AVC_PROFILE_BASELINE, 0u, AVPU_AVC_PROFILE_HIGH, 1u);
     /* CABAC request */
     run(OPENIMP_AVC_PROFILE_HIGH, 1u, AVPU_AVC_PROFILE_HIGH, 1u);
     assert(entropy_calls == 1);
+    run(OPENIMP_AVC_PROFILE_BASELINE, 1u, AVPU_AVC_PROFILE_HIGH, 1u);
     puts("avc create entropy test: PASS");
     return 0;
 }
