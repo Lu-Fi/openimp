@@ -241,7 +241,8 @@ static void drain_ring(P2EncoderChannel *ch)
     int channel = (int)(ch - p2_channels);
 
     for (;;) {
-        if (IMP_Encoder_PollingStream(channel, 0))
+        /* non-blocking drain: IMP_Encoder_PollingStream(chn, 0) waits (#2356) */
+        if (p2_polling_entry(channel, 0))
             break;
         app_release(channel);
     }
@@ -314,7 +315,7 @@ int main(void)
      * is polled before the next video poll; the picture comes from the
      * video channel's fan-out, not from a frame source read of its own
      * (the vendor group thread feeds it whatever the poll order is) */
-    while (!IMP_Encoder_PollingStream(0, 0))
+    while (!p2_polling_entry(0, 0))
         app_take_and_release(video);
     /* the poll waits for the next stream (monotonic deadline on a
      * monotonic push_cond: with a CLOCK_REALTIME cond it returned -1 at

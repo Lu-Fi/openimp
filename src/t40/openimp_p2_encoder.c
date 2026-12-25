@@ -499,6 +499,7 @@ typedef struct {
     uint32_t tel_enc_us_last, tel_enc_us_max, tel_last_len, tel_first_len;
     uint64_t tel_first_us, tel_last_us;
     int closing;                    /* teardown waits: refuse new polls */
+    unsigned int stop_gen;          /* #2356: StopRecvPic count, ends PollingStream(chn, 0) */
     pthread_cond_t poll_idle;       /* signalled when in_poll drops to 0 */
 #if defined(P2_PUSH)
     int push_rel_pending;           /* #934: frames queued for the release thread */
@@ -4428,6 +4429,7 @@ int IMP_Encoder_StopRecvPic(int channel)
         return P2_EC_NOCHN;
     }
     ch->receiving = 0;
+    ch->stop_gen++;                 /* #2356: a PollingStream(chn, 0) ends */
     ch->next_frame_due_us = 0;
     ch->output_timestamp_us = 0;
     ch->jpeg_frame_requested = 0;
@@ -5484,7 +5486,7 @@ static void p2_pad_flush(int channel)
 }
 #endif
 
-int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
+static int p2_polling_entry(int channel, uint32_t timeout_ms)
 {
     P2EncoderChannel *ch;
     int ret;
@@ -5573,6 +5575,56 @@ int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
         pthread_cond_broadcast(&ch->poll_idle);
     pthread_mutex_unlock(&ch->lock);
     return ret;
+}
+
+/* #2356 (review E1b-43): timeout 0 waits without a limit like the vendor
+ * (T41 1.2.6 IMP_Encoder_PollingStream 0x8d78 beqz a1 -> 0x8db8 sem_wait,
+ * T40 1.3.1 0x5c7c -> 0x5cbc, T31 1.1.6 0x6430 -> 0x6438); OpenIMP returned
+ * at once.  As on T32/T33 (#2267) StopRecvPic, UnRegisterChn and DestroyChn
+ * end the wait (-1, BEYOND_VENDOR): it runs in slices so that teardown,
+ * which waits for every poll in progress, is never held up for long. */
+#if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+#define P2_POLL0_NOLIMIT 1
+#define P2_POLL0_SLICE_MS 50u
+#endif
+
+int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
+{
+#if defined(P2_POLL0_NOLIMIT)
+    P2EncoderChannel *ch;
+    unsigned int gen;
+    int ret;
+
+    if (timeout_ms || !p2_valid_channel(channel))
+        return p2_polling_entry(channel, timeout_ms);
+    ch = &p2_channels[channel];
+    pthread_mutex_lock(&ch->lock);
+    gen = ch->stop_gen;
+    pthread_mutex_unlock(&ch->lock);
+    ret = p2_polling_entry(channel, P2_POLL0_SLICE_MS);
+    for (;;) {
+        uint64_t t0;
+        int end;
+
+        if (ret != -1)
+            return ret;     /* a stream, or a refusal code at entry */
+        pthread_mutex_lock(&ch->lock);
+        end = ch->closing > 0 || !ch->created || !ch->registered ||
+              ch->stop_gen != gen;
+        pthread_mutex_unlock(&ch->lock);
+        if (end)
+            return -1;
+        t0 = p2_monotonic_us();
+        ret = p2_polling_entry(channel, P2_POLL0_SLICE_MS);
+        /* not receiving yet: the slice returns at once, do not spin */
+        if (ret == -1 && p2_monotonic_us() - t0 < 1000u)
+            p2_sleep_us(P2_POLL0_SLICE_MS * 1000u);
+        if (ret != 0 && ret != -1)
+            return -1;      /* UnRegisterChn / DestroyChn came in between */
+    }
+#else
+    return p2_polling_entry(channel, timeout_ms);
+#endif
 }
 
 #if defined(PLATFORM_T20)
