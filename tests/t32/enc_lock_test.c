@@ -22,6 +22,7 @@
 #include "t32/openimp_t32_vpu.h"
 
 int enc_lock_e1_round(int chn, int pad);      /* enc_lock_e1.c */
+int enc_sf_check(int chn, const uint32_t def[6], const uint32_t set[6], const uint32_t exp[6]);
 
 static OpenIMP_T32_FrameSink sink;
 static void *sink_ctx;
@@ -112,6 +113,45 @@ static int setup_fail(const char *what)
     return 2;
 }
 
+/* #2299 (review E3-17): super-frame limits.  Expected values = vendor T33 2.0.2.1 / T32 2.2.0 arithmetic (IMP min
+ * with (stream buffer - 8320) x 8, i264e_validate_parameters / I265e::configure, see src/t32/openimp_t32_sf.h);
+ * the old fixed 4 / 2 x w x h16 limit gives 8355840 / 4177920 / 800000 here. */
+static int sf_check(void)
+{
+    /* chn 0: H.264 1920x1080, bufSize 2 -> stream buffer 785920: I limit 2 x 1920 x 1088 (width > 800) */
+    static const uint32_t d0[6] = { 0, 4177920, 2984228, 2295560, 0, 1 };
+    static const uint32_t s0[6] = { 7, 0xffffffffu, 0xffffffffu, 0xffffffffu, 1, 3 };
+    static const uint32_t e0[6] = { 3, 4177920, 125337, 125337, 1, 3 };
+    /* chn 1: H.265 1920x1080, bufSize 0 -> 3118720: I limit 1.2 x w16 x h16 in 1 KiB steps, P / B 0 = limit */
+    static const uint32_t d1[6] = { 0, 2506752, 1790537, 1377336, 0, 1 };
+    static const uint32_t s1[6] = { 1, 2000000, 0, 5000, 9, 1 };
+    static const uint32_t e1[6] = { 1, 2000000, 1428571, 5000, 2, 1 };
+    /* chn 2: H.264 640x368, bufSize 20000 -> raised to 96640: the IMP limit 706560 is below 4 x w x h16 */
+    static const uint32_t d2[6] = { 0, 706560, 504685, 388219, 0, 1 };
+    static const uint32_t s2[6] = { 1, 800000, 600000, 0, 2, 0 };
+    static const uint32_t e2[6] = { 1, 706560, 504685, 14131, 2, 1 };
+    IMPEncoderChnAttr a;
+    int bad = 0;
+
+    memset(&a, 0, sizeof(a));
+    if (IMP_Encoder_SetDefaultParam(&a, IMP_ENC_PROFILE_HEVC_MAIN, IMP_ENC_RC_MODE_FIXQP, 1920, 1080, 25, 1, 50, 0,
+                                    30, 2000) != 0)
+        return setup_fail("sf H.265 SetDefaultParam");
+    if (IMP_Encoder_CreateChn(1, &a) != 0)
+        return setup_fail("sf H.265 CreateChn");
+    memset(&a, 0, sizeof(a));
+    if (IMP_Encoder_SetDefaultParam(&a, IMP_ENC_PROFILE_AVC_MAIN, IMP_ENC_RC_MODE_FIXQP, 640, 368, 25, 1, 50, 20000,
+                                    30, 2000) != 0 || IMP_Encoder_CreateChn(2, &a) != 0)
+        return setup_fail("sf 640x368 channel");
+    bad |= enc_sf_check(0, d0, s0, e0);
+    bad |= enc_sf_check(1, d1, s1, e1);
+    bad |= enc_sf_check(2, d2, s2, e2);
+    if (bad)
+        return 1;
+    printf("sf: ok (super-frame defaults and limits as vendor 2.0.2.1 / 2.2.0, H.264 + H.265)\n");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     IMPEncoderChnAttr a;
@@ -132,6 +172,8 @@ int main(int argc, char **argv)
         return setup_fail("StartRecvPic");
     if (enc_lock_e1_round(0, 1) != 0)
         return setup_fail("E1 calls");
+    if (sf_check() != 0)
+        return 1;
     pthread_create(&t1, NULL, feed, NULL);
     pthread_create(&t2, NULL, e1, NULL);
     for (i = 0; i < secs * 10; i++) {
