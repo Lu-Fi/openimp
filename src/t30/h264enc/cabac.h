@@ -20,5 +20,7 @@ typedef struct
 
 extern void h264_cabac_init(void);
 extern void h264_cabac_context_init(h264_cabac_t *cb, int i_slice_type, int i_qp, int i_model );
+/* the 460 states straight into the caller's buffer (no shared scratch: #2278) */
+extern void h264_cabac_context_states(uint8_t state[460], int i_slice_type, int i_qp, int i_model);
 
 #endif
