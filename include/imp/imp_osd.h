@@ -15,6 +15,154 @@ extern "C" {
 
 typedef struct IMPIspOsdAttrAsm IMPIspOsdAttrAsm;
 
+#if defined(PLATFORM_T32)
+/*
+ * T32 / T33 (#2235): region types in the layout of the vendor T32 2.2.0 /
+ * T33 2.0.2.1 imp_osd.h, the layout the library reads (src/t23/
+ * openimp_t23_osd_abi.h: IMPOSDRgnAttr 272 bytes).  Checked by
+ * tests/t32/enc_abi_probe.py (make -C tests/t32 enc-abi).
+ */
+#include "imp_isp.h"
+
+#define INVHANDLE (-1)
+
+enum {
+    IMP_OK_OSD_ALL                 = 0x0,
+    IMP_ERR_OSD_CHNID              = (int)0x80020001,
+    IMP_ERR_OSD_PARAM              = (int)0x80020002,
+    IMP_ERR_OSD_EXIST              = (int)0x80020004,
+    IMP_ERR_OSD_UNEXIST            = (int)0x80020008,
+    IMP_ERR_OSD_NULL_PTR           = (int)0x80020010,
+    IMP_ERR_OSD_NOT_CONFIG         = (int)0x80020020,
+    IMP_ERR_OSD_NOT_SUPPORT        = (int)0x80020040,
+    IMP_ERR_OSD_PERM               = (int)0x80020080,
+    IMP_ERR_OSD_NOMEM              = (int)0x80020100,
+    IMP_ERR_OSD_NOBUF              = (int)0x80020200,
+    IMP_ERR_OSD_BUF_EMPTY          = (int)0x80020400,
+    IMP_ERR_OSD_BUF_FULL           = (int)0x80020800,
+    IMP_ERR_OSD_BUF_SIZE           = (int)0x80021000,
+    IMP_ERR_OSD_SYS_NOTREADY       = (int)0x80022000,
+    IMP_ERR_OSD_OVERTIME           = (int)0x80024000,
+    IMP_ERR_OSD_RESOURCE_REQUEST   = (int)0x80028000,
+};
+
+typedef enum {
+    OSD_IPU_BLACK = 0xff000000,
+    OSD_IPU_WHITE = 0xffffffff,
+    OSD_IPU_RED   = 0xffff0000,
+    OSD_IPU_GREEN = 0xff00ff00,
+    OSD_IPU_BLUE  = 0xff0000ff,
+} IMPIpuColour;
+
+typedef enum {
+    OSD_REG_INV              = 0,
+    OSD_REG_HORIZONTAL_LINE  = 1,
+    OSD_REG_VERTICAL_LINE    = 2,
+    OSD_REG_RECT             = 3,
+    OSD_REG_FOUR_CORNER_RECT = 4,
+    OSD_REG_BITMAP           = 5,
+    OSD_REG_COVER            = 6,
+    OSD_REG_PIC              = 7,   /* logo / time stamp */
+    OSD_REG_PIC_RMEM         = 8,   /* the same from rmem */
+    OSD_REG_SLASH            = 9,
+    OSD_REG_ISP_PIC          = 10,
+    OSD_REG_ISP_LINE_RECT    = 11,
+    OSD_REG_ISP_COVER        = 12,
+    OSD_REG_MOSAIC           = 13,
+} IMPOsdRgnType;
+typedef IMPOsdRgnType IMPOSDRgnType;    /* name of the other SoCs */
+
+typedef struct {
+    uint32_t color;             /* 0xAARRGGBB */
+    uint32_t linewidth;
+    uint32_t linelength;
+    uint32_t rectlinelength;    /* half border line length */
+} lineRectData;
+
+typedef struct {
+    uint32_t color;             /* BGRA */
+} coverData;
+
+typedef struct {
+    void *pData;
+} picData;
+
+typedef union {
+    void *bitmapData;
+    lineRectData lineRectData;
+    coverData coverData;
+    picData picData;
+} IMPOSDRgnAttrData;
+
+typedef struct {
+    unsigned int fontWidth;
+    unsigned int fontHeight;
+} IMPOSDFontSizeAttrData;
+
+typedef struct {
+    unsigned int invertColorSwitch;     /* time stamp colour inversion */
+    unsigned int luminance;             /* reference, default 190 */
+    unsigned int length;
+    IMPOSDFontSizeAttrData data;
+    unsigned int istimestamp;
+    unsigned int colType[20];           /* per-character inversion mark */
+} IMPOSDFontAttrData;
+
+typedef struct {
+    IMPISPDrawBlockAttr stDrawAttr;     /* ISP lines and boxes */
+    IMPISPOSDBlockAttr stpicAttr;       /* ISP picture */
+    IMPISPMaskBlockAttr stCoverAttr;    /* ISP cover */
+} IMPOSDIspDraw;
+
+typedef struct mosaicPointAttr {
+    int x;                      /* 2-aligned */
+    int y;
+    int mosaic_width;
+    int mosaic_height;
+    int frame_width;            /* channel resolution */
+    int frame_height;
+    int mosaic_min_size;
+} IMPOSDMosaicAttr;
+
+typedef struct twoBitAttr {
+    uint32_t twobit_mask;
+    uint32_t twobit_bit0_fmt;   /* 0xAARRGGBB for pixel value 1 */
+    uint32_t twobit_bit1_fmt;   /* 0xAARRGGBB for pixel value 2 */
+} IMPOSD2BitAttr;
+
+typedef struct {
+    IMPOsdRgnType type;
+    IMPRect rect;               /* inclusive corners p0 / p1 */
+    IMPLine line;
+    IMPPixelFormat fmt;
+    IMPOSDRgnAttrData data;
+    IMPOSDIspDraw osdispdraw;
+    IMPOSDFontAttrData fontData;
+    IMPOSDMosaicAttr mosaicAttr;
+    IMPOSD2BitAttr bitAttr;
+} IMPOSDRgnAttr;
+
+typedef struct {
+    uint64_t ts;
+    uint64_t minus;             /* lower limit */
+    uint64_t plus;              /* upper limit */
+} IMPOSDRgnTimestamp;
+
+typedef struct stRgnCreateStat {
+    int status;
+} IMPOSDRgnCreateStat;
+
+typedef struct stRgnRigsterStat {
+    int status;
+} IMPOSDRgnRegisterStat;
+
+typedef int (*OSD_Frame_CALLBACK)(int group_index, IMPFrameInfo *frame);
+
+#if !defined(__cplusplus)
+_Static_assert(sizeof(IMPOSDRgnAttr) == 272 || sizeof(void *) != 4,
+               "T32 IMPOSDRgnAttr (vendor 2.x: 272 bytes)");
+#endif
+#else /* !PLATFORM_T32 */
 /**
  * OSD region type
  */
@@ -86,6 +234,8 @@ typedef struct {
     IMPPixelFormat fmt;                 /**< Pixel format */
     IMPOSDRgnAttrData data;             /**< Region data */
 } IMPOSDRgnAttr;
+
+#endif /* PLATFORM_T32 */
 
 /**
  * OSD group region attributes
