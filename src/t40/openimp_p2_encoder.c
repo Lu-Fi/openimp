@@ -4094,6 +4094,10 @@ static int p2_destroy_chn(int channel)
     ch->created = 0;
     ch->bufshare_chn = -1;          /* the vendor clears the record and
                                      * sets the share channel to -1 again */
+    /* #2212 E1b-36: the entropy mode lives for one create (vendor T31
+     * 1.1.6 DestroyChn memset(record, 0, 776) at 0x69d4) */
+    ch->entropy_mode = 0;
+    ch->entropy_mode_set = 0;
     ch->receiving = 0;
     ch->jpeg_frame_requested = 0;
     pthread_cond_broadcast(&ch->jpeg_frame_ready);
