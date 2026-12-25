@@ -83,7 +83,7 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 # frame time stamp from the DQBUF capture time (#1655)
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
-.PHONY: check check-drv vui enc-lock enc-abi rect-abi
+.PHONY: check check-drv vui enc-lock enc-codes enc-abi rect-abi
 check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
@@ -97,6 +97,7 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $
 	$(TEST_BIN)
 	$(MAKE) vui
 	$(MAKE) enc-lock
+	$(MAKE) enc-codes
 	$(MAKE) enc-abi
 	$(MAKE) rect-abi
 	# T32 offline LDC parameter file guard (#978, beyond vendor): checks + mutants + wiring in the job code
@@ -253,7 +254,7 @@ endif
 # #2210 (review E3-01): enc_lock / e1_lock order: the real frame sink of an H.264 channel and the E1 API calls run
 # side by side for 3 s and must both stop when asked (the old order deadlocked within ms).  The encoder core uses
 # include/ (64-bit host: ABI asserts off), the E1 file the vendor headers, like the VUI test.
-ENC_LOCK_SRC := enc_lock_test.c enc_lock_e1.c enc_lock_stubs.c $(PROJECT_DIR)/src/t32/openimp_t32_encoder.c \
+ENC_LOCK_SRC := enc_lock_test.c enc_lock_e1.c enc_lock_stubs.c enc_lock_layer.c $(PROJECT_DIR)/src/t32/openimp_t32_encoder.c \
 	$(PROJECT_DIR)/src/t32/openimp_t32_enc_e1.c
 ENC_LOCK_CC = $(CC) -std=gnu99 -O1 -g -Wall -Wextra -Werror -DPLATFORM_T32 $(2)
 define enc_lock_run
@@ -261,24 +262,41 @@ define enc_lock_run
 	$(call ENC_LOCK_CC,$(1),$(2)) '-D_Static_assert(c,m)=' -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
 		-c $(PROJECT_DIR)/src/t32/openimp_t32_encoder.c -o $(BUILD)/enc-lock-$(1)/enc.o
 	$(call ENC_LOCK_CC,$(1),$(2)) '-D_Static_assert(c,m)=' -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
-		-c enc_lock_test.c -o $(BUILD)/enc-lock-$(1)/test.o
+		-c $(4) -o $(BUILD)/enc-lock-$(1)/test.o
+	$(call ENC_LOCK_CC,$(1),$(2)) '-D_Static_assert(c,m)=' -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+		-c enc_lock_layer.c -o $(BUILD)/enc-lock-$(1)/layer.o
 	$(call ENC_LOCK_CC,$(1),$(2)) -c enc_lock_stubs.c -o $(BUILD)/enc-lock-$(1)/stubs.o
 	$(call ENC_LOCK_CC,$(1),$(2)) -I$(3) -I$(PROJECT_DIR)/src -c enc_lock_e1.c -o $(BUILD)/enc-lock-$(1)/e1t.o
 	$(call ENC_LOCK_CC,$(1),$(2)) -I$(3) -I$(PROJECT_DIR)/src -c $(PROJECT_DIR)/src/t32/openimp_t32_enc_e1.c \
 		-o $(BUILD)/enc-lock-$(1)/e1.o
 	$(CC) -o $(BUILD)/$(1)-enc-lock-test $(BUILD)/enc-lock-$(1)/*.o -lpthread
-	$(BUILD)/$(1)-enc-lock-test 3
+	$(BUILD)/$(1)-enc-lock-test $(5)
 endef
 enc-lock: $(ENC_LOCK_SRC)
 ifneq ($(T32_VUI_HEADERS),)
-	$(call enc_lock_run,t32,,$(T32_VUI_HEADERS))
+	$(call enc_lock_run,t32,,$(T32_VUI_HEADERS),enc_lock_test.c,3)
 else
 	@echo "WARNING: t32 enc-lock test SKIPPED (set T32_HEADERS to the vendor T32 2.2.0 en headers)"
 endif
 ifneq ($(T33_VUI_HEADERS),)
-	$(call enc_lock_run,t33,-DPLATFORM_T33,$(T33_VUI_HEADERS))
+	$(call enc_lock_run,t33,-DPLATFORM_T33,$(T33_VUI_HEADERS),enc_lock_test.c,3)
 else
 	@echo "WARNING: t33 enc-lock test SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
+endif
+
+# #2266 #2267 #2268 (review E3-19..21): every channel call with a channel out of range / not created and the other
+# refusals -> the vendor 2.2.0 / 2.0.2.1 code; PollingStream(chn, 0) waits without limit, StopRecvPic /
+# UnRegisterChn / DestroyChn end the wait.  Same objects as enc-lock (own build dirs), enc_codes_test.c as the test.
+enc-codes: enc_codes_test.c $(ENC_LOCK_SRC)
+ifneq ($(T32_VUI_HEADERS),)
+	$(call enc_lock_run,t32-codes,,$(T32_VUI_HEADERS),enc_codes_test.c,)
+else
+	@echo "WARNING: t32 enc-codes test SKIPPED (set T32_HEADERS to the vendor T32 2.2.0 en headers)"
+endif
+ifneq ($(T33_VUI_HEADERS),)
+	$(call enc_lock_run,t33-codes,-DPLATFORM_T33,$(T33_VUI_HEADERS),enc_codes_test.c,)
+else
+	@echo "WARNING: t33 enc-codes test SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
 endif
 
 # #2222 (review E3-15, E3-18): our include/imp/imp_common.h + imp_encoder.h against the vendor T32 2.2.0 / T33 2.0.2.1
