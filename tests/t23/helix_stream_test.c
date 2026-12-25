@@ -1363,10 +1363,238 @@ static int crop_test(const char *path)
     return 0;
 }
 
+/* ---- IMP_Encoder_SetChnHSkip (#2296) ---------------------------------- */
+
+/* T23 1.3.0 runs the T21 1.0.33 skip code: tools/hskip_oracle.py with the
+ * T23 library prints tests/hskip/hskip_vectors_t21.txt byte for byte.  Per
+ * picture: frame_num, IDR, frame type (3 ENHANCE), long-term flag, list
+ * modification, MMCO (2) of scenario gop 8, type t, m 7, n 1, same 0. */
+typedef struct { unsigned cnt, idr, ft, ltr, reo, mm; } HsVec;
+
+static int hs_vectors(const char *path, unsigned type, HsVec *v, unsigned n)
+{
+    FILE *f = fopen(path, "r");
+    char line[256];
+    unsigned gop, t, m, nn, same, i;
+
+    if (!f)
+        return -1;
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, "S %u %u %u %u %u", &gop, &t, &m, &nn, &same) == 5 &&
+            gop == 8u && t == type && m == 7u && nn == 1u && same == 0u) {
+            for (i = 0; i < n && fgets(line, sizeof(line), f); i++) {
+                int ref, rec, idc;
+
+                if (sscanf(line, "%u %u %u %d %d %u %u %d %u", &v[i].cnt, &v[i].idr, &v[i].ft, &ref, &rec,
+                           &v[i].ltr, &v[i].reo, &idc, &v[i].mm) != 9)
+                    break;
+            }
+            fclose(f);
+            return i == n ? 0 : -1;
+        }
+    }
+    fclose(f);
+    return -1;
+}
+
+typedef struct { const uint8_t *d; uint32_t n, pos; } HsBits;
+
+static uint32_t hs_u(HsBits *b, unsigned k)
+{
+    uint32_t v = 0;
+
+    while (k--) {
+        assert(b->pos < b->n * 8u);
+        v = (v << 1) | ((b->d[b->pos >> 3] >> (7u - (b->pos & 7u))) & 1u);
+        b->pos++;
+    }
+    return v;
+}
+
+static uint32_t hs_ue(HsBits *b)
+{
+    unsigned z = 0;
+
+    while (hs_u(b, 1) == 0u)
+        z++;
+    return ((1u << z) - 1u) + hs_u(b, z);
+}
+
+/* the RBSP of the NAL unit of type `type` in an access unit */
+static uint32_t hs_rbsp(const uint8_t *d, uint32_t n, unsigned type, uint8_t *out, uint32_t cap, unsigned *ref_idc)
+{
+    uint32_t i, j, o = 0, zeros = 0;
+
+    for (i = 0; i + 4u < n; i++) {
+        if (!(d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 0 && d[i + 3] == 1) || (d[i + 4] & 0x1fu) != type)
+            continue;
+        if (ref_idc)
+            *ref_idc = (d[i + 4] >> 5) & 3u;
+        for (j = i + 5u; j < n && o < cap; j++) {
+            if (j + 3u < n && d[j] == 0 && d[j + 1] == 0 && d[j + 2] == 0 && d[j + 3] == 1)
+                break;
+            if (zeros >= 2u && d[j] == 3u) {
+                zeros = 0;
+                continue;
+            }
+            zeros = d[j] == 0 ? zeros + 1u : 0u;
+            out[o++] = d[j];
+        }
+        return o;
+    }
+    return 0;
+}
+
+typedef struct { int idr, ltr, reorder, mmco; unsigned frame_num, bytes; } HsPic;
+
+static unsigned hs_log2_fn = 4;
+
+static void hs_parse(const uint8_t *d, uint32_t n, HsPic *p)
+{
+    static uint8_t r[1u << 16];
+    unsigned ref_idc = 0, type;
+    uint32_t len;
+    HsBits b;
+
+    memset(p, 0, sizeof(*p));
+    len = hs_rbsp(d, n, 7, r, sizeof(r), NULL);
+    if (len) {
+        b.d = r; b.n = len; b.pos = 24;
+        (void)hs_ue(&b);                                /* seq_parameter_set_id */
+        if (r[0] == 100u) {
+            assert(hs_ue(&b) == 1u);                    /* chroma_format_idc */
+            (void)hs_ue(&b);
+            (void)hs_ue(&b);
+            (void)hs_u(&b, 1);
+            assert(hs_u(&b, 1) == 0u);
+        }
+        hs_log2_fn = hs_ue(&b) + 4u;
+        assert(hs_ue(&b) == 2u);                        /* pic_order_cnt_type 2 */
+    }
+    p->idr = (len = hs_rbsp(d, n, 5, r, sizeof(r), &ref_idc)) != 0;
+    if (!p->idr)
+        len = hs_rbsp(d, n, 1, r, sizeof(r), &ref_idc);
+    assert(len);
+    p->bytes = len;
+    b.d = r; b.n = len; b.pos = 0;
+    assert(hs_ue(&b) == 0u);                            /* first_mb_in_slice */
+    type = hs_ue(&b) % 5u;
+    assert(type == (p->idr ? 2u : 0u));
+    (void)hs_ue(&b);                                    /* pps id */
+    p->frame_num = hs_u(&b, hs_log2_fn);
+    if (p->idr) {
+        (void)hs_ue(&b);                                /* idr_pic_id */
+    } else {
+        if (hs_u(&b, 1))                                /* num_ref_idx override */
+            (void)hs_ue(&b);
+        p->reorder = (int)hs_u(&b, 1);
+        if (p->reorder) {
+            uint32_t idc;
+
+            while ((idc = hs_ue(&b)) != 3u)
+                (void)hs_ue(&b);
+        }
+    }
+    assert(ref_idc != 0u);
+    if (p->idr) {
+        (void)hs_u(&b, 1);                              /* no_output_of_prior_pics */
+        p->ltr = (int)hs_u(&b, 1);
+    } else {
+        p->mmco = (int)hs_u(&b, 1);
+    }
+}
+
+static int hskip_test(const char *vectors)
+{
+    static const unsigned types[4] = { 1u, 2u, 5u, 6u };
+    uint8_t *mem = rmem + RMEM_SIZE - FRAME_BYTES - 4096u;
+    unsigned k, smart, black, frame, blacks_total = 0, checked = 0;
+
+    /* the fake core's pictures do not shrink with the QP: without the OEM controller's re-encodes one VPU job is
+     * one coded picture */
+    setenv("OPENIMP_T23_EPRC", "0", 1);
+    for (k = 0; k < 4u; k++) {
+        HsVec v[24];
+
+        if (hs_vectors(vectors, types[k], v, 24u) != 0) {
+            fprintf(stderr, "hskip: no vectors for type %u in %s\n", types[k], vectors);
+            return 1;
+        }
+        for (smart = 0; smart < 2u; smart++) {
+            for (black = 0; black < 2u; black++) {
+                HWEncoderParams params;
+                T30HelixEncoder *encoder = NULL;
+                unsigned jobs0, blacks = 0;
+
+                rc_params(&params, smart ? HW_RC_MODE_VBR : HW_RC_MODE_CBR);
+                params.gop_length = 8;
+                params.max_qp = 51;
+                params.rc_flags = HW_RC_FLAG_APP | (smart ? HW_RC_FLAG_SMART : 0u);
+                params.hskip_type = types[k];
+                params.hskip_m = 4;
+                params.hskip_n = 1;
+                params.hskip_flags = HW_HSKIP_SET | (black ? HW_HSKIP_BLACK : 0u);
+                assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+                jobs0 = jobs;
+                for (frame = 0; frame < 24u; frame++) {
+                    IMPFrameInfo info;
+                    HWStreamBuffer *out = NULL;
+                    HsPic p;
+                    int ok;
+
+                    make_frame(mem, frame);
+                    memset(&info, 0, sizeof(info));
+                    info.width = WIDTH;
+                    info.height = HEIGHT;
+                    info.pixfmt = 0x3231564eu;
+                    info.size = FRAME_BYTES;
+                    info.virAddr = (uint32_t)(uintptr_t)mem;
+                    info.phyAddr = phys_of(mem);
+                    info.timeStamp = (int64_t)frame * 66666;
+                    assert(OpenIMP_T30_HelixEncode(encoder, &info, &out) == 0);
+                    hs_parse((const uint8_t *)(uintptr_t)out->virt_addr, out->length, &p);
+                    if (smart)
+                        ok = p.idr == (int)v[frame].idr && p.frame_num == v[frame].cnt &&
+                             p.ltr == (int)v[frame].ltr && p.reorder == (int)v[frame].reo &&
+                             p.mmco == (v[frame].mm == 2u);
+                    else    /* i264e_validate_parameters: SMART only, else the plain GOP */
+                        ok = p.idr == (frame % 8u == 0u) && p.frame_num == frame % 8u && !p.reorder && !p.mmco &&
+                             !p.ltr;
+                    if (smart && black && v[frame].ft == 3u && !v[frame].idr) {
+                        ok = ok && p.bytes < 60u;       /* the all-skip slice */
+                        blacks++;
+                    }
+                    if (!ok) {
+                        fprintf(stderr, "hskip FAIL type %u smart %u black %u frame %u: idr %d/%u fn %u/%u ltr %d/%u "
+                                "reorder %d/%u mmco %d/%u bytes %u\n", types[k], smart, black, frame, p.idr,
+                                v[frame].idr, p.frame_num, v[frame].cnt, p.ltr, v[frame].ltr, p.reorder, v[frame].reo,
+                                p.mmco, v[frame].mm, p.bytes);
+                        return 1;
+                    }
+                    checked++;
+                    free((void *)(uintptr_t)out->virt_addr);
+                    free(out);
+                }
+                /* a black picture does not reach the VPU */
+                if (jobs - jobs0 != 24u - blacks) {
+                    fprintf(stderr, "hskip FAIL type %u: %u black pictures, %u VPU jobs for 24 pictures\n", types[k], blacks, jobs - jobs0);
+                    return 1;
+                }
+                blacks_total += blacks;
+                OpenIMP_T30_HelixDestroy(encoder);
+            }
+        }
+    }
+    printf("hskip: %u pictures as tests/hskip vectors (T23 = T21 1.0.33), %u black pictures\n", checked,
+           blacks_total);
+    return blacks_total ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4 && !(argc == 3 && strcmp(argv[1], "crop") == 0) &&
-        !(argc == 2 && strcmp(argv[1], "rc") == 0))
+        !(argc == 2 && strcmp(argv[1], "rc") == 0) &&
+        !(argc == 3 && strcmp(argv[1], "hskip") == 0))
         return 2;
     /* the encoder keeps addresses in 32-bit words, as on MIPS */
     mallopt(M_MMAP_MAX, 0);
@@ -1379,5 +1607,7 @@ int main(int argc, char **argv)
         return verify(argv[2], argv[3]);
     if (strcmp(argv[1], "rc") == 0)
         return rc_test();
+    if (strcmp(argv[1], "hskip") == 0)
+        return hskip_test(argv[2]);
     return 2;
 }

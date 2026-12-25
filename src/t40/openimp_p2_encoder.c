@@ -3486,13 +3486,19 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
 #if defined(PLATFORM_T23)
     {
         /* OEM CreateChn: hSkipAttr -> i264e param +172..+192 ->
-         * i264e_init_skip_header; i264e_decide_slice_type_and_rd codes an
-         * IDR every maxSameSceneCnt GOPs for the skip types N1X and H1M */
+         * i264e_init_skip_header (the T21 1.0.33 code, #2296: the reference
+         * structure of src/hskip in SMART rate control, as T21);
+         * i264e_decide_slice_type_and_rd codes an IDR every maxSameSceneCnt
+         * GOPs for the skip types N1X and H1M */
         const IMPEncoderAttrHSkip *hs = &attr->rcAttr.attrHSkip.hSkipAttr;
         int ok = hs->skipType == IMP_Encoder_STYPE_N1X ||
                  hs->skipType == IMP_Encoder_STYPE_H1M_FALSE ||
                  hs->skipType == IMP_Encoder_STYPE_H1M_TRUE;
 
+        (void)AL_Codec_Encode_SetHSkip(ch->codec, (uint32_t)hs->skipType,
+                                       (uint32_t)hs->m, (uint32_t)hs->n,
+                                       hs->bEnableScenecut, hs->bBlackEnhance);
+        (void)AL_Codec_Encode_SetHSkipMax(ch->codec, (int)attr->rcAttr.attrHSkip.maxHSkipType);
         (void)AL_Codec_Encode_SetSameSceneGops(
             ch->codec, ok && hs->maxSameSceneCnt > 0 ?
                            (uint32_t)hs->maxSameSceneCnt : 0u);

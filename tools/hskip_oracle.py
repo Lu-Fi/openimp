@@ -25,6 +25,10 @@ T21 (issue #7): the same options with T21/lib/1.0.33/uclibc/5.4.0/libimp.so, res
 '--validate' prints what i264e_validate_parameters makes of the skip attributes per rate-control mode
 (tests/hskip/validate_t21.txt); '--sceneidr' prints the scene-cut IDR decisions (tests/hskip/sceneidr_t21.txt).
 
+T23 (issue #2296): T23/lib/1.3.0/uclibc/5.4.0/libimp.so (layout LAY23) prints the *_t21.txt files and black_vectors.txt
+byte for byte; '--sceneidr' also runs rate-control method 5, which T23 takes and T21 does not
+(tests/hskip/sceneidr_t23.txt).
+
 Vector lines: 'S gop type m n same : A B buffers' then per picture 'frame_num idr ftype ref recon ltr
 reorder reorder(idc*16+value) mmco_count'.
 """
@@ -34,6 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import eprc_oracle as O
 
 O.LAYOUT_T21['code'] = (0x2a000, 0x40000)      # i264e text (unaligned-access fix-up range)
+O.LAYOUT_T23['code'] = (0x33000, 0x49000)      # T23 1.3.0 i264e text
 # T10/T20 3.12.0 and T21 1.0.33 layouts of the i264e handle E and the picture context C (word offsets are byte offsets here)
 LAY20 = dict(SH=0x905f4,        # skip header in E (SH[0] gop, [1] maxSameSceneCnt, [2] type, [3..5] derived)
              FR=0x90640, FRS=0xa0,      # three frame records
@@ -45,7 +50,18 @@ LAY20 = dict(SH=0x905f4,        # skip header in E (SH[0] gop, [1] maxSameSceneC
 LAY21 = dict(SH=0xa8c, FR=0xae0, FRS=0x1e8, CTX=0x3ca8, E=0x12b0,
              FTYPE=0x47a, BYTES=0xf30, NEW=0x12a4, OLD=0x129c, FLAG=0x1284,
              SC=0xb8, FPSN=0x194, FPSD=0x198, LASTIDR=0x8e4, QPIDR=None,
-             MBW=0x91c, MBH=0x920, BSP=0x394, RECON=0xe4, SHARGS=lambda H: (2, H + 0x3f0000, H + 0x3f0010, 0, 0))
+             MBW=0x91c, MBH=0x920, BSP=0x394, RECON=0xe4, SHARGS=lambda H: (2, H + 0x3f0000, H + 0x3f0010, 0, 0),
+             GOP=40, RCM=0, RCMODE=0xc4, CLASS=0x81c, CE=0x4ac, METHODS=(1, 2, 3, 4))
+# T23 1.3.0 (#2296): the T21 1.0.33 i264e with the T23 offsets (from the disassembly of i264e_get_prev_fram_dec,
+# i264e_icodec_black, i264e_ratecontrol_is_reenc_end, i264e_ratecontrol_end, i264e_decide_reset_slice_to_idr and
+# i264e_decide_slice_type_and_rd of T23 1.3.0 against T21 1.0.33): one more parameter word before E+0x2c (gop E+44,
+# rate-control method E+4), skip header E+0xac0, frame records E+0xb18 0x1f0 apart, last IDR size E+0x918.
+# i264e_decide_slice_type_and_rd is re-scheduled; it adds rate-control method 5 to the scene-change IDR and a
+# frame-number path behind E+0x8f4 (set by i264e_ratecontrol_start when the picture brings its own number, pic+392).
+LAY23 = dict(LAY21, SH=0xac0, FR=0xb18, FRS=0x1f0, CTX=0x3dd8, E=0x1320,
+             FTYPE=0x488, NEW=0x1314, OLD=0x130c, FLAG=0x12f4,
+             SC=0xbc, FPSN=0x198, FPSD=0x19c, LASTIDR=0x918,
+             MBW=0x950, MBH=0x954, GOP=44, RCM=4, RCMODE=0xc8, CLASS=0x82c, CE=0x4c8, METHODS=(1, 2, 3, 4, 5))
 # T30 1.0.5 (#24): the i264e of the T10/T20 3.12.0 generation (same code, other offsets in E and C): the same
 # picture decisions and the same black slice data as T10/T20 (tests/hskip/hskip_vectors.txt, black_vectors.txt, byte
 # for byte with the gcc 4.7.2 build of the library); its frame records are 0x118 bytes apart
@@ -54,7 +70,9 @@ LAY30 = dict(LAY20, SH=0x90860, FR=0x908a8, FRS=0x118, CTX=0x92718, FTYPE=0x3e4,
 LAY = LAY20
 def pick(L):
     global LAY
-    if 'eprc_default_set_T21' in L.syms:
+    if 'h264_api_enc' in L.syms:       # T23 1.3.0 (it also has eprc_default_set_T21)
+        LAY = LAY23
+    elif 'eprc_default_set_T21' in L.syms:
         LAY = LAY21
     elif 'hwicodec_pf_h264e_t30_enc' in L.syms:
         LAY = LAY30
@@ -75,9 +93,9 @@ def run(L, gop, typ, m, n, same, frames=240):
     C = H + 0x200000            # picture context
     P = H + 0x300000            # struct behind ctx[0xe0] (+0x44 = force IDR)
     L.wr(H, bytes(0x400000))
-    L.w32(H + 40, gop)
+    L.w32(H + LAY.get('GOP', 40), gop)
     init_skip(L, H, gop, typ, m, n, same)
-    sh = [L.r32(H + LAY['SH'] + 4 * i) for i in range(6)] if LAY is not LAY21 else [L.r32(H + LAY['SH'] + 4 * i) for i in (5, 6, 7)] * 2
+    sh = [L.r32(H + LAY['SH'] + 4 * i) for i in range(6)] if 'GOP' not in LAY else [L.r32(H + LAY['SH'] + 4 * i) for i in (5, 6, 7)] * 2
     L.w32(H + LAY['CTX'], C)
     L.w32(C + 4 * 0xe0, P)
     L.w32(C, 0xffffffff)
@@ -106,7 +124,7 @@ def changeref(L, gop, typ, m, n, same, frames=240):
     C = H + 0x200000
     P = H + 0x300000
     L.wr(H, bytes(0x400000))
-    L.w32(H + 40, gop)
+    L.w32(H + LAY.get('GOP', 40), gop)
     init_skip(L, H, gop, typ, m, n, same)
     L.w32(H + LAY['CTX'], C)
     L.w32(C + 4 * 0xe0, P)
@@ -149,7 +167,7 @@ def scenecut(L, gop, typ, m, n, same, k0, frames=240):
     C = H + 0x200000
     P = H + 0x300000
     L.wr(H, bytes(0x400000))
-    L.w32(H + 40, gop)
+    L.w32(H + LAY.get('GOP', 40), gop)
     init_skip(L, H, gop, typ, m, n, same)
     L.w32(H + LAY['CTX'], C)
     L.w32(C + 4 * 0xe0, P)
@@ -195,14 +213,14 @@ def sceneidr(L, gop, typ, m, n, same, k0, frames=240):
     P = H + 0x300000
     R = H + 0x310000
     L.wr(H, bytes(0x400000))
-    L.w32(H + 40, gop)
+    L.w32(H + LAY.get('GOP', 40), gop)
     init_skip(L, H, gop, typ, m, n, same)
     L.w32(H + LAY['CTX'], C)
     L.w32(C + 4 * 0xe0, P)
-    L.w32(C + 4 * 0x4ac, R)
-    L.w32(R + 0x28, gop)
+    L.w32(C + 4 * LAY['CE'], R)
+    L.w32(R + LAY['GOP'], gop)
     L.w32(C, 0xffffffff)
-    combos = [(me, rm, cl) for me in (1, 2, 3, 4) for rm in (0, 1, 3) for cl in (0, 5, 3)]
+    combos = [(me, rm, cl) for me in LAY['METHODS'] for rm in (0, 1, 3) for cl in (0, 5, 3)]
     out = []
     for f in range(frames):
         me, rm, cl = combos[(f * 7 + k0) % len(combos)]
@@ -210,9 +228,9 @@ def sceneidr(L, gop, typ, m, n, same, k0, frames=240):
         L.w32(C + 4 * 0xb8, 0)
         for o in (0x208, 0x209, 0x2a5):
             L.w32(C + 4 * o, 0)
-        L.w32(H, me)
-        L.w32(H + 4 * 0x31, rm)
-        L.w32(H + 4 * 0x207, cl)
+        L.w32(H + LAY['RCM'], me)
+        L.w32(H + LAY['RCMODE'], rm)
+        L.w32(H + LAY['CLASS'], cl)
         L.call('i264e_decide_slice_type_and_rd', H, C)
         out.append('%d %d %d %d %d %d' % (prev & 0xffffffff, L.r32(C), 1 if L.r32(C + 4 * 0xb8) == 1 else 0, me, rm, cl))
     return out
@@ -223,6 +241,7 @@ def validate(L):
     H = O.HEAP
     R = H + 0x10000
     sh = L.lay['pshift']
+    q = sh + 4                  # the T21 offsets below; T23 1.3.0 has them 4 bytes higher
     out = []
     for mode in (0, 1, 2, 3):
         for gop in (1, 2, 3, 8, 25, 30, 100):
@@ -234,16 +253,16 @@ def validate(L):
                     L.w32(R + 56 + sh, 1920)
                     L.w32(R + 60 + sh, 1080)
                     L.w32(R + L.lay['enable'][0], L.lay['enable'][1])
-                    L.w32(R + 12, 0)                    # internal allocator, nothing else to validate
-                    L.w32(R + 0xc4, mode)
-                    L.w32(R + 0x28, gop)
+                    L.w32(R + 12 + q, 0)                # internal allocator, nothing else to validate
+                    L.w32(R + 0xc4 + q, mode)
+                    L.w32(R + LAY['GOP'], gop)
                     for o, v in ((0xa8, typ), (0xac, m), (0xb0, n), (0xb4, same), (0xb8, sc), (0xbc, blk)):
-                        L.w32(R + o, v & 0xffffffff)
+                        L.w32(R + o + q, v & 0xffffffff)
                     rc = L.call('i264e_validate_parameters', R) & 0xffffffff
                     out.append('%d %d %d %d %d %d %d %d %d : %d %d %d %d %d %d %d %d' % (
                         mode, gop, typ & 0xffffffff, m & 0xffffffff, n & 0xffffffff, same & 0xffffffff, sc, blk, 0,
-                        rc, L.r32(R + 0xa8), L.r32(R + 0xac), L.r32(R + 0xb0), L.r32(R + 0xb4), L.r32(R + 0xb8), L.r32(R + 0xbc),
-                        L.r32(R + 0x28)))
+                        rc, L.r32(R + 0xa8 + q), L.r32(R + 0xac + q), L.r32(R + 0xb0 + q), L.r32(R + 0xb4 + q), L.r32(R + 0xb8 + q), L.r32(R + 0xbc + q),
+                        L.r32(R + 0x28 + q)))
     return out
 
 def black(L, mbs):

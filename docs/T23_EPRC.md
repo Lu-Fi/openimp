@@ -192,12 +192,32 @@ channel created with skip type N1X / H1M and maxSameSceneCnt = n > 1 (the
 Ingenic sample code uses 6) gets an IDR only every n GOPs on T21 (eprc on
 by default) and on T23, apart from scene-cut IDRs.  RTSP clients
 then wait up to n x GOP for the first decodable picture and recorders
-segment on IDRs n times less often; the HSkip reference structure itself
-is not coded by the native encoder, so nothing is gained in return.
+segment on IDRs n times less often.  Since #2296 the native encoder codes
+the HSkip reference structure itself (T21 1.0.33 code, SMART rate control
+only, as T23 1.3.0 `i264e_validate_parameters`; see below).
 Streamers that want an IDR every GOP set it explicitly: either skip type
 `IMP_Encoder_STYPE_N1X` with maxSameSceneCnt 0 or 1, or leave hSkipAttr
 zero (timps and prudynt do; that is IDR every GOP).  T23 SMART can also be
 forced with `OPENIMP_T23_SMART_IDR_GOPS=1`.
+
+**HSkip reference structures (#2296).**  T23 1.3.0 runs the T21 1.0.33
+i264e skip code with other offsets: `tools/hskip_oracle.py` (layout LAY23:
+skip header E+0xac0, frame records E+0xb18 0x1f0 apart, picture context
+E+0x3dd8, last IDR size E+0x918) prints `tests/hskip/hskip_vectors_t21.txt`,
+`changeref_vectors_t21.txt`, `scenecut_vectors_t21.txt`,
+`validate_t21.txt` and `black_vectors.txt` byte for byte with the T23
+library.  One difference: the scene-change IDR of
+`i264e_decide_slice_type_and_rd` takes rate-control methods 2..5 (T21 2..4;
+`tests/hskip/sceneidr_t23.txt`, `hskip-test --t23`).  The native encoder
+(`HELIX_HSKIP` / `HELIX_T21_HSKIP` in `t30_helix_encoder.c`) now codes the
+structures (N2X, N4X, HN1, H1M with the long-term base picture), BlackEnhance
+(all-skip slice, no VPU job) and bEnableScenecut; `SetChnHSkip`,
+`SetChnHSkipBlackEnhance` and CreateChn pass the attributes to it.  With
+IVDC direct input a BlackEnhance picture is coded by the VPU (the frame
+streams into the job).  Not modelled: the T23-only frame-number path behind
+E+0x8f4 (`i264e_ratecontrol_start` sets it when the input picture brings
+its own number, pic+392; OpenIMP never does).  Host proof:
+`tests/t23` `helix-stream-test hskip`.
 
 Scene-cut IDR (`i264e_decide_slice_type_and_rd` 0x34f94, T21 0x2c018, the
 same rule): with maxSameSceneCnt n > 0 and the skip type 0, 5 or 6, the

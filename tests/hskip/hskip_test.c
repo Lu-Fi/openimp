@@ -1,7 +1,9 @@
 /* Host test of src/hskip against the OEM decisions of tests/hskip/hskip_vectors.txt
  * (tools/hskip_oracle.py: i264e_init_skip_header / i264e_decide_slice_type_and_rd of libimp 3.12.0).
  * With --t21 first: the T21 1.0.33 vectors (hskip_vectors_t21.txt ...), plus the skip attributes after
- * i264e_validate_parameters (argv[5]) and the scene-cut IDR conditions (argv[6]). */
+ * i264e_validate_parameters (argv[5]) and the scene-cut IDR conditions (argv[6]).
+ * With --t23: the same for T23 1.3.0 (tools/hskip_oracle.py prints the T21 files byte for byte except
+ * --sceneidr: its i264e_decide_slice_type_and_rd also takes rate-control method 5, sceneidr_t23.txt). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +11,7 @@
 #include "hskip/hskip.h"
 
 static int t21;
+static unsigned scene_method_max = 4u;     /* T21: rate-control methods 2..4; T23 1.3.0: 2..5 (#2296) */
 
 static void init(HSkip *s, unsigned gop, unsigned typ, unsigned m, unsigned n, unsigned same)
 {
@@ -27,8 +30,10 @@ int main(int argc, char **argv)
     unsigned gop = 0, typ = 0, m = 0, n = 0, same = 0, a, b, c;
     int pics = 0, bad = 0, scen = 0, left = 0;
 
-    if (argc > 1 && !strcmp(argv[1], "--t21")) {
+    if (argc > 1 && (!strcmp(argv[1], "--t21") || !strcmp(argv[1], "--t23"))) {
         t21 = 1;
+        if (!strcmp(argv[1], "--t23"))
+            scene_method_max = 5u;
         argv++;
         argc--;
     }
@@ -223,7 +228,7 @@ int main(int argc, char **argv)
 
                 if (sscanf(line, "%u %u %u %u %u %u", &prev, &ctr, &idr, &me, &rm, &cl) != 6)
                     return 2;
-                scene = hskip_t21_scene_idr(s.counter, gop, me >= 2 && me <= 4 && rm != 0, (int)cl);
+                scene = hskip_t21_scene_idr(s.counter, gop, me >= 2 && me <= scene_method_max && rm != 0, (int)cl);
                 hskip_decide(&s, 0, scene, &p);
                 sp++;
                 sleft--;
@@ -237,7 +242,7 @@ int main(int argc, char **argv)
                 }
             }
         }
-        printf("sceneidr (T21): %u scenarios, %u pictures (%u IDRs), %u differences\n", scn, sp, idrs, sbad);
+        printf("sceneidr (T2%c): %u scenarios, %u pictures (%u IDRs), %u differences\n", scene_method_max == 5u ? '3' : '1', scn, sp, idrs, sbad);
         bad += (int)sbad;
         fclose(f);
     }

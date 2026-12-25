@@ -163,6 +163,9 @@ compile t23_eprc_mbrc src/eprc/eprc_mbrc.c $hot_flags -Werror -ffp-contract=off
 # IMP_Encoder_SetFisheyeEnableStatus ROI table (src/fisheye, as T10/T20)
 compile t23_fisheye src/fisheye/fisheye.c -Werror
 compile t23_helix_jpeg src/t30/helix_jpeg.c -Werror
+# IMP_Encoder_SetChnHSkip reference structures (src/hskip, the T21 variant, #2296)
+compile t23_hskip src/hskip/hskip.c -Werror
+compile t23_hskip_black src/hskip/hskip_black.c -Werror
 
 # IMP_Encoder_SetFisheyeEnableStatus picture part: the vendor luma watermark
 # (src/watermark), without floating-point contraction like the vendor code
@@ -233,6 +236,7 @@ compile watermark src/watermark/watermark.c -Werror -ffp-contract=off
     "$output_dir/t23_rate_control.o" \
     "$output_dir/t23_eprc.o" "$output_dir/t23_eprc_mbrc.o" \
     "$output_dir/t23_fisheye.o" \
+    "$output_dir/t23_hskip.o" "$output_dir/t23_hskip_black.o" \
     "$output_dir/t23_helix_jpeg.o" \
     -ldl -lpthread -lrt -lm
 
@@ -252,6 +256,7 @@ compile watermark src/watermark/watermark.c -Werror -ffp-contract=off
     "$output_dir/t23_h264_set.o" "$output_dir/t23_h264_slice.o" \
     "$output_dir/t23_rate_control.o" "$output_dir/t23_eprc.o" \
     "$output_dir/t23_eprc_mbrc.o" "$output_dir/t23_fisheye.o" "$output_dir/watermark.o" \
+    "$output_dir/t23_hskip.o" "$output_dir/t23_hskip_black.o" \
     "$output_dir/dma_alloc.o" "$output_dir/core_imp_log_emit.o" "$output_dir/t23_ivdc.o" \
     -lpthread -lm -o "$output_dir/openimp-t23-helix-selftest"
 "$stripper" --strip-unneeded "$output_dir/openimp-t23-helix-selftest"
