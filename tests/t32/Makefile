@@ -97,12 +97,21 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 # frame time stamp from the DQBUF capture time (#1655)
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
-.PHONY: check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes snapraw
+.PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes snapraw
 # check = check-main + check-timing.  The top-level `make check` runs check-main in its parallel part and
 # check-timing (encoder stream queue drain, encoder lock / E1 API threads, encoder codes with PollingStream waits:
 # timing-sensitive under host load) alone in its serial part (#2348).
 check: check-main
 	@$(MAKE) --no-print-directory check-timing
+
+# T32 / T33 IMP_MemPool: pool allocations carved from the pool block (#2322)
+check-main: mempool-carve
+mempool-carve:
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -DPLATFORM_T32 \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src mempool_carve_test.c \
+		-o $(BUILD)/t32-mempool-carve-test -pthread
+	$(BUILD)/t32-mempool-carve-test
 
 check-timing: $(ENCQ_BIN)
 	$(ENCQ_BIN)

@@ -605,6 +605,76 @@ unavailable:
     return -1;
 }
 
+/* IMP_MemPool pools (T32 / T33 IMP_System_MemPoolRequest).  Like the vendor
+ * (#2322, review S-08) a pool is one block taken from rmem at InitPool and
+ * the allocations made for the pool (DMA_PoolAllocDescriptor /
+ * IMP_PoolAlloc with its id) are carved out of that block; a full pool
+ * fails the allocation (no fallback to the arena, T41 doc row 5.1).  The
+ * block's own record is kept out of the registry, so a carved buffer at
+ * offset 0 is never confused with the pool. */
+#define MAX_MEM_POOLS 16
+#define DMA_FLAG_POOL_CARVED 0x8
+
+typedef struct {
+    int in_use;
+    int pool_id;
+    uint32_t size;
+    uint32_t phys_base;
+    void *virt_base;
+    DMABufferRecord *block;     /* the rmem block, not in the registry */
+    RmemArena *arena;           /* carve map of the block */
+    int live;                   /* carved buffers still allocated */
+} MemPoolEntry;
+
+static MemPoolEntry g_mem_pools[MAX_MEM_POOLS];
+static pthread_mutex_t mempool_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* 1 = carved, 0 = no such pool (caller uses the arena), -1 = pool full */
+static int mempool_carve(int pool_id, DMABufferRecord *buf)
+{
+    MemPoolEntry *pool;
+    size_t off = 0;
+    int ret = 0;
+
+    if (pool_id < 0 || pool_id >= MAX_MEM_POOLS)
+        return 0;
+    pthread_mutex_lock(&mempool_mutex);
+    pool = &g_mem_pools[pool_id];
+    if (pool->in_use && pool->arena != NULL) {
+        if (rmem_arena_alloc(pool->arena, buf->size, &off) == 0) {
+            buf->virt_addr = (void *)((uintptr_t)pool->virt_base + off);
+            buf->phys_addr = pool->phys_base + (uint32_t)off;
+            buf->flags |= DMA_FLAG_POOL_CARVED;
+            pool->live++;
+            ret = 1;
+        } else {
+            IMP_LOG_ERR("DMA", "pool %d: no room for %u bytes (%zu of %u used)",
+                        pool_id, buf->size, pool->arena->used, pool->size);
+            ret = -1;
+        }
+    }
+    pthread_mutex_unlock(&mempool_mutex);
+    return ret;
+}
+
+static void mempool_uncarve(DMABufferRecord *buf)
+{
+    MemPoolEntry *pool;
+    size_t len = 0;
+
+    if (buf->pool_id >= MAX_MEM_POOLS)
+        return;
+    pthread_mutex_lock(&mempool_mutex);
+    pool = &g_mem_pools[buf->pool_id];
+    if (pool->in_use && pool->arena != NULL &&
+        rmem_arena_free(pool->arena, buf->phys_addr - pool->phys_base, &len) == 0)
+        pool->live--;
+    else
+        IMP_LOG_ERR("DMA", "pool %u: no allocation at phys=0x%08x",
+                    buf->pool_id, buf->phys_addr);
+    pthread_mutex_unlock(&mempool_mutex);
+}
+
 static int dma_free_buffer(DMABufferRecord *buf)
 {
     if (buf == NULL) {
@@ -619,7 +689,9 @@ static int dma_free_buffer(DMABufferRecord *buf)
     unregister_buffer(buf);
 
     if (buf->virt_addr != NULL) {
-        if ((buf->flags & 0x2) && g_is_rmem) {
+        if (buf->flags & DMA_FLAG_POOL_CARVED) {
+            mempool_uncarve(buf);
+        } else if ((buf->flags & 0x2) && g_is_rmem) {
             /* The pages go to the next owner, which may be a DMA device:
              * write back and drop our dirty lines first, or a later
              * eviction would overwrite what the device wrote there. */
@@ -718,6 +790,7 @@ static int dma_fs_param(const char *name, uint32_t *v)
 
 static int dma_alloc_descriptor_internal(int pool_id, IMPDMABufferInfo *info_out, int size, const char *tag, int top);
 
+
 static void dma_fast_start_reserve(void)
 {
     IMPDMABufferInfo head;
@@ -807,6 +880,16 @@ static int dma_alloc_descriptor_internal(int pool_id, IMPDMABufferInfo *info_out
     buf->name[0] = '\0';
     buf->size = (uint32_t)size;
     buf->pool_id = (pool_id >= 0) ? (uint32_t)pool_id : 0;
+
+    switch (mempool_carve(pool_id, buf)) {
+    case -1:
+        free(buf);
+        return -1;
+    case 1:
+        goto carved;
+    default:
+        break;
+    }
 
     /* Serializing the complete backend operation prevents concurrent
      * callers from receiving the same physical pages. */
@@ -905,9 +988,12 @@ static int dma_alloc_descriptor_internal(int pool_id, IMPDMABufferInfo *info_out
     if (log_peak)
         rmem_log_peak(log_peak, log_peak_size);
 
+carved:
     if (register_buffer(buf) < 0) {
         LOG_DMA("Alloc: failed to register buffer");
-        if ((buf->flags & 0x2) && g_is_rmem) {
+        if (buf->flags & DMA_FLAG_POOL_CARVED) {
+            mempool_uncarve(buf);
+        } else if ((buf->flags & 0x2) && g_is_rmem) {
             pthread_mutex_lock(&g_alloc_mutex);
             rmem_arena_release(buf);
             pthread_mutex_unlock(&g_alloc_mutex);
@@ -1392,18 +1478,6 @@ int DMA_RmemFlushCache(void *virt_addr, uint32_t size, int dir)
 
 /* ========== IMP_MemPool — Pool management (from OEM BN audit) ========== */
 
-#define MAX_MEM_POOLS 16
-
-typedef struct {
-    int in_use;
-    int pool_id;
-    uint32_t size;
-    uint32_t phys_base;
-    void *virt_base;
-} MemPoolEntry;
-
-static MemPoolEntry g_mem_pools[MAX_MEM_POOLS];
-static pthread_mutex_t mempool_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 int IMP_MemPool_InitPool(int pool_id, uint32_t size, int flags) {
     IMPDMABufferInfo info;
@@ -1438,6 +1512,23 @@ int IMP_MemPool_InitPool(int pool_id, uint32_t size, int flags) {
         return -1;
     }
 
+    /* the block leaves the registry: lookups and frees of carved buffers
+     * must find the carved record, never the block */
+    pool->block = claim_buffer(info.phys_addr);
+    pool->arena = (RmemArena *)calloc(1, sizeof(*pool->arena));
+    if (pool->block == NULL || pool->block == (DMABufferRecord *)(uintptr_t)1 ||
+        pool->arena == NULL) {
+        LOG_DMA("MemPool_InitPool: pool %d set-up failed", pool_id);
+        if (pool->block != NULL && pool->block != (DMABufferRecord *)(uintptr_t)1)
+            dma_free_buffer(pool->block);
+        else
+            IMP_Free(info.phys_addr);
+        free(pool->arena);
+        memset(pool, 0, sizeof(*pool));
+        pthread_mutex_unlock(&mempool_mutex);
+        return -1;
+    }
+    rmem_arena_init(pool->arena, size);
     pool->in_use = 1;
     pool->pool_id = pool_id;
     pool->size = size;
@@ -1465,9 +1556,15 @@ int IMP_MemPool_Release(int pool_id) {
         return 0;
     }
 
-    if (pool->phys_base != 0) {
-        IMP_Free((uintptr_t)pool->phys_base);
+    if (pool->live > 0) {
+        /* carved buffers still in use: the block must stay (#2322) */
+        LOG_DMA("MemPool_Release: pool %d has %d live buffers", pool_id, pool->live);
+        pthread_mutex_unlock(&mempool_mutex);
+        return -1;
     }
+    if (pool->block != NULL)
+        dma_free_buffer(pool->block);
+    free(pool->arena);
 
     memset(pool, 0, sizeof(*pool));
     pthread_mutex_unlock(&mempool_mutex);
