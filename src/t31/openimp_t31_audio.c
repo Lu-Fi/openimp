@@ -1490,11 +1490,9 @@ int IMP_AI_GetVol(int device, int channel, int *value)
     return 0;
 }
 
-int IMP_AI_SetGain(int device, int channel, int value)
+/* the codec gain ioctl (vendor __ai_dev_set_gain) */
+static int t31_ai_send_gain(int value)
 {
-    if ((device != 0 && device != 1) || channel != 0 ||
-        value < 0 || value > 31)
-        return -1;
 #if defined(PLATFORM_T23)
     if (t31_audio.ai_fd >= 0 &&
         t23_set_gain(t31_audio.ai_fd, T23_AI_SET_GAIN, value) != 0)
@@ -1505,6 +1503,21 @@ int IMP_AI_SetGain(int device, int channel, int value)
         ioctl(t31_audio.ai_fd, T31_AI_SET_GAIN, &value) != 0)
         return -1;
 #endif
+    return 0;
+}
+
+/* vendor IMP_AI_SetGain (T31 1.1.6 0x657c-0x65c8; T20, T21, T23, T30 the
+ * same): clamp to 0..31, a failing ioctl is only logged, the value is kept,
+ * return 0 (#2363) */
+int IMP_AI_SetGain(int device, int channel, int value)
+{
+    if ((device != 0 && device != 1) || channel != 0)
+        return -1;
+    if (value < 0)
+        value = 0;
+    else if (value > 31)
+        value = 31;
+    (void)t31_ai_send_gain(value);
     t31_audio.ai_gain = value;
     return 0;
 }
@@ -1517,12 +1530,20 @@ int IMP_AI_GetGain(int device, int channel, int *value)
     return 0;
 }
 
+/* vendor T31 1.1.6 IMP_AI_SetAlcGain 0x68e4-0x6930: clamp to 0..7, the same
+ * __ai_dev_set_gain, kept in its own field (+352; the gain at +348 stays),
+ * return 0 also when the ioctl fails (#2363) */
 int IMP_AI_SetAlcGain(int device, int channel, int value)
 {
-    int result = IMP_AI_SetGain(device, channel, value);
-    if (result == 0)
-        t31_audio.ai_alc_gain = value;
-    return result;
+    if ((device != 0 && device != 1) || channel != 0)
+        return -1;
+    if (value < 0)
+        value = 0;
+    else if (value > 7)
+        value = 7;
+    (void)t31_ai_send_gain(value);
+    t31_audio.ai_alc_gain = value;
+    return 0;
 }
 
 int IMP_AI_GetAlcGain(int device, int channel, int *value)
@@ -2290,18 +2311,23 @@ int IMP_AO_GetVol(int device, int channel, int *value)
     return 0;
 }
 
+/* vendor IMP_AO_SetGain (T31 1.1.6 0x3ad8-0x3b30; T20, T21, T23, T30 the
+ * same): clamp to 0..31, a failing ioctl is only logged, the value is kept,
+ * return 0 (#2363) */
 int IMP_AO_SetGain(int device, int channel, int value)
 {
-    if (device != 0 || channel != 0 || value < 0 || value > 31)
+    if (device != 0 || channel != 0)
         return -1;
+    if (value < 0)
+        value = 0;
+    else if (value > 31)
+        value = 31;
 #if defined(PLATFORM_T23)
-    if (t31_audio.ao_fd >= 0 &&
-        t23_set_gain(t31_audio.ao_fd, T23_AO_SET_GAIN, value) != 0)
-        return -1;
+    if (t31_audio.ao_fd >= 0)
+        (void)t23_set_gain(t31_audio.ao_fd, T23_AO_SET_GAIN, value);
 #else
-    if (t31_audio.ao_fd >= 0 && !t31_audio.ao_alsa &&
-        ioctl(t31_audio.ao_fd, T31_AO_SET_GAIN, &value) != 0)
-        return -1;
+    if (t31_audio.ao_fd >= 0 && !t31_audio.ao_alsa)
+        (void)ioctl(t31_audio.ao_fd, T31_AO_SET_GAIN, &value);
 #endif
     t31_audio.ao_gain = value;
     return 0;

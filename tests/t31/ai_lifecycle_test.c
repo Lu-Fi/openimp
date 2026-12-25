@@ -38,6 +38,8 @@
 #define T31_AI_ENABLE_AEC   0x40045065UL
 #define T31_AI_GET_STREAM   0x400c5068UL
 #define T31_AO_SET_STREAM   0x40085069UL
+#define T31_AO_SET_GAIN     0x4004505aUL
+#define T31_AI_SET_GAIN     0x4004505bUL
 
 typedef struct {
     void *data;
@@ -64,6 +66,8 @@ static int aec_in_driver;
 static uint32_t chunk_bytes = 320;  /* bytes per GET_STREAM */
 static int fake_rate = 16000;       /* last SNDCTL_DSP_SPEED */
 static int partial_requests;        /* GET_STREAM sizes the driver hangs on */
+static int fail_gain;               /* SET_GAIN ioctls fail */
+static int ai_gain_sent = -1, ao_gain_sent = -1;
 
 int __real_open(const char *path, int flags, ...);
 int __real_ioctl(int fd, unsigned long request, void *arg);
@@ -133,6 +137,13 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
         usleep(500);
         return 0;
     }
+    if (request == T31_AI_SET_GAIN || request == T31_AO_SET_GAIN) {
+        if (request == T31_AI_SET_GAIN)
+            ai_gain_sent = *(int *)arg;
+        else
+            ao_gain_sent = *(int *)arg;
+        return fail_gain ? -1 : 0;
+    }
     if (request == T31_AO_SET_STREAM)
         return 0;
     return 0;                   /* CHANNELS/SETFMT/ENABLE/DISABLE/GAIN... */
@@ -192,8 +203,8 @@ static void test_bad_numbers(void)
           value == -30, "AI SetVol -31 -> %d", value);
     CHECK(IMP_AI_SetVol(0, 1, 60) != 0 && IMP_AI_SetVol(2, 0, 60) != 0 &&
           IMP_AI_GetVol(0, 0, NULL) != 0, "AI SetVol device/channel");
-    CHECK(IMP_AI_SetGain(0, 0, 32) != 0 && IMP_AI_SetGain(0, 0, -1) != 0,
-          "AI SetGain range");
+    CHECK(IMP_AI_SetGain(0, 1, 10) != 0 && IMP_AI_SetGain(2, 0, 10) != 0,
+          "AI SetGain device/channel");
     CHECK(IMP_AI_GetVol(0, 1, &value) != 0, "AI GetVol channel");
     CHECK(IMP_AO_SetPubAttr(1, &attr) != 0, "AO SetPubAttr 1");
     CHECK(IMP_AO_Enable(1) != 0 && IMP_AO_Enable(-1) != 0, "AO Enable");
@@ -474,10 +485,61 @@ static void test_ao_hpf_cutoff(void)
     IMP_AO_SetHpfCoFrequency(0);
 }
 
+/* #2363: vendor IMP_AI_SetGain / IMP_AO_SetGain (T31 1.1.6 0x657c / 0x3ad8,
+ * T20/T21/T23/T30 the same) clamp to 0..31, keep the value and return 0 when
+ * the ioctl fails; IMP_AI_SetAlcGain (0x68e4) clamps to 0..7 and keeps its
+ * own field.  The old code returned -1 outside 0..31 and on a failing ioctl,
+ * and SetAlcGain overwrote the gain unclamped. */
+static void test_gain_clamp(void)
+{
+    IMPAudioIOAttr attr = attr_for(16000, 320, 20);
+    int value = -1;
+
+    CHECK(IMP_AI_SetPubAttr(0, &attr) == 0 && IMP_AI_Enable(0) == 0,
+          "gain: AI enable");
+    CHECK(IMP_AI_SetGain(0, 0, 40) == 0 && ai_gain_sent == 31 &&
+          IMP_AI_GetGain(0, 0, &value) == 0 && value == 31,
+          "AI SetGain(40): vendor 31, sent %d got %d", ai_gain_sent, value);
+    CHECK(IMP_AI_SetGain(0, 0, -1) == 0 && ai_gain_sent == 0 &&
+          IMP_AI_GetGain(0, 0, &value) == 0 && value == 0,
+          "AI SetGain(-1): vendor 0, sent %d got %d", ai_gain_sent, value);
+    fail_gain = 1;
+    CHECK(IMP_AI_SetGain(0, 0, 12) == 0 &&
+          IMP_AI_GetGain(0, 0, &value) == 0 && value == 12,
+          "AI SetGain with a failing ioctl: vendor 0 and kept, got %d", value);
+    fail_gain = 0;
+    CHECK(IMP_AI_SetAlcGain(0, 0, 9) == 0 && ai_gain_sent == 7 &&
+          IMP_AI_GetAlcGain(0, 0, &value) == 0 && value == 7,
+          "AI SetAlcGain(9): vendor 7, sent %d got %d", ai_gain_sent, value);
+    CHECK(IMP_AI_GetGain(0, 0, &value) == 0 && value == 12,
+          "AI SetAlcGain leaves the gain, got %d", value);
+    CHECK(IMP_AI_SetAlcGain(0, 0, -3) == 0 &&
+          IMP_AI_GetAlcGain(0, 0, &value) == 0 && value == 0,
+          "AI SetAlcGain(-3): vendor 0, got %d", value);
+    IMP_AI_Disable(0);
+
+    CHECK(IMP_AO_SetPubAttr(0, &attr) == 0 && IMP_AO_Enable(0) == 0,
+          "gain: AO enable");
+    CHECK(IMP_AO_SetGain(0, 0, 99) == 0 && ao_gain_sent == 31 &&
+          IMP_AO_GetGain(0, 0, &value) == 0 && value == 31,
+          "AO SetGain(99): vendor 31, sent %d got %d", ao_gain_sent, value);
+    CHECK(IMP_AO_SetGain(0, 0, -5) == 0 && ao_gain_sent == 0 &&
+          IMP_AO_GetGain(0, 0, &value) == 0 && value == 0,
+          "AO SetGain(-5): vendor 0, sent %d got %d", ao_gain_sent, value);
+    fail_gain = 1;
+    CHECK(IMP_AO_SetGain(0, 0, 20) == 0 &&
+          IMP_AO_GetGain(0, 0, &value) == 0 && value == 20,
+          "AO SetGain with a failing ioctl: vendor 0 and kept, got %d", value);
+    fail_gain = 0;
+    CHECK(IMP_AO_SetGain(1, 0, 5) != 0, "AO SetGain device 1");
+    IMP_AO_Disable(0);
+}
+
 int main(void)
 {
     test_bad_numbers();
     test_volume();
+    test_gain_clamp();
     test_cycles();
     test_reference_grows();
     test_effects_while_capturing();
