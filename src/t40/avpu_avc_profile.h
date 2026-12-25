@@ -55,6 +55,21 @@ static inline int avpu_avc_profile_coherency(uint32_t profile_idc,
     }
 }
 
+/* CAVLC needs the non-aligned slice-header tail spliced into Enc2
+ * (vendor SliceParamToCmdRegsEnc2 word 0x1e bits 28:24 / word 0x1f); the
+ * AVPU path does not do that yet (#2248), a CAVLC stream is undecodable
+ * (T40 device proof of #2212).  Until then every CAVLC request runs as
+ * CABAC and Baseline as High (the decodable stream of before #2212). */
+static inline void avpu_avc_cabac_fallback(uint32_t *profile,
+                                           uint32_t *entropy)
+{
+    if (*entropy)
+        return;
+    *entropy = 1u;
+    if (*profile == AVPU_AVC_PROFILE_BASELINE)
+        *profile = AVPU_AVC_PROFILE_HIGH;
+}
+
 static inline uint32_t avpu_avc_sps_profile_idc(uint32_t profile)
 {
     return profile == AVPU_AVC_PROFILE_HIGH ? 100u :

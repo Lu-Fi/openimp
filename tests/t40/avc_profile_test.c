@@ -80,6 +80,34 @@ int main(void)
     assert(avpu_avc_profile_coherency(0u, &p, &e) == 0 && p == 7u && e == 1u);
     assert(avpu_avc_profile_coherency(88u, &p, &e) == 0 && p == 7u && e == 1u);
 
+    /* #2248 fallback: CAVLC runs as CABAC, Baseline as High (the
+     * decodable stream of before #2212, byte-equal words). */
+    {
+        static const uint32_t cases[][4] = {
+            /* profile in, entropy in, profile out, entropy out */
+            { AVPU_AVC_PROFILE_BASELINE, 0u, AVPU_AVC_PROFILE_HIGH, 1u },
+            { AVPU_AVC_PROFILE_MAIN, 0u, AVPU_AVC_PROFILE_MAIN, 1u },
+            { AVPU_AVC_PROFILE_HIGH, 0u, AVPU_AVC_PROFILE_HIGH, 1u },
+            { AVPU_AVC_PROFILE_MAIN, 1u, AVPU_AVC_PROFILE_MAIN, 1u },
+            { AVPU_AVC_PROFILE_HIGH, 1u, AVPU_AVC_PROFILE_HIGH, 1u },
+        };
+        unsigned int k;
+
+        for (k = 0; k < sizeof(cases) / sizeof(cases[0]); ++k) {
+            p = cases[k][0];
+            e = cases[k][1];
+            avpu_avc_cabac_fallback(&p, &e);
+            assert(p == cases[k][2] && e == cases[k][3]);
+        }
+        p = AVPU_AVC_PROFILE_BASELINE;
+        e = 0u;
+        avpu_avc_cabac_fallback(&p, &e);
+        assert(avpu_avc_enc1_cmd00(p) == 0x80700411u &&
+               avpu_avc_enc1_cmd02(e) == 0x4010ad50u &&
+               avpu_avc_enc1_cmd09(p, 0xfc010000u) == 0xfc010000u &&
+               avpu_avc_sps_profile_idc(p) == 100u);
+    }
+
     puts("t40 avc profile test: PASS");
     return 0;
 }

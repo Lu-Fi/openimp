@@ -111,6 +111,9 @@ static int openimp_avc_config_valid(const OpenIMPAVCConfig *config)
         config->initial_qp > config->max_qp || config->max_qp > 51u ||
         config->entropy_coding > 1u)
         return 0;
+    /* Baseline (CAVLC) is not supported yet on the AVPU path (#2248) */
+    if (config->profile == OPENIMP_AVC_PROFILE_BASELINE)
+        return 0;
     return 1;
 }
 
