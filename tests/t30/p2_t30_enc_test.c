@@ -10,6 +10,8 @@
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <unistd.h>
+#include <time.h>
+#include <sys/resource.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -222,6 +224,29 @@ int main(void)
     IMPEncoderSuperFrmCfg sf;
     IMPEncoderCHNAttr jattr;
 
+    /* #2293: PollingModuleStream without any receiving channel waits out
+     * its timeout without spinning (it burnt a whole CPU before) */
+    {
+        uint32_t bm = 0;
+        struct rusage r0, r1;
+        struct timespec t0, t1;
+        long cpu_us, wall_ms;
+
+        getrusage(RUSAGE_SELF, &r0);
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        CHECK(IMP_Encoder_PollingModuleStream(&bm, 300) == -1 && bm == 0);
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        getrusage(RUSAGE_SELF, &r1);
+        cpu_us = (r1.ru_utime.tv_sec - r0.ru_utime.tv_sec) * 1000000L +
+                 (r1.ru_utime.tv_usec - r0.ru_utime.tv_usec) +
+                 (r1.ru_stime.tv_sec - r0.ru_stime.tv_sec) * 1000000L +
+                 (r1.ru_stime.tv_usec - r0.ru_stime.tv_usec);
+        wall_ms = (t1.tv_sec - t0.tv_sec) * 1000L + (t1.tv_nsec - t0.tv_nsec) / 1000000L;
+        CHECK(wall_ms >= 290);
+        if (cpu_us >= 60000)
+            fprintf(stderr, "PollingModuleStream idle cpu %ld us in %ld ms\n", cpu_us, wall_ms);
+        CHECK(cpu_us < 60000);
+    }
     CHECK(IMP_Encoder_SetPoolSize(0) == -1 && pool_size_seen == 0);
     CHECK(IMP_Encoder_SetPoolSize(0x100000) == 0 && pool_size_seen == 0x100000);
     CHECK(IMP_Encoder_CreateGroup(0) == 0);
