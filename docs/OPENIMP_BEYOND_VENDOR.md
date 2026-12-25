@@ -490,7 +490,7 @@ The only vendor T32 library with `IMP_Decoder_*` (libimp 2.0.0, T32Pro SDK) clea
 
 ### 6.7 T30 Decoder_*, Sp_Alloc, FrameSource_SetSource: observed vendor crash (T30, 2026-11-12, user decision C2)
 
-On the T30X lab camera OpenIMP passes `IMP_Decoder_*`, `IMP_Sp_Alloc` and `IMP_FrameSource_SetSource` (see the evidence of those cells) where the vendor libimp 1.0.5 crashes or fails (`IMP_Sp_Alloc` -1, `Alloc_Set_Attr` -99, vendor VPU fault on the ext channel). The cells are rated dev+ (better than the vendor) for that reason. This is an observed vendor crash, not a behaviour change of OpenIMP.
+On the T30X lab camera OpenIMP passes `IMP_Decoder_*`, `IMP_Sp_Alloc` and `IMP_FrameSource_SetSource` (see the evidence of those cells) where the vendor libimp 1.0.5 crashes or fails (`IMP_Sp_Alloc` -1, `Alloc_Set_Attr` -99, vendor VPU fault on the ext channel). The cells are rated dev+ (better than the vendor) for that reason. This is an observed vendor crash, not a behaviour change of OpenIMP. Correction 2026-12-25 (#2321): the `IMP_Sp_Alloc` -1 of the vendor was the apitest calling the old OpenIMP `(size, tag)` form; T30 1.0.5 has the `(descriptor, physical address)` form (0x1dcb8 / 0x1dcc0), which OpenIMP now exports on every SoC, so that part is vendor-equal, not beyond vendor.
 
 ### 6.8 T30 IMP_ISP_Tuning_SetISPLDC: refusal instead of a kernel oops (T30, 2026-11-13, #438)
 
