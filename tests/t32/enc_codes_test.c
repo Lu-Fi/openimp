@@ -248,6 +248,25 @@ int main(void)
     expect("Query", "after DestroyChn", IMP_Encoder_Query(0, &st), E_NOCHN);
     expect("DestroyChn", "chn 1", IMP_Encoder_DestroyChn(1), 0);
 
+    /* #2301 #2302 (review E3-02 / E3-03): the vendor limits group < 12 (CreateGroup slti a0,12) and channel < 16
+     * (CreateChn slti a0,16); SetMaxStreamCnt(15) before CreateChn stays inside the table and is taken */
+    expect("SetMaxStreamCnt", "chn 15 not created", IMP_Encoder_SetMaxStreamCnt(15, 3), 0);
+    expect("SetMaxStreamCnt", "chn 16", IMP_Encoder_SetMaxStreamCnt(16, 3), E_CHN);
+    expect("CreateGroup", "group 11", IMP_Encoder_CreateGroup(11), 0);
+    expect("CreateGroup", "group 12", IMP_Encoder_CreateGroup(12), -1);
+    expect("CreateChn", "chn 15", IMP_Encoder_CreateChn(15, &a), 0);
+    expect("CreateChn", "chn 16", IMP_Encoder_CreateChn(16, &a), -1);
+    cnt = 0;
+    expect("GetMaxStreamCnt", "chn 15 (set before Create)", IMP_Encoder_GetMaxStreamCnt(15, &cnt), 0);
+    expect("GetMaxStreamCnt", "chn 15 count", cnt, 3);
+    expect("RegisterChn", "group 11 chn 15", IMP_Encoder_RegisterChn(11, 15), 0);
+    expect("StartRecvPic", "chn 15", IMP_Encoder_StartRecvPic(15), 0);
+    /* #2330 (review T-01): a GetStream(block 1) reader is woken by DestroyChn, not left on a destroyed condvar */
+    waiter_start(&w, 1, 15);
+    waiter_check(&w, "GetStream(15, block 1)", "ended by DestroyChn", IMP_Encoder_DestroyChn, 0, E_NOBUF);
+    expect("Query", "chn 15 after DestroyChn", IMP_Encoder_Query(15, &st), E_NOCHN);
+    expect("DestroyGroup", "group 11", IMP_Encoder_DestroyGroup(11), 0);
+
     if (fails) {
         printf("enc_codes: FAIL %d of %d rows\n", fails, rows);
         return 1;
