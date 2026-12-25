@@ -113,7 +113,6 @@ static pthread_mutex_t codec_crop_lock = PTHREAD_MUTEX_INITIALIZER;
 #include "t41_hw_rate_control.h"
 #include "t41_rate_control.h"
 #endif
-#include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <errno.h>
 #include <sys/mman.h>
@@ -11233,6 +11232,17 @@ int AL_Codec_Encode_SetStreamBufferCount(void *codec, int count)
     return 0;
 }
 
+/* #2334 (E1a-07c): the T23 / T30 user-data lock is set up first in
+ * AL_Codec_Encode_Create; every failed Create and Destroy tears it down. */
+static void codec_create_undo_lock(AL_CodecEncode *enc)
+{
+#if defined(PLATFORM_T30) || defined(PLATFORM_T23)
+    pthread_mutex_destroy(&enc->ud_lock);
+#else
+    (void)enc;
+#endif
+}
+
 /**
  * AL_Codec_Encode_Create - based on decompilation at 0x7950c
  * Creates a codec encoder instance
@@ -11491,13 +11501,14 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
         enc->entropy_mode = (profile_idc == IMP_ENC_AVC_PROFILE_IDC_BASELINE) ? 0u : 1u;
     }
 
-    /* OEM-like callback placeholders and event */
+    /* OEM-like callback placeholders.  No event object (#2334, E1a-07b):
+     * the vendor's (Rtos_CreateEvent, a malloc'd mutex + cond, T31 1.1.6
+     * 0x7a284) has no reader here, and the eventfd that stood in for it was
+     * never read or written; IMP_Encoder_GetFd has its own pipe in
+     * openimp_p2_encoder.c. */
     enc->callback = NULL;
     enc->callback_arg = enc;
-    int efd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    CODEC_STARTUP_MARKER("openimp/codec marker A3 eventfd returned\n");
-    if (efd >= 0) enc->event = (void*)(uintptr_t)efd;
-    codec_startup_trace("openimp/codec startup: eventfd=%d\n", efd);
+    enc->event = NULL;
 
     /* Set default buffer counts and sizes */
     enc->frame_buf_count = 4;           /* Default frame buffer count */
@@ -11516,6 +11527,7 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
         LOG_CODEC("Create: FIFO alloc failed");
         if (enc->fifo_frames) free(enc->fifo_frames);
         if (enc->fifo_streams) free(enc->fifo_streams);
+        codec_create_undo_lock(enc);
         free(enc);
         return -1;
     }
@@ -11617,8 +11629,7 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
     codec_sync_rc_cache(enc);
 #if defined(PLATFORM_T30)
     if (codec_t30_helix_precreate(enc) != 0) {
-        if (enc->event)
-            close((int)(uintptr_t)enc->event);
+        codec_create_undo_lock(enc);
         Fifo_Deinit(enc->fifo_frames);
         Fifo_Deinit(enc->fifo_streams);
         free(enc->fifo_frames);
@@ -11630,8 +11641,7 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
 #if defined(PLATFORM_T23)
     if (t23_native_precreate(enc) != 0) {
         OpenIMP_T23_HelixBs_Unprepare();
-        if (enc->event)
-            close((int)(uintptr_t)enc->event);
+        codec_create_undo_lock(enc);
         Fifo_Deinit(enc->fifo_frames);
         Fifo_Deinit(enc->fifo_streams);
         free(enc->fifo_frames);
@@ -11690,8 +11700,7 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
     if (enc->hw_params.codec_type == IMP_ENC_TYPE_JPEG)
         OpenIMP_HelixJpeg_Release();
 #endif
-    if (enc->event)                     /* #2294: no eventfd leak per refused Create */
-        close((int)(uintptr_t)enc->event);
+    codec_create_undo_lock(enc);
     Fifo_Deinit(enc->fifo_frames);
     Fifo_Deinit(enc->fifo_streams);
     free(enc->fifo_frames);
@@ -11997,12 +12006,7 @@ static int al_codec_encode_destroy_impl(void *codec) {
     free(enc->fifo_frames);
     free(enc->fifo_streams);
 
-    /* Close OEM-like event if created */
-    if (enc->event) {
-        int efd = (int)(uintptr_t)enc->event;
-        close(efd);
-        enc->event = NULL;
-    }
+    codec_create_undo_lock(enc);
 
     /* Free codec structure */
     free(enc);
@@ -13399,10 +13403,6 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                 if (CODEC_HAS_AVPU && enc->avpu.fd > 2) {
                     /* Already open for this channel; do not re-open */
                     enc->use_hardware = 2; /* 2 = AL/AVPU path */
-                    /* OEM parity: no ALAvpu_SetEvent - event_fd stored directly */
-                    if (enc->event) {
-                        enc->avpu.event_fd = (int)(uintptr_t)enc->event;
-                    }
                     { static int ao_log = 0; if (++ao_log <= 2)
                         LOG_CODEC("AVPU: channel=%d already open (fd=%d); skipping re-open", enc->channel_id - 1, enc->avpu.fd);
                     }
@@ -13426,7 +13426,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                         /* Initialize AVPU context directly (OEM parity: no ALAvpu_Init wrapper) */
                         avpu_reset_session_context(&enc->avpu);
                         enc->avpu.fd = fd;
-                        enc->avpu.event_fd = enc->event ? (int)(uintptr_t)enc->event : -1;
+                        enc->avpu.event_fd = -1;    /* no event fd (#2334) */
                         enc->avpu.cl_ring.dmabuf_fd = -1;
                         enc->avpu.cl_submit_ring.dmabuf_fd = -1;
                         enc->avpu.interm_buf.dmabuf_fd = -1;

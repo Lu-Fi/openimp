@@ -29,7 +29,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings rmem-flush t40-completion coherent-reuse audio-aec-race audio-ao-fx osd-exit-cycle vendor-hdr-guard avc-profile avc-create-entropy audio-enable-param audio-fx-lock audio-hpf-stock audio-pubattr
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings rmem-flush t40-completion coherent-reuse audio-aec-race audio-ao-fx osd-exit-cycle vendor-hdr-guard avc-profile avc-create-entropy codec-create-cleanup audio-enable-param audio-fx-lock audio-hpf-stock audio-pubattr
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -503,6 +503,18 @@ avc-create-entropy:
 			avc_create_entropy_test.c $(PROJECT_DIR)/src/t40/openimp_avc.c \
 			-o $(PROJECT_DIR)/build/tests/t40-avc-create-entropy-$$soc && \
 		$(PROJECT_DIR)/build/tests/t40-avc-create-entropy-$$soc || exit 1; \
+	done
+
+.PHONY: codec-create-cleanup
+# #2334 (E1a-07b/c): the real codec-t40.c Create / Destroy leave no fd and (T23 / T30) no live ud_lock behind.
+codec-create-cleanup:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	for p in T40 T41 T31 T30 T23; do \
+		$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_$$p \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src codec_create_cleanup_test.c codec_create_cleanup_stubs.c $(PROJECT_DIR)/src/fifo.c -pthread \
+			-Wl,--wrap=pthread_mutex_init,--wrap=pthread_mutex_destroy,--wrap=free,--unresolved-symbols=ignore-all \
+			-o $(PROJECT_DIR)/build/tests/codec-create-cleanup-$$p || exit 1; \
+		timeout 60 $(PROJECT_DIR)/build/tests/codec-create-cleanup-$$p || exit 1; \
 	done
 
 .PHONY: frame-rc
