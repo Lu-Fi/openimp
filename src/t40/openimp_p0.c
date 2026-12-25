@@ -238,6 +238,9 @@ static void prepare_state(void)
 #if defined(PLATFORM_T31)
 extern void openimp_t31_osd_pool_reset(void) __attribute__((weak));
 #endif
+/* src/t31/openimp_t31_services.c (T20 / T21 / T30 / T31 OSD): the whole OSD
+ * context, like the stock OSDExit (#2327); absent on the other builds */
+extern void openimp_t31_osd_exit(void) __attribute__((weak));
 #if defined(PLATFORM_T23) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
 /* src/t23/openimp_t23_isp_osd.c.  Stock T23 1.3.0 OSDInit (sys_funcs entry
  * "OSD", 0xa9c84) calls IMP_OSD_Init_ISP at 0xa9df4 and fails the system init
@@ -337,9 +340,12 @@ static void root_exit(enum openimp_root_id root)
         break;
     case OPENIMP_ROOT_OSD:
         memset(&state.osd, 0, sizeof(state.osd));
+        /* stock OSDExit frees the OSD context incl. the per-group
+         * MemPoolRequest table */
+        if (openimp_t31_osd_exit)
+            openimp_t31_osd_exit();
 #if defined(PLATFORM_T31)
-        /* stock OSDExit frees the per-group MemPoolRequest table */
-        if (openimp_t31_osd_pool_reset)
+        else if (openimp_t31_osd_pool_reset)
             openimp_t31_osd_pool_reset();
 #endif
 #if defined(PLATFORM_T23) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
