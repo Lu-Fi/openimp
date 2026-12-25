@@ -94,6 +94,8 @@ CHECK_STEPS := \
 # Steps run CHECK_JOBS at a time (default nproc, max 8; CHECK_JOBS=1 = serial as before); CHECK_SERIAL steps (timing-sensitive
 # tests: lock order, push threads, AEC frame windows, enc-lock waits; #2221, #2262, #2348) run one by one after the parallel part.
 # Per-step log block in CHECK_STEPS order + "=== step <st>: PASS|FAIL <s> s", a duration table, then the summary.
+# A test that waits for another thread: poll the event with a stall deadline, never sleep-then-check; prove it with
+# tools/quota_stress.sh 8 2% <bin> (a CPU-quota cgroup shows the flake a quiet host hides, #2389).
 CHECK_SERIAL ?= -C tests/t30 check-timing|-C tests/t31 check-timing|-C tests/t32 check-timing|-f tests/core/p2_fair_lock_cancel.mk check
 # CHECK_JOBS is also the -j of a jobserver the steps share, so the test binaries of one step build in parallel too
 # (the test runs inside a step stay in recipe order).

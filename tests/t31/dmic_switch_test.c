@@ -30,6 +30,7 @@ static volatile int aec_live;          /* fake handle allocated */
 static volatile int aec_after_free;    /* process called on a freed handle */
 static volatile int aec_frames;
 static volatile int reader_stop;
+static volatile int frames_read;       /* frames the reader took (#2389) */
 static int aec_handle_storage;
 
 int64_t IMP_System_GetTimeStamp(void) { return 123456; }
@@ -106,6 +107,7 @@ static void *reader_main(void *argument)
             continue;
         if (frm.aecFrame.len)
             aec_frames++;
+        frames_read++;
         (void)IMP_DMIC_ReleaseFrame(0, 0, &frm);
     }
     return NULL;
@@ -128,12 +130,30 @@ static void on_alarm(int sig)
     _exit(2);
 }
 
+/*
+ * #2389: progress waits are event based with a generous deadline, never a
+ * fixed number of served frames: under host load the reader thread can lag
+ * the fake driver by many frames, so "N frames served" said nothing about
+ * what the reader had seen.  The deadline only catches a stall.
+ */
+#define PROGRESS_NS (60LL * 1000 * 1000 * 1000)
+#define WAIT_UNTIL(cond) do { long long t0_ = now_ns(); \
+    while (!(cond)) { if (now_ns() - t0_ > PROGRESS_NS) { \
+        fprintf(stderr, "FAIL %s:%d: no progress in 60 s: %s\n", __FILE__, __LINE__, #cond); \
+        _exit(3); } usleep(1000); } } while (0)
+
 static void wait_frames(int count)
 {
     int start = frames_served;
 
-    while (frames_served - start < count)
-        usleep(1000);
+    WAIT_UNTIL(frames_served - start >= count);
+}
+
+static void wait_read(int count)
+{
+    int start = frames_read;
+
+    WAIT_UNTIL(frames_read - start >= count);
 }
 
 int main(void)
@@ -162,7 +182,6 @@ int main(void)
     CHECK(pthread_create(&reader, NULL, reader_main, NULL) == 0);
     wait_frames(5);
 
-    alarm(20);
     for (i = 0; i < SWITCHES; i++) {
         long long t;
         int before;
@@ -170,10 +189,11 @@ int main(void)
         CHECK(IMP_DMIC_EnableAec(0, 0, 0, 0) == 0);
         wait_frames(3);
         before = aec_frames;
-        wait_frames(4);
-        CHECK(aec_frames > before);              /* AEC frames delivered */
+        WAIT_UNTIL(aec_frames > before);         /* AEC frames delivered */
         t = now_ns();
+        alarm(20);                               /* #342: the switch call must return */
         CHECK(IMP_DMIC_DisableAec(0, 0) == 0);
+        alarm(0);
         t = now_ns() - t;
         if (t > worst)
             worst = t;
@@ -182,22 +202,24 @@ int main(void)
         CHECK(IMP_DMIC_EnableAecRefFrame(0, 0, 0, 0) == 0);
         wait_frames(2);
         t = now_ns();
+        alarm(20);
         CHECK(IMP_DMIC_DisableAecRefFrame(0, 0, 0, 0) == 0);
+        alarm(0);
         t = now_ns() - t;
         if (t > worst)
             worst = t;
         CHECK(!dmic.ref && !dmic.ref_enabled);
     }
-    /* no AEC frames once it is off (frames already queued may still carry
-     * one; wait for the queue to turn over) */
-    wait_frames(8);
+    /* no AEC frames once it is off: frames already in the ring (usrFrmDepth
+     * 3) may still carry one, so let the READER take more than a ring's worth
+     * first (#2389: counting served frames raced a lagging reader) */
+    wait_read(8);
     {
         int before = aec_frames;
 
-        wait_frames(8);
+        wait_read(8);
         CHECK(aec_frames == before);
     }
-    alarm(0);
     CHECK(worst < MAX_SWITCH_NS);
     CHECK(!aec_after_free);
 
