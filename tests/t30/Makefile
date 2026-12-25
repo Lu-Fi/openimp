@@ -46,7 +46,7 @@ HELIX_SOURCES := \
 
 helix_encoder_test: $(HELIX_SOURCES) $(ROOT)/src/t30/t30_annexb.h $(ROOT)/src/t30/t30_h264_level.h \
 		$(ROOT)/src/t30/t30_start_qp.h $(ROOT)/src/t30/t30_black_start.h
-	$(CC) $(CFLAGS) -DPLATFORM_T30 -fno-pie -no-pie \
+	$(CC) $(CFLAGS) -DPLATFORM_T30 -DHELIX_HOST_TEST -fno-pie -no-pie \
 		-I$(ROOT)/include -I$(ROOT)/src $(INCLUDES) \
 		-Wl,--wrap=open,--wrap=close,--wrap=ioctl \
 	 $(ROOT)/src/core/imp_log_emit.c	-o $@ $(HELIX_SOURCES) -lm
@@ -252,7 +252,7 @@ sanitize: $(FS_DEPS) $(HELIX_SOURCES) $(HELIX_T21_SOURCES) $(IVS_DEPS)
 		"T21:$(HELIX_T21_SOURCES)" \
 		"T20 -DPLATFORM_T21:$(HELIX_T20_SOURCES)"; do \
 		defs=$${soc%%:*}; srcs=$${soc#*:}; name=$$(echo $$defs | cut -d' ' -f1); \
-		$(SAN_CC) $(HELIX_SANITIZE) -DPLATFORM_$$defs -fno-pie -no-pie \
+		$(SAN_CC) $(HELIX_SANITIZE) -DPLATFORM_$$defs -DHELIX_HOST_TEST -fno-pie -no-pie \
 			-I$(ROOT)/include -I$(ROOT)/src $(INCLUDES) \
 			-Wl,--wrap=open,--wrap=close,--wrap=ioctl \
 			-o helix_encoder_asan_$$name $$srcs -lm; \

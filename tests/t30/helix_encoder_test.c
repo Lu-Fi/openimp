@@ -1279,6 +1279,51 @@ static void test_t30_sps_num_ref(void)
     printf("t30 SPS num_ref_frames / gaps flag vs maxHSkipType: %u cases OK\n", k);
 }
 
+/* E2-31 (#2379): a structure change whose SPS rebuild fails is all or nothing.  The failed IDR keeps the SPS of the
+ * running structure (header bytes included), the next IDR tries again and its SPS carries the new count.  The old
+ * code left max_num_ref_frames = 2 in the SPS struct with no header bytes: the next IDR had no SPS / PPS, and the
+ * structure then started without a rebuild. */
+extern int openimp_helix_test_fail_headers;
+
+static void test_t30_hs_sps_atomic(void)
+{
+    HWEncoderParams params;
+    T30HelixEncoder *encoder = NULL;
+    PictureInfo info;
+    unsigned int m, n, idrs = 0, frame;
+    int hs_parse0 = hs_parse;
+    uint32_t refs[2] = { 0, 0 };
+
+    hs_parse = 1;
+    setenv("OPENIMP_T30_EPRC", "0", 1);
+    t30_hs_params(&params, 8u, 2);
+    assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+    assert(sps_idr_after(encoder, &info, 1u));
+    assert(info.sps_refs == 1u);
+    t30_hs_mn(8u, 1u, &m, &n);
+    params.hskip_type = 1;
+    params.hskip_m = m;
+    params.hskip_n = n;
+    params.hskip_flags = HW_HSKIP_SET;
+    assert(OpenIMP_T30_HelixUpdateParams(encoder, &params) == 0);
+    openimp_helix_test_fail_headers = 1;
+    for (frame = 0; frame < 40u && idrs < 2u; frame++) {
+        fill_payload(500u + frame, 20u);
+        assert(encode(encoder, &info) == 0);    /* asserts SPS + PPS + slice in every IDR */
+        if (info.idr)
+            refs[idrs++] = info.sps_refs;
+    }
+    if (idrs != 2u || openimp_helix_test_fail_headers != 0 || refs[0] != 1u || refs[1] != 2u)
+        fprintf(stderr, "hs sps atomic: %u IDRs, hook %d, refs %u then %u (want 1 then 2)\n", idrs,
+                openimp_helix_test_fail_headers, refs[0], refs[1]);
+    assert(idrs == 2u && openimp_helix_test_fail_headers == 0);
+    assert(refs[0] == 1u && refs[1] == 2u);
+    OpenIMP_T30_HelixDestroy(encoder);
+    openimp_helix_test_fail_headers = 0;
+    hs_parse = hs_parse0;
+    printf("t30 HSkip SPS switch after a failed header build: old SPS kept, new SPS at the next IDR\n");
+}
+
 static void test_t30_hskip(void)
 {
     static const unsigned int mns[4][3] = { { 7, 1, 0 }, { 7, 1, 3 }, { 4, 2, 0 }, { 3, 3, 5 } };
@@ -3925,6 +3970,7 @@ int main(int argc, char **argv)
 #if defined(PLATFORM_T30)
     test_t30_hskip();
     test_t30_sps_num_ref();
+    test_t30_hs_sps_atomic();
     test_t30_hskip_nomem();
     test_t30_fixqp();
     test_t30_short_gop();
