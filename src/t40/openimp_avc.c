@@ -13,6 +13,7 @@
 
 #include "codec.h"
 #include "device_pool.h"
+#include "p2_fps_ratio.h"
 #include <openimp/openimp_avc.h>
 
 #define OPENIMP_AVC_PARAM_SIZE 0x794u
@@ -99,8 +100,8 @@ static int openimp_avc_config_valid(const OpenIMPAVCConfig *config)
     if (!config || !config->width || !config->height ||
         config->width > UINT16_MAX || config->height > UINT16_MAX ||
         !config->fps_num || !config->fps_den || !config->bitrate ||
-        !config->gop_length || config->fps_num > UINT16_MAX ||
-        config->fps_den > UINT16_MAX / 1000u ||
+        !config->gop_length ||
+        config->fps_num / config->fps_den > UINT16_MAX ||
         config->stream_buffer_count > 16u ||
         (config->profile != OPENIMP_AVC_PROFILE_BASELINE &&
          config->profile != OPENIMP_AVC_PROFILE_MAIN &&
@@ -121,11 +122,12 @@ static void openimp_avc_fill_params(uint8_t *params,
     uint32_t rate_control = config->rate_control;
     uint16_t width = (uint16_t)config->width;
     uint16_t height = (uint16_t)config->height;
-    uint16_t fps_num = (uint16_t)config->fps_num;
-    uint16_t fps_den = (uint16_t)(config->fps_den * 1000u);
+    uint16_t fps_num;
+    uint16_t fps_den;
     uint16_t initial_qp = config->initial_qp;
     uint16_t max_qp = config->max_qp;
 
+    p2_fps_to_al(config->fps_num, config->fps_den, &fps_num, &fps_den);
     AL_Codec_Encode_SetDefaultParam(params);
     memcpy(params + 0x08, &width, sizeof(width));
     memcpy(params + 0x0a, &height, sizeof(height));

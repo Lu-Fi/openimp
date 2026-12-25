@@ -115,6 +115,7 @@ extern int OpenIMP_HelixJpeg_AvailableNoWait(void);
 #define P2_FRAME_WAIT_SLICE_US 20000u
 #endif
 #include "t40/p2_fps_mask.h"   /* #962: vendor keep mask, every SoC */
+#include "t40/p2_fps_ratio.h"  /* frame rate -> FrameRate/ClkRatio */
 #if defined(PLATFORM_T23)
 #include "t23/t23_enc_rate.h"   /* #986: encoder rate = min(sensor, output) */
 #endif
@@ -2712,12 +2713,13 @@ static void p2_codec_params(unsigned char *params, const IMPEncoderCHNAttr *attr
     *(uint16_t *)(params + 0x0e) = (uint16_t)p2_attr_height(attr);
     *(uint32_t *)(params + 0x20) = profile;
     *(uint32_t *)(params + 0x6c) = (uint32_t)hw_rc_mode;
-    *(uint16_t *)(params + 0x78) = (uint16_t)(!fps_num ? 25u
-                                              : fps_num > 0xffffu ? 0xffffu
-                                              : fps_num);
-    *(uint16_t *)(params + 0x7a) = (uint16_t)((!fps_den ? 1u
-                                               : fps_den > 65u ? 65u
-                                               : fps_den) * 1000u);
+    {
+        uint16_t frame_rate, clk_ratio;
+
+        p2_fps_to_al(fps_num, fps_den, &frame_rate, &clk_ratio);
+        *(uint16_t *)(params + 0x78) = frame_rate;
+        *(uint16_t *)(params + 0x7a) = clk_ratio;
+    }
     *(uint32_t *)(params + 0x7c) = bitrate;
     *(uint32_t *)(params + 0xb0) = p2_attr_gop_length(attr);
 
