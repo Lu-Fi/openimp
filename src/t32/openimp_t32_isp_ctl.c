@@ -487,7 +487,13 @@ int IMP_ISP_OSD_Alloc(void **out, const void *src, int len)
  * {vinum, count, type, mode, frame size, paddr, vaddr}; on success attr gets count, frame size,
  * paddr and vaddr.  _End: 0xc004548f {vinum, 1}, module bits back, encoders restart.
  * Not as the vendor: the vendor takes the buffer from its reuse block (IMP_Alloc_get_reuse_block);
- * OpenIMP allocates reserved memory of the requested size (kept until the next Start). */
+ * OpenIMP allocates reserved memory of the requested size (kept until the next Start).
+ * Beyond vendor (#2256, #2257): frame size x count is a 64-bit product and refused above
+ * INT32_MAX (the vendor's 32-bit product wraps and its signed compare against the reuse block
+ * passes); the T33 WDMA always writes one frame of 16-bit samples (driver tisp_func_wdma_save_file),
+ * so the T33 buffer is at least that big; every error after the encoders were stopped restarts them,
+ * clears the module bit 11 again and resumes the MSCA channels (vendor 2.2.0 / 2.0.2.1 return with
+ * all streams stopped), and _End runs every restart step even when one fails. */
 typedef struct {
     uint32_t vinum, count, type, mode, size, paddr, vaddr;
 } OpenIMPSnapRawAttr;
@@ -509,6 +515,49 @@ static struct {
     IMPDMABufferInfo buf;
 } snap;
 
+/* undo what Start did: module bit 11 back, MSCA channels on (ctl_on), encoders receiving again */
+static int snap_restore(int fd, int ctl_on)
+{
+    uint32_t arg[2];
+    int i, rc = 0;
+
+    if (ctl_on) {
+        arg[0] = snap.vinum;
+        arg[1] = 1;
+        if (ioctl(fd, IOC_SNAPRAW_CTL, arg) < 0) {
+            IMP_LOG_ERR(TAG, "SnapRaw restore: 0x%08x: %s", IOC_SNAPRAW_CTL, strerror(errno));
+            rc = -1;
+        }
+    }
+    for (i = 0; i < snap.nsensors && i < SNAP_MAX_SENSORS; i++) {
+        IMPISPModuleCtl m;
+
+        if (!snap.mod_set[i])
+            continue;
+        memset(&m, 0, sizeof(m));
+        if (IMP_ISP_Tuning_GetModuleControl((IMPVI_NUM)i, &m) != 0) {
+            rc = -1;
+            continue;
+        }
+        m.key &= ~0x800u;
+        if (IMP_ISP_Tuning_SetModuleControl((IMPVI_NUM)i, &m) != 0) {
+            rc = -1;
+            continue;
+        }
+        snap.mod_set[i] = 0;
+    }
+    for (i = 0; i < SNAP_ENC_CHNS; i++)
+        if (snap.enc_stopped[i]) {
+            if (IMP_Encoder_StartRecvPic && IMP_Encoder_StartRecvPic(i) < 0) {
+                IMP_LOG_ERR(TAG, "SnapRaw restore: encoder %d does not restart", i);
+                rc = -1;
+                continue;
+            }
+            snap.enc_stopped[i] = 0;
+        }
+    return rc;
+}
+
 static int snap_sensors(void)
 {
     int n = cam_input_set ? (int)cam_input.sensor_num : 0;
@@ -522,6 +571,7 @@ int IMP_FrameSource_SnapRaw_Start(OpenIMPSnapRawAttr *attr)
 {
     IMPISPSENSORAttr sa;
     uint32_t line, fsize, total, fnum = 25, fden = 1, wait_us;
+    uint64_t total64, wdma64;
     uint32_t arg[2], req[7];
     struct { uint8_t registered; uint8_t pad[23]; } st;
     int i, fd = OpenIMP_T32_IspFd();
@@ -532,6 +582,7 @@ int IMP_FrameSource_SnapRaw_Start(OpenIMPSnapRawAttr *attr)
         return -1;
     memset(&snap.enc_stopped, 0, sizeof(snap.enc_stopped));
     memset(&snap.mod_set, 0, sizeof(snap.mod_set));
+    snap.nsensors = 0;
     snap.vinum = attr->vinum;
     memset(&sa, 0, sizeof(sa));
     if (IMP_ISP_Tuning_GetSensorAttr((IMPVI_NUM)attr->vinum, &sa) < 0)
@@ -547,9 +598,18 @@ int IMP_FrameSource_SnapRaw_Start(OpenIMPSnapRawAttr *attr)
     }
     line = (line + 7) & ~7u;
     fsize = line * sa.height * (attr->mode == 2 ? 2 : 1);
-    total = fsize * attr->count;
-    if (!total)
+    total64 = (uint64_t)fsize * attr->count;
+#if defined(PLATFORM_T33)
+    /* the T33 WDMA writes one frame of 16-bit samples whatever the RAW type (open-tx-isp snapldc.c) */
+    wdma64 = (uint64_t)(((sa.width * 2) + 7) & ~7u) * sa.height;
+#else
+    wdma64 = 0;
+#endif
+    if (!total64 || total64 > INT32_MAX) {
+        IMP_LOG_ERR(TAG, "SnapRaw: %u frames of %u bytes do not fit", (unsigned)attr->count, (unsigned)fsize);
         return -1;
+    }
+    total = (uint32_t)(total64 < wdma64 ? wdma64 : total64);
     if (snap.buf.phys_addr) {
         DMA_FreePhys(snap.buf.phys_addr);
         memset(&snap.buf, 0, sizeof(snap.buf));
@@ -567,8 +627,11 @@ int IMP_FrameSource_SnapRaw_Start(OpenIMPSnapRawAttr *attr)
 
             snap.enc_stopped[i] = 1;
             r = IMP_Encoder_StopRecvPic ? IMP_Encoder_StopRecvPic(i) : 0;
-            if (r < 0)
+            if (r < 0) {
+                snap.enc_stopped[i] = 0;
+                snap_restore(fd, 0);
                 return r;
+            }
         }
     }
     {
@@ -586,13 +649,17 @@ int IMP_FrameSource_SnapRaw_Start(OpenIMPSnapRawAttr *attr)
         IMPISPModuleCtl m;
 
         memset(&m, 0, sizeof(m));
-        if (IMP_ISP_Tuning_GetModuleControl((IMPVI_NUM)i, &m) != 0)
+        if (IMP_ISP_Tuning_GetModuleControl((IMPVI_NUM)i, &m) != 0) {
+            snap_restore(fd, 0);
             return -1;
+        }
         if (!(m.key & 0x800)) {
             m.key |= 0x800;
             snap.mod_set[i] = 1;
-            if (IMP_ISP_Tuning_SetModuleControl((IMPVI_NUM)i, &m) != 0)
+            if (IMP_ISP_Tuning_SetModuleControl((IMPVI_NUM)i, &m) != 0) {
+                snap_restore(fd, 0);
                 return -1;
+            }
         }
     }
     usleep(wait_us);
@@ -600,6 +667,7 @@ int IMP_FrameSource_SnapRaw_Start(OpenIMPSnapRawAttr *attr)
     arg[1] = 0;
     if (ioctl(fd, IOC_SNAPRAW_CTL, arg) < 0) {
         IMP_LOG_ERR(TAG, "SnapRaw: 0x%08x: %s", IOC_SNAPRAW_CTL, strerror(errno));
+        snap_restore(fd, 0);
         return -1;
     }
     req[0] = attr->vinum;
@@ -611,6 +679,7 @@ int IMP_FrameSource_SnapRaw_Start(OpenIMPSnapRawAttr *attr)
     req[6] = snap.buf.virt_addr;
     if (ioctl(fd, IOC_SNAPRAW, req) < 0) {
         IMP_LOG_ERR(TAG, "SnapRaw: 0x%08x: %s", IOC_SNAPRAW, strerror(errno));
+        snap_restore(fd, 1);
         return -1;
     }
     attr->count = req[1];
@@ -622,38 +691,12 @@ int IMP_FrameSource_SnapRaw_Start(OpenIMPSnapRawAttr *attr)
 
 int IMP_FrameSource_SnapRaw_End(void)
 {
-    uint32_t arg[2];
-    int i, r = 0, fd = OpenIMP_T32_IspFd();
+    int fd = OpenIMP_T32_IspFd();
 
     if (fd < 0)
         return E_OPEN;
-    arg[0] = snap.vinum;
-    arg[1] = 1;
-    if (ioctl(fd, IOC_SNAPRAW_CTL, arg) < 0) {
-        IMP_LOG_ERR(TAG, "SnapRaw_End: 0x%08x: %s", IOC_SNAPRAW_CTL, strerror(errno));
-        return -1;
-    }
-    for (i = 0; i < snap.nsensors && i < SNAP_MAX_SENSORS; i++) {
-        IMPISPModuleCtl m;
-
-        if (!snap.mod_set[i])
-            continue;
-        memset(&m, 0, sizeof(m));
-        if (IMP_ISP_Tuning_GetModuleControl((IMPVI_NUM)i, &m) != 0)
-            return -1;
-        m.key &= ~0x800u;
-        if (IMP_ISP_Tuning_SetModuleControl((IMPVI_NUM)i, &m) != 0)
-            return -1;
-        snap.mod_set[i] = 0;
-    }
-    for (i = 0; i < SNAP_ENC_CHNS; i++)
-        if (snap.enc_stopped[i]) {
-            r = IMP_Encoder_StartRecvPic ? IMP_Encoder_StartRecvPic(i) : 0;
-            if (r < 0)
-                return -1;
-            snap.enc_stopped[i] = 0;
-        }
-    return r;
+    /* vendor: returns at the first failing step; here every step runs (#2257) */
+    return snap_restore(fd, 1);
 }
 
 /* ---- IMP_DQbuffer (exported debug helper of the vendor 2.x libimp, not in its headers) ---------
@@ -953,13 +996,26 @@ static int32_t ldc_lut_from_file(const char *name, uint32_t pa, uint32_t size)
     return 0;
 }
 
-/* gen_undistort_lut (2.0.2.1): identity mesh of a w x h picture, block bs */
-static void ldc_identity_lut(uint8_t *lut, uint32_t w, uint32_t h, uint32_t bs)
+/* gen_undistort_lut (2.0.2.1): identity mesh of a w x h picture, block bs, into cap bytes.
+ * Beyond vendor (#2258): the mesh is refused (-1, nothing written) when it does not fit the
+ * LUT memory the driver answered (word 9) or the block size is 0. */
+static int ldc_identity_lut(uint8_t *lut, uint32_t cap, uint32_t w, uint32_t h, uint32_t bs)
 {
-    uint32_t cols = ((w + bs - 1) / bs + 2) & 0xfffeu, rows = (h + bs - 1) / bs + 1;
-    uint32_t total = cols * rows * 4 + LDC_LUT_HDR, x, y;
+    uint32_t cols, rows, total, x, y;
+    uint64_t need;
     uint32_t *hdr = (uint32_t *)lut, *node = (uint32_t *)(lut + LDC_LUT_HDR);
 
+    if (!bs || !w || !h)
+        return -1;
+    cols = ((w + bs - 1) / bs + 2) & 0xfffeu;
+    rows = (h + bs - 1) / bs + 1;
+    need = (uint64_t)cols * rows * 4 + LDC_LUT_HDR;
+    if (need > cap) {
+        IMP_LOG_ERR(TAG, "LDC mesh %ux%u block %u: %llu bytes, LUT memory %u", w, h, bs,
+                    (unsigned long long)need, cap);
+        return -1;
+    }
+    total = (uint32_t)need;
     memset(lut, 0, total);
     for (y = 0; y < h; y++) {
         int yb = y % bs == 0, ylast = (h - 1) % bs && y == h - 1;
@@ -982,6 +1038,7 @@ static void ldc_identity_lut(uint8_t *lut, uint32_t w, uint32_t h, uint32_t bs)
     hdr[2] = 0x333354;          /* "T33" */
     memcpy(lut + 0x6c, "20251202", 8);
     hdr[1] = ldc_crc32(lut + 0x10, total - 0x10);
+    return 0;
 }
 
 #if defined(PLATFORM_T33)
@@ -1075,7 +1132,7 @@ int OpenIMP_T32_LdcAddSensor(int fd, int vinum, uint32_t w, uint32_t h)
             rc = ldc_lut_from_file(ldc_on[vinum].lut, b[10], b[9]);
         } else if ((lut = ldc_map(b[10], b[9], &mfd, &base, &mlen))) {
             ioctl(fd, 0xc00454bbu, NULL);       /* vendor: IQ-bin parameters; online: EFAULT */
-            ldc_identity_lut(lut, w, h, b[2] ? b[2] : 16);
+            rc = ldc_identity_lut(lut, b[9], w, h, b[2] ? b[2] : 16);
             ldc_unmap(mfd, base, mlen);
         } else {
             rc = -1;
