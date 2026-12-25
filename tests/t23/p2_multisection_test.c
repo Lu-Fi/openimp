@@ -141,6 +141,8 @@ int AL_Codec_Encode_SetBitRate(void *c, int a, int b) { (void)c; (void)a; (void)
 int AL_Codec_Encode_SetQpBounds(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetDefaultParam(void *p) { (void)p; return 0; }
 int AL_Codec_Encode_SetSameSceneGops(void *c, uint32_t g) { (void)c; (void)g; return 0; }
+int AL_Codec_Encode_SetHSkip(void *c, uint32_t t, uint32_t m, uint32_t n, int s, int b) { (void)c; (void)t; (void)m; (void)n; (void)s; (void)b; return 0; }
+int AL_Codec_Encode_SetHSkipMax(void *c, int t) { (void)c; (void)t; return 0; }
 int AL_Codec_Encode_SetMbRC(void *c, int e) { (void)c; mbrc_calls++; mbrc_value = e; return 0; }
 int AL_Codec_Encode_SetColor2Grey(void *c, int e) { (void)c; c2g_calls++; c2g_value = e; return 0; }
 static uint8_t roi_entry[8][7];

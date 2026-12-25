@@ -397,6 +397,13 @@ static int set_hskip_cb(OpenIMPT23P2View *v, void *arg)
                      attr->skipType == IMP_Encoder_STYPE_H1M_FALSE ||
                      attr->skipType == IMP_Encoder_STYPE_H1M_TRUE;
 
+            /* the reference structure (src/hskip, T21 1.0.33 variant:
+             * T23 1.3.0 i264e_reconfig_hskip_set and the skip code are the
+             * T21 ones, #2296): from the next IDR, SMART only */
+            (void)AL_Codec_Encode_SetHSkip(v->codec, (uint32_t)attr->skipType,
+                                           (uint32_t)attr->m, (uint32_t)attr->n,
+                                           attr->bEnableScenecut,
+                                           attr->bBlackEnhance);
             (void)AL_Codec_Encode_SetSameSceneGops(
                 v->codec, ok && attr->maxSameSceneCnt > 0
                               ? (uint32_t)attr->maxSameSceneCnt : 0u);
@@ -447,6 +454,14 @@ static int black_enhance_cb(OpenIMPT23P2View *v, void *arg)
              sizeof(value)) != 0)
         return -1;
     v->attr->rcAttr.attrHSkip.hSkipAttr.bBlackEnhance = (int)value;
+    if (v->codec) {
+        /* i264e_reconfig_black_enhance_set: from the next picture */
+        const IMPEncoderAttrHSkip *hs = &v->attr->rcAttr.attrHSkip.hSkipAttr;
+
+        (void)AL_Codec_Encode_SetHSkip(v->codec, (uint32_t)hs->skipType,
+                                       (uint32_t)hs->m, (uint32_t)hs->n,
+                                       hs->bEnableScenecut, hs->bBlackEnhance);
+    }
     return 0;
 }
 

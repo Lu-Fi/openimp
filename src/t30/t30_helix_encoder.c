@@ -54,13 +54,14 @@
  * (T20, T21, T23). */
 #define HELIX_SMALL_WINDOWS 1
 #endif
-#if defined(PLATFORM_T20) || (defined(HELIX_T21_SYNTAX) && !defined(PLATFORM_T23)) || \
-    defined(PLATFORM_T30)
-/* IMP_Encoder_SetChnHSkip reference structures (src/hskip, docs/T20_HSKIP.md): T10/T20, T21 and T30
+#if defined(PLATFORM_T20) || defined(HELIX_T21_SYNTAX) || defined(PLATFORM_T30)
+/* IMP_Encoder_SetChnHSkip reference structures (src/hskip, docs/T20_HSKIP.md): T10/T20, T21, T23 and T30
  * (the T30 1.0.5 i264e is the T10/T20 3.12.0 code, docs/T30_HSKIP.md) */
 #define HELIX_HSKIP 1
 #if defined(HELIX_T21_SYNTAX)
-#define HELIX_T21_HSKIP 1       /* the T21 1.0.33 variant (no T23) */
+/* the T21 1.0.33 variant; T23 1.3.0 runs the same i264e skip code with other offsets
+ * (tools/hskip_oracle.py LAY23 prints the T21 vectors, #2296) */
+#define HELIX_T21_HSKIP 1
 #endif
 #endif
 
@@ -4418,12 +4419,17 @@ static int t20_scene_idr(const T30HelixEncoder *e)
     return 0;
 }
 #else
-/* T21 1.0.33 i264e_decide_slice_type_and_rd: the class the controller gave the previous picture is 5 (scene change) */
+/* T21 1.0.33 i264e_decide_slice_type_and_rd: the class the controller gave the previous picture is 5 (scene change);
+ * T23 1.3.0 the same (E+0x82c = eprc E+1596, tests/hskip/sceneidr_t23.txt) */
 static int t20_scene_idr(const T30HelixEncoder *e)
 {
     return e->eprc_on && e->hs_on &&
            hskip_t21_scene_idr(e->hs.counter, e->hs.gop, e->params.rc_mode != HW_RC_MODE_FIXQP,
+#if defined(PLATFORM_T23)
+                               (int)EPRC_PictureClass(&e->eprc));
+#else
                                (int)EPRC21_PictureClass(&e->eprc));
+#endif
 }
 #endif
 
@@ -5080,6 +5086,11 @@ t30_again:
 #endif
         hs_black = !idr && encoder->hs_pic.ftype == HSKIP_FT_ENHANCE &&
                    (encoder->params.hskip_flags & HW_HSKIP_BLACK);
+#if defined(PLATFORM_T23)
+        /* IVDC direct input: the frame streams into the VPU job, so the picture is coded (no software slice, #2296) */
+        if (encoder->ivdc_on)
+            hs_black = 0;
+#endif
         if (hs_black)
             qp = 0;             /* the OEM codes the all-skip picture at QP 0 */
     }
@@ -5268,6 +5279,21 @@ again:
     encoder->channel.dma_addr = encoder->descriptor.phys_addr;
     encoder->channel.thread_id = -1;
 #if defined(PLATFORM_T23)
+#if defined(HELIX_HSKIP)
+    if (hs_black) {
+        /* BlackEnhance (T23 1.3.0 i264e_icodec_black = T21 1.0.33, tests/hskip/black_vectors.txt): the all-skip
+         * slice data in software, the VPU does not run */
+        size_t n = hskip_black_slice_data(black_buf, sizeof(black_buf),
+                                          (uint32_t)(encoder->sps.i_mb_width * encoder->sps.i_mb_height),
+                                          encoder->cabac.state[11]);
+
+        if (!n)
+            return -1;
+        payload = black_buf;
+        encoder->channel.output_len = (uint32_t)n;
+        encoder->hs_black_pics++;
+    } else
+#endif
     {
         int attempt;
         int run_ret = -1;
@@ -5466,9 +5492,33 @@ again:
                      encoder->frame_number, idr ? "IDR" : "P",
                      encoder->channel.output_len, encoder->failures);
     encoder->failures = 0;
+#if defined(HELIX_T21_HSKIP)
+    /* T23 1.3.0 i264e_slice_write as T21 1.0.33: the scene cut is judged on the first try of a base picture,
+     * before the re-encode judge; a black picture reaches neither */
+    if (encoder->hs_on && !hs_black && !sc_force && hs_tries == 0u && !idr &&
+        hskip_scenecut(&encoder->hs, &encoder->hs_pic, (int)encoder->hs_scenecut, encoder->params.fps_num,
+                       encoder->params.fps_den, encoder->channel.output_len * 8u, encoder->hs_idr_bits)) {
+        sc_force = 1;
+        encoder->hs_scenecuts++;
+        if (encoder->hs_scenecuts <= 3u || encoder->hs_scenecuts % 100u == 0u)
+            IMP_LOG_INFO("Encoder", "Helix: frame=%u scene cut, %u bytes at qp=%u, coded again as an IDR picture (%u so far)",
+                         encoder->frame_number, encoder->channel.output_len, qp, encoder->hs_scenecuts);
+        encoder->eprc_qp = (int)qp;     /* i264e_ratecontrol_init(E, ctx+0x2e4) */
+        encoder->eprc_restarting = 1;
+        helix_eprc_start(encoder);
+        encoder->eprc_restarting = 0;
+        goto t20_picture;
+    }
+    /* OEM FRAME_REPEATE_JUDGE: code the picture again with the raised QP */
+    if (encoder->eprc_on && !hs_black && helix_eprc_end(encoder, idr, &qp)) {
+        hs_tries++;
+        goto again;
+    }
+#else
     /* OEM FRAME_REPEATE_JUDGE: code the picture again with the raised QP */
     if (encoder->eprc_on && helix_eprc_end(encoder, idr, &qp))
         goto again;
+#endif
 #else
     /* Never let a RUN that returns without reporting a length republish the
      * previous picture's size over stale bitstream bytes. */

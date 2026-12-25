@@ -40,6 +40,7 @@ HELIX_NATIVE_SOURCES := $(PROJECT_DIR)/src/t30/t30_helix_encoder.c \
 	$(PROJECT_DIR)/src/eprc/eprc.c \
 	$(PROJECT_DIR)/src/eprc/eprc_mbrc.c \
 	$(PROJECT_DIR)/src/fisheye/fisheye.c $(PROJECT_DIR)/src/watermark/watermark.c \
+	$(PROJECT_DIR)/src/hskip/hskip.c $(PROJECT_DIR)/src/hskip/hskip_black.c \
 	$(PROJECT_DIR)/src/t23/openimp_t23_ivdc.c
 # The IMP headers pin the 32-bit MIPS ABI with _Static_assert; the Helix
 # bridge host build (x86_64, both ends of the IPC built alike) only checks
@@ -68,6 +69,7 @@ check: $(ISP_TUNING_TEST_BIN) $(ACODEC_TEST_BIN) $(ZERO_COPY_TEST_BIN) \
 	$(MAKE) hevc-policy
 	$(HELIX_STREAM) encode $(BUILD)/t23-helix.h264 $(BUILD)/t23-helix.ref
 	$(HELIX_STREAM) rc
+	$(HELIX_STREAM) hskip ../hskip/hskip_vectors_t21.txt
 	$(HELIX_STREAM) crop $(BUILD)/t23-helix-crop.h264
 	@if command -v ffprobe >/dev/null 2>&1; then \
 		test "$$(ffprobe -v error -flags unaligned -show_entries frame=width,height \
