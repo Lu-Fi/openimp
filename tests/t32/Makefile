@@ -11,7 +11,7 @@ TEST_BIN := $(BUILD)/t32-ioctl-abi-test
 VUI_HDR = $(lastword $(sort $(wildcard $(PROJECT_DIR)/../../thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/$(1)/en $(HOME)/thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/$(1)/en /mnt/NVMe/git/thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/$(1)/en)))
 T32_VUI_HEADERS := $(or $(T32_HEADERS),$(call VUI_HDR,T32/2.2.0))
 T33_VUI_HEADERS := $(or $(T33_HEADERS),$(call VUI_HDR,T33/2.0.2.1))
-# vui / enc-lock are part of the gate: missing vendor headers fail the step
+# vui / enc-lock / enc-abi are part of the gate: missing vendor headers fail the step
 # (#2225; they used to print SKIPPED and pass).  T32_VENDOR_HEADERS_OPTIONAL=1
 # keeps the old warning for hosts that cannot have the headers; never set it
 # where `make check` is the gate.
@@ -278,16 +278,16 @@ define enc_lock_run
 	$(CC) -o $(BUILD)/$(1)-enc-lock-test $(BUILD)/enc-lock-$(1)/*.o -lpthread
 	$(BUILD)/$(1)-enc-lock-test 3
 endef
-# #2225 guard: without headers vui / enc-lock fail, with the opt-out they pass
+# #2225 guard: without headers vui / enc-lock / enc-abi fail, with the opt-out they pass
 vendor-hdr-guard:
-	@for t in vui enc-lock; do \
-		if $(MAKE) --no-print-directory $$t T32_VUI_HEADERS= T33_VUI_HEADERS= \
+	@for t in vui enc-lock enc-abi; do \
+		if $(MAKE) --no-print-directory $$t T32_VUI_HEADERS= T33_VUI_HEADERS= ENC_ABI_T32= ENC_ABI_T33= \
 			T32_VENDOR_HEADERS_OPTIONAL= >/dev/null 2>&1; then \
 			echo "FAIL: make $$t passes without vendor headers (#2225)"; exit 1; fi; \
-		$(MAKE) --no-print-directory $$t T32_VUI_HEADERS= T33_VUI_HEADERS= \
+		$(MAKE) --no-print-directory $$t T32_VUI_HEADERS= T33_VUI_HEADERS= ENC_ABI_T32= ENC_ABI_T33= \
 			T32_VENDOR_HEADERS_OPTIONAL=1 >/dev/null 2>&1 || { \
 			echo "FAIL: make $$t T32_VENDOR_HEADERS_OPTIONAL=1 fails without headers"; exit 1; }; \
-	done; echo "vendor-hdr-guard: missing vendor headers fail vui / enc-lock (#2225)"
+	done; echo "vendor-hdr-guard: missing vendor headers fail vui / enc-lock / enc-abi (#2225)"
 
 enc-lock: $(ENC_LOCK_SRC)
 ifneq ($(T32_VUI_HEADERS),)
@@ -323,13 +323,13 @@ ifneq ($(ENC_ABI_T32),)
 	$(ENC_ABI) $(ENC_ABI_T32_ONLY) --vendor $(ENC_ABI_T32) --cc $(CC) --ours-flag='-D_Static_assert(c,m)=' -D PLATFORM_T32
 	$(if $(ENC_ABI_CC),$(ENC_ABI) $(ENC_ABI_T32_ONLY) --vendor $(ENC_ABI_T32) --cc $(ENC_ABI_CC) -D PLATFORM_T32,@echo "t32 enc-abi: no mipsel compiler, host layout only")
 else
-	@echo "WARNING: t32 enc-abi probe SKIPPED (set T32_HEADERS to the vendor T32 2.2.0 en headers)"
+	$(call vendor_hdr_missing,t32 enc-abi,T32_HEADERS,T32 2.2.0)
 endif
 ifneq ($(ENC_ABI_T33),)
 	$(ENC_ABI) --vendor $(ENC_ABI_T33) --cc $(CC) --ours-flag='-D_Static_assert(c,m)=' -D PLATFORM_T32 -D PLATFORM_T33
 	$(if $(ENC_ABI_CC),$(ENC_ABI) --vendor $(ENC_ABI_T33) --cc $(ENC_ABI_CC) -D PLATFORM_T32 -D PLATFORM_T33,@echo "t33 enc-abi: no mipsel compiler, host layout only")
 else
-	@echo "WARNING: t33 enc-abi probe SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
+	$(call vendor_hdr_missing,t33 enc-abi,T33_HEADERS,T33 2.0.2.1)
 endif
 
 # #2222: a caller built with our public IMPRect (T32 / T33: inclusive corners p0 / p1, vendor 2.x) hands the OSD and
