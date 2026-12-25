@@ -489,6 +489,9 @@ typedef struct {
     uint32_t ave_frames;
     int ave_valid;
     double ave_kbps;
+#if defined(PLATFORM_T31)
+    int t31_rate_reduced;           /* #2358: SetChnFrmRate stored the reduced rate */
+#endif
     int in_poll;                    /* PollingStream calls in progress */
     /* Live telemetry (IMP_Encoder_Query, OpenIMP_Encoder_GetTelemetry):
      * `encoding` is 1 from the moment a source frame is handed to the codec
@@ -2147,6 +2150,8 @@ static int p2_valid_channel_at(int channel, const char *function)
 #define P2_EC_PARAM  ((int)0x80040040u) /* bad parameter / codec refused */
 #define P2_EC_REG    ((int)0x80040080u) /* channel already registered */
 #define P2_EC_NOSTRM ((int)0x80044000u) /* no stream in the queue */
+#define P2_EC_IVDC   ((int)0x80042000u) /* CreateChn: misc-ivdc open / ioctl failed */
+#define P2_EC_CODEC  ((int)0x80048008u) /* CreateChn: channel_encoder_init_avpu failed */
 #else
 #define P2_EC_CHN    (-1)
 #define P2_EC_GRP    (-1)
@@ -2157,6 +2162,8 @@ static int p2_valid_channel_at(int channel, const char *function)
 #define P2_EC_PARAM  (-1)
 #define P2_EC_REG    (-1)
 #define P2_EC_NOSTRM (-1)
+#define P2_EC_IVDC   (-1)
+#define P2_EC_CODEC  (-1)
 #endif
 
 /* channel number, then "created" (unlocked read, as the vendor): 0 or the
@@ -3369,11 +3376,12 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         return -1;
 #if defined(PLATFORM_T41)
     /* vendor IMP_Encoder_CreateChn 0x6174: bEnableIvdc asks misc-ivdc
-     * GET_DIRECT; no device or a failed ioctl fails the channel (#1221) */
+     * GET_DIRECT; no device or a failed ioctl fails the channel (#1221)
+     * with 0x80042000 (1.2.6 0x696c, ioctl 0x6998 -> 0x6970; #2358) */
     if (attr->bEnableIvdc &&
         OpenIMP_T41_IvdcEncCreate(channel, (uint32_t)p2_attr_profile(attr),
                                   (uint32_t)p2_attr_height(attr)) < 0)
-        return -1;
+        return P2_EC_IVDC;
     if ((unsigned int)channel < 32u)
         p2_t41_ivdc_pics[channel] = 0;
 #endif
@@ -3405,9 +3413,12 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     P2_STARTUP_MARKER("openimp/P2 marker C6 codec params returned\n");
     p2_startup_trace("openimp/P2 startup: CreateChn calling codec create\n");
     P2_STARTUP_MARKER("openimp/P2 marker C7 before codec create\n");
+    /* T41 1.2.6 channel_encoder_init_avpu 0x2d6c returns 0x80048008 for
+     * every failure (codec create 0x31e4), CreateChn passes it on (0x6d34,
+     * #2358) */
     if (AL_Codec_Encode_Create(&ch->codec, params) != 0) {
         pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return P2_EC_CODEC;
     }
     P2_STARTUP_MARKER("openimp/P2 marker C8 codec create returned\n");
 #if defined(PLATFORM_T41)
@@ -3865,6 +3876,9 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     p2_t30_hs_created(ch, attr);
 #endif
     ch->created = 1;
+#if defined(PLATFORM_T31)
+    ch->t31_rate_reduced = 0;
+#endif
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40) || defined(PLATFORM_T31)
     ch->gop_restart = 0;
     ch->dn_is_day = 0;
@@ -8178,6 +8192,10 @@ int IMP_Encoder_GetStreamBufSize(int channel, int *size)
  * T40 callers pass two.  Only the second argument is read, so the function is
  * ABI-correct for the T40 two-argument call while retaining a compilable
  * prototype in this standalone unit. */
+#if defined(PLATFORM_T31)
+static void p2_t31_gop_rate(IMPEncoderFrmRate rate, int reduce,
+                            uint32_t *num, uint32_t *den);
+#endif
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
 int IMP_Encoder_SetChnFrmRate(int channel, const IMPEncoderFrmRate *rate)
 #else
@@ -8253,19 +8271,21 @@ int IMP_Encoder_SetChnFrmRate(int channel, IMPEncoderFrmRate *rate,
         /* vendor T31 1.1.6 glue (#868): a new rate rescales the stored GOP
          * length in float seconds and re-runs SetGopParam */
         const IMPEncoderFrmRate old = t31_old_rate;
+        uint32_t on, od, nn, nd;
 
+        p2_t31_gop_rate(old, ch->t31_rate_reduced, &on, &od);
+        p2_t31_gop_rate(*rate, 1, &nn, &nd);
+        ch->t31_rate_reduced = 1;
         if ((uint64_t)rate->frmRateNum * old.frmRateDen !=
             (uint64_t)old.frmRateNum * rate->frmRateDen &&
             ch->attr.gopAttr.uGopLength) {
             IMPEncoderGopAttr eff = ch->attr.gopAttr;
 
             eff.uGopLength = (uint16_t)t31_vendor_rate_gop(
-                eff.uGopLength, old.frmRateNum, old.frmRateDen,
-                rate->frmRateNum, rate->frmRateDen);
+                eff.uGopLength, on, od, nn, nd);
             ch->attr.gopAttr = eff;
             eff.gopLength = (uint16_t)t31_vendor_idr_distance(
-                eff.uGopLength, eff.uMaxSameSenceCnt, rate->frmRateNum,
-                rate->frmRateDen);
+                eff.uGopLength, eff.uMaxSameSenceCnt, nn, nd);
             (void)AL_Codec_Encode_SetGopParam(ch->codec, &eff);
         }
     }
@@ -8389,6 +8409,7 @@ int IMP_Encoder_SetChnAttrRcMode(int channel, IMPEncoderAttrRcMode *mode)
 {
     P2EncoderChannel *ch;
     IMPEncoderRcAttr codec_rc;
+    IMPEncoderAttrRcMode old_mode;
 #if !defined(PLATFORM_T23) && !defined(PLATFORM_T30)
     uint32_t target_kbps = 0;
     uint32_t maximum_kbps = 0;
@@ -8455,11 +8476,16 @@ int IMP_Encoder_SetChnAttrRcMode(int channel, IMPEncoderAttrRcMode *mode)
         return -1;
     }
 
+    /* #2358 (review E1b-46): a refused mode or codec leaves the stored
+     * attribute as it was; T40 1.3.1 0x6b40 copies it only after
+     * SetRcParam succeeded (memcpy 0x6d58) */
+    old_mode = ch->attr.rcAttr.attrRcMode;
     ch->attr.rcAttr.attrRcMode = *mode;
     codec_rc = ch->attr.rcAttr;
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
     if (codec_rc.attrRcMode.rcMode < IMP_ENC_RC_MODE_FIXQP ||
         codec_rc.attrRcMode.rcMode >= IMP_ENC_RC_MODE_INV) {
+        ch->attr.rcAttr.attrRcMode = old_mode;
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
@@ -8504,6 +8530,7 @@ int IMP_Encoder_SetChnAttrRcMode(int channel, IMPEncoderAttrRcMode *mode)
     case IMP_ENC_RC_MODE_FIXQP:
         break;
     default:
+        ch->attr.rcAttr.attrRcMode = old_mode;
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
@@ -8513,6 +8540,7 @@ int IMP_Encoder_SetChnAttrRcMode(int channel, IMPEncoderAttrRcMode *mode)
     p2_normalise_rc_qps(&codec_rc);
 #endif
     if (AL_Codec_Encode_SetRcParam(ch->codec, &codec_rc) != 0) {
+        ch->attr.rcAttr.attrRcMode = old_mode;
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
@@ -8683,15 +8711,44 @@ int IMP_Encoder_GetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
 }
 
 #if defined(PLATFORM_T31)
+/* #2358 (review E1b-47): vendor 1.1.6 on_encoder_group_data_update stores a
+ * new output rate through c_reduce_fraction (0x12dc) at channel +232 / +236
+ * (0x1320, 0x1328); the GOP float math (0xa4c-0xb24, 0x132c ff.) uses that
+ * reduced pair.  Before the first SetChnFrmRate the CreateChn pair is used
+ * as stored. */
+static void p2_t31_gop_rate(IMPEncoderFrmRate rate, int reduce,
+                            uint32_t *num, uint32_t *den)
+{
+    uint32_t a = rate.frmRateNum, b = rate.frmRateDen;
+
+    if (reduce && a && b) {
+        uint32_t x = a, y = b;
+
+        while (y) {
+            uint32_t t = x % y;
+
+            x = y;
+            y = t;
+        }
+        a /= x;
+        b /= x;
+    }
+    *num = a;
+    *den = b;
+}
+#endif
+
+#if defined(PLATFORM_T31)
 /* #804: apply a pending GOP as the vendor T31 1.1.6 encoder-thread glue
  * (0x7efc8..0x7f0ec, t31_vendor_hwrc.h): the length in effect, then the
  * IDR distance through SetGopParam / ValidateGopParam (0x7ad0c, 0x77e30) */
 static int p2_t31_apply_gop(P2EncoderChannel *ch, IMPEncoderGopAttr *eff,
                             int changed)
 {
-    uint32_t num = ch->attr.rcAttr.outFrmRate.frmRateNum;
-    uint32_t den = ch->attr.rcAttr.outFrmRate.frmRateDen;
+    uint32_t num, den;
 
+    p2_t31_gop_rate(ch->attr.rcAttr.outFrmRate, ch->t31_rate_reduced,
+                    &num, &den);
     eff->uGopLength = (uint16_t)t31_vendor_set_gop(eff->uGopLength, changed,
                                                    num, den);
     ch->attr.gopAttr = *eff;

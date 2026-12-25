@@ -292,6 +292,15 @@ static void make_attr(IMPEncoderCHNAttr *attr, IMPEncoderRcMode mode)
         attr->rcAttr.attrRcMode.attrCappedVbr.uMaxPSNR = 42;
 }
 
+/* #2358: the GOP length channel 6 has in effect */
+static int gop6(void)
+{
+    IMPEncoderGopAttr g;
+
+    memset(&g, 0, sizeof(g));
+    return IMP_Encoder_GetChnGopAttr(6, &g) == 0 ? (int)g.uGopLength : -1;
+}
+
 int main(void)
 {
     IMPEncoderCHNAttr attr;
@@ -366,6 +375,23 @@ int main(void)
     cap_calls = 0;
     CHECK(IMP_Encoder_SetChnAttrRcMode(1, &mode) == 0 && cap_calls == 1 &&
           cap_mode == IMP_ENC_RC_MODE_CBR, "CBR does not clear the cap");
+
+    /* #2358 (review E1b-46): a refused call keeps the stored mode (vendor
+     * T40 1.3.1 0x6b40 copies it only after SetRcParam succeeded) */
+    {
+        IMPEncoderAttrRcMode bad, back;
+
+        memset(&bad, 0, sizeof(bad));
+        bad.rcMode = (IMPEncoderRcMode)99;
+        bad.attrCbr.uTargetBitRate = 777;
+        CHECK(IMP_Encoder_SetChnAttrRcMode(1, &bad) == -1, "rcMode 99 refused");
+        memset(&back, 0, sizeof(back));
+        CHECK(IMP_Encoder_GetChnAttrRcMode(1, &back) == 0 &&
+              back.rcMode == IMP_ENC_RC_MODE_CBR &&
+              back.attrCbr.uTargetBitRate == 1000,
+              "#2358 refused rcMode stored: read-back mode %d target %u (want CBR 1000)",
+              (int)back.rcMode, back.attrCbr.uTargetBitRate);
+    }
 
     /* a VBR channel hands its mode over too (the codec clears the cap) */
     cap_calls = 0;
@@ -542,6 +568,28 @@ int main(void)
         CHECK(IMP_Encoder_GetMaxStreamCnt(0, NULL) == -1, "GetMaxStreamCnt(NULL)");
         CHECK(IMP_Encoder_GetMaxStreamCnt(-1, &bad_value) == -1,
               "GetMaxStreamCnt(-1)");
+    }
+
+    /* #2358 (review E1b-47): after SetChnFrmRate the GOP math runs with the
+     * reduced rate (vendor 1.1.6 c_reduce_fraction 0x12dc, stored at +232 /
+     * +236); GOP 16 at 15/3: 21 (5/1), not 20 (15/3 in float) */
+    {
+        IMPEncoderFrmRate r = { 15, 3 };
+
+        make_attr(&attr, IMP_ENC_RC_MODE_CBR);
+        CHECK(IMP_Encoder_CreateChn(6, &attr) == 0, "#2358 CreateChn");
+        CHECK(IMP_Encoder_SetChnFrmRate(6, &r, NULL) == 0 && gop6() == 10,
+              "#2358 rate 25 -> 15/3: gop %d, want 10", gop6());
+        CHECK(IMP_Encoder_SetChnGopLength(6, 16) == 0 && gop6() == 21,
+              "#2358 GOP 16 at 15/3 after SetChnFrmRate: %d, vendor 21 (reduced 5/1)", gop6());
+        CHECK(IMP_Encoder_DestroyChn(6) == 0, "#2358 DestroyChn");
+        /* before any SetChnFrmRate the CreateChn pair stays as stored */
+        attr.rcAttr.outFrmRate.frmRateNum = 15;
+        attr.rcAttr.outFrmRate.frmRateDen = 3;
+        CHECK(IMP_Encoder_CreateChn(6, &attr) == 0, "#2358 CreateChn 15/3");
+        CHECK(IMP_Encoder_SetChnGopLength(6, 16) == 0 && gop6() == 20,
+              "#2358 GOP 16 at created 15/3: %d, want 20 (as stored)", gop6());
+        CHECK(IMP_Encoder_DestroyChn(6) == 0, "#2358 DestroyChn 2");
     }
 
     if (failures) {
