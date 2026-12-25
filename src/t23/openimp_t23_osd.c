@@ -190,43 +190,34 @@ static int valid_group(int group)
 
 /*
  * Copy a caller supplied IMPOSDRgnAttr into a destination object owned by
- * OpenIMP (a region or a local).
+ * OpenIMP (a region or a local), and back (#2315).
  *
- * On T41 the caller may own the 256 byte 1.2.5/en layout while OpenIMP's own
- * copy is 432 bytes (1.2.0/zh, 1.2.6, see openimp_t23_osd_abi.h). A plain struct
- * assignment would read 176 bytes past the caller's object, so only the
- * common prefix is copied and the remainder is zeroed.
+ * On T40/T41 the caller's object has the layout served by this build
+ * (T23_OSD_RGN_ATTR_SHORT, see openimp_t23_osd_abi.h), OpenIMP's own copy is
+ * the long one.  The short layout is converted in full: everything up to
+ * fontData.colType[19] as it is, mosaicAttr from/to its short offset, the
+ * internal colType[20..63] zero.  Exactly T23_OSD_RGN_ATTR_SERVED_SIZE bytes
+ * of the caller object are read and written.
  */
 static void rgn_attr_copy(IMPOSDRgnAttr *dst, const IMPOSDRgnAttr *src)
 {
-#if defined(PLATFORM_T40)
-    memcpy(dst, src, T23_OSD_RGN_ATTR_T40_MIN);
-    memset((char *)dst + T23_OSD_RGN_ATTR_T40_MIN, 0,
-           sizeof(*dst) - T23_OSD_RGN_ATTR_T40_MIN);
-#elif defined(PLATFORM_T41)
-    memcpy(dst, src, T23_OSD_RGN_ATTR_T41_MIN);
-    memset((char *)dst + T23_OSD_RGN_ATTR_T41_MIN, 0,
-           sizeof(*dst) - T23_OSD_RGN_ATTR_T41_MIN);
+#if (defined(PLATFORM_T40) || defined(PLATFORM_T41)) && T23_OSD_RGN_ATTR_SHORT
+    memset(dst, 0, sizeof(*dst));
+    memcpy(dst, src, T23_OSD_RGN_ATTR_SHORT_MOSAIC);
+    memcpy(&dst->mosaicAttr, (const char *)src + T23_OSD_RGN_ATTR_SHORT_MOSAIC,
+           sizeof(dst->mosaicAttr));
 #else
     *dst = *src;
 #endif
 }
 
-/*
- * Export region state into an IMPOSDRgnAttr owned by the caller.
- *
- * The size of that object is not known here: with the T41 1.2.5/en headers
- * (what the board build of the video HAL uses) it is 256 bytes, with
- * 1.2.0/zh or 1.2.6 it is 432. A plain assignment would write 176 bytes past the
- * caller's object, so only the prefix both layouts share is written; the
- * trailing bytes stay whatever the caller had there.
- */
+/* Export region state (internal layout) into the caller's object. */
 static void rgn_attr_export(IMPOSDRgnAttr *dst, const IMPOSDRgnAttr *src)
 {
-#if defined(PLATFORM_T40)
-    memcpy(dst, src, T23_OSD_RGN_ATTR_T40_MIN);
-#elif defined(PLATFORM_T41)
-    memcpy(dst, src, T23_OSD_RGN_ATTR_T41_MIN);
+#if (defined(PLATFORM_T40) || defined(PLATFORM_T41)) && T23_OSD_RGN_ATTR_SHORT
+    memcpy(dst, src, T23_OSD_RGN_ATTR_SHORT_MOSAIC);
+    memcpy((char *)dst + T23_OSD_RGN_ATTR_SHORT_MOSAIC, &src->mosaicAttr,
+           sizeof(src->mosaicAttr));
 #else
     *dst = *src;
 #endif
@@ -1118,8 +1109,9 @@ int IMP_OSD_SetPoolSize(int size)
  * Better than the vendor (documented): a slot other than 0/1 answers
  * 0x80020008 instead of reading from address 0 (the vendor faults), samples
  * outside the frame give colType 0 instead of reading past the buffer, at
- * most 64 entries (colType[64]) are written, and the stride is the frame's
- * line pitch (I2D-rotated frames) instead of its width.
+ * most the colType entries of the served IMPOSDRgnAttr layout are written
+ * (T23_OSD_RGN_ATTR_COLTYPES: 20 short, 64 long; #2315), and the stride is
+ * the frame's line pitch (I2D-rotated frames) instead of its width.
  */
 struct osd_luma_frame {
     uint32_t width, height, pitch, virt;
@@ -1182,7 +1174,9 @@ int IMP_OSD_GetRegionLuma(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
     if (!f.virt)
         return T23_OSD_ERR_UNEXIST;
     lum = fd->luminance < 256u ? fd->luminance : 200u;
-    n = fd->length < 64u ? fd->length + 1u : 64u;
+    /* at most the colType entries of the served layout (#2315) */
+    n = fd->length < T23_OSD_RGN_ATTR_COLTYPES ? fd->length + 1u
+                                                : T23_OSD_RGN_ATTR_COLTYPES;
     y = (int64_t)attr->rect.p0.y + (int32_t)fd->data.fontHeight / 2;
     x = (int64_t)attr->rect.p0.x + (int32_t)fd->data.fontWidth / 2;
     for (i = 0; i < n; i++, x += fd->data.fontWidth) {

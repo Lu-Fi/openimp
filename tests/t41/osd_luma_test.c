@@ -107,7 +107,7 @@ int main(void)
     a.fontData.invertColorSwitch = 0;
     assert(IMP_OSD_GetRegionLuma(0, &a) == 0 && a.fontData.colType[0] == 7);
     /* better than the vendor: slot 2 is refused instead of reading address 0;
-     * out-of-frame samples give 0; at most 64 entries */
+     * out-of-frame samples give 0; at most T23_OSD_RGN_ATTR_COLTYPES entries */
     a.fontData.invertColorSwitch = 1;
     assert(IMP_OSD_GetRegionLuma(2, &a) == (int)0x80020008);
     a.fontData.istimestamp = 0;
@@ -120,7 +120,11 @@ int main(void)
     attr(&a, OSD_REG_PIC, 2, 8, 200, 0);
     a.fontData.data.fontWidth = 2;
     assert(IMP_OSD_GetRegionLuma(1, &a) == 0);
-    assert(a.fontData.colType[63] == 1 && a.mosaicAttr.x == 0);
+    /* #2315: at most the colType entries of the served layout (20 for the
+     * default 256-byte T41 build, 64 for OPENIMP_T41_OSD_RGN_ATTR=432) */
+    assert(a.fontData.colType[T23_OSD_RGN_ATTR_COLTYPES - 1] == 1 && a.mosaicAttr.x == 0);
+    if (T23_OSD_RGN_ATTR_COLTYPES < 64u)
+        assert(a.fontData.colType[T23_OSD_RGN_ATTR_COLTYPES] == 0);
     puts("T41 OSD GetRegionLuma: all checks passed");
     return 0;
 }
