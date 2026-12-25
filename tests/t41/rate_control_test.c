@@ -1179,6 +1179,54 @@ static void test_i_model_options_guard(void)
     assert(openimp_t41_rate_controller_picture_qp(&c, 1) >= q1);
 }
 
+/* #2371: CBR with uGopLength 1 (all pictures IDR; reaches the controller at
+ * a reduced rate numerator of 1, e.g. 1 fps).  The OEM controller accepts
+ * GOP < 2 (o1II 0x248 / 0x7e0 / 0xaa0, iIIo 0x23d0); OpenIMP refused it in
+ * init, so every picture failed.  Now every IDR runs the full update and
+ * the QP follows the budget both ways. */
+static void test_cbr_gop1(void)
+{
+    OpenIMPT41RateController controller;
+    uint32_t qp0, qp, i;
+
+    assert(openimp_t41_rate_controller_init(&controller, 500000u, 1u, 1u,
+                                            1u, 10u, 48u, 30u) == 0);
+    assert(openimp_t41_rate_controller_set_i_picture(
+               &controller, openimp_t41_rate_control_ip_delta(-1, 1u), 10u,
+               48u) == 0);
+    assert(controller.ip_delta == 0u);
+    qp0 = openimp_t41_rate_controller_picture_qp(&controller, 1);
+    assert(qp0 == 30u);
+    /* every I picture 3x the per-picture budget: QP must rise */
+    for (i = 0; i < 12u; ++i) {
+        qp = openimp_t41_rate_controller_picture_qp(&controller, 1);
+        assert(qp >= 10u && qp <= 48u);
+        openimp_t41_rate_controller_note_picture(&controller, 1, 1500000u,
+                                                 qp, 100u);
+        assert(openimp_t41_rate_controller_complete(
+                   &controller, 1500000u, 1, NULL) == 0);
+    }
+    qp = openimp_t41_rate_controller_picture_qp(&controller, 1);
+    assert(qp > qp0);
+    /* then a tenth of the budget: once the overshoot is paid back (leaky
+     * bucket) the QP must fall again */
+    qp0 = qp;
+    for (i = 0; i < 40u; ++i) {
+        qp = openimp_t41_rate_controller_picture_qp(&controller, 1);
+        openimp_t41_rate_controller_note_picture(&controller, 1, 50000u,
+                                                 qp, 100u);
+        assert(openimp_t41_rate_controller_complete(
+                   &controller, 50000u, 1, NULL) == 0);
+    }
+    assert(openimp_t41_rate_controller_picture_qp(&controller, 1) < qp0);
+    assert(controller.completed_pictures == 52u);
+    /* a run-time change keeps GOP 1 working */
+    assert(openimp_t41_rate_controller_reconfigure(
+               &controller, 250000u, 1u, 1u, 1u, 10u, 48u, 30u) == 0);
+    assert(openimp_t41_rate_controller_complete(&controller, 50000u, 1,
+                                                NULL) == 0);
+}
+
 int main(void)
 {
     test_ip_delta_rule();
@@ -1200,6 +1248,7 @@ int main(void)
     test_controller_configuration_matrix();
     test_controller_bounds_and_errors();
     test_controller_runtime_reconfigure();
+    test_cbr_gop1();
     puts("T41 software rate-control coupling: OK");
     return 0;
 }

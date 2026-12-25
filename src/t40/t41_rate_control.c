@@ -690,7 +690,7 @@ int openimp_t41_rate_control_select_p_picture(
         selector->models.max_qp_steps > INT16_MAX ||
         selector->min_qp > selector->models.current_qp ||
         selector->models.current_qp > selector->max_qp ||
-        selector->gop_length < 2u || selector->pictures_remaining == 0u ||
+        selector->gop_length == 0u || selector->pictures_remaining == 0u ||
         selector->pictures_remaining > selector->gop_length ||
         selector->prediction_cap_bits < selector->buffer_budget_bits ||
         selector->models.models[1].scale == 0u ||
@@ -707,7 +707,11 @@ int openimp_t41_rate_control_select_p_picture(
         return -1;
     numerator = (uint64_t)selector->gop_length * 1000u *
                 selector->allocation_budget_bits;
-    quotient = numerator / denominator;
+    /* GOP < 2 (all pictures IDR, #2371): OEM o1II 0x7e0 / 0xaa0 skip the
+     * GOP-weighted share and take the per-picture budget (path 0x3c0). */
+    quotient = selector->gop_length < 2u
+        ? selector->allocation_budget_bits
+        : numerator / denominator;
     if (quotient > (uint64_t)INT64_MAX ||
         (selector->allocation_compensation_bits > 0 &&
          quotient > (uint64_t)INT64_MAX -
@@ -877,7 +881,7 @@ int openimp_t41_rate_control_complete_p_picture(
     OpenIMPT41RateControlSelection next_selection;
 
     if (!window || !selector || !updater || !feedback || !selection ||
-        completed_bits == 0u || selector->gop_length < 2u ||
+        completed_bits == 0u || selector->gop_length == 0u ||
         (adjust_feedback_model &&
          updater->max_model_adjustment > INT32_MAX))
         return -1;
@@ -1046,7 +1050,7 @@ int openimp_t41_rate_controller_init(OpenIMPT41RateController *controller,
     size_t model;
 
     if (!controller || !bitrate || !fps_num || !fps_den ||
-        min_qp > max_qp || max_qp > 51u || gop_length < 2u ||
+        min_qp > max_qp || max_qp > 51u || gop_length == 0u ||
         gop_length > UINT32_MAX / 1000u)
         return -1;
 
@@ -1089,8 +1093,12 @@ int openimp_t41_rate_controller_init(OpenIMPT41RateController *controller,
     controller->selector.models.max_qp_steps = 4;
     controller->selector.min_qp = (int16_t)min_qp;
     controller->selector.max_qp = (int16_t)max_qp;
+    /* GOP 1 (every picture an IDR, #2371): the OEM controller accepts it
+     * (o1II 0x248, 0x7e0, 0xaa0; iIIo 0x23d0) with one picture left in the
+     * window (o1II 0x2ec-0x304). */
     controller->selector.gop_length = gop_length;
-    controller->selector.pictures_remaining = gop_length - 1u;
+    controller->selector.pictures_remaining =
+        gop_length < 2u ? 1u : gop_length - 1u;
     controller->selector.allocation_budget_bits = (uint32_t)target_bits;
     controller->selector.residual_picture_bits = (uint32_t)target_bits;
     controller->selector.adaptive_model_bits = 333u;
@@ -1176,7 +1184,10 @@ int openimp_t41_rate_controller_complete(
     if (!controller || !controller->initialized || !completed_bits)
         return -1;
     effective_feedback = feedback ? *feedback : controller->feedback;
-    if (is_idr) {
+    /* GOP < 2: OEM o1II 0x248 sends the IDR through the full update (window
+     * lI1i + QP step) instead of the IDR-only branch, so the QP follows the
+     * budget; the IDR-only path would keep the start QP forever. */
+    if (is_idr && controller->selector.gop_length >= 2u) {
         result = openimp_t41_rate_control_complete_idr_picture(
             &controller->window, &controller->selector,
             &controller->updater, completed_bits, &effective_feedback,
