@@ -3000,6 +3000,110 @@ static void test_depth_getframe_only(void)
 }
 #endif
 
+#if defined(PLATFORM_T31)
+/* #2303: a T31 frame rotated 90 degrees (640x360 -> 360x640) has pitch
+ * ALIGN16(360) = 368 and its chroma at 368*640. The depth copy
+ * (GetFrame with depth 1) and SnapFrame must pack it line by line. The
+ * capture buffers keep the address pattern (rotate spares: the rotation
+ * goes into a spare), so the expected picture is rotate(pattern). */
+static int rot_expect(uint32_t addr, uint8_t *out, int mode)
+{
+    const uint32_t w = 640, h = 360, ow = 360, oh = 640, op = 368;
+    size_t src_size = (size_t)w * 368 * 3 / 2, o;
+    uint8_t *src = malloc(src_size), *rot = calloc(1, (size_t)op * oh * 3 / 2);
+    uint32_t y;
+
+    if (!src || !rot)
+        abort();
+    for (o = 0; o < src_size; o++)
+        src[o] = pattern_at((uintptr_t)addr + o);
+    if (nv12_rotate(src, rot, w, h, mode) != 0)
+        return -1;
+    for (y = 0; y < oh; y++)
+        memcpy(out + (size_t)y * ow, rot + (size_t)y * op, ow);
+    for (y = 0; y < oh / 2; y++)
+        memcpy(out + (size_t)ow * oh + (size_t)y * ow,
+               rot + (size_t)op * oh + (size_t)y * op, ow);
+    free(src);
+    free(rot);
+    return 0;
+}
+
+static void test_rotate_pitch_copy(void)
+{
+    IMPFSChnAttr a = attr_for(640, 360, 2);
+    const size_t fsz = 360u * 640u * 3u / 2u;
+    uint8_t *want[2] = { malloc(fsz), malloc(fsz) }, *snap = malloc(fsz);
+    uint32_t addr[2] = { 0, 0 };
+    IMPFrameInfo *fi = NULL, info;
+    int fd, i, ok, tries, match;
+
+    if (!want[0] || !want[1] || !snap)
+        abort();
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "rot pitch: create");
+    CHECK(IMP_FrameSource_SetChnRotate(0, NV12_ROT_90_CW, 640, 360) == 0,
+          "rot pitch: SetChnRotate 640x360");
+    /* no frame completes until the capture buffers hold the pattern (a
+     * parked pool from an earlier test keeps its old contents) */
+    fake_frame_budget = 0;
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "rot pitch: enable");
+    pthread_mutex_lock(&fake_lock);
+    for (fd = 0; fd < FAKE_FDS; fd++)
+        if (fake[fd].open && fake[fd].streaming)
+            break;
+    if (fd < FAKE_FDS)
+        for (i = 0; i < 2; i++)
+            addr[i] = fake[fd].idx_addr[i];
+    pthread_mutex_unlock(&fake_lock);
+    CHECK(addr[0] && addr[1], "rot pitch: capture addresses");
+    for (i = 0; i < 2; i++) {
+        size_t o, n = 640u * 368u * 3u / 2u;
+
+        if (!addr[i])
+            continue;
+        for (o = 0; o < n; o++)
+            ((uint8_t *)(uintptr_t)addr[i])[o] = pattern_at((uintptr_t)addr[i] + o);
+        CHECK(rot_expect(addr[i], want[i], NV12_ROT_90_CW) == 0, "rot pitch: ref");
+    }
+    fake_frame_budget = -1;
+
+    /* depth copy */
+    CHECK(IMP_FrameSource_SetFrameDepth(0, 1) == 0, "rot pitch: depth 1");
+    for (tries = 0, ok = 0; tries < 6 && ok < 3; tries++) {
+        fi = NULL;
+        if (IMP_FrameSource_GetFrame(0, (void **)&fi) != 0 || !fi)
+            continue;
+        CHECK(fi->width == 360 && fi->height == 640, "rot pitch: depth frame %ux%u",
+              fi->width, fi->height);
+        match = fi->index < 2 && fi->size == fsz && fi->virAddr &&
+                memcmp((void *)(uintptr_t)fi->virAddr, want[fi->index], fsz) == 0;
+        CHECK(match, "rot pitch: depth copy of idx %u differs from the packed rotated frame",
+              fi->index);
+        ok++;
+        IMP_FrameSource_ReleaseFrame(0, fi);
+    }
+    CHECK(ok >= 3, "rot pitch: %d depth frames", ok);
+    CHECK(IMP_FrameSource_SetFrameDepth(0, 0) == 0, "rot pitch: depth 0");
+
+    /* SnapFrame */
+    memset(&info, 0, sizeof(info));
+    CHECK(IMP_FrameSource_SnapFrame(0, PIX_FMT_NV12, 640, 360, snap, &info) == 0,
+          "rot pitch: SnapFrame");
+    CHECK(info.width == 360 && info.height == 640, "rot pitch: snap %ux%u",
+          info.width, info.height);
+    CHECK(memcmp(snap, want[0], fsz) == 0 || memcmp(snap, want[1], fsz) == 0,
+          "rot pitch: SnapFrame differs from the packed rotated frame");
+
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "rot pitch: disable");
+    CHECK(IMP_FrameSource_SetChnRotate(0, 0, 0, 0) == 0, "rot pitch: rotate off");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "rot pitch: destroy");
+    free(want[0]);
+    free(want[1]);
+    free(snap);
+    check_clean("rot pitch");
+}
+#endif
+
 int main(void)
 {
     /* rotate spares (opt-in on a device): the record / release paths */
@@ -3057,6 +3161,9 @@ int main(void)
     /* T31: timed frames and rotation limits differ (own tests) */
     RUN(delay_fifo);
     RUN(rotate);
+#endif
+#if defined(PLATFORM_T31)
+    RUN(rotate_pitch_copy);
 #endif
 #if defined(PLATFORM_T31) || defined(PLATFORM_T30)
     RUN(ext_channel);
