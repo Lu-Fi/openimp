@@ -20,11 +20,13 @@ typedef struct {
     char *name;        /* Device path (strdup'd) */
     int refcount;      /* Reference count */
     int fd;            /* File descriptor */
+    unsigned int gen;  /* open generation (#2290), 0 = closed */
 } DevicePoolEntry;
 
 static DevicePoolEntry g_device_pool[MAX_DEVICES];
 static pthread_mutex_t g_device_pool_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int g_device_pool_init = 0;
+static unsigned int g_device_pool_gen = 0;
 
 /*
  * We used to register an atexit handler that walked the pool and closed
@@ -99,6 +101,9 @@ int AL_DevicePool_Open(const char *device_path) {
             g_device_pool[i].name = strdup(device_path);
             g_device_pool[i].fd = fd;
             g_device_pool[i].refcount = 1;
+            if (++g_device_pool_gen == 0)
+                g_device_pool_gen = 1;
+            g_device_pool[i].gen = g_device_pool_gen;
             
             result = fd;
             LOG_DEVPOOL("Open: opened '%s' (fd=%d, slot=%d)", device_path, fd, i);
@@ -141,6 +146,7 @@ int AL_DevicePool_Close(int fd) {
                 free(g_device_pool[i].name);
                 g_device_pool[i].name = NULL;
                 g_device_pool[i].fd = -1;
+                g_device_pool[i].gen = 0;
                 
                 LOG_DEVPOOL("Close: closed fd=%d (refcount=0)", fd);
             } else {
@@ -160,3 +166,28 @@ int AL_DevicePool_Close(int fd) {
     return result;
 }
 
+/**
+ * AL_DevicePool_Generation - open generation of a pooled fd (#2290)
+ *
+ * Every real open gets a new non-zero number; it changes when the last
+ * reference closed the fd and the device is opened again. Kernel objects
+ * tied to the open file (AVPU GET_DMA_MMAP buffers) belong to one
+ * generation.
+ *
+ * @return the generation, 0 if fd is not an open pool entry
+ */
+unsigned int AL_DevicePool_Generation(int fd) {
+    unsigned int gen = 0;
+
+    if (fd < 0)
+        return 0;
+    pthread_mutex_lock(&g_device_pool_mutex);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        if (g_device_pool[i].fd == fd && g_device_pool[i].refcount > 0) {
+            gen = g_device_pool[i].gen;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_device_pool_mutex);
+    return gen;
+}

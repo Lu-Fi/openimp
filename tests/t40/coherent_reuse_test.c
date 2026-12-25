@@ -1,0 +1,173 @@
+/*
+ * #2290 (E1a-35): GET_DMA_MMAP buffers are freed by the AVPU driver only in
+ * release() of /dev/avpu, i.e. when the last pool user closes it. A
+ * channel restart while another user keeps the pool open must reuse the
+ * old (unmapped) buffers instead of allocating new kernel buffers each
+ * time; after the pool really closed the old ids must never be mapped.
+ *
+ * Builds the real src/t40/codec-t40.c + src/device_pool.c for the host
+ * (T31, T40, T41) with a fake GET_DMA_MMAP / mmap / munmap that model the
+ * driver: buffers by id, freed only when the file closes.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+static int fake_ioctl(int fd, unsigned long req, ...);
+static void *fake_mmap(void *a, size_t l, int p, int f, int fd, off_t off);
+static int fake_munmap(void *a, size_t l);
+#define ioctl fake_ioctl
+#define mmap fake_mmap
+#define munmap fake_munmap
+#include "t40/codec-t40.c"
+#undef ioctl
+#undef mmap
+#undef munmap
+
+int openimp_log_level = 0;
+void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
+{
+    (void)prio; (void)tag; (void)fmt;
+}
+
+#define MAXB 64
+static size_t kbuf_size[MAXB];     /* kernel buffers of the open file */
+static int kbuf_n, kernel_allocs, live_maps, fail_next_mmap;
+
+static int fake_ioctl(int fd, unsigned long req, ...)
+{
+    va_list ap;
+    struct avpu_dma_info *info;
+
+    (void)fd;
+    va_start(ap, req);
+    info = va_arg(ap, struct avpu_dma_info *);
+    va_end(ap);
+    if (req != GET_DMA_MMAP || kbuf_n >= MAXB)
+        return 0;
+    kbuf_size[kbuf_n] = info->size;
+    info->phy_addr = 0x02000000u + (uint32_t)kbuf_n * 0x100000u;
+    info->fd = (uint32_t)kbuf_n << 12;
+    kbuf_n++;
+    kernel_allocs++;
+    return 0;
+}
+
+static void *fake_mmap(void *a, size_t l, int p, int f, int fd, off_t off)
+{
+    int id = (int)(off >> 12);
+
+    (void)a; (void)p; (void)f; (void)fd;
+    if (fail_next_mmap) {
+        fail_next_mmap = 0;
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    if (id < 0 || id >= kbuf_n || l > kbuf_size[id]) {
+        errno = EINVAL;
+        return MAP_FAILED;
+    }
+    live_maps++;
+    return malloc(l);
+}
+
+static int fake_munmap(void *a, size_t l)
+{
+    (void)l;
+    live_maps--;
+    free(a);
+    return 0;
+}
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+/* one channel session: stream x4, CL x2, intermediate, rec, ref */
+static void session(int fd, size_t scale, AvpuDMABuf *b)
+{
+    static const size_t sz[9] = { 0x40000, 0x40000, 0x40000, 0x40000,
+                                  0x2600, 0x2600, 0x30000, 0x80000, 0x80000 };
+    int i;
+
+    for (i = 0; i < 9; i++) {
+        memset(&b[i], 0, sizeof(b[i]));
+        CHECK(avpu_alloc_mmap(fd, sz[i] * scale, &b[i]) == 0);
+    }
+}
+
+static void end_session(AvpuDMABuf *b)
+{
+    for (int i = 0; i < 9; i++)
+        avpu_release_dma_buf(&b[i]);
+}
+
+int main(void)
+{
+    AvpuDMABuf b[9];
+    AvpuDMABuf x;
+    int keeper, fd, cycle, first;
+
+    keeper = AL_DevicePool_Open("/dev/null"); /* e.g. the T31 hardware JPEG */
+    fd = AL_DevicePool_Open("/dev/null");
+    CHECK(keeper >= 0 && fd == keeper);
+    session(fd, 1, b);
+    first = kernel_allocs;
+    CHECK(first == 9);
+    for (cycle = 0; cycle < 20; cycle++) {      /* Destroy + Create */
+        end_session(b);
+        session(fd, 1, b);
+    }
+    CHECK(kernel_allocs == first);
+    CHECK(live_maps == 9);
+    /* smaller resolution: fits into the kept buffers */
+    end_session(b);
+    session(fd, 1, b);
+    end_session(b);
+    {
+        int before = kernel_allocs;
+
+        memset(&x, 0, sizeof(x));
+        CHECK(avpu_alloc_mmap(fd, 0x1000, &x) == 0);   /* smallest fit */
+        CHECK(kernel_allocs == before && x.coh_cap == 0x2600);
+        avpu_release_dma_buf(&x);
+        /* larger than any kept buffer: a new one */
+        CHECK(avpu_alloc_mmap(fd, 0x200000, &x) == 0);
+        CHECK(kernel_allocs == before + 1);
+        avpu_release_dma_buf(&x);
+        /* mmap failure after GET_DMA_MMAP: the buffer is kept, not lost */
+        before = kernel_allocs;
+        fail_next_mmap = 1;
+        CHECK(avpu_alloc_mmap(fd, 0x300000, &x) == -1);
+        CHECK(avpu_alloc_mmap(fd, 0x300000, &x) == 0);
+        CHECK(kernel_allocs == before + 1);
+        avpu_release_dma_buf(&x);
+    }
+    CHECK(live_maps == 0);
+    /* last pool user closes: the driver frees everything, ids restart */
+    AL_DevicePool_Close(fd);
+    AL_DevicePool_Close(keeper);
+    kbuf_n = 0;
+    fd = AL_DevicePool_Open("/dev/null");
+    {
+        int before = kernel_allocs;
+
+        session(fd, 1, b);
+        CHECK(kernel_allocs == before + 9);     /* no stale id reused */
+        end_session(b);
+    }
+    AL_DevicePool_Close(fd);
+    if (fails) {
+        fprintf(stderr, "coherent-reuse: %d failure(s), %d kernel buffers\n",
+                fails, kernel_allocs);
+        return 1;
+    }
+    printf("coherent-reuse: OK (%d kernel buffers)\n", kernel_allocs);
+    return 0;
+}
