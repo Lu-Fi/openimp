@@ -18,6 +18,13 @@
 
 static int failures;
 
+/* the conversion t31_al_rc_frame_rate (t31_al_rc.c) uses */
+static void t31_al_rc_frame_rate_check(uint32_t num, uint32_t den,
+                                       uint16_t *fr, uint16_t *clk)
+{
+    p2_fps_to_al(num, den, fr, clk);
+}
+
 static void expect(const char *what, uint32_t got, uint32_t want)
 {
     if (got != want) {
@@ -99,6 +106,27 @@ int main(void)
     expect("gop 1", t31_vendor_target_size(1000000u, 25u, 1u, 1u, 1), 38000u);
     expect("cpb cap", t31_vendor_target_size(1000000u, 5u, 1u, 995u, 1),
            2850000u);
+
+    /* #2220: per-picture budget at 30000/1001 = 30/1 * 1001/1000 (the
+     * vendor truncation made ClkRatio 17960: P 763 bits, 40 kbit/s) */
+    expect("1500k 30/1 P", t31_vendor_target_size(1500000u, 30u, 1u, 30u, 0),
+           42500u);
+    expect("1500k 30000/1001 P",
+           t31_vendor_target_size(1500000u, 30000u, 1001u, 30u, 0), 42542u);
+    expect("1500k 30000/1001 gop1",
+           t31_vendor_target_size(1500000u, 30000u, 1001u, 1u, 1), 47547u);
+    expect("gop 30 @30000/1001",
+           t31_vendor_idr_distance(30u, 1u, 30000u, 1001u),
+           t31_vendor_idr_distance(30u, 1u, 30u, 1u));
+    {
+        uint16_t fr = 0, clk = 0;
+
+        t31_al_rc_frame_rate_check(30000u, 1001u, &fr, &clk);
+        expect("al frame rate 30000/1001", fr, 30u);
+        expect("al clk ratio 30000/1001", clk, 1001u);
+        t31_al_rc_frame_rate_check(25u, 1u, &fr, &clk);
+        expect("al 25/1", ((uint32_t)fr << 16) | clk, (25u << 16) | 1000u);
+    }
 
     if (failures) {
         printf("t31 hwrc target test: %d failure(s)\n", failures);
