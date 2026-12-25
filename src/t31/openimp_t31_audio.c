@@ -2094,9 +2094,12 @@ int IMP_AO_Enable(int device)
                                  AUDIO_SOUND_MODE_STEREO ? 2U : 1U) *
                         sizeof(int16_t);
 
+        /* no attributes yet / rate < 100 Hz: no fragment, fail (#2211) */
+        if (!fragment)
+            return -1;
         /* write whole fragments only: round the period down to one */
         period -= period % fragment;
-        if (!fragment || !period)
+        if (!period)
             period = fragment;
         if (!period || period > OPENIMP_AO_MAX_PERIOD_BYTES)
             return -1;

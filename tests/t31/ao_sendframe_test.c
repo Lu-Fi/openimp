@@ -287,6 +287,19 @@ int main(void)
     for (i = 0; i < sizeof(pcm) / sizeof(pcm[0]); i++)
         pcm[i] = (int16_t)((i % 32) < 16 ? 4000 : -4000);
 
+    /* #2211: Enable before SetPubAttr (fragment 0) must fail, not SIGFPE;
+     * same for a rate SetPubAttr accepts but below one 10 ms sample. */
+    CHECK(IMP_AO_Enable(0) == -1, "Enable without SetPubAttr must fail");
+    memset(&attr, 0, sizeof(attr));
+    attr.samplerate = 50;
+    attr.bitwidth = AUDIO_BIT_WIDTH_16;
+    attr.soundmode = AUDIO_SOUND_MODE_MONO;
+    attr.frmNum = 20;
+    attr.numPerFrm = 640;
+    attr.chnCnt = 1;
+    CHECK(IMP_AO_SetPubAttr(0, &attr) == 0, "SetPubAttr 50 Hz");
+    CHECK(IMP_AO_Enable(0) == -1, "Enable with a 0-byte fragment must fail");
+
     memset(&attr, 0, sizeof(attr));
     attr.samplerate = AUDIO_SAMPLE_RATE_16000;
     attr.bitwidth = AUDIO_BIT_WIDTH_16;
