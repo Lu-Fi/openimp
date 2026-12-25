@@ -846,6 +846,8 @@ int fs_querybuf(int fd, int index, unsigned int *length_out) {
 /* Queue a userspace buffer to the framechan driver
  * Driver expects a 0x44-byte v4l2_buffer-like struct (32-bit layout).
  */
+#define FS_QBUF_EINTR_TRIES 4
+
 int fs_qbuf(int fd, int index, unsigned long phys, unsigned int length) {
     if (fd < 0 || index < 0) return -1;
 
@@ -864,7 +866,14 @@ int fs_qbuf(int fd, int index, unsigned long phys, unsigned int length) {
     b->length = length;     /* Must equal kernel expected length */
     b->bytesused = length;  /* Stock helper mirrors payload length here */
 
-    int ret = ioctl(fd, VIDIOC_QBUF, b);
+    int ret, tries = 0;
+
+    /* #2312: an interrupted wait for the channel mutex (EINTR without
+     * SA_RESTART) is retried; vendor release_Frame (T31 1.1.6 0x9aaa0)
+     * tries once and the buffer is lost. */
+    do {
+        ret = ioctl(fd, VIDIOC_QBUF, b);
+    } while (ret < 0 && errno == EINTR && ++tries < FS_QBUF_EINTR_TRIES);
     if (ret < 0) {
         static unsigned int qbuf_fail;
         int qbuf_errno = errno;
@@ -1132,6 +1141,9 @@ typedef struct {
 #define VBM_EXT_FREE   0
 #define VBM_EXT_QUEUED 1    /* filled, in the ready queue */
 #define VBM_EXT_HELD   2    /* being filled, or pulled by a consumer */
+/* #2312: kernel pool buffer whose QBUF failed: neither in the driver nor in
+ * the ready queue; VBMFeedDriver queues it again. */
+#define VBM_QBUF_LOST  3
 
 /* Global VBM state */
 typedef struct {
@@ -2362,6 +2374,33 @@ int VBMFrameReaderActive(int chn)
  */
 #define VBM_DRIVER_MIN 2
 
+/* #2312: queue the buffers whose QBUF failed again (beyond vendor: the
+ * vendor loses them until DisableChn). */
+static void vbm_requeue_lost(int chn, VBMPool *pool)
+{
+    int i, ok;
+
+    if (pool->fd < 0 && pool->ops[1] == NULL)
+        return;
+    pthread_mutex_lock(&pool->queue_mutex);
+    for (i = 0; i < pool->frame_count; i++) {
+        VBMFrame *f = &pool->frames[i];
+
+        if (pool->buf_in_userspace[i] != VBM_QBUF_LOST)
+            continue;
+        /* the same QBUF the release tried: the pool's callback, else
+         * the pool fd */
+        if (pool->ops[1] != NULL)
+            ok = ((int (*)(void *, void *))pool->ops[1])(f, pool->priv) == 0;
+        else
+            ok = fs_qbuf(pool->fd, i, vbm_qbuf_addr(chn, f, f->phys_addr),
+                         (unsigned int)f->size) == 0;
+        if (ok)
+            pool->buf_in_userspace[i] = 0;
+    }
+    pthread_mutex_unlock(&pool->queue_mutex);
+}
+
 int VBMFeedDriver(int chn, int keep_ready)
 {
     VBMPool *pool;
@@ -2373,6 +2412,7 @@ int VBMFeedDriver(int chn, int keep_ready)
     if (!pool || !pool->buf_in_userspace || pool->ext)
         return -1;
     want = pool->frame_count < VBM_DRIVER_MIN ? pool->frame_count : VBM_DRIVER_MIN;
+    vbm_requeue_lost(chn, pool);
     for (;;) {
         int old = -1, i;
 
@@ -2800,9 +2840,12 @@ int VBMKernelDequeue(int chn, int fd, void **frame_out) {
             openimp_fs_rotate_release(chn, captured);
         if (fs_qbuf(fd, idx, vbm_qbuf_addr(chn, captured,
                                            captured->phys_addr),
-                    (unsigned int)captured->size) == 0 &&
-            pool->buf_in_userspace)
-            pool->buf_in_userspace[idx] = 0;
+                    (unsigned int)captured->size) == 0) {
+            if (pool->buf_in_userspace)
+                pool->buf_in_userspace[idx] = 0;
+        } else if (pool->buf_in_userspace) {
+            pool->buf_in_userspace[idx] = VBM_QBUF_LOST;    /* #2312 */
+        }
         *frame_out = NULL;
         return -1;
     }
@@ -3217,6 +3260,13 @@ static int vbm_release_frame(int chn, void *frame) {
     int kernel_backed = (pool->fd >= 0);
 
     pthread_mutex_lock(&pool->queue_mutex);
+    /* #2312: QBUF of this buffer failed before; only VBMFeedDriver
+     * queues it again (a second release must not hand it out) */
+    if (pool->buf_in_userspace != NULL &&
+        pool->buf_in_userspace[frame_idx] == VBM_QBUF_LOST) {
+        pthread_mutex_unlock(&pool->queue_mutex);
+        return 0;
+    }
     /* the first release after DQBUF: a rotated frame that points at a
      * rotate spare takes its capture buffer back before QBUF */
     if (pool->buf_in_userspace != NULL && pool->buf_in_userspace[frame_idx] &&
@@ -3253,9 +3303,13 @@ static int vbm_release_frame(int chn, void *frame) {
             ki_trace("libimp/VBMKI: release-cb-fail chn=%d idx=%d\n",
                      chn, frame_idx);
         }
-        /* Callback-backed pools are driver-owned; if the callback fails,
-         * fall through to the legacy local-queue fallback. */
-        pool->buf_in_userspace[frame_idx] = 0;
+        /* #2312: the callback's QBUF failed: the buffer stays out of
+         * the ready queue (it would hand out the old picture again) and
+         * VBMFeedDriver retries it. Vendor VBMUnLockFrame (T31 1.1.6
+         * 0x1e794) only logs and drops it. */
+        pool->buf_in_userspace[frame_idx] = VBM_QBUF_LOST;
+        pthread_mutex_unlock(&pool->queue_mutex);
+        return 0;
     }
 
     if (kernel_backed) {
@@ -3303,9 +3357,11 @@ static int vbm_release_frame(int chn, void *frame) {
                 ki_trace("libimp/VBMKI: release-qbuf-fail chn=%d idx=%d phys=0x%lx len=%u\n",
                          chn, frame_idx, phys, qlen);
             }
-            /* Fall back to the software queue so callers are not left with a
-             * permanently lost buffer when QBUF fails. */
-            pool->buf_in_userspace[frame_idx] = 0;
+            /* #2312: not into the ready queue (stale picture, flag 0
+             * would count it as in the driver); VBMFeedDriver retries */
+            pool->buf_in_userspace[frame_idx] = VBM_QBUF_LOST;
+            pthread_mutex_unlock(&pool->queue_mutex);
+            return 0;
         }
     }
 
