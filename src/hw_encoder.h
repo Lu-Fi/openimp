@@ -134,6 +134,10 @@ typedef struct {
 #define HW_HSKIP_SCENECUT 1u    /* bEnableScenecut */
 #define HW_HSKIP_BLACK    2u    /* bBlackEnhance */
 #define HW_HSKIP_SET      4u    /* the block was given (hskip_n 0 and m 0 are valid values) */
+/* bits 8..15: the channel's maxHSkipType + 1 (CreateChn rcAttr.attrHSkip.maxHSkipType, clipped to 0..6);
+ * 0 = not given (a negative maxHSkipType): the SPS then follows the current type, as the OEM */
+#define HW_HSKIP_MAX_SHIFT 8u
+#define HW_HSKIP_MAX_MASK  0xff00u
 
 #define HW_MBRC_DEFAULT 0u
 #define HW_MBRC_OFF     1u

@@ -130,6 +130,7 @@ int AL_Codec_Encode_SetSameSceneGops(void *c, uint32_t g) { (void)c; (void)g; re
 static int hs_calls, hs_type = -1, hs_m, hs_n, hs_scene, hs_black;
 int AL_Codec_Encode_SetHSkip(void *c, uint32_t t, uint32_t m, uint32_t n, int sc, int bl)
 { (void)c; hs_calls++; hs_type = (int)t; hs_m = (int)m; hs_n = (int)n; hs_scene = sc; hs_black = bl; return 0; }
+int AL_Codec_Encode_SetHSkipMax(void *c, int max_type) { (void)c; (void)max_type; return 0; }
 static int fe_flag = -1;
 int AL_Codec_Encode_SetFisheye(void *c, int en)
 { (void)c; fe_flag = en; return 0; }

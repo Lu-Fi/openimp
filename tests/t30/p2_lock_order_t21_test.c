@@ -93,6 +93,7 @@ int AL_Codec_Encode_SetDefaultParam(void *p) { (void)p; return 0; }
 int AL_Codec_Encode_SetSameSceneGops(void *c, uint32_t g) { (void)c; (void)g; return 0; }
 int AL_Codec_Encode_SetHSkip(void *c, uint32_t t, uint32_t m, uint32_t n, int sc, int bl)
 { (void)c; (void)t; (void)m; (void)n; (void)sc; (void)bl; return 0; }
+int AL_Codec_Encode_SetHSkipMax(void *c, int max_type) { (void)c; (void)max_type; return 0; }
 int AL_Codec_Encode_SetFisheye(void *c, int en) { (void)c; (void)en; return 0; }
 int AL_Codec_Encode_SetChangeRef(void *c, int en) { (void)c; (void)en; return 0; }
 int AL_Codec_Encode_SetMbRC(void *c, int e) { (void)c; (void)e; return 0; }

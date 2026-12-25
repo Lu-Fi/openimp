@@ -10094,8 +10094,23 @@ int AL_Codec_Encode_SetHSkip(void *codec, uint32_t type, uint32_t m, uint32_t n,
     hp->hskip_type = type;
     hp->hskip_m = m;
     hp->hskip_n = n;
-    hp->hskip_flags = HW_HSKIP_SET | (scenecut ? HW_HSKIP_SCENECUT : 0u) |
-                      (black ? HW_HSKIP_BLACK : 0u);
+    hp->hskip_flags = (hp->hskip_flags & HW_HSKIP_MAX_MASK) | HW_HSKIP_SET |
+                      (scenecut ? HW_HSKIP_SCENECUT : 0u) | (black ? HW_HSKIP_BLACK : 0u);
+    return 0;
+}
+
+/* the channel's maxHSkipType (fixed at CreateChn); a negative value = not given */
+int AL_Codec_Encode_SetHSkipMax(void *codec, int max_type)
+{
+    HWEncoderParams *hp;
+    uint32_t v = 0u;
+
+    if (codec == NULL)
+        return -1;
+    hp = &((AL_CodecEncode *)codec)->hw_params;
+    if (max_type >= 0)
+        v = (uint32_t)(max_type > 6 ? 6 : max_type) + 1u;
+    hp->hskip_flags = (hp->hskip_flags & ~HW_HSKIP_MAX_MASK) | (v << HW_HSKIP_MAX_SHIFT);
     return 0;
 }
 

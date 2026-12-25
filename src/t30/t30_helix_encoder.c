@@ -1166,6 +1166,30 @@ static uint32_t t30_bitstream_bytes(const T30HelixEncoder *encoder)
 }
 #endif
 
+#if !defined(HELIX_T21_SYNTAX)
+static void hs_attr(const HWEncoderParams *hp, HSkipAttr *a);
+
+/* SPS max_num_ref_frames of T10/T20/T30, from the channel and not only from the running structure.
+ * OEM T30 1.0.5 i264e_validate_parameters (.so 0x49380-0x493c8; T20 3.12.0 0x31450-0x31474):
+ * refs = maxHSkipType >= N4X ? 2 : 1 (a negative maxHSkipType takes the current type, .so 0x49994);
+ * i264e_sps_init (.so 0x437fc-0x43824) copies it, i264e_idr_reconfig re-runs both, so every SPS
+ * rebuild (frame rate, level, crop) keeps it.  Beyond the vendor: 2 also while a structure runs
+ * (N2X keeps the long-term base picture and a short-term ENHANCE reference, which one reference
+ * does not hold; docs/OPENIMP_BEYOND_VENDOR.md). */
+static int t30_sps_num_ref(const HWEncoderParams *hp, int running)
+{
+    uint32_t max = (hp->hskip_flags & HW_HSKIP_MAX_MASK) >> HW_HSKIP_MAX_SHIFT;
+    HSkipAttr a;
+
+    if (running)
+        return 2;
+    if (max)
+        return max - 1u >= 2u ? 2 : 1;
+    hs_attr(hp, &a);
+    return a.type >= 2u ? 2 : 1;
+}
+#endif
+
 static void t30_init_parameter_sets(T30HelixEncoder *encoder)
 {
     h264_sps_t *sps = &encoder->sps;
@@ -1189,7 +1213,10 @@ static void t30_init_parameter_sets(T30HelixEncoder *encoder)
         ? encoder->params.fps_num : 25u) * 2u;
     sps->vui.b_fixed_frame_rate = 1;
 #else
-    sps->i_num_ref_frames = 1;
+    sps->i_num_ref_frames = t30_sps_num_ref(&encoder->params, encoder->hs_on);
+    /* OEM i264e_sps_init T30 .so 0x43854/0x4386c, T20 0x2b944/0x2b95c: gaps_in_frame_num_value_allowed_flag
+     * is 1 in every SPS (written after max_num_ref_frames by i264e_sps_write) */
+    sps->b_gaps_in_frame_num_value_allowed = 1;
 #endif
     sps->i_level_idc = (int)t30_h264_level(
         encoder->params.width, encoder->params.height,
@@ -4217,7 +4244,11 @@ static int t20_hs_apply(T30HelixEncoder *e)
     hs_attr(hp, &a);
     if (want) {
         int refs3 = 0;
+#if defined(HELIX_T21_SYNTAX)
         int need_sps = e->sps.i_num_ref_frames < 2;
+#else
+        int need_sps = e->sps.i_num_ref_frames != t30_sps_num_ref(hp, 1);
+#endif
 
 #if defined(HELIX_T21_SYNTAX)
         refs3 = hskip_buffers_t21(a.type) == 3u;
@@ -4254,12 +4285,18 @@ static int t20_hs_apply(T30HelixEncoder *e)
             return -1;
         }
         if (need_sps) {
-            /* two reference pictures (a long-term base picture and the previous one) and
-             * frame_num gaps allowed, as the OEM SPS of the skip structures */
+#if defined(HELIX_T21_SYNTAX)
             e->sps.i_num_ref_frames = 2;
             e->sps.b_gaps_in_frame_num_value_allowed = 1;
-            if (t30_generate_headers(e) != 0)
+#else
+            /* the running structure counts (t30_sps_num_ref) */
+            e->hs_on = 1;
+            t30_init_parameter_sets(e);
+#endif
+            if (t30_generate_headers(e) != 0) {
+                e->hs_on = 0;
                 return -1;
+            }
         }
 #if defined(HELIX_T21_SYNTAX)
         hskip_init_t21(&e->hs, hp->gop_length, a.type, a.m, a.n, a.same);
@@ -4287,9 +4324,8 @@ static int t20_hs_apply(T30HelixEncoder *e)
 #if !defined(HELIX_T21_SYNTAX)
         e->hs_type = 0;
         e->hs_m = e->hs_n = e->hs_same = 0;
-        if (e->sps.i_num_ref_frames != 1) {
-            e->sps.i_num_ref_frames = 1;
-            e->sps.b_gaps_in_frame_num_value_allowed = 0;
+        if (e->sps.i_num_ref_frames != t30_sps_num_ref(hp, 0)) {
+            t30_init_parameter_sets(e);
             if (t30_generate_headers(e) != 0)
                 return -1;
         }

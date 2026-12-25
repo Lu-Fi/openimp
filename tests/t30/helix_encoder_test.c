@@ -646,6 +646,7 @@ typedef struct {
     uint32_t qp;                /* 26 (pic_init_qp) + slice_qp_delta */
     uint32_t slice_bytes;       /* slice header and payload (RBSP) */
     int reorder, mmco, ltr;     /* hs_parse: list modification, MMCO, long_term_reference_flag */
+    uint32_t sps_refs, sps_gaps; /* IDR: max_num_ref_frames, gaps_in_frame_num_value_allowed_flag */
 } PictureInfo;
 
 /* 1: the pictures may carry the HSkip commands (reference list modification, MMCO, long-term flag) and a payload of
@@ -703,6 +704,25 @@ static int encode(T30HelixEncoder *encoder, PictureInfo *info)
         assert(au.count == 3u && au.types[0] == 7 && au.types[1] == 8 &&
                au.types[2] == 5);
         info->level = au.rbsp[0][2];
+        {
+            Bits sb;
+            uint32_t profile = au.rbsp[0][0];
+
+            sb.data = au.rbsp[0];
+            sb.offset = 24;
+            (void)bits_ue(&sb);                     /* seq_parameter_set_id */
+            if (profile == 100u) {
+                (void)bits_ue(&sb);                 /* chroma_format_idc */
+                (void)bits_ue(&sb);
+                (void)bits_ue(&sb);
+                (void)bits_read(&sb, 1);
+                assert(bits_read(&sb, 1) == 0u);    /* no scaling matrix */
+            }
+            (void)bits_ue(&sb);                     /* log2_max_frame_num_minus4 */
+            assert(bits_ue(&sb) == 2u);             /* pic_order_cnt_type 2 */
+            info->sps_refs = bits_ue(&sb);
+            info->sps_gaps = bits_read(&sb, 1);
+        }
     } else {
         assert(au.count == 1u && au.types[0] == 1);
     }
@@ -1187,6 +1207,72 @@ static void test_t30_hskip_nomem(void)
     fail_third_ref = 0;
     printf("T30 HSkip without rmem for the third picture: plain GOP, %u allocation attempts\n",
            third_ref_refusals);
+}
+
+/* E2-02 / E2-15: the SPS of T10/T20/T30 as the OEM i264e_sps_init (T30 1.0.5 .so 0x437fc-0x43824,
+ * 0x4386c; T20 3.12.0 0x2b914, 0x2b95c): max_num_ref_frames = 2 when the channel's maxHSkipType is N4X
+ * or above, else 1 (i264e_validate_parameters .so 0x49380-0x493c8), the same after every SPS rebuild
+ * (i264e_idr_reconfig); gaps_in_frame_num_value_allowed_flag = 1 in every SPS. */
+static unsigned int sps_idr_after(T30HelixEncoder *encoder, PictureInfo *info, unsigned int limit)
+{
+    unsigned int i;
+
+    for (i = 0; i < limit; i++) {
+        fill_payload(300u + i, 20u);
+        assert(encode(encoder, info) == 0);
+        if (info->idr)
+            return 1u;
+    }
+    return 0u;
+}
+
+static void test_t30_sps_num_ref(void)
+{
+    /* max -1 = not given (the current type counts); type: the running skip type (SMART: N1X without an
+     * IDR period runs no structure).  Vendor values except N2X: a running N2X structure keeps a long-term
+     * and a short-term reference, so it gets 2 (beyond vendor, OPENIMP_BEYOND_VENDOR.md; the OEM writes 1) */
+    static const struct { int max; unsigned int type; uint32_t refs; } c[] = {
+        { -1, 0, 1 }, { -1, 1, 2 }, { -1, 2, 2 }, { -1, 5, 2 },
+        { 0, 0, 1 }, { 1, 0, 1 }, { 1, 1, 2 }, { 2, 0, 2 }, { 2, 1, 2 }, { 2, 2, 2 }, { 6, 0, 2 },
+    };
+    int hs_parse0 = hs_parse;
+    unsigned int k;
+
+    hs_parse = 1;
+    setenv("OPENIMP_T30_EPRC", "0", 1);
+    for (k = 0; k < sizeof(c) / sizeof(c[0]); k++) {
+        HWEncoderParams params;
+        T30HelixEncoder *encoder = NULL;
+        PictureInfo info;
+        unsigned int m, n, change;
+
+        t30_hs_params(&params, 8u, 2);
+        t30_hs_mn(8u, c[k].type, &m, &n);
+        params.hskip_type = c[k].type;
+        params.hskip_m = m;
+        params.hskip_n = n;
+        params.hskip_flags = HW_HSKIP_SET;
+        if (c[k].max >= 0)
+            params.hskip_flags |= (uint32_t)(c[k].max + 1) << HW_HSKIP_MAX_SHIFT;
+        assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+        assert(sps_idr_after(encoder, &info, 1u));
+        if (info.sps_refs != c[k].refs || info.sps_gaps != 1u)
+            fprintf(stderr, "sps case %u (max %d type %u): refs %u gaps %u\n", k, c[k].max, c[k].type,
+                    info.sps_refs, info.sps_gaps);
+        assert(info.sps_refs == c[k].refs);
+        assert(info.sps_gaps == 1u);
+        /* SPS rebuilds: frame rate (level), then back; the count must not change */
+        for (change = 0; change < 2u; change++) {
+            params.fps_num = change ? 8u : 7u;
+            assert(OpenIMP_T30_HelixUpdateParams(encoder, &params) == 0);
+            assert(sps_idr_after(encoder, &info, 40u));
+            assert(info.sps_refs == c[k].refs);
+            assert(info.sps_gaps == 1u);
+        }
+        OpenIMP_T30_HelixDestroy(encoder);
+    }
+    hs_parse = hs_parse0;
+    printf("t30 SPS num_ref_frames / gaps flag vs maxHSkipType: %u cases OK\n", k);
 }
 
 static void test_t30_hskip(void)
@@ -3795,6 +3881,7 @@ int main(int argc, char **argv)
 #endif
 #if defined(PLATFORM_T30)
     test_t30_hskip();
+    test_t30_sps_num_ref();
     test_t30_hskip_nomem();
     test_t30_fixqp();
     test_t30_short_gop();
