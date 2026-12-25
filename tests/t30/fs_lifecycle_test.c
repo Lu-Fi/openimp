@@ -1476,7 +1476,7 @@ static void test_rotate(void)
     IMPFSChnAttr sub_attr = attr_for(640, 368, 2);
     uint8_t record[0x428];
     unsigned int i;
-    int waited;
+    uint64_t deadline;
     pthread_t thread;
 
     /* gate: the vendor values only, even, 16-aligned, <= the pixel cap
@@ -1677,8 +1677,12 @@ static void test_rotate(void)
     __atomic_store_n(&puller_stop, 0, __ATOMIC_RELAXED);
     pthread_create(&thread, NULL, puller, NULL);
     CHECK(IMP_FrameSource_EnableChn(0) == 0, "enable 0");
-    for (waited = 0; waited < 2000 &&
-         !__atomic_load_n(&consumer_width, __ATOMIC_RELAXED); waited++)
+    /* #2410: wait for the event with a 60 s stall deadline, not 2000 x 1 ms:
+     * a starved test (nice 19 next to busy cores) sees only a few frames
+     * in 2 s.  The checks below are unchanged. */
+    deadline = now_ms() + 60000u;
+    while (!__atomic_load_n(&consumer_width, __ATOMIC_RELAXED) &&
+           now_ms() < deadline)
         sleep_ms(1);
     CHECK(__atomic_load_n(&consumer_width, __ATOMIC_RELAXED) == 368 &&
           __atomic_load_n(&consumer_height, __ATOMIC_RELAXED) == 640,
@@ -1687,9 +1691,9 @@ static void test_rotate(void)
           __atomic_load_n(&consumer_height, __ATOMIC_RELAXED));
     /* frames go out in spares and the driver keeps getting the capture
      * buffers (fake_qbuf_moved, check_clean) */
-    for (waited = 0; waited < 2000 &&
-         __atomic_load_n(&consumer_spare_frames, __ATOMIC_RELAXED) < 10;
-         waited++)
+    deadline = now_ms() + 60000u;
+    while (__atomic_load_n(&consumer_spare_frames, __ATOMIC_RELAXED) < 10 &&
+           now_ms() < deadline)
         sleep_ms(1);
     CHECK(__atomic_load_n(&consumer_spare_frames, __ATOMIC_RELAXED) >= 10,
           "consumers got %d frames in a spare",
