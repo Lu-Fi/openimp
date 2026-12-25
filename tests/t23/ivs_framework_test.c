@@ -374,6 +374,67 @@ static void test_base_move(void)
     printf("base move: %d detections\n", detections);
 }
 
+/* #2247 (O-26): vendor T31 1.1.6 imp_set_base_move_param refuses a sense outside
+ * 0..3 with -1 and keeps the old threshold (sltiu 4 -> li -1).  A threshold
+ * of 0 would count sensor noise as motion: a step of 5 must stay below the
+ * sense 3 threshold (10) after the refused call (ret only says a result is
+ * ready; the block map must stay zero). */
+static void test_base_set_param(void)
+{
+    enum { SW = 64, SH = 32 };
+    static uint8_t a[SW * SH], c[SW * SH], data[(SW / 8) * (SH / 8)];
+    IMP_IVS_BaseMoveParam p, g;
+    T31IvsBaseMove *b;
+    int t, ret, results = 0, nonzero = 0, bad[] = { 4, 9, -1 };
+    size_t i;
+
+    memset(a, 128, sizeof(a));
+    memset(c, 133, sizeof(c));
+    memset(&p, 0, sizeof(p));
+    p.referenceNum = 1;
+    p.sense = 3;
+    p.frameInfo.width = SW;
+    p.frameInfo.height = SH;
+    b = t31_ivs_base_move_create(&p);
+    CHECK(b != NULL, "base create");
+    if (!b)
+        return;
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        IMP_IVS_BaseMoveParam q = p;
+
+        q.sense = bad[i];
+        CHECK(t31_ivs_base_move_set_param(b, &q) == -1,
+              "base set_param sense %d must fail", bad[i]);
+    }
+    t31_ivs_base_move_get_param(b, &g);
+    CHECK(g.sense == 3, "base sense after refused set_param %d", g.sense);
+    for (t = 0; t < 6; t++) {
+        ret = -1;
+        t31_ivs_base_move_feed(b, t31_ivs_base_move_needs_luma(b) ?
+                               ((t & 1) ? c : a) : NULL, SW);
+        memset(data, 0xee, sizeof(data));
+        t31_ivs_base_move_run(b, data, &ret);
+        if (ret) {
+            results++;
+            for (i = 0; i < sizeof(data); i++)
+                nonzero += data[i] != 0;
+        }
+    }
+    CHECK(results >= 4 && nonzero == 0,
+          "base step 5 after refused set_param: %d results, %d moving blocks",
+          results, nonzero);
+    {
+        IMP_IVS_BaseMoveParam q = p;
+
+        q.sadMode = 1;
+        CHECK(t31_ivs_base_move_set_param(b, &q) == -1, "base sadMode 1");
+        q.sadMode = 0;
+        q.sense = 0;
+        CHECK(t31_ivs_base_move_set_param(b, &q) == 0, "base sense 0");
+    }
+    t31_ivs_base_move_destroy(b);
+}
+
 /* Frames fed back-to-back, right after ReleaseResult: the channel is marked
  * free before the result is announced, so none may be dropped (the vendor
  * order drops them). 500 frames while all CPUs are busy with load threads. */
@@ -483,6 +544,7 @@ int main(void)
     setenv("OPENIMP_MOTION_V2", "0", 1);
     test_move();
     test_base_move();
+    test_base_set_param();
     test_shared_interface();
     test_back_to_back();
     if (failures) {
