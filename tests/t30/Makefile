@@ -18,6 +18,16 @@ SOURCES := \
 descriptor_test: $(SOURCES)
 	$(CC) $(CFLAGS) -DPLATFORM_T30 $(INCLUDES) -o $@ $(SOURCES)
 
+# T21 / T23 H.264 command lists against recorded vendor lists (#2379)
+STOCK_LIST_SOURCES := t21_stock_list_test.c $(ROOT)/src/t21/t21_h264_descriptor.c \
+	$(ROOT)/src/t30/h264enc/cabac.c $(ROOT)/src/t30/h264enc/common.c
+STOCK_LIST_DEPS := $(STOCK_LIST_SOURCES) $(ROOT)/src/t21/t21_h264_descriptor.h
+t21_stock_list_test: $(STOCK_LIST_DEPS)
+	$(CC) $(CFLAGS) -DPLATFORM_T21 -I$(ROOT)/src $(INCLUDES) -o $@ $(STOCK_LIST_SOURCES)
+
+t23_stock_list_test: $(STOCK_LIST_DEPS)
+	$(CC) $(CFLAGS) -DPLATFORM_T23 -I$(ROOT)/src $(INCLUDES) -o $@ $(STOCK_LIST_SOURCES)
+
 annexb_test: annexb_test.c $(ROOT)/src/t30/t30_annexb.h
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ annexb_test.c
 
@@ -448,7 +458,7 @@ check-jpeg: helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23
 	./helix_jpeg_test_t20
 	./helix_jpeg_test_t23
 
-check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test dma_lookup_uaf_test sp_alloc_form_test flush_cache_form_test ref_ring_test ref_ring_test_t23 descriptor_test annexb_test level_test nv12_compact_test helix_encoder_test \
+check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test dma_lookup_uaf_test sp_alloc_form_test flush_cache_form_test ref_ring_test ref_ring_test_t23 descriptor_test t21_stock_list_test t23_stock_list_test annexb_test level_test nv12_compact_test helix_encoder_test \
 	helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
 	t21_sinter_map_test t21_front_crop_test \
 	ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
@@ -483,6 +493,8 @@ check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_
 	./ref_ring_test
 	./ref_ring_test_t23
 	./descriptor_test
+	./t21_stock_list_test
+	./t23_stock_list_test
 	./annexb_test
 	./level_test
 	./nv12_compact_test
@@ -615,7 +627,7 @@ clean:
 	$(RM) codec_rc_helix_test p2_t30_enc_test p2_lock_order_t21_test radix_cmdlist_test radix_cmdlist_cap_test radix_diff radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test radix_smoke radix_hevc_headers.265 hevc_diff hevc_cfg_diff
 	$(RM) p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test ncu_test
 	$(RM) isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test isp_t1x_test_t20 isp_t1x_test_t21 p2_t1x_test_t20 p2_t1x_test_t21 isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31
-	$(RM) descriptor_test annexb_test level_test helix_encoder_test \
+	$(RM) descriptor_test t21_stock_list_test t23_stock_list_test annexb_test level_test helix_encoder_test \
 		rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
 		helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
 		t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23 \
