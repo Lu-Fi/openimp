@@ -83,7 +83,7 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 # frame time stamp from the DQBUF capture time (#1655)
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
-.PHONY: check check-drv vui enc-lock
+.PHONY: check check-drv vui enc-lock enc-abi
 check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
@@ -97,6 +97,7 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $
 	$(TEST_BIN)
 	$(MAKE) vui
 	$(MAKE) enc-lock
+	$(MAKE) enc-abi
 	# T32 offline LDC parameter file guard (#978, beyond vendor): checks + mutants + wiring in the job code
 	sh ./ldc_par_mut.sh $(PROJECT_DIR)/src/t32/openimp_t32_ldc_par.h ldc_par_test.c $(PROJECT_DIR)/src
 	grep -q 'ldc_par_check(buf, n, sizeof(buf), j->w, j->h)' $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
@@ -277,4 +278,25 @@ ifneq ($(T33_VUI_HEADERS),)
 	$(call enc_lock_run,t33,-DPLATFORM_T33,$(T33_VUI_HEADERS))
 else
 	@echo "WARNING: t33 enc-lock test SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
+endif
+
+# #2222 (review E3-15): our include/imp/imp_encoder.h against the vendor T32 2.2.0 / T33 2.0.2.1 imp_encoder.h:
+# every vendor type with the same sizeof, every member offsetof, every enumerator value, read from the generated
+# assembly (nothing runs).  Host compiler (our 64-bit ABI asserts off) and, when one is found, the mipsel cross
+# compiler (the real o32 layout, our asserts on).  ENC_ABI_CC=<mipsel-linux-gcc> picks the cross compiler.
+ENC_ABI_CC ?= $(lastword $(sort $(wildcard $(PROJECT_DIR)/../../thingino-out/*/host/bin/mipsel-linux-gcc \
+	$(HOME)/thingino-out/*/host/bin/mipsel-linux-gcc /mnt/NVMe/git/thingino-out/*/host/bin/mipsel-linux-gcc)))
+ENC_ABI = python3 enc_abi_probe.py --ours $(PROJECT_DIR)/include --allow enc_abi_allow.txt
+enc-abi: enc_abi_probe.py enc_abi_allow.txt $(PROJECT_DIR)/include/imp/imp_encoder.h
+ifneq ($(T32_VUI_HEADERS),)
+	$(ENC_ABI) --vendor $(T32_VUI_HEADERS) --cc $(CC) --ours-flag='-D_Static_assert(c,m)=' -D PLATFORM_T32
+	$(if $(ENC_ABI_CC),$(ENC_ABI) --vendor $(T32_VUI_HEADERS) --cc $(ENC_ABI_CC) -D PLATFORM_T32,@echo "t32 enc-abi: no mipsel compiler, host layout only")
+else
+	@echo "WARNING: t32 enc-abi probe SKIPPED (set T32_HEADERS to the vendor T32 2.2.0 en headers)"
+endif
+ifneq ($(T33_VUI_HEADERS),)
+	$(ENC_ABI) --vendor $(T33_VUI_HEADERS) --cc $(CC) --ours-flag='-D_Static_assert(c,m)=' -D PLATFORM_T32 -D PLATFORM_T33
+	$(if $(ENC_ABI_CC),$(ENC_ABI) --vendor $(T33_VUI_HEADERS) --cc $(ENC_ABI_CC) -D PLATFORM_T32 -D PLATFORM_T33,@echo "t33 enc-abi: no mipsel compiler, host layout only")
+else
+	@echo "WARNING: t33 enc-abi probe SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
 endif

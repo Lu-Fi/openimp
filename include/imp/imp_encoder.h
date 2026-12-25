@@ -733,6 +733,10 @@ typedef struct {
     uint32_t superPFrmBitsThr;
     uint32_t superBFrmBitsThr;
     IMPEncoderRcPriority rcPriority;
+#if defined(PLATFORM_T32)
+    /* T32 2.2.0 / T33 2.0.2.1: re-encode limit (REENCODE mode, 1..3) */
+    uint8_t maxReEncodeTimes;
+#endif
 } IMPEncoderSuperFrmCfg;
 
 #if defined(PLATFORM_T20)
@@ -760,6 +764,17 @@ typedef struct {
     int chroma_cb_qp_offset;
 } IMPEncoderH265TransCfg;
 
+#if defined(PLATFORM_T32)
+/* T32 2.2.0 / T33 2.0.2.1: macroblock QP control modes */
+typedef enum {
+    ENC_MBQP_AUTO = 0,
+    ENC_MBQP_MAD = 1,
+    ENC_MBQP_TEXT = 2,
+    ENC_MBQP_ROWRC = 3,
+    ENC_MBQP_MAD_ROWRC = 4,
+    ENC_MBQP_TEXT_ROWRC = 5,
+} IMPEncoderQpgMode;
+#else
 typedef enum {
     ENC_QPG_CLOSE = 0,
     ENC_QPG_CRP = 1,
@@ -770,11 +785,18 @@ typedef enum {
     ENC_QPG_SAS_TAB = 6,
     ENC_QPG_SASM_TAB = 7,
 } IMPEncoderQpgMode;
+#endif
 
 _Static_assert(sizeof(IMPEncoderROICfg) == 0x1c,
                "legacy IMPEncoderROICfg ABI mismatch");
+#if defined(PLATFORM_T32)
+_Static_assert(sizeof(IMPEncoderSuperFrmCfg) == 0x18 &&
+               offsetof(IMPEncoderSuperFrmCfg, maxReEncodeTimes) == 0x14,
+               "T32 IMPEncoderSuperFrmCfg ABI mismatch (vendor 2.x: 24 bytes)");
+#else
 _Static_assert(sizeof(IMPEncoderSuperFrmCfg) == 0x14,
                "legacy IMPEncoderSuperFrmCfg ABI mismatch");
+#endif
 
 #if !defined(PLATFORM_T32)
 _Static_assert(sizeof(IMPEncoderAttrRcMode) == 0x2c,
@@ -1567,6 +1589,231 @@ int IMP_Encoder_PollingModuleStream(uint32_t *encChnBitmap, uint32_t timeoutMsec
 int IMP_Encoder_SetChnResizeMode(int encChn, int en);
 int IMP_Encoder_GetChnEvalInfo(int encChn, void *info);
 
+#if defined(PLATFORM_T32)
+/* T32 2.2.0 / T33 2.0.2.1 types and calls of the vendor header that the
+ * library exports (#2222): same layouts and prototypes as the vendor
+ * header, checked by tests/t32/enc_abi_probe.py */
+#define IMP_ENC_ROI_WIN_COUNT 16
+
+typedef struct {
+    bool enable;
+} IMPEncoderEnIDRCfg;
+
+typedef enum {
+    IMP_ROI_QPMODE_DISABLE = 0,
+    IMP_ROI_QPMODE_FIXED_QP = 1,
+    IMP_ROI_QPMODE_DELTA = 2,
+    IMP_ROI_QPMODE_MAX_ENUM,
+} IMPEncoderQPMode;
+
+typedef struct {
+    IMPEncoderROICfg roi[IMP_ENC_ROI_WIN_COUNT];
+} IMPEncoderROIAttr;
+
+typedef struct {
+    uint8_t *mapdata;
+    uint32_t length;
+} IMPEncoderMappingList;
+
+typedef enum {
+    IMP_MAPPINGTYPE_DIRECT,
+    IMP_MAPPINGTYPE_DEVIOUS,
+    IMP_MAPPINGTYPE_BUTT,
+} IMPEncoderMappingType;
+
+typedef struct {
+    uint8_t *map;
+    uint32_t mapSize;
+    IMPEncoderMappingType type;
+    int32_t reserved;
+} IMPEncoderMapRoiCfg;
+
+typedef struct {
+    uint8_t *map;
+    uint32_t width;
+    uint32_t height;
+    uint8_t foreBackMode;           /**< 0 default, 1 save bits, 2 quality */
+    uint8_t markLvl;                /**< 0..3, AVBR / SMART only */
+    int32_t reserved;
+} IMPEncoderQpgAICfg;
+
+typedef struct {
+    bool enable;
+    uint8_t level;                  /**< 0..3 */
+} IMPEncoderSrdCfg;
+
+typedef struct {
+    void *outAddr;
+    uint32_t outLen;
+} IMPEncoderYuvOut;
+
+typedef struct {
+    IMPPayloadType type;
+    IMPEncoderAttrRcMode mode;
+    IMPEncoderFrmRate outFrmRate;
+    uint32_t maxGop;
+} IMPEncoderYuvIn;
+
+typedef struct {
+    IMPPayloadType type;
+    uint32_t bufAddr;
+    uint32_t bufLen;
+    uint32_t strmCnt;
+    uint32_t index;
+    uint32_t strmAddr;
+    uint32_t strmLen;
+    int64_t timestamp;              /**< us */
+    IMPRefType refType;
+#if !defined(PLATFORM_T33)
+    IMPEncoderPack *pack;           /**< T32 2.2.0 only */
+    uint32_t packCount;
+#endif
+} IMPEncoderKernEncOut;
+
+typedef struct {
+    uint8_t aspect_ratio_info_present_flag;
+    uint8_t aspect_ratio_idc;
+    uint8_t overscan_info_present_flag;
+    uint8_t overscan_appropriate_flag;
+    uint16_t sar_width;
+    uint16_t sar_height;
+} IMPEncoderVuiAspectRatio;
+
+typedef struct {
+    uint8_t video_signal_type_present_flag;
+    uint8_t video_format;
+    uint8_t video_full_range_flag;
+    uint8_t colour_description_present_flag;
+    uint8_t colour_primaries;
+    uint8_t transfer_characteristics;
+    uint8_t matrix_coefficients;
+} IMPEncoderVuiVideoSignal;
+
+typedef struct {
+    uint8_t bitstream_restriction_flag;
+} IMPEncoderVuiBitstreamRestric;
+
+typedef struct {
+    uint8_t timing_info_present_flag;
+    uint8_t fixed_frame_rate_flag;
+    uint32_t num_units_in_tick;
+    uint32_t time_scale;
+} IMPEncoderH264VuiTimeInfo;
+
+typedef struct {
+    uint32_t timing_info_present_flag;
+    uint32_t num_units_in_tick;
+    uint32_t time_scale;
+    uint32_t num_ticks_poc_diff_one_minus1;
+} IMPEncoderH265VuiTimeInfo;
+
+typedef struct {
+    IMPEncoderVuiAspectRatio vuiAspectRatio;
+    IMPEncoderH264VuiTimeInfo vuiTimeInfo;
+    IMPEncoderVuiVideoSignal vuiVideoSignal;
+    IMPEncoderVuiBitstreamRestric vuiBitstreamRestric;
+} IMPEncoderH264Vui;
+
+typedef struct {
+    IMPEncoderVuiAspectRatio vuiAspectRatio;
+    IMPEncoderH265VuiTimeInfo vuiTimeInfo;
+    IMPEncoderVuiVideoSignal vuiVideoSignal;
+    IMPEncoderVuiBitstreamRestric vuiBitstreamRestric;
+} IMPEncoderH265Vui;
+
+typedef struct {
+    bool enable;
+    int gdrCycle;                   /**< 3..65535 */
+    int gdrFrames;                  /**< 2..10 */
+} IMPEncoderGDRCfg;
+
+typedef struct {
+    bool enable;
+    int pskipMaxFrames;
+    int pskipThr;                   /**< percent of the target bitrate */
+} IMPEncoderPskipCfg;
+
+typedef struct {
+    bool enable;
+    int level;                      /**< 0..3 */
+} IMPEncoderMotionQuality;
+
+_Static_assert(sizeof(IMPEncoderROIAttr) == 448, "T32 IMPEncoderROIAttr ABI mismatch");
+_Static_assert(sizeof(IMPEncoderYuvIn) == 80, "T32 IMPEncoderYuvIn ABI mismatch");
+#if defined(PLATFORM_T33)
+_Static_assert(sizeof(IMPEncoderKernEncOut) == 48, "T33 IMPEncoderKernEncOut ABI mismatch");
+#else
+_Static_assert(sizeof(IMPEncoderKernEncOut) == 56, "T32 IMPEncoderKernEncOut ABI mismatch");
+#endif
+_Static_assert(sizeof(IMPEncoderH264Vui) == 28 && sizeof(IMPEncoderH265Vui) == 32,
+               "T32 IMPEncoderH264Vui / H265Vui ABI mismatch");
+
+int IMP_Encoder_SetChnCrop(int encChn, const IMPEncoderCropCfg *pstCropCfg);
+int IMP_Encoder_GetChnCrop(int encChn, IMPEncoderCropCfg *pstCropCfg);
+int IMP_Encoder_SetChnMapRoi(int encChn, IMPEncoderMapRoiCfg *pstVencMapRoiCfg,
+                             IMPEncoderMappingList *list);
+int IMP_Encoder_SetChnQpgAIEnable(int encChn, int enable);
+int IMP_Encoder_SetChnQpgAI(int encChn, IMPEncoderQpgAICfg *pstVencQpgAICfg);
+int IMP_Encoder_SetChnFrmUsedMode(int encChn,
+                                  const IMPEncoderAttrFrmUsed *pfrmUsedAttr);
+int IMP_Encoder_GetChnFrmUsedMode(int encChn,
+                                  IMPEncoderAttrFrmUsed *pfrmUsedAttr);
+int IMP_Encoder_SetChnHSkip(int encChn, const IMPEncoderAttrHSkip *phSkipAttr);
+int IMP_Encoder_GetChnHSkip(int encChn, IMPEncoderAttrHSkip *phSkipAttr);
+int IMP_Encoder_SetChnHSkipBlackEnhance(int encChn, const int bBlackEnhance);
+int IMP_Encoder_SetIvpuBsSize(uint32_t ivpuBsSize);
+int IMP_Encoder_SetSrdCfg(int encChn, const IMPEncoderSrdCfg *pstSrdCfg);
+int IMP_Encoder_GetSrdCfg(int encChn, IMPEncoderSrdCfg *pstSrdCfg);
+int IMP_Encoder_SetRdBufShare(int encChn, int bEnable);
+int IMP_Encoder_SetMultiSectionMode(int mode, int size, int cnt);
+void *IMP_Encoder_VbmAlloc(uint32_t size, uint32_t align);
+void IMP_Encoder_VbmFree(void *vaddr);
+intptr_t IMP_Encoder_VbmV2P(intptr_t vaddr);
+intptr_t IMP_Encoder_VbmP2V(intptr_t paddr);
+int IMP_Encoder_YuvInit(void **h, int inWidth, int inHeight,
+                        IMPEncoderYuvIn *encIn);
+int IMP_Encoder_YuvEncode(void *h, IMPFrameInfo frame,
+                          IMPEncoderYuvOut *encOut);
+int IMP_Encoder_YuvExit(void *h);
+int IMP_Encoder_InputJpege(uint8_t *src, uint8_t *dst, int src_w, int src_h,
+                           int q, int *stream_length);
+int IMP_Encoder_MultiProcessInit(void);
+void IMP_Encoder_MultiProcessExit(void);
+void *IMP_Encoder_VbmAlloc_Ex(uint32_t size, uint32_t align);
+void IMP_Encoder_VbmFree_Ex(void *vaddr);
+int IMP_Encoder_YuvInit_Ex(int *h, int inWidth, int inHeight,
+                           IMPEncoderYuvIn *encIn);
+int IMP_Encoder_YuvEncode_Ex(int h, IMPFrameInfo frame,
+                             IMPEncoderYuvOut *encOut);
+int IMP_Encoder_YuvExit_Ex(int h);
+int IMP_Encoder_InputJpege_Ex(uint8_t *src, uint8_t *dst, int src_w, int src_h,
+                              int q, int *stream_length);
+int IMP_Encoder_KernEnc_Stop(void);
+int IMP_Encoder_KernEnc_GetStream(int encChn, IMPEncoderKernEncOut *encOut);
+int IMP_Encoder_KernEnc_Release(int encChn);
+int IMP_Encoder_KernEnc_GetStatus(int encChn, int *enable);
+int IMP_Encoder_SetH264Vui(int encChn, const IMPEncoderH264Vui *pstH264Vui);
+int IMP_Encoder_GetH264Vui(int encChn, IMPEncoderH264Vui *pstH264Vui);
+int IMP_Encoder_SetH265Vui(int encChn, const IMPEncoderH265Vui *pstH265Vui);
+int IMP_Encoder_GetH265Vui(int encChn, IMPEncoderH265Vui *pstH265Vui);
+#if !defined(PLATFORM_T33)
+/* T32 2.2.0 only (not in the T33 2.0.2.1 header) */
+int IMP_Encoder_SetAutoVui(int encChn, int bEnable);
+#endif
+int IMP_Encoder_SetGDRCfg(int encChn, const IMPEncoderGDRCfg *pstGDRCfg);
+int IMP_Encoder_GetGDRCfg(int encChn, IMPEncoderGDRCfg *pstGDRCfg);
+int IMP_Encoder_RequestGDR(int encChn, int gdrFrames);
+int IMP_Encoder_SetPskipCfg(int encChn, const IMPEncoderPskipCfg *pstPskipCfg);
+int IMP_Encoder_GetPskipCfg(int encChn, IMPEncoderPskipCfg *pstPskipCfg);
+int IMP_Encoder_RequestPskip(int encChn);
+int IMP_Encoder_SetJpegMultiSectionMode(int mode, int size, int cnt);
+int IMP_Encoder_SetMotionQualityEnable(int encChn, int enable);
+int IMP_Encoder_SetMotionQuality(int encChn,
+                                 const IMPEncoderMotionQuality *pstMotionQuality);
+int IMP_Encoder_GetMotionQuality(int encChn,
+                                 IMPEncoderMotionQuality *pstMotionQuality);
+#endif /* PLATFORM_T32 */
+
 /* Additional encoder functions (raptor-hal parity) */
 int IMP_Encoder_GetStreamBufSize(int encChn, int *size);
 int IMP_Encoder_GetMaxStreamCnt(int encChn, int *cnt);
@@ -1582,8 +1829,14 @@ int IMP_Encoder_SetChnColor2Grey(int encChn,
                                 const IMPEncoderColor2GreyCfg *config);
 int IMP_Encoder_GetChnColor2Grey(int encChn,
                                 IMPEncoderColor2GreyCfg *config);
+#if defined(PLATFORM_T32)
+/* vendor 2.x: all IMP_ENC_ROI_WIN_COUNT (16) regions in one call */
+int IMP_Encoder_SetChnROI(int encChn, const IMPEncoderROIAttr *pstVencRoiAttr);
+int IMP_Encoder_GetChnROI(int encChn, IMPEncoderROIAttr *pstVencRoiAttr);
+#else
 int IMP_Encoder_SetChnROI(int encChn, const IMPEncoderROICfg *config);
 int IMP_Encoder_GetChnROI(int encChn, IMPEncoderROICfg *config);
+#endif
 int IMP_Encoder_SetChnDenoise(int encChn,
                              const IMPEncoderAttrDenoise *config);
 int IMP_Encoder_GetChnDenoise(int encChn,
