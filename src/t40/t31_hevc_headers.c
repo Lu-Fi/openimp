@@ -275,7 +275,10 @@ int openimp_t31_hevc_write_sps(uint8_t *dst, size_t capacity,
     put_ue(&bits, coded_h);
     put_bit(&bits, coded_w != config->width || coded_h != config->height);
     if (coded_w != config->width || coded_h != config->height) {
-        /* Offsets in chroma samples (SubWidthC = SubHeightC = 2). */
+        /* Offsets in chroma samples (SubWidthC = SubHeightC = 2).  4:2:0
+         * cannot crop to an odd size (H.265 7.4.3.2.1): an odd width or
+         * height keeps one extra column / row (E1b-52; the NV12 encoder
+         * paths only pass even sizes). */
         put_ue(&bits, 0u);
         put_ue(&bits, (coded_w - config->width) >> 1);
         put_ue(&bits, 0u);

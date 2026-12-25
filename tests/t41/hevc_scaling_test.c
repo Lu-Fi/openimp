@@ -9,6 +9,9 @@
 #include "t40/t40_ep1.h"
 
 #include <stdlib.h>
+#include <sys/mman.h>
+
+int32_t AL_AVC_GenerateHwScalingList(void *scaling, void *scratch);
 
 /* EncHwScalingList.c asserts through the vendor's __assert(..., &_gp);
  * the host test supplies both (no <assert.h>: glibc declares __assert) */
@@ -49,6 +52,25 @@ int main(void)
     /* lambda unchanged, tables only from EP1+0x100 */
     CHECK(memcmp(plain, scl, 0x100u) == 0);
     CHECK(crc32_of(scl + 0x100u, 0x6200u) == 0x66244e9au);
+    /* E1b-54 (#2367): the AVC scaling list scratch travels as a pointer;
+     * as int32_t a 64-bit host build cut the calloc address (crash) */
+    {
+        static uint8_t avc[0x6400u];
+        static uint8_t low_scaling[0x400u], low_scratch[0x6000u];
+        uint8_t *high = mmap((void *)0x7e0000000000ull, 0x8000u,
+                             PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+        CHECK(openimp_t41_init_ep1(avc, sizeof(avc)) == 0);
+        CHECK(high != MAP_FAILED && (uintptr_t)high > 0xffffffffu);
+        memset(high, 0, 0x8000u);
+        memset(high, 16, 0x400u);           /* flat lists */
+        memset(low_scaling, 16, 0x400u);
+        AL_AVC_GenerateHwScalingList(low_scaling, low_scratch);
+        AL_AVC_GenerateHwScalingList(high, high + 0x1000u);
+        CHECK(memcmp(high + 0x1000u, low_scratch, sizeof(low_scratch)) == 0);
+        munmap(high, 0x8000u);
+    }
     puts("T41 HEVC scaling-list EP1: OK");
     return 0;
 }
