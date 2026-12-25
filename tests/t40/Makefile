@@ -518,6 +518,18 @@ avc-create-entropy:
 		$(PROJECT_DIR)/build/tests/t40-avc-create-entropy-$$soc || exit 1; \
 	done
 
+.PHONY: codec-create-cleanup
+# #2334 (E1a-07b/c): the real codec-t40.c Create / Destroy leave no fd and (T23 / T30) no live ud_lock behind.
+codec-create-cleanup:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	for p in T40 T41 T31 T30 T23; do \
+		$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_$$p \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src codec_create_cleanup_test.c codec_create_cleanup_stubs.c $(PROJECT_DIR)/src/fifo.c -pthread \
+			-Wl,--wrap=pthread_mutex_init,--wrap=pthread_mutex_destroy,--wrap=free,--unresolved-symbols=ignore-all \
+			-o $(PROJECT_DIR)/build/tests/codec-create-cleanup-$$p || exit 1; \
+		timeout 60 $(PROJECT_DIR)/build/tests/codec-create-cleanup-$$p || exit 1; \
+	done
+
 .PHONY: frame-rc
 frame-rc:
 	mkdir -p $(PROJECT_DIR)/build/tests
