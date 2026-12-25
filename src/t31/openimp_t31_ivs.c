@@ -1398,7 +1398,11 @@ int IMP_IVS_StartRecvPic(int channel)
         return ivs_fail(EINVAL);
     c = &ivs_channels[channel];
     pthread_mutex_lock(&ivs_lock);
-    if (c->state != IVS_CHN_ACTIVE || c->group < 0) {
+    /* Vendor (T20 3.12.0, T21 1.0.33, T23 1.3.0, T30 1.0.5, T31 1.1.6 0xc86c4,
+     * T32 2.2.0, T33 2.0.2.1, T40 1.3.1, T41 1.2.5): only "created" (chn+56) is
+     * tested, then chn+52 = 1 and 0, also before RegisterChn; the frame loops
+     * skip group -1, so frames flow once the channel is registered (#2317). */
+    if (c->state != IVS_CHN_ACTIVE) {
         pthread_mutex_unlock(&ivs_lock);
         return ivs_fail(ENOENT);
     }
