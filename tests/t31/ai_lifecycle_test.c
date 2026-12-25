@@ -535,6 +535,22 @@ static void test_gain_clamp(void)
     IMP_AO_Disable(0);
 }
 
+/* #2359 A-35: t31_lib_aec_enable divided by rate / 100, which is 0 for a
+ * rate of 1..99 Hz (50 Hz with 1-sample frames passes SetPubAttr) */
+static void test_aec_low_rate(void)
+{
+    IMPAudioIOAttr attr = attr_for(50, 1, 8);
+
+    if (IMP_AI_SetPubAttr(0, &attr) != 0 || IMP_AI_Enable(0) != 0) {
+        CHECK(0, "low rate: AI 50 Hz enable");
+        IMP_AI_Disable(0);
+        return;
+    }
+    CHECK(IMP_AI_EnableAec(0, 0, 0, 0) != 0, "EnableAec at 50 Hz refused");
+    IMP_AI_DisableAec(0, 0);
+    IMP_AI_Disable(0);
+}
+
 int main(void)
 {
     test_bad_numbers();
@@ -547,6 +563,7 @@ int main(void)
     test_ai_hpf_cutoff();
     test_ao_hpf_cutoff();
     test_lib_aec();
+    test_aec_low_rate();
     CHECK(open_count == 0, "%d descriptors left at exit", open_count);
     if (failures) {
         fprintf(stderr, "AI lifecycle: %d check(s) failed\n", failures);

@@ -1794,7 +1794,8 @@ static int t31_lib_aec_enable(void)
 
     if (mode && strcmp(mode, "aecm") == 0)
         return -1;
-    if (rate <= 0 || t31_audio.ai_attr.numPerFrm % (rate / 100) != 0 ||
+    /* rate / 100 is 0 below 100 Hz (#2359 A-35) */
+    if (rate < 100 || t31_audio.ai_attr.numPerFrm % (rate / 100) != 0 ||
         t31_effects_load() != 0)
         return -1;
     if (!t31_audio.lib_aec_create) {
@@ -2079,7 +2080,13 @@ int IMP_AO_Enable(int device)
     return 0;
 }
 
-int IMP_AO_Disable(int device)
+/* the AO period buffer, the cache and the fd: SendFrame in one thread,
+ * Clear/Flush/CacheSwitch/DisableChn/Disable in another (vendor T31 1.1.6
+ * IMP_AO_ClearChnBuf / IMP_AO_QueryChnStat take the channel mutex; #2359
+ * A-31) */
+static pthread_mutex_t t31_ao_data_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int t31_ao_disable_locked(int device)
 {
     int result = 0;
 
@@ -2110,7 +2117,17 @@ int IMP_AO_Disable(int device)
     return result;
 }
 
-int IMP_AO_EnableChn(int device, int channel)
+int IMP_AO_Disable(int device)
+{
+    int result;
+
+    pthread_mutex_lock(&t31_ao_data_lock);
+    result = t31_ao_disable_locked(device);
+    pthread_mutex_unlock(&t31_ao_data_lock);
+    return result;
+}
+
+static int t31_ao_enable_chn_locked(int device, int channel)
 {
     if (device != 0 || channel != 0 || !t31_audio.ao_enabled)
         return -1;
@@ -2123,7 +2140,17 @@ int IMP_AO_EnableChn(int device, int channel)
     return 0;
 }
 
-int IMP_AO_DisableChn(int device, int channel)
+int IMP_AO_EnableChn(int device, int channel)
+{
+    int result;
+
+    pthread_mutex_lock(&t31_ao_data_lock);
+    result = t31_ao_enable_chn_locked(device, channel);
+    pthread_mutex_unlock(&t31_ao_data_lock);
+    return result;
+}
+
+static int t31_ao_disable_chn_locked(int device, int channel)
 {
     if (device != 0 || channel != 0)
         return -1;
@@ -2133,6 +2160,16 @@ int IMP_AO_DisableChn(int device, int channel)
                                        t31_ao_driver_write, NULL);
     t31_audio.ao_channel_enabled = 0;
     return 0;
+}
+
+int IMP_AO_DisableChn(int device, int channel)
+{
+    int result;
+
+    pthread_mutex_lock(&t31_ao_data_lock);
+    result = t31_ao_disable_chn_locked(device, channel);
+    pthread_mutex_unlock(&t31_ao_data_lock);
+    return result;
 }
 
 /* AO effects, separate from the microphone ones as in libimp (ao.c has
@@ -2261,8 +2298,8 @@ static int t31_ao_write_period(void)
  * backchannel delivers 20 ms RTP payloads, AAC 1024-sample blocks, ...) are
  * collected into fragment-aligned periods; a partial period stays queued
  * until more data arrives or IMP_AO_FlushChnBuf pads it out. */
-int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
-                     IMPBlock block)
+static int t31_ao_send_frame_locked(int device, int channel,
+                                    IMPAudioFrame *frame, IMPBlock block)
 {
     const unsigned char *data;
     size_t remaining;
@@ -2289,6 +2326,17 @@ int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
             return -1;
     }
     return 0;
+}
+
+int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
+                     IMPBlock block)
+{
+    int result;
+
+    pthread_mutex_lock(&t31_ao_data_lock);
+    result = t31_ao_send_frame_locked(device, channel, frame, block);
+    pthread_mutex_unlock(&t31_ao_data_lock);
+    return result;
 }
 
 int IMP_AO_SetVol(int device, int channel, int value)
@@ -2349,7 +2397,7 @@ int IMP_AO_SetVolMute(int device, int channel, int mute)
     return 0;
 }
 
-int IMP_AO_ClearChnBuf(int device, int channel)
+static int t31_ao_clear_locked(int device, int channel)
 {
     if (device != 0 || channel != 0 || t31_audio.ao_fd < 0)
         return -1;
@@ -2361,7 +2409,17 @@ int IMP_AO_ClearChnBuf(int device, int channel)
     return ioctl(t31_audio.ao_fd, T31_AO_CLEAR_STREAM, 1);
 }
 
-int IMP_AO_FlushChnBuf(int device, int channel)
+int IMP_AO_ClearChnBuf(int device, int channel)
+{
+    int result;
+
+    pthread_mutex_lock(&t31_ao_data_lock);
+    result = t31_ao_clear_locked(device, channel);
+    pthread_mutex_unlock(&t31_ao_data_lock);
+    return result;
+}
+
+static int t31_ao_flush_locked(int device, int channel)
 {
     if (device != 0 || channel != 0 || t31_audio.ao_fd < 0)
         return -1;
@@ -2381,6 +2439,16 @@ int IMP_AO_FlushChnBuf(int device, int channel)
     if (t31_audio.ao_alsa)
         return openimp_alsa_drain(t31_audio.ao_fd);
     return ioctl(t31_audio.ao_fd, T31_AO_SYNC_STREAM, 1);
+}
+
+int IMP_AO_FlushChnBuf(int device, int channel)
+{
+    int result;
+
+    pthread_mutex_lock(&t31_ao_data_lock);
+    result = t31_ao_flush_locked(device, channel);
+    pthread_mutex_unlock(&t31_ao_data_lock);
+    return result;
 }
 
 int IMP_AO_PauseChn(int device, int channel)
@@ -2409,7 +2477,7 @@ int IMP_AO_QueryChnStat(int device, int channel, IMPAudioOChnState *status)
     return 0;
 }
 
-int IMP_AO_CacheSwitch(int device, int channel, int enable)
+static int t31_ao_cache_switch_locked(int device, int channel, int enable)
 {
     if (device != 0 || channel != 0)
         return -1;
@@ -2420,6 +2488,16 @@ int IMP_AO_CacheSwitch(int device, int channel, int enable)
     return openimp_ao_cache_set(&t31_audio.ao_cache, enable, t31_ao_now_ns(),
                                 t31_ao_bytes_per_sec(), t31_ao_driver_write,
                                 NULL) == 0 ? 0 : -1;
+}
+
+int IMP_AO_CacheSwitch(int device, int channel, int enable)
+{
+    int result;
+
+    pthread_mutex_lock(&t31_ao_data_lock);
+    result = t31_ao_cache_switch_locked(device, channel, enable);
+    pthread_mutex_unlock(&t31_ao_data_lock);
+    return result;
 }
 
 int IMP_AO_Soft_Mute(int device, int channel)
