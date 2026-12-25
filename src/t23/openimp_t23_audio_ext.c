@@ -267,7 +267,14 @@ static int hs_enabled;
 static int hs_rate;
 
 /* thingino's libaudioProcess (audioProcess-neo) API:
- * hs_create(sample_rate), hs_process(handle, samples, count) in place. */
+ * hs_create(sample_rate), hs_process(handle, samples, count) in place.
+ * The stock library has the same file and symbol names but another ABI
+ * (vendor ai.c.o: create() without arguments, process(handle, in, out,
+ * len)), so a count would be taken as the output pointer (#2280).  Every
+ * stock libaudioProcess.so exports its WebRTC helpers (T10..T41, T32);
+ * audioProcess-neo exports only audio_process_* (version script). */
+#define HS_STOCK_MARKER "WebRtcSpl_DotProductWithScale"
+
 static int hs_load(void)
 {
     if (hs_library)
@@ -275,6 +282,13 @@ static int hs_load(void)
     hs_library = dlopen("libaudioProcess.so", RTLD_NOW | RTLD_LOCAL);
     if (!hs_library)
         return -1;
+    if (dlsym(hs_library, HS_STOCK_MARKER)) {
+        IMP_LOG_ERR("AI", "howling suppression: libaudioProcess.so is the "
+                    "stock library (other hs ABI), needs audioProcess-neo");
+        dlclose(hs_library);
+        hs_library = NULL;
+        return -1;
+    }
     *(void **)&hs_create = dlsym(hs_library, "audio_process_hs_create");
     *(void **)&hs_process = dlsym(hs_library, "audio_process_hs_process");
     *(void **)&hs_free = dlsym(hs_library, "audio_process_hs_free");

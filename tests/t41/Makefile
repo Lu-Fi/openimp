@@ -421,6 +421,16 @@ audio-ext: audio_ext_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c \
 		$(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl \
 		-o "$(PROJECT_DIR)/build/tests/t41-audio-ext-test"
 	$(PROJECT_DIR)/build/tests/t41-audio-ext-test
+	# #2280: EnableHs refuses a stock libaudioProcess.so (other hs ABI)
+	set -e; B="$(PROJECT_DIR)/build/tests/hs-abi"; mkdir -p "$$B/neo" "$$B/stock"; \
+	$(CC) -std=gnu99 -O1 -Wall -Wextra -Werror -DPLATFORM_T41 \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src hs_abi_test.c \
+		$(PROJECT_DIR)/src/t23/openimp_t23_audio_ext.c \
+		$(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl -Wl,--unresolved-symbols=ignore-all -o "$$B/hs-abi-test"; \
+	$(CC) -shared -fPIC -O1 hs_fake_lib.c -o "$$B/neo/libaudioProcess.so"; \
+	$(CC) -shared -fPIC -O1 -DHS_STOCK hs_fake_lib.c -o "$$B/stock/libaudioProcess.so"; \
+	LD_LIBRARY_PATH="$$B/neo" "$$B/hs-abi-test" 0; \
+	LD_LIBRARY_PATH="$$B/stock" "$$B/hs-abi-test" -1
 
 # ExternInject channels, Dequeue/QueueBuffer, consumer hooks, Emu stubs
 # issue 116: SetDefaultBinPath -> AddSensor sends the record the driver copies
