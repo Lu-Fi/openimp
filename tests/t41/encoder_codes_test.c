@@ -132,6 +132,17 @@ int main(void)
     ROW(IMP_Encoder_GetFd(8), "channel >= 8", V(0x80040001u));
     ROW(IMP_Encoder_GetFd(0), "not created", V(0x80040008u));
 
+    /* #2358 (review E1b-45): failures inside CreateChn (T41 1.2.6 0x696c,
+     * 0x6d34); the channel is not created afterwards */
+    stub_create_fail = 1;
+    ROW(IMP_Encoder_CreateChn(0, &attr), "codec create fails", V(0x80048008u));
+    ROW(p2_channels[0].created, "not created after codec failure", 0);
+#if defined(PLATFORM_T41)
+    attr.bEnableIvdc = 1;
+    ROW(IMP_Encoder_CreateChn(0, &attr), "IVDC device missing", V(0x80042000u));
+    attr.bEnableIvdc = 0;
+    ROW(p2_channels[0].created, "not created after IVDC failure", 0);
+#endif
     /* group 0 and channel 0 created, not registered */
     ROW(IMP_Encoder_CreateGroup(0), "create group 0", 0);
     ROW(IMP_Encoder_CreateChn(0, &attr), "create channel 0", 0);
@@ -143,6 +154,20 @@ int main(void)
     ROW(IMP_Encoder_RegisterChn(0, 0), "register", 0);
     ROW(IMP_Encoder_RegisterChn(0, 0), "already registered", V(0x80040080u));
     ROW(IMP_Encoder_GetStream(0, &stream, 0), "no stream", V(0x80044000u));
+#if !defined(PLATFORM_T41)
+    /* #2358 (review E1b-46): T40 1.3.1 SetChnAttrRcMode 0x6b40 stores the
+     * mode only after SetRcParam succeeded (memcpy 0x6d58) */
+    {
+        IMPEncoderAttrRcMode bad, back;
+
+        memset(&bad, 0, sizeof(bad));
+        bad.rcMode = (IMPEncoderRcMode)99;
+        ROW(IMP_Encoder_SetChnAttrRcMode(0, &bad), "rcMode 99", -1);
+        memset(&back, 0, sizeof(back));
+        ROW(IMP_Encoder_GetChnAttrRcMode(0, &back), "read-back", 0);
+        ROW((int)back.rcMode, "mode kept after refusal", IMP_ENC_RC_MODE_CBR);
+    }
+#endif
     ROW(IMP_Encoder_UnRegisterChn(0), "unregister", 0);
     ROW(IMP_Encoder_DestroyChn(0), "destroy channel 0", 0);
     ROW(IMP_Encoder_DestroyGroup(0), "destroy group 0", 0);
