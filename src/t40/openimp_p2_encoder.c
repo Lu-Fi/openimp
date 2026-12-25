@@ -6439,14 +6439,6 @@ p2_fps_mask_next:
         pthread_mutex_unlock(&ch->lock);
     }
 #endif
-#if defined(PLATFORM_T23) || defined(PLATFORM_T30) /* T30: T21, T20 and the real T30 */
-    if (pad_sel > 0) {
-        process_result = AL_Codec_Encode_Process(ch->codec, pad.frame, pad.frame);
-        /* the hardware still reads the pad buffer: hand it back at the
-         * completion point like the captured frame (review H2) */
-        pad_pending = 1;
-    } else
-#endif
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40) || defined(PLATFORM_T31)
     /* T31 1.1.6: the same check in the channel thread 0x8ece0 (log line
      * 0x298), then AL_Codec_Encode_RestartGop for it or a RequestIDR (#1020) */
@@ -6455,7 +6447,18 @@ p2_fps_mask_next:
 #endif
     if (p2_lockstat_on() && core_locked)
         p2_lockstat[channel].t_proc0 = p2_monotonic_us();
-    process_result = AL_Codec_Encode_Process(ch->codec, frame, frame);
+#if defined(PLATFORM_T23) || defined(PLATFORM_T30) /* T30: T21, T20 and the real T30 */
+    if (pad_sel > 0) {
+        process_result = AL_Codec_Encode_Process(ch->codec, pad.frame, pad.frame);
+        /* the hardware still reads the pad buffer: hand it back at the
+         * completion point like the captured frame (review H2) */
+        pad_pending = 1;
+    } else
+#endif
+    {
+        /* braces: the pad frame replaces the capture (#2291) */
+        process_result = AL_Codec_Encode_Process(ch->codec, frame, frame);
+    }
     if (p2_lockstat_on() && core_locked)
         p2_lockstat[channel].t_proc1 = p2_monotonic_us();
     stat_encoded = process_result == 0;

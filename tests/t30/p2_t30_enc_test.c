@@ -70,11 +70,24 @@ static uint32_t sf_mode, sf_i, sf_p;
 int AL_Codec_Encode_Create(void **codec, void *params)
 { (void)params; *codec = calloc(1, 64); return *codec ? 0 : -1; }
 int AL_Codec_Encode_Destroy(void *codec) { free(codec); return 0; }
-int AL_Codec_Encode_Process(void *c, void *f, void *u) { (void)c; (void)f; (void)u; return -1; }
+/* #2291: count the pictures one poll hands to the codec */
+static int proc_calls;
+static void *proc_frame;
+int AL_Codec_Encode_Process(void *c, void *f, void *u)
+{ (void)c; (void)u; proc_calls++; proc_frame = f; return -1; }
 int AL_Codec_Encode_GetStream(void *c, void **s, void **u) { (void)c; (void)s; (void)u; return 1; }
 int AL_Codec_Encode_ReleaseStream(void *c, void *s, void *u) { (void)c; (void)s; (void)u; return 0; }
 int AL_Codec_Encode_JpegSkipped(void *c) { (void)c; return 0; }
-int VBMGetFrame(int chn, void **frame) { (void)chn; (void)frame; return -1; }
+static void *vbm_next;          /* #2291: one capture frame for the next poll */
+int VBMGetFrame(int chn, void **frame)
+{
+    (void)chn;
+    if (!vbm_next)
+        return -1;
+    *frame = vbm_next;
+    vbm_next = NULL;
+    return 0;
+}
 #if defined(PLATFORM_T20) || defined(PLATFORM_T21)
 /* T10/T20/T21 encoder waits on the VBM ready event (#151); no frame ever comes */
 unsigned int VBMReadySequence(int chn) { (void)chn; return 0; }
@@ -423,9 +436,26 @@ int main(void)
         CHECK(IMP_Encoder_PadFrame(0, NULL, NULL, pad_release) == -1 && pad_released == 3);
         if (IMP_Encoder_RegisterChn(0, 0) == 0 && IMP_Encoder_StartRecvPic(0) == 0) {
             CHECK(IMP_Encoder_PadFrame(0, &pf, NULL, pad_release) == 0 && pad_released == 3);
+            /* #2291: a poll with a matching pad frame codes the pad frame
+             * INSTEAD of the capture (stock do_channel_process): exactly one
+             * picture, and it is the pad frame */
+            {
+                IMPFrameInfo cap;
+
+                memset(&cap, 0, sizeof(cap));
+                vbm_next = &cap;
+                proc_calls = 0;
+                proc_frame = NULL;
+                (void)IMP_Encoder_PollingStream(0, 200);
+                CHECK(vbm_next == NULL);                 /* the capture was taken */
+                CHECK(proc_calls == 1);
+                CHECK(proc_frame == (void *)&pf);
+                CHECK(pad_released == 4);                /* pad frame handed back */
+                vbm_next = NULL;
+            }
             CHECK(IMP_Encoder_SetPadFrameAttr(0, 0, NULL) == 0);
             /* disabled: refused and released */
-            CHECK(IMP_Encoder_PadFrame(0, &pf, NULL, pad_release) == -1 && pad_released == 4);
+            CHECK(IMP_Encoder_PadFrame(0, &pf, NULL, pad_release) == -1 && pad_released == 5);
             CHECK(IMP_Encoder_StopRecvPic(0) == 0);
         } else {
             CHECK(!"RegisterChn/StartRecvPic");
