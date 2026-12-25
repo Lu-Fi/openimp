@@ -571,6 +571,55 @@ static void test_unregister_order(void)
     IMP_IVS_DestroyMoveInterface(inf);
 }
 
+/* #2317 (O-01): StartRecvPic like the vendor: 0 for a created channel that
+ * is not registered yet; no result until RegisterChn, then frames flow. */
+static void test_start_before_register(void)
+{
+    const size_t fsize = (size_t)W * ((H + 15) & ~15) * 3 / 2;
+    uint8_t *frame = map_low(fsize);
+    uint8_t rec[0x428];
+    IMP_IVS_MoveParam p;
+    IMPIVSInterface *inf;
+    IMP_IVS_MoveOutput *out = NULL;
+
+    memset(frame, 128, fsize);
+    memset(&p, 0, sizeof(p));
+    p.frameInfo.width = W;
+    p.frameInfo.height = H;
+    p.sense[0] = 4;
+    p.roiRect[0].p1.x = W - 1;
+    p.roiRect[0].p1.y = H - 1;
+    p.roiRectCnt = 1;
+    inf = IMP_IVS_CreateMoveInterface(&p);
+    CHECK(inf != NULL, "move interface");
+    if (!inf) {
+        fake_rmem_unmap(frame, fsize);
+        return;
+    }
+    CHECK(IMP_IVS_StartRecvPic(6) < 0, "StartRecvPic of a channel never created");
+    CHECK(IMP_IVS_CreateGroup(0) == 0, "CreateGroup");
+    CHECK(IMP_IVS_CreateChn(0, inf) == 0, "CreateChn");
+    bound = 1;
+    CHECK(IMP_IVS_StartRecvPic(0) == 0, "StartRecvPic before RegisterChn (vendor 0)");
+    CHECK(IMP_IVS_StartRecvPic(0) == 0, "StartRecvPic twice (vendor logs, 0)");
+    make_record(rec, frame, W, H, 0, 2000000);
+    openimp_t31_ivs_capture(FS_CHN, rec);
+    CHECK(IMP_IVS_PollingResult(0, 50) < 0, "result without RegisterChn");
+    CHECK(IMP_IVS_RegisterChn(0, 0) == 0, "RegisterChn after StartRecvPic");
+    make_record(rec, frame, W, H, 1, 2040000);
+    CHECK(feed_frame(0, rec, &redo) == 0, "PollingResult after RegisterChn");
+    CHECK(IMP_IVS_GetResult(0, (void **)&out) == 0 && out, "GetResult");
+    if (out)
+        CHECK(IMP_IVS_ReleaseResult(0, out) == 0, "ReleaseResult");
+    CHECK(IMP_IVS_StopRecvPic(0) == 0, "StopRecvPic");
+    bound = 0;
+    CHECK(IMP_IVS_UnRegisterChn(0) == 0, "UnRegisterChn");
+    CHECK(IMP_IVS_DestroyChn(0) == 0, "DestroyChn");
+    CHECK(IMP_IVS_DestroyGroup(0) == 0, "DestroyGroup");
+    IMP_IVS_DestroyMoveInterface(inf);
+    fake_rmem_unmap(frame, fsize);
+}
+
 int main(void)
 {
     /* compares against the vendor algorithm: motion v2 is on by default */
@@ -580,6 +629,7 @@ int main(void)
     test_base_set_param();
     test_shared_interface();
     test_unregister_order();
+    test_start_before_register();
     test_back_to_back();
     if (failures) {
         fprintf(stderr, "%d check(s) failed\n", failures);
