@@ -301,6 +301,17 @@ isp_t1x_test_t21: $(ISP_T1X_SOURCES)
 isp_t31_movestate_test: isp_t31_movestate_test.c $(ROOT)/src/isp/isp_tseries.c
 	$(CC) $(CFLAGS) $(ISP_T1X_FLAGS) -DPLATFORM_T31 -o $@ isp_t31_movestate_test.c $(ROOT)/src/isp/isp_tseries.c $(ROOT)/src/core/imp_log_emit.c -lpthread
 
+# Tuning-session caches (I-19) and GetSensorAttr/GetBcshHue error paths (I-31/I-32).
+ISP_CACHE_WRAP = -Wl,--wrap=open,--wrap=close,--wrap=mmap,--wrap=munmap,--wrap=pthread_create,--wrap=pthread_join
+isp_tune_cache_test_t20: isp_tune_cache_test.c $(ROOT)/src/isp/isp_tseries.c
+	$(CC) $(CFLAGS) $(ISP_T1X_FLAGS) $(ISP_CACHE_WRAP) -DPLATFORM_T20 -DPLATFORM_T21 -o $@ isp_tune_cache_test.c $(ROOT)/src/isp/isp_tseries.c $(ROOT)/src/core/imp_log_emit.c -lpthread
+
+isp_tune_cache_test_t30: isp_tune_cache_test.c $(ROOT)/src/isp/isp_tseries.c $(T30_NCU_SOURCES)
+	$(CC) $(CFLAGS) $(ISP_T1X_FLAGS) $(ISP_CACHE_WRAP) -DPLATFORM_T30 -o $@ isp_tune_cache_test.c $(ROOT)/src/isp/isp_tseries.c $(ROOT)/src/core/imp_log_emit.c $(T30_NCU_SOURCES) -lpthread
+
+isp_tune_cache_test_t31: isp_tune_cache_test.c $(ROOT)/src/isp/isp_tseries.c
+	$(CC) $(CFLAGS) $(ISP_T1X_FLAGS) $(ISP_CACHE_WRAP) -DPLATFORM_T31 -o $@ isp_tune_cache_test.c $(ROOT)/src/isp/isp_tseries.c $(ROOT)/src/core/imp_log_emit.c -lpthread
+
 # T10/T20 (vendor libimp 3.12.0): the same Movestate logic on the SYSTEM_TAB block.
 isp_t20_movestate_test: isp_t31_movestate_test.c $(ROOT)/src/isp/isp_tseries.c
 	$(CC) $(CFLAGS) $(ISP_T1X_FLAGS) -DPLATFORM_T20 -DPLATFORM_T21 -o $@ isp_t31_movestate_test.c $(ROOT)/src/isp/isp_tseries.c $(ROOT)/src/core/imp_log_emit.c -lpthread
@@ -405,7 +416,7 @@ radix-smoke:
 		$(ROOT)/src/eprc/eprc_t30.c $(ROOT)/src/dma_alloc.c $(ROOT)/src/core/imp_log_emit.c \
 		-lpthread -lm -o radix_smoke
 
-check: p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test ref_ring_test ref_ring_test_t23 descriptor_test annexb_test level_test nv12_compact_test helix_encoder_test \
+check: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test ref_ring_test ref_ring_test_t23 descriptor_test annexb_test level_test nv12_compact_test helix_encoder_test \
 	helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
 	t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23 \
 	ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
@@ -420,6 +431,9 @@ check: p2_push_t20_test p2_lock_order_t21_test p2_t30_enc_test isp_t1x_test_t20 
 	./radix_hevc_test
 	./radix_hevc_chan_test
 	./radix_encoder_test
+	./isp_tune_cache_test_t20
+	./isp_tune_cache_test_t30
+	./isp_tune_cache_test_t31
 	./isp_t1x_test_t20
 	./isp_t1x_test_t21
 	./isp_t31_movestate_test
@@ -566,7 +580,7 @@ dmic_t30_test: dmic_t30_test.c $(ROOT)/src/t31/openimp_t31_dmic.c
 clean:
 	$(RM) codec_rc_helix_test p2_t30_enc_test p2_lock_order_t21_test radix_cmdlist_test radix_diff radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test radix_smoke radix_hevc_headers.265 hevc_diff hevc_cfg_diff
 	$(RM) p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test ncu_test
-	$(RM) isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test isp_t1x_test_t20 isp_t1x_test_t21 p2_t1x_test_t20 p2_t1x_test_t21
+	$(RM) isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test isp_t1x_test_t20 isp_t1x_test_t21 p2_t1x_test_t20 p2_t1x_test_t21 isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31
 	$(RM) descriptor_test annexb_test level_test helix_encoder_test \
 		rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
 		helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
