@@ -4082,25 +4082,29 @@ static void p2_fd_stop(P2EncoderChannel *ch)
 /* Called with ch->lock held. A PollingStream in progress still uses the
  * codec and the source channel; tearing them down underneath it freed the
  * codec during an encode and leaked capture buffers. */
+static int p2_poll_busy(P2EncoderChannel *ch)
+{
+#if defined(P2_PUSH)
+    /* #934: and the capture frames its release thread still has to give
+     * back (they belong to the source channel that is about to stop) */
+    return ch->in_poll > 0 ||
+#if defined(P2_PUSH_SELF)
+           ch->push_returning > 0 ||    /* #1319 N1 */
+#endif
+           __atomic_load_n(&ch->push_rel_pending, __ATOMIC_ACQUIRE) > 0;
+#else
+    return ch->in_poll > 0;
+#endif
+}
+
 static void p2_wait_poll_idle(P2EncoderChannel *ch)
 {
     ch->closing++;
 #if defined(P2_PUSH)
     pthread_cond_broadcast(&ch->push_cond);
 #endif
-#if defined(P2_PUSH)
-    /* #934: and the capture frames its release thread still has to give
-     * back (they belong to the source channel that is about to stop) */
-    while (ch->in_poll > 0 ||
-#if defined(P2_PUSH_SELF)
-           ch->push_returning > 0 ||    /* #1319 N1 */
-#endif
-           __atomic_load_n(&ch->push_rel_pending, __ATOMIC_ACQUIRE) > 0)
+    while (p2_poll_busy(ch))
         pthread_cond_wait(&ch->poll_idle, &ch->lock);
-#else
-    while (ch->in_poll > 0)
-        pthread_cond_wait(&ch->poll_idle, &ch->lock);
-#endif
     ch->closing--;
 }
 
@@ -4157,11 +4161,26 @@ int IMP_Encoder_DestroyChn(int channel)
 #endif
 }
 
+static int p2_destroy_busy(const P2EncoderChannel *ch)
+{
+    return !ch->created || ch->registered || ch->raw_stream || ch->source_frame
+#if defined(PLATFORM_T31)
+        || ch->held_n
+#endif
+        ;
+}
+
 static int p2_destroy_chn(int channel)
 {
     P2EncoderChannel *ch;
+#if defined(PLATFORM_T40)
+    int core_locked = 0;
+#endif
 
     ch = &p2_channels[channel];
+#if defined(PLATFORM_T40)
+again:
+#endif
     pthread_mutex_lock(&ch->lock);
     if (ch->evt_open && !ch->registered) {
         pthread_mutex_unlock(&ch->lock);
@@ -4169,16 +4188,53 @@ static int p2_destroy_chn(int channel)
         pthread_mutex_lock(&ch->lock);
     }
     p2_wait_poll_idle(ch);
-    if (!ch->created || ch->registered || ch->raw_stream || ch->source_frame
-#if defined(PLATFORM_T31)
-        || ch->held_n
-#endif
-        ) {
+    if (p2_destroy_busy(ch)) {
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
+#if defined(PLATFORM_T40)
+    /* #2292: the T40 codec Destroy masks the IRQs and resets / gates the
+     * one core. Not while another channel is between Process and its
+     * completion: take p2_core_lock, which that channel holds for the
+     * whole picture. Lock order is p2_core_lock -> ch->lock (as in
+     * p2_copy_requested_jpeg_frames), so drop ch->lock first and check
+     * again under both. */
+    if (ch->codec && ch->codec_type != IMP_ENC_TYPE_JPEG && !core_locked) {
+        pthread_mutex_unlock(&ch->lock);
+        p2_core_lock_take();
+        core_locked = 1;
+        pthread_mutex_lock(&ch->lock);
+        if (p2_destroy_busy(ch)) {
+            pthread_mutex_unlock(&ch->lock);
+            p2_core_lock_give();
+            return -1;
+        }
+        if (p2_poll_busy(ch)) {
+            pthread_mutex_unlock(&ch->lock);
+            p2_core_lock_give();
+            core_locked = 0;
+            goto again;
+        }
+    }
+#endif
+#if defined(PLATFORM_T41)
+    /* #2284: a failed T41 Destroy freed nothing (core still busy after the
+     * stuck-core recovery): keep the channel so the codec, its DMA
+     * buffers and its instance slot are not leaked; the caller can retry. */
+    if (ch->codec && AL_Codec_Encode_Destroy(ch->codec) != 0) {
+        pthread_mutex_unlock(&ch->lock);
+        return -1;
+    }
+#else
     if (ch->codec)
         AL_Codec_Encode_Destroy(ch->codec);
+#endif
+#if defined(PLATFORM_T40)
+    if (core_locked) {
+        p2_core_lock_give();
+        core_locked = 0;
+    }
+#endif
 #if defined(PLATFORM_T31)
     free(ch->hold_packs);
     ch->hold_packs = NULL;

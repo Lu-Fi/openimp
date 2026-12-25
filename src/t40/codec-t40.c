@@ -11732,6 +11732,10 @@ static int al_codec_encode_destroy_impl(void *codec) {
     return 0;
 }
 
+#if defined(PLATFORM_T41)
+static int t41_destroy_recover(AL_CodecEncode *enc);
+#endif
+
 int AL_Codec_Encode_Destroy(void *codec)
 {
 #if defined(PLATFORM_T41)
@@ -11745,8 +11749,14 @@ int AL_Codec_Encode_Destroy(void *codec)
     /* Teardown masks IRQs and resets the one physical core. It must not
      * reset a different output's in-flight command. A stalled core leaves
      * resources owned for retry/recovery, never freed underneath DMA. */
-    if (openimp_core_acquire(&g_t41_core, enc, 2000))
-        return -1;
+    if (openimp_core_acquire(&g_t41_core, enc, 2000)) {
+        /* Own command stuck: reset the core here (#2284). Another
+         * channel's stuck command: its next Process recovers it; wait once
+         * more. Still busy: nothing freed, the caller keeps the channel. */
+        (void)t41_destroy_recover(enc);
+        if (openimp_core_acquire(&g_t41_core, enc, 2000))
+            return -1;
+    }
     ret = al_codec_encode_destroy_impl(codec);
     openimp_core_release(&g_t41_core, codec);
     return ret;
@@ -15051,21 +15061,13 @@ static uint64_t t41_monotonic_ms(void)
     return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
 }
 
-static void t41_check_completion_timeout(AL_CodecEncode *enc)
+/* Reset the core under this channel's stuck command, drop its pending
+ * commands and give the lease back. Caller checked that ctx owns the lease. */
+static void t41_reset_stuck_core(AL_CodecEncode *enc)
 {
     ALAvpuContext *ctx = &enc->avpu;
     int buf_idx = -1;
     int dropped = 0;
-    int owned;
-
-    pthread_mutex_lock(&g_t41_core.lock);
-    owned = g_t41_core.owner == ctx;
-    pthread_mutex_unlock(&g_t41_core.lock);
-    /* Only the channel whose command is stuck recovers it: another
-     * channel's context may be in teardown. */
-    if (!owned || !codec_avpu_active(enc) || ctx->fd < 0 ||
-        t41_monotonic_ms() - ctx->t41_submit_ms < T41_COMPLETION_TIMEOUT_MS)
-        return;
 
     pthread_mutex_lock(&g_tseries_irq_host_lock);
     if (ctx->irq_mutex)
@@ -15091,6 +15093,43 @@ static void t41_check_completion_timeout(AL_CodecEncode *enc)
                 T41_MAX_COMPLETION_TIMEOUTS, dropped,
                 ctx->t41_timeouts >= T41_MAX_COMPLETION_TIMEOUTS
                     ? ", channel stopped" : ", next frame IDR");
+}
+
+static int t41_owns_core(ALAvpuContext *ctx)
+{
+    int owned;
+
+    pthread_mutex_lock(&g_t41_core.lock);
+    owned = g_t41_core.owner == ctx;
+    pthread_mutex_unlock(&g_t41_core.lock);
+    return owned;
+}
+
+static void t41_check_completion_timeout(AL_CodecEncode *enc)
+{
+    ALAvpuContext *ctx = &enc->avpu;
+
+    /* Only the channel whose command is stuck recovers it: another
+     * channel's context may be in teardown. */
+    if (!t41_owns_core(ctx) || !codec_avpu_active(enc) || ctx->fd < 0 ||
+        t41_monotonic_ms() - ctx->t41_submit_ms < T41_COMPLETION_TIMEOUT_MS)
+        return;
+    t41_reset_stuck_core(enc);
+}
+
+/* #2284: Destroy of the channel whose own command is stuck. Nobody calls
+ * Process for it again, so its timeout recovery would never run: the lease
+ * stayed owned, Destroy failed and every other channel waited 2 s per
+ * picture. Recover here (the 2 s lease wait already passed). Returns 1
+ * when the core was reset. */
+static int t41_destroy_recover(AL_CodecEncode *enc)
+{
+    ALAvpuContext *ctx = &enc->avpu;
+
+    if (!t41_owns_core(ctx) || !codec_avpu_active(enc) || ctx->fd < 0)
+        return 0;
+    t41_reset_stuck_core(enc);
+    return 1;
 }
 #endif
 
