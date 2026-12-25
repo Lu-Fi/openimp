@@ -259,6 +259,8 @@ static ALAvpuContext *volatile g_tseries_irq_owner;
  * core) and Destroy (quiesce, put, pool close) on the one T40 core. Never
  * taken by the IRQ thread; taken after the p2 locks. */
 static pthread_mutex_t g_t40_core_lock = PTHREAD_MUTEX_INITIALIZER;
+/* Destroy: how long to wait for the own command before resetting anyway */
+static unsigned int g_t40_destroy_wait_ms = 500u;
 #endif
 #if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
 /* Users of the shared waiter (codecs, and on T31 the hardware JPEG path).
@@ -11491,13 +11493,14 @@ static int al_codec_encode_destroy_impl(void *codec) {
          * Only the last session quiesces, once this one's command is done. */
         if (enc->avpu.session_ready &&
             avpu_t40_other_ready_sessions(&enc->avpu)) {
-            if (avpu_t40_wait_own_idle(&enc->avpu, 500u) == 0 &&
+            if (avpu_t40_wait_own_idle(&enc->avpu, g_t40_destroy_wait_ms) == 0 &&
                 avpu_t40_leave_shared_core(&enc->avpu)) {
                 IMP_LOG_INFO("Codec", "AVC: other session(s) active, core left initialized");
             } else if (avpu_t40_other_ready_sessions(&enc->avpu)) {
                 /* T40 arms its IRQ mask once per session, not per picture */
                 t40_keep_irq_mask = 1;
-                IMP_LOG_ERR("Codec", "AVC: command still on the core after 500 ms, resetting it");
+                IMP_LOG_ERR("Codec", "AVC: command still on the core after %u ms, resetting it",
+                            g_t40_destroy_wait_ms);
             }
         }
 #endif
