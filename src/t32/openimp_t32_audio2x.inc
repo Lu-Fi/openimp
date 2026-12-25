@@ -509,6 +509,7 @@ static void t32_ai_effects(int16_t *samples, int count, int aec_done)
         int frame = t32_algo_frame(attr->samplerate);
 
         (void)aec_done;
+        pthread_mutex_lock(&p3_fx_lock); /* vs Enable/Disable Ns/Agc/Hpf */
         for (i = 0; i < 3; i++) {
             switch (t32_ai.order_set ? t32_ai.order[i] : i) {
             case AI_MODULE_NS:
@@ -527,6 +528,7 @@ static void t32_ai_effects(int16_t *samples, int count, int aec_done)
                 break;
             }
         }
+        pthread_mutex_unlock(&p3_fx_lock);
         t32_drc_eq_run(&t32_ai.drc, samples, count);
         if (t32_ai.lpf_enabled && t32_ai.lpf_process)
             t32_ai.lpf_process(t32_ai.lpf_state, samples, count);
