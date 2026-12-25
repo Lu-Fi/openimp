@@ -519,6 +519,7 @@ avc-create-entropy:
 	done
 
 .PHONY: codec-create-cleanup
+check: codec-create-cleanup
 # #2334 (E1a-07b/c): the real codec-t40.c Create / Destroy leave no fd and (T23 / T30) no live ud_lock behind.
 codec-create-cleanup:
 	mkdir -p $(PROJECT_DIR)/build/tests
