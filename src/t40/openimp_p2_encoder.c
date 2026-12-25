@@ -482,6 +482,9 @@ typedef struct {
     uint32_t ave_frames;
     int ave_valid;
     double ave_kbps;
+#if defined(PLATFORM_T31)
+    int t31_rate_reduced;           /* #2358: SetChnFrmRate stored the reduced rate */
+#endif
     int in_poll;                    /* PollingStream calls in progress */
     /* Live telemetry (IMP_Encoder_Query, OpenIMP_Encoder_GetTelemetry):
      * `encoding` is 1 from the moment a source frame is handed to the codec
@@ -492,9 +495,6 @@ typedef struct {
     uint32_t tel_enc_us_last, tel_enc_us_max, tel_last_len, tel_first_len;
     uint64_t tel_first_us, tel_last_us;
     int closing;                    /* teardown waits: refuse new polls */
-#if defined(PLATFORM_T31)
-    int t31_rate_reduced;           /* #2358: SetChnFrmRate stored the reduced rate */
-#endif
     pthread_cond_t poll_idle;       /* signalled when in_poll drops to 0 */
 #if defined(P2_PUSH)
     int push_rel_pending;           /* #934: frames queued for the release thread */
