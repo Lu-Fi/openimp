@@ -251,7 +251,9 @@ static void aec_checks(void)
     CHECK(ai_open(44100, AUDIO_SOUND_MODE_MONO, 441) == 0, "AI 44.1k");
     CHECK(IMP_AI_EnableAec(0, 0, 0, 0) != 0, "EnableAec at 44.1 kHz");
     IMP_AI_Disable(0);
-    CHECK(ai_open(16000, AUDIO_SOUND_MODE_MONO, 400) == 0, "AI 25 ms");
+    /* vendor IMP_AI_SetPubAttr refuses frames that are not n x 10 ms
+     * (T31 1.1.6 0x22cc-0x2314, #2364) */
+    CHECK(ai_open(16000, AUDIO_SOUND_MODE_MONO, 400) != 0, "AI 25 ms refused");
     CHECK(IMP_AI_EnableAec(0, 0, 0, 0) != 0, "EnableAec on 25 ms frames");
     IMP_AI_Disable(0);
     CHECK(ai_open(16000, AUDIO_SOUND_MODE_MONO, 640) == 0, "AI 16k mono");
