@@ -6784,7 +6784,7 @@ static void* fifo_dequeue(long *fifo, unsigned int timeout_ms)
  * IMPORTANT: This runs in the IRQ thread context (NOT interrupt context),
  * so it's safe to do blocking operations like malloc and FIFO operations.
  */
-#if defined(PLATFORM_T31)
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41)
 static int avpu_is_enc1_running(int fd, int core, unsigned int *out_status);
 #endif
 
@@ -7008,6 +7008,40 @@ static void avpu_end_encoding_callback(void *user_data)
          * payload size in bytes.  It matched the DMA extent exactly on both
          * encoder channels, including IDR and P pictures. */
         memcpy(&payload_size, status_regs.raw, sizeof(payload_size));
+        /* #2285: the T31 stale-IRQ gate. The status half is cleared when
+         * the command is built (t41_command_layout.c), so a zero size word
+         * means this command has not been written back: an IRQ queued
+         * across a timeout reset, or a slow writeback. Consuming the
+         * pending entry here drops the picture in flight and hands the core
+         * lease to the next channel while the core may still run. Wait
+         * briefly, then leave pending entry and lease untouched; a real
+         * loss ends in the Process timeout recovery. A size seen only
+         * after waiting counts once the core is idle. */
+        if (payload_size == 0u) {
+            const volatile uint32_t *size_word =
+                (const volatile uint32_t *)(const void *)status_regs_ptr;
+
+            for (int poll = 0; payload_size == 0u && poll < 10; ++poll) {
+                usleep(200);
+                if (!ctx->cl_submit_ring.uncached_map)
+                    avpu_flush_cache(ctx->fd, status_regs_ptr,
+                                     (unsigned int)sizeof(payload_size),
+                                     0 /* BIDIRECTIONAL */);
+                payload_size = *size_word;
+            }
+            if (payload_size == 0u ||
+                avpu_is_enc1_running(ctx->fd, 0, NULL)) {
+                static unsigned int t41_stale_irqs;
+                unsigned int n = __sync_add_and_fetch(&t41_stale_irqs, 1u);
+
+                if (n <= 5u || n % 100u == 0u)
+                    IMP_LOG_INFO("Codec", "%s: IRQ %d without finished writeback for buf=%d cl=%u, ignored [#%u]",
+                                 ctx->codec_hevc ? "HEVC" : "AVC",
+                                 ctx->last_irq_id, buf_idx, cl_idx, n);
+                return;
+            }
+            memcpy(status_regs.raw, &payload_size, sizeof(payload_size));
+        }
         ctx->t41_payload_size_by_buf[buf_idx] = payload_size;
         have_encoding_status = command_slot_ptr &&
             openimp_t41_command_extract_rate_control_status(
