@@ -829,8 +829,24 @@ Why: no out-of-bounds index and no AI channel without a capture size; a valid at
 What: OpenIMP never writes into the `IMPAudioIOAttr` passed to `IMP_AI_SetPubAttr`; frames keep the caller's `numPerFrm`, and `IMP_AI_GetPubAttr` returns the caller's value (vendor-equal).
 Vendor: every vendor libimp raises a `numPerFrm` below 40 ms (and a 10 ms multiple) to 40 ms for its driver period, writes it back into the caller's struct and sets a flag: T20 ai.c.o 0x2648-0x2658, T21 0x28bc-0x28cc, T23 1.3.0 0x336c-0x337c, T30 0x28b4-0x28c4, T31 1.1.6 0x235c-0x236c, T32 0x50e0-0x5134, T33 0x4ca8-0x4cb8, T40 1.3.1 0x2518-0x2528, T41 1.2.6 0x31ec-0x31fc; its `IMP_AI_GetPubAttr` restores the original value (T41 0x32d4 `lw 40(aiDev)`).
 Why: a library call that silently changes the application's struct makes it compute buffer sizes from a value it did not choose; the user kept this for T32 in #329 and the same applies to the other SoCs. Status: host tests `tests/t40/audio_pubattr_test.c` and `tests/t31/ai_lifecycle_test.c` pin the unchanged struct and the GetPubAttr value.
+
 ### 6.x (#2380) T41 `IMP_Encoder_SetChnMaxPictureSize` on a channel created without a maximum (T41, 2026-12-25, #2380; standing beyond-vendor OK 2026-12-22)
 What: OpenIMP applies the run-time I / P maximum to a channel whose `uMaxPictureSize` was 0 at CreateChn (HW RC targets and EP3 tables from the new maximum, as on a channel created with one).
 Vendor: T41 1.2.6 `IMP_Encoder_SetChnMaxPictureSize` (imp_encoder.c.o 0xaf00-0xb0cc) only stores I * 1000 / P * 1000 as pending at channel +384 / +388 and returns 0. The encode thread (0x1a60-0x1b84) calls `AL_Codec_Encode_SetMaxPictureSize` (lib_codec.c.o 0x2bb8, I then P); `AL_Common_Encoder_SetMaxPictureSize` (Com_Encoder.c.o 0x1dc4) returns 1 without a change when settings +448 <= 0 (0x1dd8) and 0 (failure) when `pMaxPictureSize[type]` is still 0 (0x1dec). On that failure the per-picture function logs and returns -1 (0x1694-0x16c4) with the pending values kept, so every later picture is dropped (callers 0x3b44 / 0x4698). The vendor result is therefore no effect or a channel without pictures.
 Why: the caller asked for a maximum and gets it; no silent no-op and no dead channel. Status: host test `tests/t40/hwrc_vendor_host_test.c` (T41 part) pins it; settings +448 not identified (static only).
 
+
+### 6.x (#2403) T32 / T33 `IMP_AO_SendFrame` splits a frame longer than the channel block (T32, T33, 2026-12-25, review A-36; standing beyond-vendor OK 2026-12-22)
+What: after `IMP_AO_SetPubAttr` with a larger `numPerFrm` on an enabled channel, SendFrame accepts frames up to the new size (as before) and queues them as several blocks of the EnableChn size.
+Vendor: T32 2.2.0 ao.c.o IMP_AO_SetPubAttr 0x3350 checks only device and soundmode; SendFrame compares the length with the new `numPerFrm` (0x4404); whether its own copy stays inside the node was not proven (UNSURE).
+Why: the old single copy wrote past the open block (heap corruption, host proof); splitting keeps every byte and stays inside the buffers.
+
+### 6.x (#2404) T32 / T33 `IMP_AO_Disable` and `IMP_AO_EnableChn` against a running sender or play thread (T32, T33, 2026-12-25, review A-38; standing beyond-vendor OK 2026-12-22)
+What: `IMP_AO_Disable` clears the channel first (a BLOCK sender waiting for a slot returns -1), joins the play thread and frees the queue under `send_lock`; `IMP_AO_EnableChn` after a DisableChn that timed out waits up to 2 s for the play thread and returns -1 if it is still writing, instead of freeing the queue it reads.
+Vendor: not compared (UNSURE); the AI DRC/EQ / LPF locks of the same issue are vendor-equal (T32 2.2.0 ai.c.o 0x49cc, 0x4e68, 0x4330).
+Why: no use after free on an application shutdown with a separate playback thread.
+
+### 6.x (#2406) T32 / T33 `IMP_AI/AO_EnableDrcAndEq` refuse libaudioProcess-neo (T32, T33, 2026-12-25, #2280 follow-up; standing beyond-vendor OK 2026-12-22)
+What: with libaudioProcess-neo (thingino default) EnableDrcAndEq logs and returns -1; with the stock library it passes the vendor words as before.
+Vendor: vendor libimp passes the 8 config words (ai.c.o 0x4af0..0x4b0c), the stock library reads 8 words (0xe57c); with neo it would hand `freq_low` / `freq_high` over as `int *` / `float *` (crash when `eq_type` > 0).
+Why: refusing is safe; a mapping of the vendor config to neo's dB / band arrays needs the stock semantics first (follow-up only if DRC/EQ is wanted on thingino).

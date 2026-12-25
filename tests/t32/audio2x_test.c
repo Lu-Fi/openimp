@@ -586,6 +586,118 @@ static void test_ao_clear_vs_blocked_send(void)
     assert(IMP_AO_Disable(0) == 0);
 }
 
+/* #2404 (A-37): the AI DRC/EQ handle and its buffers are switched by the
+ * application while the GetFrame caller runs them (t32_ai_effects) */
+static volatile int drc_stop;
+static int drc_process(void *handle, float **in, float **out)
+{
+    (void)in; (void)out;
+    fx_check(handle);
+    return 0;
+}
+static void *drc_runner(void *arg)
+{
+    static int16_t pcm[160];
+
+    (void)arg;
+    while (!drc_stop)
+        t32_ai_effects(pcm, 160, 0);
+    return NULL;
+}
+
+static void test_ai_drc_race(void)
+{
+    IMPAudioIOAttr saved = p3_audio.ai_attr;
+    pthread_t runner;
+    int i;
+
+    p3_audio.ai_attr.samplerate = AUDIO_SAMPLE_RATE_16000;
+    p3_audio.ai_attr.bitwidth = AUDIO_BIT_WIDTH_16;
+    p3_audio.ai_attr.numPerFrm = 160;
+    fx_bad = fx_runs = 0;
+    drc_stop = 0;
+    assert(pthread_create(&runner, NULL, drc_runner, NULL) == 0);
+    for (i = 0; i < 500; i++) {
+        pthread_mutex_lock(&p3_fx_lock);    /* as a locked EnableDrcAndEq */
+        t32_ai.drc.handle = fx_create();
+        t32_ai.drc.in = calloc(160, sizeof(float));
+        t32_ai.drc.out = calloc(160, sizeof(float));
+        t32_ai.drc.frame = 160;
+        t32_ai.drc.process = drc_process;
+        t32_ai.drc.release = fx_free;
+        t32_ai.drc.enabled = 1;
+        pthread_mutex_unlock(&p3_fx_lock);
+        usleep(200);
+        assert(IMP_AI_DisableDrcAndEq() == 0);
+    }
+    drc_stop = 1;
+    pthread_join(runner, NULL);
+    fprintf(stderr, "ai drc race: %d runs, %d bad\n", fx_runs, fx_bad);
+    assert(fx_runs > 0);
+    assert(fx_bad == 0);
+    p3_audio.ai_attr = saved;
+}
+
+/* #2404 (A-38): IMP_AO_Disable with a BLOCK sender waiting for a slot: the
+ * queue is freed only after the sender let go of send_lock */
+static volatile int disable_sender_done;
+static void *disable_sender(void *arg)
+{
+    block_sender(arg);
+    disable_sender_done = 1;
+    return NULL;
+}
+
+static void test_ao_disable_vs_blocked_send(void)
+{
+    pthread_t sender;
+
+    ao_open();
+    assert(IMP_AO_PauseChn(0, 0) == 0);
+    fill_noblock();
+    disable_sender_done = 0;
+    assert(pthread_create(&sender, NULL, disable_sender, NULL) == 0);
+    usleep(100000);                                 /* sender waits now */
+    assert(!disable_sender_done);
+    assert(IMP_AO_Disable(0) == 0);
+    /* old: Disable freed the queue with the sender still inside SendFrame */
+    assert(disable_sender_done);
+    pthread_join(sender, NULL);
+    assert(block_ret == -1);
+}
+
+/* #2403 (A-36): SetPubAttr with a larger numPerFrm on an enabled channel
+ * keeps the EnableChn block (node_bytes); a frame of the new size used to be
+ * copied past open_block (fill 2560 > node_bytes 1280, heap corruption) */
+static void test_ao_setpub_grow(void)
+{
+    static int16_t pcm[1920];
+    IMPAudioIOAttr attr;
+    IMPAudioFrame f;
+
+    memset(&attr, 0, sizeof attr);
+    attr.samplerate = AUDIO_SAMPLE_RATE_16000;
+    attr.bitwidth = AUDIO_BIT_WIDTH_16;
+    attr.soundmode = AUDIO_SOUND_MODE_MONO;
+    attr.frmNum = 20;
+    attr.numPerFrm = 640;
+    attr.chnCnt = 1;
+    assert(IMP_AO_SetPubAttr(0, &attr) == 0);
+    assert(IMP_AO_Enable(0) == 0 && IMP_AO_EnableChn(0, 0) == 0);
+    assert(t32_ao.node_bytes == 1280);
+    attr.numPerFrm = 1920;
+    assert(IMP_AO_SetPubAttr(0, &attr) == 0);   /* vendor: no enabled check */
+    memset(&f, 0, sizeof f);
+    f.virAddr = (uint32_t *)(void *)pcm;
+    f.len = 3840;
+    assert(IMP_AO_SendFrame(0, 0, &f, BLOCK) == 0);
+    assert(t32_ao.fill <= t32_ao.node_bytes);
+    assert(t32_ao.fill == 0);                   /* three whole blocks queued */
+    f.len = 3000;                               /* 2 blocks + 440 bytes open */
+    assert(IMP_AO_SendFrame(0, 0, &f, BLOCK) == 0 && t32_ao.fill == 440);
+    assert(IMP_AO_DisableChn(0, 0) == 0 && IMP_AO_Disable(0) == 0);
+}
+
 int main(void)
 {
     /* the 20 vendor 2.0.0 extras exist (DMIC ones in openimp_t31_dmic.c) */
@@ -609,6 +721,9 @@ int main(void)
     test_ao_clear_vs_blocked_send();
     test_ao_mute_vs_ramp();
     test_ao_effects_race();
+    test_ao_setpub_grow();
+    test_ai_drc_race();
+    test_ao_disable_vs_blocked_send();
     printf("t32 audio2x: ok (HPF after AEC #667, volume curve, AI vol/gain/mute/order, AO queue 20/15/5, "
            "flush 6 blocks, cache, pause/clear, clear vs blocked send #2265, mute vs ramp #2264, "
            "effects vs SendFrame #2263)\n");

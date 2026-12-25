@@ -149,6 +149,14 @@ check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN
 	gzip -dc vendor-2.2.0-rc65-h265.txt.gz | $(RC65_BIN) /dev/stdin
 	# audio (#329): vendor 2.x software volume, AO block queue, extras
 	$(AUDIO_BIN)
+	# #2406: EnableDrcAndEq passes the stock drc_eq words, refuses audioProcess-neo
+	set -e; B="$(BUILD)/drc-abi"; mkdir -p "$$B/neo" "$$B/stock"; \
+	$(CC) -std=gnu99 -O1 -Wall -Wextra -Werror -Wno-unused-function $(INC) drc_abi_test.c \
+		$(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl -lm -o "$$B/drc-abi-test"; \
+	$(CC) -shared -fPIC -O1 -DDRC_NEO drc_fake_lib.c -o "$$B/neo/libaudioProcess.so"; \
+	$(CC) -shared -fPIC -O1 drc_fake_lib.c -o "$$B/stock/libaudioProcess.so"; \
+	LD_LIBRARY_PATH="$$B/neo" "$$B/drc-abi-test" neo; \
+	LD_LIBRARY_PATH="$$B/stock" "$$B/drc-abi-test" stock
 	# AENC/ADEC (#298): G.711A/U, G.726, ADPCM bytes == vendor 2.2.0, frame time stamps
 	$(ACODEC_BIN)
 	# H.264 (#293) and H.265 (#294) on HERA: command lists + parameter sets / slice
