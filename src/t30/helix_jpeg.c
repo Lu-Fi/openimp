@@ -1138,9 +1138,6 @@ static uint32_t helix_bitstream_capacity(uint32_t nv12, const uint8_t qt[128])
 /* The kept command list + bitstream buffer, grown when too small. */
 static int helix_job_buffer(uint32_t capacity)
 {
-    IMPDMABufferInfo next;
-    int ret;
-
 #if defined(HELIX_JPEG_SHARED_BS)
     /* taken for this job, large enough, by OpenIMP_HelixJpeg_EncodeEx */
     if (helix_jpeg.job.phys_addr &&
@@ -1148,7 +1145,10 @@ static int helix_job_buffer(uint32_t capacity)
         return 0;
     helix_jpeg.reason = "shared bitstream buffer";
     return -1;
-#endif
+#else
+    IMPDMABufferInfo next;
+    int ret;
+
     if (helix_jpeg.borrowed) {
         /* never grown or freed here: it belongs to the H.264 encoder */
         if (helix_jpeg.job.size >= HELIX_DESCRIPTOR_AREA + capacity)
@@ -1176,6 +1176,7 @@ static int helix_job_buffer(uint32_t capacity)
         return 0;
     }
     return ret;
+#endif
 }
 
 /* Probe buffer: command list, probe_limit bytes of bitstream, then a
@@ -1230,7 +1231,9 @@ static void helix_probe_report(void)
  * (max_bs_act), whose bit 29 the stock T23 library tests for this
  * (do_channel_process_jpege, IMP_Encoder_InputJpege).  Other kernels do
  * not return it: there a length within 4 KiB of the limit counts as
- * reaching it. */
+ * reaching it.  The length rule also runs on T23 when bit 29 is clear: a
+ * complete picture that ends that close is repeated once (needless, but
+ * safe with a kernel that does not report the bit; #2379 E2-33). */
 static int helix_limit_reached(uint32_t capacity)
 {
     if (!helix_jpeg.max_bs && !helix_jpeg.probe_limit)
