@@ -49,6 +49,9 @@
 #include <unistd.h>
 
 #include <imp/imp_dmic.h>
+#if defined(PLATFORM_T32)
+#include "audio/openimp_hpf.h"
+#endif
 #if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T32)
 #include <linux/ioctl.h>
 #endif
@@ -128,6 +131,7 @@ _Static_assert(sizeof(DmicStream) == 12, "DMIC stream ABI mismatch");
 #if defined(PLATFORM_T32)
 /* the T32 2.x OSS3 driver (vendor 2.0.0 audio_dsp.h, PRJ007, kernel 4.4) */
 _Static_assert(DMIC_SET_PARAM == 0x40085073UL && DMIC_ENABLE_STREAM == 0x4004506aUL &&
+               DMIC_DISABLE_STREAM == 0x4004506bUL &&
                DMIC_GET_STREAM == 0x40145069UL && DMIC_SET_GAIN == 0x40045057UL,
                "T32 DMIC ioctl mismatch");
 #endif
@@ -572,7 +576,12 @@ int IMP_DMIC_Disable(int dmicDevId)
     pthread_mutex_unlock(&dmic.lock);
     dmic_stop_channel();
     pthread_mutex_lock(&dmic.lock);
-#if defined(PLATFORM_T40)
+#if defined(DMIC_OSS3)
+    /* vendor __dmic_dev_deinit: DMIC_AI_DISABLE_STREAM (0x6b) before the
+     * close on every OSS3 SoC (T40 1.3.1 +0xcc0, T41 1.2.6 +0xd8c, T32 2.2.0
+     * +0xa18, T33 2.0.2.1 +0x864).  The driver stops a route only when the
+     * last /dev/dsp fd closes, so without it the DMIC route keeps running
+     * while AI/AO hold their own fd and its refcount grows per cycle. */
     {
         int one = 1;
 
@@ -1090,9 +1099,13 @@ int IMP_DMIC_DisableAecRefFrame(int dmicDevId, int dmicChnId,
  * audio_process_{ns,agc,hpf}_* in the record thread in the order NS, AGC,
  * HPF ahead of the software volume, and fail (-1) while the DMIC device is
  * not enabled; NS mode is clamped to 3, NS/AGC frames are 80 samples at
- * 8 kHz and 160 otherwise; SetHpfCoFrequency needs the device enabled.  The
- * HPF uses the OpenIMP AI calling convention of libaudioProcess
- * (src/t40/openimp_p3_audio.c). */
+ * 8 kHz and 160 otherwise; SetHpfCoFrequency needs the device enabled.
+ * HPF like vendor 2.2.0 _dmic_InitializeFilter (+0xad8): the cut-off goes
+ * through Hpf_gen_filter_coefficients (0 = kFilterCoefficients{,8kHz}),
+ * hpf_create(state + 4, state, 0, 0, 2, 4) clears y[4] / x[2] and the
+ * coefficient pointer sits at byte 12, where libaudioProcess'
+ * audio_process_hpf_process reads it (T32 2.2.0 +0xd57c "lw t1,12(a0)");
+ * libaudioProcess-neo gets the cut-off as its float biquad (openimp_hpf.h). */
 typedef void (*DmicHpfCreate)(int16_t *, int16_t *, int16_t, int16_t, int, int);
 typedef int (*DmicHpfProcess)(int16_t *, int16_t *, int);
 typedef void *(*DmicNsCreate)(void);
@@ -1131,8 +1144,10 @@ struct DmicT32Effects {
     int agc_frame;
     int agc_enabled;
     int16_t hpf_state[16];
+    int16_t hpf_coefficients[5];
     int hpf_cutoff;
     int hpf_enabled;
+    int effects_neo;               /* libaudioProcess-neo (has drc_create) */
 };
 
 static struct DmicT32Effects dmic_t32;
@@ -1171,6 +1186,7 @@ static int dmic_t32_load(void)
         memset(e, 0, sizeof(*e));
         return -1;
     }
+    e->effects_neo = dlsym(e->library, "audio_process_drc_create") != NULL;
     return 0;
 }
 
@@ -1328,11 +1344,29 @@ int IMP_DMIC_EnableHpf(IMPDmicAttr *attr)
     if (!dmic_t32_attr_ok(attr) || e->hpf_cutoff < 0 ||
         e->hpf_cutoff > (int)attr->samplerate || dmic_t32_load() != 0)
         return -1;
-    memset(e->hpf_state, 0, sizeof(e->hpf_state));
-    e->hpf_create(e->hpf_state, e->hpf_state + 8, 0, 0, 8, 8);
-    if (!dmic.enabled)
+    pthread_mutex_lock(&dmic_t32_fx_lock);
+    {
+        const int16_t *coefficients = e->hpf_coefficients;
+
+        openimp_hpf_pick(e->hpf_coefficients, (int)attr->samplerate,
+                         e->hpf_cutoff);
+        memset(e->hpf_state, 0, sizeof(e->hpf_state));
+        e->hpf_create(e->hpf_state + 4, e->hpf_state, 0, 0, 2, 4);
+        if (e->effects_neo && e->hpf_cutoff > 0 &&
+            (int64_t)e->hpf_cutoff * 2 < (int64_t)attr->samplerate)
+            openimp_hpf_neo_overlay(e->hpf_state, (int)attr->samplerate,
+                                    e->hpf_cutoff);
+        else
+            memcpy((unsigned char *)e->hpf_state + 12, &coefficients,
+                   sizeof(coefficients));
+    }
+    /* vendor: _dmic_InitializeFilter first, then -1 while not enabled */
+    if (!dmic.enabled) {
+        pthread_mutex_unlock(&dmic_t32_fx_lock);
         return -1;
+    }
     e->hpf_enabled = 1;
+    pthread_mutex_unlock(&dmic_t32_fx_lock);
     return 0;
 }
 

@@ -33,6 +33,7 @@
 #include "audio/openimp_aec.h"
 #include "audio/openimp_ai_stale.h"
 #include "audio/openimp_ao_cache.h"
+#include "audio/openimp_hpf.h"
 #include "t31/openimp_alsa_pcm.h"
 
 #if defined(PLATFORM_T23)
@@ -1540,97 +1541,6 @@ int IMP_AI_SetVolMute(int device, int channel, int mute)
     return 0;
 }
 
-/* HPF state as libimp's _ai/_ao_InitializeFilter sets it up. Ingenic's
- * libaudioProcess runs WebRTC's HighPassFilter on {int16 y[4]; int16 x[2];
- * const int16 *ba;} and dereferences ba, which libimp points at
- * kFilterCoefficients (kFilterCoefficients8kHz at 8 kHz) or at
- * coefficients designed for a cut-off; libaudioProcess-neo overlays its
- * own float biquad on the same 32 bytes, designs it on the first call
- * (while b0 is still zero) and overwrites ba. A zero ba crashes the former. */
-static const int16_t t31_hpf_coefficients[5] = {
-    3665, -7330, 3665, 7285, -3280
-};
-static const int16_t t31_hpf_coefficients_8k[5] = {
-    3798, -7596, 3798, 7807, -3733
-};
-
-/* tan() for 0 <= x < pi/2 from the sine and cosine series, so libimp
- * keeps not depending on libm. */
-static void t31_sincos(double x, double *sin_out, double *cos_out)
-{
-    double sine = x, cosine = 1.0, term_s = x, term_c = 1.0;
-    int n;
-
-    for (n = 1; n < 24; n++) {
-        term_s *= -x * x / (double)((2 * n) * (2 * n + 1));
-        term_c *= -x * x / (double)((2 * n - 1) * (2 * n));
-        sine += term_s;
-        cosine += term_c;
-    }
-    *sin_out = sine;
-    *cos_out = cosine;
-}
-
-static double t31_tan(double x)
-{
-    double sine, cosine;
-
-    t31_sincos(x, &sine, &cosine);
-    return sine / cosine;
-}
-
-/* libimp Hpf_gen_filter_coefficients: 2nd-order Butterworth high pass,
- * bilinear transform, 4096 = 1.0, same float/double steps. */
-static void t31_hpf_design(int16_t coefficients[5], int sample_rate,
-                           int cutoff)
-{
-    float k = (float)t31_tan((double)((float)cutoff / (float)sample_rate) *
-                             3.14159265358979311600);
-    double ks = (double)k * 1.41421356237309514547;
-    float k2 = k * k;
-    float denominator = (float)((double)k2 + ks + 1.0);
-    float pole = (float)((double)k2 - ks + 1.0);
-    float a1 = -((k + k) * k - 2.0f);
-    int16_t b0 = (int16_t)(int)(1.0f / denominator * 4096.0f);
-
-    coefficients[0] = b0;
-    coefficients[1] = (int16_t)(-2 * b0);
-    coefficients[2] = b0;
-    coefficients[3] = (int16_t)(int)(a1 / denominator * 4096.0f);
-    coefficients[4] = (int16_t)(int)(-pole / denominator * 4096.0f);
-}
-
-/* libaudioProcess-neo's HPF state: a float biquad over the 32 bytes. It
- * designs its own 300 Hz / 16 kHz filter while b0 is zero; with b0 set it
- * runs what it finds, so a cut-off asked for through
- * Set{AI,AO}HpfCoFrequency is put there (same RBJ design, Q 0.7071, at the
- * stream's sample rate). Beyond the original library, which takes libimp's
- * int16 coefficients through the pointer at +12. */
-static void t31_hpf_neo_overlay(int16_t state[16], int sample_rate,
-                                int cutoff)
-{
-    double sine, cosine;
-    float w0 = 2.0f * 3.14159265358979323846f * (float)cutoff /
-               (float)sample_rate;
-    float cw, alpha;
-    float a0_inv;
-    float bq[7];
-
-    t31_sincos((double)w0, &sine, &cosine);
-    cw = (float)cosine;
-    alpha = (float)sine / (2.0f * 0.7071f);
-    a0_inv = 1.0f / (1.0f + alpha);
-
-    bq[0] = ((1.0f + cw) / 2.0f) * a0_inv;
-    bq[1] = -(1.0f + cw) * a0_inv;
-    bq[2] = bq[0];
-    bq[3] = (-2.0f * cw) * a0_inv;
-    bq[4] = (1.0f - alpha) * a0_inv;
-    bq[5] = 0.0f;
-    bq[6] = 0.0f;
-    memcpy(state, bq, sizeof(bq));
-}
-
 static void t31_hpf_setup(int16_t state[16], const int16_t *coefficients,
                           int sample_rate, int cutoff)
 {
@@ -1638,7 +1548,7 @@ static void t31_hpf_setup(int16_t state[16], const int16_t *coefficients,
     t31_audio.hpf_create(state + 4, state, 0, 0, 2, 4);
     if (t31_audio.effects_neo && cutoff > 0 && sample_rate > 0 &&
         (int64_t)cutoff * 2 < (int64_t)sample_rate)
-        t31_hpf_neo_overlay(state, sample_rate, cutoff);
+        openimp_hpf_neo_overlay(state, sample_rate, cutoff);
     else
         memcpy((unsigned char *)state + 12, &coefficients,
                sizeof(coefficients));
@@ -1659,12 +1569,12 @@ int IMP_AI_EnableHpf(IMPAudioIOAttr *attribute)
         return -1;
     }
     if (cutoff)
-        t31_hpf_design(t31_audio.hpf_coefficients, attribute->samplerate,
+        openimp_hpf_design(t31_audio.hpf_coefficients, attribute->samplerate,
                        cutoff);
     else
         memcpy(t31_audio.hpf_coefficients,
-               attribute->samplerate == 8000 ? t31_hpf_coefficients_8k
-                                             : t31_hpf_coefficients,
+               attribute->samplerate == 8000 ? openimp_hpf_coefficients_8k
+                                             : openimp_hpf_coefficients,
                sizeof(t31_audio.hpf_coefficients));
     t31_hpf_setup(t31_audio.hpf_state, t31_audio.hpf_coefficients,
                   attribute->samplerate, cutoff);
@@ -1686,7 +1596,7 @@ int IMP_AI_DisableHpf(void)
 /* libimp stores the cut-off for the next IMP_AI_EnableHpf and always
  * returns 0 (prudynt passes 0 to mean "default"). EnableHpf designs the
  * filter for it (libimp's Hpf_gen_filter_coefficients); libaudioProcess-neo
- * gets it as a float biquad in the state (t31_hpf_neo_overlay). */
+ * gets it as a float biquad in the state (openimp_hpf_neo_overlay). */
 int IMP_AI_SetHpfCoFrequency(int frequency)
 {
     pthread_mutex_lock(&t31_ai_fx_lock);
@@ -2511,12 +2421,12 @@ int IMP_AO_EnableHpf(IMPAudioIOAttr *attribute)
         return -1;                  /* "HPF cut-off frequency is illegal" */
     }
     if (cutoff)
-        t31_hpf_design(t31_ao_fx.hpf_coefficients, attribute->samplerate,
+        openimp_hpf_design(t31_ao_fx.hpf_coefficients, attribute->samplerate,
                        cutoff);
     else
         memcpy(t31_ao_fx.hpf_coefficients,
-               attribute->samplerate == 8000 ? t31_hpf_coefficients_8k
-                                             : t31_hpf_coefficients,
+               attribute->samplerate == 8000 ? openimp_hpf_coefficients_8k
+                                             : openimp_hpf_coefficients,
                sizeof(t31_ao_fx.hpf_coefficients));
     t31_hpf_setup(t31_ao_fx.hpf_state, t31_ao_fx.hpf_coefficients,
                   attribute->samplerate, cutoff);
