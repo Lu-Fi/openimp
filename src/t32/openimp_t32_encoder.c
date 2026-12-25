@@ -98,8 +98,10 @@ int OpenIMP_T32_EncQpgAIOn(int encChn);         /* SetChnQpgAIEnable (openimp_t3
 
 #define TAG "T32-ENC"
 
-#define T32_ENC_GROUPS      6
-#define T32_ENC_CHNS        9
+/* vendor T32 2.2.0 (libimp 98071ecd) CreateGroup `slti a0,12` 0xdaa18, CreateChn `slti a0,16` 0xdbec4, RegisterChn
+ * 0xdd488 / 0xdd4ac; T33 2.0.2.1 (uclibc libimp 86fb2851) CreateGroup 0xe136c, CreateChn 0xe27d0 (#2301 #2302) */
+#define T32_ENC_GROUPS      12
+#define T32_ENC_CHNS        16
 #define T32_ENC_MAX_STREAMS T32_ENCQ_MAX
 #define T32_ENC_DEF_STREAMS 3
 #define T32_JPEG_DEF_QP     40          /* vendor: initial QP out of 0..98 */
@@ -2954,7 +2956,7 @@ int IMP_Encoder_SetMaxStreamCnt(int encChn, int cnt)
 {
     int rc = 0;
 
-    if (encChn < 0 || encChn > 15)
+    if (encChn < 0 || encChn >= T32_ENC_CHNS)
         return T32_ENC_ERR_CHN;
     pthread_mutex_lock(&enc_lock);
     if (chn_get(encChn))
