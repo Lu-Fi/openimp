@@ -35,6 +35,68 @@ static void assert_command(const OpenIMPT41CommandParams *params,
     }
 }
 
+/* E1a-22: Baseline/Main and CAVLC on the vendor 1.2.6 ChanParamToCmdRegs
+ * bits (avpu_avc_profile.h).  Only these bits may move; the High/CABAC
+ * words stay the captured ones. */
+static void test_avc_profile_bits(void)
+{
+    OpenIMPT41CommandParams params = {
+        .width = 1920, .height = 1080, .bitrate = 3000000,
+        .fps_num = 25, .fps_den = 1,
+        .min_qp = 34, .picture_qp = 34, .max_qp = 51,
+        .rate_control_qp = 34,
+        .picture_number = 0, .is_idr = 1,
+        .source_y = 0x06b0ad00, .source_uv = 0x06d08d00,
+        .reconstruction_y = 0x0634b200,
+        .reconstruction_uv = 0x0655fa00,
+        .reconstruction_map_luma = 0x06669e00,
+        .reconstruction_map_chroma = 0x0666c000,
+        .stream_buffer = 0x066fe700,
+        .stream_part_offset = 0x000e7a80,
+        .ep2 = 0x066f6680, .ep1 = 0x066f0000,
+        .mv_current = 0x06670700, .ep3 = 0x06335d00,
+    };
+    static uint32_t high[OPENIMP_T41_CL_SLOT_SIZE / sizeof(uint32_t)];
+    static uint32_t other[OPENIMP_T41_CL_SLOT_SIZE / sizeof(uint32_t)];
+    const size_t e1 = OPENIMP_T41_CL_ENTROPY_OFFSET / 4u + 1u;
+    unsigned int mode;
+    size_t i;
+
+    assert(openimp_t41_build_command(high, sizeof(high), &params) == 0);
+    assert(high[0] == 0x80700400u && high[3] == 0x40000d50u);
+    assert(high[152] == 0xf6u && (high[e1] & 0x400u) != 0u);
+    /* 1 = Main/CABAC, 2 = High/CAVLC, 3 = Baseline (CAVLC) */
+    for (mode = 1u; mode <= 3u; ++mode) {
+        params.avc_no_high_tools = (mode & 1u) ? 1u : 0u;
+        params.avc_cavlc = (mode & 2u) ? 1u : 0u;
+        assert(openimp_t41_build_command(other, sizeof(other), &params) == 0);
+        for (i = 0; i < sizeof(high) / sizeof(high[0]); ++i) {
+            uint32_t mask = 0u;
+
+            if (i == 0u && params.avc_no_high_tools)
+                mask = 0x00000c00u;
+            if (i == 152u && params.avc_no_high_tools)
+                mask = 0x00000040u;
+            if ((i == 3u || i == e1) && params.avc_cavlc)
+                mask = 0x00000400u;
+            if (other[i] != (high[i] & ~mask)) {
+                fprintf(stderr, "profile mode %u word %zu: %08x, High %08x\n",
+                        mode, i, other[i], high[i]);
+                assert(0);
+            }
+        }
+    }
+    /* HEVC ignores the AVC switches. */
+    params.codec_hevc = 1u;
+    params.avc_no_high_tools = 0u;
+    params.avc_cavlc = 0u;
+    assert(openimp_t41_build_command(high, sizeof(high), &params) == 0);
+    params.avc_no_high_tools = 1u;
+    params.avc_cavlc = 1u;
+    assert(openimp_t41_build_command(other, sizeof(other), &params) == 0);
+    assert(memcmp(high, other, sizeof(high)) == 0);
+}
+
 static void test_main_idr_oracle(void)
 {
     const OpenIMPT41CommandParams params = {
@@ -851,6 +913,7 @@ int main(void)
     test_fixqp_p_oracle();
     test_builder_validation();
     test_hevc_command();
+    test_avc_profile_bits();
     test_encoding_status_oracle();
     test_rate_control_statistics_oracle();
     test_entropy_status_oracle();

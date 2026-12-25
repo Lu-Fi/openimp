@@ -34,6 +34,7 @@
 #include "codec_frame_ts.h"
 #include "fifo.h"
 #include "hw_encoder.h"
+#include "t40/avpu_avc_profile.h"
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
 #include "codec_rc_helix.h"
 #endif
@@ -2321,17 +2322,21 @@ static int avpu_generate_sps_rbsp(uint8_t *rbsp, const ALAvpuContext *ctx)
          * SPS dimensions, cropping, timing and HRD silently disagree with any
          * other config.
          */
-        bs_write_bits(rbsp, &bp, 100u, 8); /* High */
+        /* profile_idc as requested (vendor AL_AVC_GenerateSPS); the
+         * chroma / bit depth / scaling syntax exists only in High. */
+        bs_write_bits(rbsp, &bp, avpu_avc_sps_profile_idc((uint32_t)ctx->profile), 8);
         bs_write_bits(rbsp, &bp, 0u, 8);   /* constraint flags */
         bs_write_bits(rbsp, &bp, 51u, 8);  /* level 5.1 */
         bs_write_ue(rbsp, &bp, 0u);        /* sps id */
-        bs_write_ue(rbsp, &bp, 1u);        /* 4:2:0 */
-        bs_write_ue(rbsp, &bp, 0u);        /* 8-bit luma */
-        bs_write_ue(rbsp, &bp, 0u);        /* 8-bit chroma */
-        bs_write_bit(rbsp, &bp, 0);        /* transform bypass */
-        bs_write_bit(rbsp, &bp, 1);        /* scaling matrix present */
-        for (i = 0; i < 8u; ++i)
-            bs_write_bit(rbsp, &bp, 0);    /* High-profile defaults */
+        if (avpu_avc_high_tools((uint32_t)ctx->profile)) {
+            bs_write_ue(rbsp, &bp, 1u);        /* 4:2:0 */
+            bs_write_ue(rbsp, &bp, 0u);        /* 8-bit luma */
+            bs_write_ue(rbsp, &bp, 0u);        /* 8-bit chroma */
+            bs_write_bit(rbsp, &bp, 0);        /* transform bypass */
+            bs_write_bit(rbsp, &bp, 1);        /* scaling matrix present */
+            for (i = 0; i < 8u; ++i)
+                bs_write_bit(rbsp, &bp, 0);    /* High-profile defaults */
+        }
 
         bs_write_ue(rbsp, &bp, 0u);        /* log2 max frame num - 4 */
         bs_write_ue(rbsp, &bp, 0u);        /* POC type */
@@ -4873,6 +4878,12 @@ static int avpu_t41_fill_command(ALAvpuContext *ctx, void *slot,
         params.hevc_vendor = avpu_hevc_vendor_hdr() ? 1u : 0u;
     }
 
+    if (!ctx->codec_hevc) {
+        params.avc_no_high_tools =
+            avpu_avc_high_tools((uint32_t)ctx->profile) ? 0u : 1u;
+        params.avc_cavlc = ctx->entropy_mode ? 0u : 1u;
+    }
+
     if (openimp_t41_build_command(slot, ctx->cl_entry_size, &params) != 0)
         return -1;
     /* ROI: the vendor T41 1.2.6 encode1 copies the picture option
@@ -5592,16 +5603,19 @@ static void fill_cmd_regs_enc1(const ALAvpuContext* ctx, uint32_t* cmd,
                     : 0u;
 
         /* Exact T40XP High/CABAC control shape recovered from live OEM IDR
-         * and P command lists. Address-bearing words are substituted below. */
-        cmd[0x00] = 0x80700411u;
-        cmd[0x02] = 0x4010ad50u;
+         * and P command lists. Address-bearing words are substituted below.
+         * Max TU (word 0 bits 11:10), entropy (word 2 bit 10) and scaling
+         * lists (word 9 bits 31:30) follow the profile (avpu_avc_profile.h);
+         * High/CABAC and HEVC keep the captured words. */
+        cmd[0x00] = avpu_avc_enc1_cmd00((uint32_t)ctx->profile);
+        cmd[0x02] = avpu_avc_enc1_cmd02(ctx->entropy_mode);
         cmd[0x03] = (is_idr ? 0x21000000u : 0x11000000u)
                   | (picture_qp << 16);
         cmd[0x04] = 0x00083f1fu;
         cmd[0x08] = 0x77000000u;
         if (!is_idr)
             cmd[0x08] = 0x11000000u;
-        cmd[0x09] = 0xfc010000u;
+        cmd[0x09] = avpu_avc_enc1_cmd09((uint32_t)ctx->profile, 0xfc010000u);
         cmd[0x0a] = (picture_area_1k << 16) | 0x0c80u;
         cmd[0x0b] = ((lcu_w - 1u) & 0x3ffu) << 12;
         if (!is_idr)
@@ -5847,7 +5861,7 @@ static void fill_cmd_regs_enc1(const ALAvpuContext* ctx, uint32_t* cmd,
          * luma and chroma pump while the captured ISP frames remain steady.
          */
         if (ctx->rc_mode == HW_RC_MODE_FIXQP) {
-            cmd[0x09] = 0xfc000000u;
+            cmd[0x09] = avpu_avc_enc1_cmd09((uint32_t)ctx->profile, 0xfc000000u);
             memset(&cmd[0x14], 0, 5u * sizeof(uint32_t));
             cmd[0x2d] = 0u;
         }
@@ -9718,38 +9732,37 @@ static void avpu_sync_runtime_encode_state(AL_CodecEncode *enc)
         break;
     }
 
-#if defined(PLATFORM_T40)
-    /* T41 HEVC (notes in t41_command_builder.c) and T40 HEVC
-     * (docs/T40_HEVC.md): same core and command image, codec 1 on the
-     * 32x32 CTB grid. */
+#if defined(PLATFORM_T40) || defined(PLATFORM_T31)
+    /* T41 HEVC (notes in t41_command_builder.c), T40 HEVC
+     * (docs/T40_HEVC.md) and T31 HEVC (docs/T31_HEVC.md): CABAC on the
+     * High/CABAC command template. */
     enc->avpu.codec_hevc =
         codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_HEVC;
-    /* The T40 oracle uses the High/CABAC command template for both the
-     * 1920x1080 and 640x360 Raptor AVC channels. */
-    enc->avpu.profile = HW_PROFILE_HIGH;
-    enc->avpu.entropy_mode = 1u;
-#elif defined(PLATFORM_T31)
-    enc->avpu.codec_hevc =
-        codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_HEVC;
-    /* T31 has recovered command oracles for High/CABAC and
-     * Baseline/CAVLC, but not a separate Main/CABAC control shape.  Main
-     * requests already generate CABAC headers, so promote them to the proven
-     * High command template instead of silently pairing those headers with
-     * the incomplete Baseline command window.  HEVC is always CABAC and
-     * starts from the same template (docs/T31_HEVC.md). */
     if (enc->avpu.codec_hevc) {
         enc->avpu.entropy_mode = 1u;
         enc->avpu.profile = HW_PROFILE_HIGH;
-    } else if (enc->avpu.entropy_mode != 0u) {
-        if (enc->avpu.profile != HW_PROFILE_HIGH) {
-            LOG_CODEC_THROTTLE(&enc->avpu,
-                               "AVPU: promoting %ux%u AVC profile=%u CABAC request to proven T31 High/CABAC template",
-                               enc->avpu.enc_w, enc->avpu.enc_h,
-                               enc->avpu.profile);
-        }
-        enc->avpu.profile = HW_PROFILE_HIGH;
     } else {
-        enc->avpu.profile = HW_PROFILE_BASELINE;
+        uint32_t avc_profile = 0u;
+        uint32_t avc_entropy = enc->avpu.entropy_mode;
+
+        /* Requested Baseline/Main/High drive SPS, transform size, entropy
+         * and scaling-list bits as the vendor AL_Settings_CheckCoherency
+         * (avpu_avc_profile.h, E1a-21/-22/-27).  Any other profile_idc
+         * keeps the old default: T40/T41 High/CABAC, T31 High/CABAC or
+         * Baseline/CAVLC. */
+        if (avpu_avc_profile_coherency(profile_idc, &avc_profile,
+                                       &avc_entropy)) {
+            enc->avpu.profile = (int)avc_profile;
+            enc->avpu.entropy_mode = avc_entropy;
+        } else {
+#if defined(PLATFORM_T40)
+            enc->avpu.profile = HW_PROFILE_HIGH;
+            enc->avpu.entropy_mode = 1u;
+#else
+            enc->avpu.profile = enc->avpu.entropy_mode ? HW_PROFILE_HIGH
+                                                       : HW_PROFILE_BASELINE;
+#endif
+        }
     }
 #else
     if (!avpu_can_use_high_profile_template(enc)) {

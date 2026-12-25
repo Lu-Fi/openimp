@@ -77,6 +77,14 @@ typedef struct OpenIMPT41CommandParams {
      * hardware rate controller - cmd[176..181] and the EP3 pointer
      * cmd[182] stay zero (ep3 may then be 0). */
     uint32_t no_hwrc;
+
+    /* AVC profile (avpu_avc_profile.h, vendor 1.2.6 ChanParamToCmdRegs):
+     * avc_no_high_tools = Baseline/Main, clears max TU 8 (cmd[0] bits
+     * 11:10) and the scaling-list option (cmd[152] bit 6); avc_cavlc
+     * clears CABAC (cmd[3] bit 10, entropy word 1 bit 10).  Zero keeps
+     * the High/CABAC words. */
+    uint32_t avc_no_high_tools;
+    uint32_t avc_cavlc;
 } OpenIMPT41CommandParams;
 
 #define OPENIMP_T41_STREAM_PAYLOAD_OFFSET 0x0220u
