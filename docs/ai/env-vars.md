@@ -215,7 +215,7 @@ the debug-level log messages in.
 | `OPENIMP_T30_HELIX_TIMEOUT_MS` | 100..20000; default 20000 (OEM) | Shorter Helix wait, for testing the failure limit. | T30 | debug only |
 | `OPENIMP_T31_AU_GATE` | `0` = publish malformed AUs (log only) | Access-unit sanity gate (A/B). | T31 | debug only |
 | `OPENIMP_T31_AVC_LEGACY` | `1` | Pre-fix T31 H.264 recovery path. | T31 | debug only |
-| `OPENIMP_T31_COMPANION_STAGE` | `0` = skip | AVPU JPEG companion core per H.264 frame. | T31 | debug only |
+| `OPENIMP_T31_COMPANION_STAGE` | `1` = run (default off, #2289) | AVPU JPEG companion core per H.264 frame, only with `OPENIMP_T31_HW_JPEG=0`. | T31 | debug only |
 | `OPENIMP_T31_DMA_DRAIN_US` | microseconds | Late-DMA drain before the payload copy. | T31 | internal |
 | `OPENIMP_T31_DUMP_SOURCE_DIR` | directory | Dump source frames. | T31 | debug only |
 | `OPENIMP_T31_FULL_FRAME_STATS` | set | Periodic full-frame statistics. | T31 | debug only |

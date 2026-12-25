@@ -575,7 +575,7 @@ set in production.
 | `OPENIMP_PROFILE`, `OPENIMP_PROFILE_INTERVAL` | `1` enables a periodic profile report; interval in completed frames (docs/PROFILING.md) | off | debug-only |
 | `OPENIMP_T31_VBR_LOOP` | `0` forces open-loop VBR on T31 | on (closed loop) | debug-only |
 | `OPENIMP_T31_AVC_LEGACY` | `1` restores the pre-fix T31 H.264 recovery path (A/B) | off | debug-only |
-| `OPENIMP_T31_COMPANION_STAGE` | `0` skips the AVPU JPEG companion core per H.264 frame (only relevant with software JPEG) | on | debug-only |
+| `OPENIMP_T31_COMPANION_STAGE` | `1` starts the AVPU JPEG companion core per H.264 frame (OEM-trace A/B only, with software JPEG; off by default since #2289, the vendor starts that core only for JPEG channels) | off | debug-only |
 | `OPENIMP_T31_HW_JPEG_SRC_COHERENT` | `1` puts the JPEG source in coherent memory (A/B) | off | debug-only |
 | `OPENIMP_T23_IVDC_GATE` | T23 IVDC direct mode 1 kick gate before the Helix RUN (#807, beyond the vendor's mode 1, user OK 2026-11-22): `1` status/line rule, `2` lead-window rule; `OPENIMP_T23_IVDC_GATE_US` max wait (3000), `_MIN` / `_MAX` lead window (12 / 240), `OPENIMP_T23_IVDC_SKIP=1` drops a lost frame without a kick; not proven on the device (CHANGELOG 2026-11-22) | off | experimental |
 | `OPENIMP_T23_IVDC_TRACE` | `1` prints one line per T23 IVDC job phase (ISP/VPU line, lead, 0x7c status, result) on stderr (#807) | off | debug-only |
