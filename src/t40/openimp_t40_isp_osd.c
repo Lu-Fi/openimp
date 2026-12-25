@@ -472,6 +472,7 @@ int IMP_OSD_SetRgnAttr_PicISP(int chn, int handle, IMPIspOsdAttrAsm *attr)
     IspOsdRegion *r;
     const IspOsdPic *pic;
     uint32_t size;
+    uint64_t size64;
     IMPDMABufferInfo info;
     void *virt;
 
@@ -498,7 +499,8 @@ int IMP_OSD_SetRgnAttr_PicISP(int chn, int handle, IMPIspOsdAttrAsm *attr)
                 "created\n", chn, handle);
         return -1;
     }
-    size = (uint32_t)pic->osd_stride * pic->osd_height;
+    size64 = (uint64_t)pic->osd_stride * pic->osd_height;
+    size = size64 <= 0x7ffffff8U ? (uint32_t)size64 : 0;
     if (!size || attr->type != ISP_OSD_REG_PIC) {
         pthread_mutex_unlock(&isp_osd.lock);
         fprintf(stderr, "openimp-isposd: chn%d region %d: type %d, stride %u "
@@ -515,7 +517,7 @@ int IMP_OSD_SetRgnAttr_PicISP(int chn, int handle, IMPIspOsdAttrAsm *attr)
     if (!r->size) {
         uint32_t need = (size + 7U) & ~7U;
 
-        if (isp_osd.pool_used + need > (uint32_t)isp_osd.pool_size ||
+        if ((uint64_t)isp_osd.pool_used + need > (uint64_t)isp_osd.pool_size ||
             DMA_AllocDescriptor(&info, (int)size, "isp-osd") != 0 ||
             !info.virt_addr || !info.phys_addr) {
             pthread_mutex_unlock(&isp_osd.lock);
@@ -584,10 +586,15 @@ int IMP_OSD_DestroyRgn_ISP(int chn, int handle)
     if ((unsigned)chn >= ISP_OSD_CHANNELS ||
         (unsigned)handle >= ISP_OSD_REGIONS)
         return -1;
-    r = &isp_osd.rgn[chn][handle];
-    if (r->show)
-        IMP_OSD_ShowRgn_ISP(chn, handle, 0);
     pthread_mutex_lock(&isp_osd.lock);
+    r = &isp_osd.rgn[chn][handle];
+    if (r->created && r->show) {
+        /* vendor: ShowRgn(0) before the free; same steps, one lock hold */
+        r->show = 0;
+        r->attr.stsinglepicAttr.pic.osd_enable = 0;
+        isp_osd_adjust(chn);
+        isp_osd_notify(chn);
+    }
     isp_osd_prepare();
     if (r->created) {
         if (r->phys) {
@@ -603,14 +610,29 @@ int IMP_OSD_DestroyRgn_ISP(int chn, int handle)
     return 0;
 }
 
+/* Vendor 1.3.1 0x48c / T41 1.2.5: sem_destroy, OSD_mem_destroy of the pool,
+ * memset + free of the state, no driver control.  Here: every picture block
+ * is freed and the region table, the free-handle order, the creation order
+ * and pool_used go back to the state before the first use, so CreateRgn
+ * after IMP_System_Exit/Init returns handle 0 again.  The pool size is
+ * kept (vendor: .data variable, not part of the freed state). */
 void IMP_OSD_Exit_ISP(void)
 {
     int c, h;
 
+    pthread_mutex_lock(&isp_osd.lock);
     for (c = 0; c < ISP_OSD_CHANNELS; c++)
         for (h = 0; h < ISP_OSD_REGIONS; h++)
-            if (isp_osd.rgn[c][h].created)
-                IMP_OSD_DestroyRgn_ISP(c, h);
+            if (isp_osd.rgn[c][h].phys &&
+                DMA_FreePhys(isp_osd.rgn[c][h].phys) < 0)
+                fprintf(stderr, "openimp-isposd: OSD_mem_free err\n");
+    memset(isp_osd.rgn, 0, sizeof(isp_osd.rgn));
+    memset(isp_osd.free_order, 0, sizeof(isp_osd.free_order));
+    memset(isp_osd.free_count, 0, sizeof(isp_osd.free_count));
+    isp_osd.pool_used = 0;
+    isp_osd.seq = 0;
+    isp_osd.ready = 0;
+    pthread_mutex_unlock(&isp_osd.lock);
 }
 
 int IMP_ISP_Tuning_SetOsdPoolSize(int size)
@@ -653,7 +675,9 @@ int IMP_ISP_Tuning_DestroyOsdRgn(int chn, int handle)
  * vendor keeps the first buffer even when a later call needs more (the
  * kernel would write past it); OpenIMP allocates a larger one then.  After
  * the ioctl the CPU cache of the buffer is invalidated so attr->buf.vaddr
- * shows what the DMA wrote.  NULL attr is -1 (the vendor would fault). */
+ * shows what the DMA wrote.  NULL attr is -1 (the vendor would fault).
+ * A size above 2^31 - 1 is -2 (the vendor's 32-bit product wraps into a
+ * small buffer the kernel then overruns, O-37). */
 extern int OpenIMP_P1_IspIOCtlOpened(uint32_t command, void *argument);
 #define TISP_IOCTL_GET_RAW 0xc004542fU
 static IMPDMABufferInfo isp_raw_buf[4];
@@ -663,6 +687,7 @@ int32_t IMP_ISP_GetRaw(IMPVI_NUM num, IMPISPGETRawiConfig *attr)
 {
     IMPDMABufferInfo *b;
     uint32_t size;
+    uint64_t size64;
 
     if (!attr)
         return -1;
@@ -670,13 +695,16 @@ int32_t IMP_ISP_GetRaw(IMPVI_NUM num, IMPISPGETRawiConfig *attr)
     if ((unsigned)num >= 4U)
         return -4;
     if (attr->raw_bit == 8)
-        size = attr->raw_width * attr->raw_height;
+        size64 = (uint64_t)attr->raw_width * attr->raw_height;
     else if (attr->raw_bit == 16)
-        size = attr->raw_width * attr->raw_height * 2U;
+        size64 = (uint64_t)attr->raw_width * attr->raw_height * 2U;
     else
         return -1;
-    if (!size)
+    if (!size64)
         return -2;           /* vendor: the allocation of 0 bytes fails (camera A/B 2026-11-11) */
+    if (size64 > 0x7fffffffU)
+        return -2;           /* the allocation fails (vendor: 32-bit product wraps, O-37) */
+    size = (uint32_t)size64;
     pthread_mutex_lock(&isp_raw_lock);
     b = &isp_raw_buf[num];
     if (b->phys_addr && b->size < size) {
