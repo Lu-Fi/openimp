@@ -254,7 +254,7 @@ void OpenIMP_P3_FrameStats(uint32_t luma, uint32_t u_mean,
 static pthread_mutex_t g_tseries_irq_host_lock = PTHREAD_MUTEX_INITIALIZER;
 static ALAvpuContext *g_tseries_irq_host;
 static ALAvpuContext *volatile g_tseries_irq_owner;
-#if defined(PLATFORM_T41) || defined(PLATFORM_T31)
+#if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
 /* Users of the shared waiter (codecs, and on T31 the hardware JPEG path).
  * Sized for every P2 channel plus the JPEG path, so a join cannot fail for
  * lack of a slot. */
@@ -7665,7 +7665,7 @@ static void* avpu_irq_thread(void* arg)
 #endif
 
         ALAvpuContext *dispatch_ctx = ctx;
-#if defined(PLATFORM_T41) || defined(PLATFORM_T31)
+#if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
         unsigned int drained_before;
         int core_completed;
 
@@ -7688,7 +7688,7 @@ static void* avpu_irq_thread(void* arg)
         if (g_tseries_irq_owner)
             dispatch_ctx = g_tseries_irq_owner;
 #endif
-#if defined(PLATFORM_T41) || defined(PLATFORM_T31)
+#if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
         drained_before = dispatch_ctx->completions_drained;
 #endif
         dispatch_ctx->last_irq_id = (int)irq_id;
@@ -7724,7 +7724,7 @@ static void* avpu_irq_thread(void* arg)
 
         /* OEM: Rtos_ReleaseMutex(*(arg1 + 0xc)) */
         pthread_mutex_unlock((pthread_mutex_t*)dispatch_ctx->irq_mutex);
-#if defined(PLATFORM_T31)
+#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
         /* A completed command releases the core; a stale IRQ arriving before
          * the next submit is then dropped above instead of hitting it. */
         core_completed = dispatch_ctx->completions_drained != drained_before;
@@ -7751,7 +7751,7 @@ static void* avpu_irq_thread(void* arg)
     return NULL;
 }
 
-#if defined(PLATFORM_T41) || defined(PLATFORM_T31)
+#if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
 /* The waiter belongs to the shared AVPU device, not whichever video output
  * encoded first. Each initialized codec keeps the pooled fd alive. Retire
  * the waiter before the final codec closes that fd, including init unwind. */
@@ -7825,6 +7825,40 @@ static unsigned int avpu_t41_irq_host_put(ALAvpuContext *ctx)
     }
     return users;
 }
+
+#if defined(AVPU_T40_NATIVE)
+/* Other encoders that initialized the one T40 core and still use it. */
+static unsigned int avpu_t40_other_ready_sessions(const ALAvpuContext *ctx)
+{
+    unsigned int n = 0;
+
+    pthread_mutex_lock(&g_tseries_irq_host_lock);
+    for (int i = 0; i < 10; ++i)
+        if (g_t41_irq_users[i] && g_t41_irq_users[i] != ctx &&
+            g_t41_irq_users[i]->session_ready)
+            n++;
+    pthread_mutex_unlock(&g_tseries_irq_host_lock);
+    return n;
+}
+
+/* Wait until no command of ctx is on the core: the IRQ thread clears the
+ * owner on completion, the poll fallback empties the pending queue. */
+static int avpu_t40_wait_own_idle(ALAvpuContext *ctx, unsigned int timeout_ms)
+{
+    for (unsigned int waited = 0;; waited += 2u) {
+        int busy;
+
+        pthread_mutex_lock(&g_tseries_irq_host_lock);
+        busy = g_tseries_irq_owner == ctx && ctx->pending_stream_count > 0;
+        pthread_mutex_unlock(&g_tseries_irq_host_lock);
+        if (!busy)
+            return 0;
+        if (waited >= timeout_ms)
+            return -1;
+        usleep(2000);
+    }
+}
+#endif
 #endif
 
 /* Compute effective AnnexB stream size (trim trailing zeros) */
@@ -11356,7 +11390,7 @@ static int al_codec_encode_destroy_impl(void *codec) {
 #if defined(PLATFORM_T41)
     unsigned int surviving_irq_users = 0;
     unsigned int saved_irq_mask = 0;
-#elif defined(PLATFORM_T31)
+#elif defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
     unsigned int surviving_irq_users = 0;
 #endif
 
@@ -11422,6 +11456,20 @@ static int al_codec_encode_destroy_impl(void *codec) {
                 enc->avpu.session_ready = 0;
                 IMP_LOG_INFO("Codec", "AVC: %d other session(s) active, core left initialized",
                           g_t31_avc_sessions);
+            }
+        }
+#endif
+#if defined(AVPU_T40_NATIVE)
+        /* One core, one waiter for all channels (OEM AL_Board): resetting
+         * and gating it while another channel streams kills that channel.
+         * Only the last session quiesces, once this one's command is done. */
+        if (enc->avpu.session_ready &&
+            avpu_t40_other_ready_sessions(&enc->avpu)) {
+            if (avpu_t40_wait_own_idle(&enc->avpu, 500u) == 0) {
+                enc->avpu.session_ready = 0;
+                IMP_LOG_INFO("Codec", "AVC: other session(s) active, core left initialized");
+            } else {
+                IMP_LOG_ERR("Codec", "AVC: command still on the core after 500 ms, resetting it");
             }
         }
 #endif
@@ -11507,10 +11555,10 @@ static int al_codec_encode_destroy_impl(void *codec) {
          * are still valid.  The old order tore down those resources first,
          * leaving a completion callback able to touch unmapped memory and a
          * blocked WAIT_IRQ thread joined only after its pooled fd was closed. */
-#if defined(PLATFORM_T41) || defined(PLATFORM_T31)
+#if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
         surviving_irq_users = avpu_t41_irq_host_put(&enc->avpu);
 #endif
-#if defined(PLATFORM_T31)
+#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
         (void)surviving_irq_users;
 #endif
         if (enc->avpu.irq_thread) {
@@ -13126,6 +13174,13 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                 LOG_CODEC("AVPU: joined shared WaitInterruptThread");
                             else
                                 IMP_LOG_ERR("Codec", "AVC: cannot join the AVPU IRQ waiter, completions only by polling");
+#elif defined(AVPU_T40_NATIVE)
+                            /* Same shape on T40: the waiter must outlive
+                             * the channel that started it. */
+                            if (avpu_t41_irq_host_get(&enc->avpu) == 0)
+                                LOG_CODEC("AVPU: joined shared WaitInterruptThread");
+                            else
+                                IMP_LOG_ERR("Codec", "AVC: cannot join the AVPU IRQ waiter, completions only by polling");
 #else
                             int start_irq_thread = 1;
 #if defined(PLATFORM_T40) || defined(PLATFORM_T31)
@@ -13657,7 +13712,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                 int i;
 
                                 LOG_CODEC("AVPU: refusing partial DMA layout");
-#if defined(PLATFORM_T41) || defined(PLATFORM_T31)
+#if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
                                 avpu_t41_irq_host_put(&enc->avpu);
 #endif
                                 if (enc->avpu.irq_thread) {
@@ -14564,7 +14619,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
             if (trace_submit)
                 avpu_log_submit_snapshot(ctx, idx, "pre");
 
-#if defined(PLATFORM_T31)
+#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
             pthread_mutex_lock(&g_tseries_irq_host_lock);
             g_tseries_irq_owner = ctx;
             pthread_mutex_unlock(&g_tseries_irq_host_lock);
