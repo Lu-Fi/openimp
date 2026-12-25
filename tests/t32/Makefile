@@ -91,7 +91,7 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 # frame time stamp from the DQBUF capture time (#1655)
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 
-.PHONY: check check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard
+.PHONY: check check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes snapraw
 check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
@@ -104,6 +104,7 @@ check: $(YUVRC_BIN) $(DBK_BIN) $(ENCQ_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $
 	$(ENCQ_BIN)
 	$(TEST_BIN)
 	$(MAKE) vui
+	$(MAKE) snapraw
 	$(MAKE) enc-lock
 	$(MAKE) enc-abi
 	$(MAKE) rect-abi
@@ -345,3 +346,19 @@ endef
 rect-abi: rect_abi_pub.c rect_abi_test.c
 	$(call rect_abi_run,t32,-DPLATFORM_T32)
 	$(call rect_abi_run,t33,-DPLATFORM_T32 -DPLATFORM_T33)
+
+# SnapRaw size / unwind and T33 online-LDC mesh bound against a fake /dev/tx-isp (I-55..I-57)
+SNAP_WRAP := -Wl,--wrap=ioctl,--wrap=open,--wrap=close,--wrap=mmap,--wrap=munmap,--wrap=usleep
+define snapraw_run
+	$(CC) -std=gnu99 -O1 -Wall -Wextra -Werror $(2) -I$(3) -I$(PROJECT_DIR)/src \
+		-o $(BUILD)/$(1)-snapraw-test snapraw_test.c $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c $(SNAP_WRAP) -lpthread
+	$(BUILD)/$(1)-snapraw-test
+endef
+snapraw: snapraw_test.c $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
+ifneq ($(and $(T32_VUI_HEADERS),$(T33_VUI_HEADERS)),)
+	@mkdir -p $(BUILD)
+	$(call snapraw_run,t32,-DPLATFORM_T32,$(T32_VUI_HEADERS))
+	$(call snapraw_run,t33,-DPLATFORM_T32 -DPLATFORM_T33,$(T33_VUI_HEADERS))
+else
+	@echo "WARNING: t32/t33 SnapRaw test SKIPPED (set T32_HEADERS / T33_HEADERS to the vendor en headers)"
+endif
