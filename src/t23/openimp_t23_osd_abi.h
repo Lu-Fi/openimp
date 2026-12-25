@@ -289,60 +289,80 @@ _Static_assert(__builtin_offsetof(IMPOSDRgnAttr, mosaicAttr) == 232,
 _Static_assert(__builtin_offsetof(IMPOSDRgnAttr, mosaicAttr) == 400,
                "T23 OSD mosaicAttr");
 #endif
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/*
+ * Caller ("served") layout of IMPOSDRgnAttr on T40/T41 (#2315).
+ *
+ * The internal type above is the long layout (colType[64], 280-byte
+ * IMPOSDFontAttrData).  Vendor headers and libraries also use a short one
+ * with colType[20] (104-byte IMPOSDFontAttrData); both are identical up to
+ * fontData.colType[19], and mosaicAttr follows the font data in both, so in
+ * the short layout it sits 176 bytes earlier.  Vendor copy sizes
+ * (memcpy length in IMP_OSD_CreateRgn / SetRgnAttr / GetRgnAttr, uclibc
+ * libimp.so of the thingino ingenic-lib set):
+ *
+ *   T40 libimp 1.2.0                      1772 (short)
+ *   T40 libimp 1.3.1                      1948 (long), e.g. GetRgnAttr
+ *                                         0xbc540 li a2,1948
+ *   T40 headers 1.2.0/zh, 1.3.1/en        1772 (short)
+ *   T41 libimp 1.1.1                       256 (short), GetRgnAttr 0xc8584
+ *   T41 libimp 1.2.0, 1.2.5, 1.2.6         432 (long), 1.2.6 GetRgnAttr
+ *                                         0xb43e0 li a2,432
+ *   T41 headers 1.2.0/en, 1.2.5/en         256 (short)
+ *   T41 headers 1.2.0/zh, 1.2.6            432 (long)
+ *
+ * IMP_OSD_GetRgnAttr writes into an object of the caller whose size the
+ * library cannot see, so one layout has to be chosen per build and served in
+ * full in both directions (T23_OSD_RGN_ATTR_SHORT: 1 = short, 0 = long):
+ *
+ *   T40: short (1772), always.  Every T40 consumer is built against the
+ *        1.3.1/en header; the vendor 1.3.1 library copying 1948 bytes into it
+ *        is the overrun of IMP_OSD_GetRgnAttr with the 1.3.x libraries.
+ *   T41: OPENIMP_T41_OSD_RGN_ATTR=256 (default, short: callers built against
+ *        the 1.2.0/en or 1.2.5/en header, which also hand IMP_OSD_GetRgnAttr
+ *        a 256-byte object) or =432 (long, the 1.2.0/zh and 1.2.6 headers and
+ *        the vendor 1.2.x libraries).  A 432 caller on a 256 build keeps
+ *        colType[0..19]; its colType[20..26] are read/written as mosaicAttr.
+ *
+ * Short layout: the first T23_OSD_RGN_ATTR_SHORT_MOSAIC bytes are copied as
+ * they are, mosaicAttr is moved between its short and long offset, the
+ * internal colType[20..63] are zero.  IMP_OSD_GetRegionLuma writes at most
+ * T23_OSD_RGN_ATTR_COLTYPES entries.
+ */
+#define T23_OSD_RGN_ATTR_SHORT_COLTYPES 20u
+#define T23_OSD_RGN_ATTR_SHORT_MOSAIC                                          \
+    (__builtin_offsetof(IMPOSDRgnAttr, fontData) +                             \
+     __builtin_offsetof(IMPOSDFontAttrData, colType) +                         \
+     T23_OSD_RGN_ATTR_SHORT_COLTYPES * sizeof(unsigned int))
+#define T23_OSD_RGN_ATTR_SHORT_SIZE                                            \
+    (T23_OSD_RGN_ATTR_SHORT_MOSAIC + sizeof(IMPOSDMosaicAttr))
 #if defined(PLATFORM_T40)
-/*
- * T40 exists in two layouts of IMPOSDRgnAttr as well, found by comparing the
- * vendor libimp 1.3.1 with its 1.3.1/en header (and 1.2.0/zh):
- *
- *   libimp 1.3.1 (IMP_OSD_GetRgnAttr/SetRgnAttr/CreateRgn copy 1948 bytes)
- *                            sizeof 1948 (IMPOSDFontAttrData with
- *                            colType[64] = 280 bytes, mosaicAttr at 1920)
- *   header 1.3.1/en, 1.2.0/zh, libimp 1.2.0 (copies 1772)
- *                            sizeof 1772 (colType[20] = 104 bytes,
- *                            mosaicAttr at 1744)
- *
- * The first 1640 bytes (type, rect, line, fmt, data, the 1592-byte ISP draw
- * block) are the same in both.  The streamers are built against the header
- * (1772), the vendor 1.3.0/1.3.1 libraries write 1948 into it: that is the
- * overrun of IMP_OSD_GetRgnAttr with the 1.3.0 lib.  OpenIMP keeps the
- * 1948-byte state internally, but reads and writes only the 1772 bytes both
- * layouts share; mosaic regions (mosaicAttr is at a different offset in each)
- * are not drawn.
- */
-#define T23_OSD_RGN_ATTR_T40_MIN 1772u
-_Static_assert(T23_OSD_RGN_ATTR_T40_MIN <= sizeof(IMPOSDRgnAttr),
-               "T40 IMPOSDRgnAttr is smaller than the readable prefix");
+#define T23_OSD_RGN_ATTR_SHORT 1
+_Static_assert(T23_OSD_RGN_ATTR_SHORT_MOSAIC == 1744, "T40 short mosaicAttr");
+_Static_assert(T23_OSD_RGN_ATTR_SHORT_SIZE == 1772, "T40 short IMPOSDRgnAttr");
 _Static_assert(sizeof(IMPOSDRgnAttr) == 1948, "T40 IMPOSDRgnAttr");
-#elif defined(PLATFORM_T41)
-/*
- * T41 exists in two vendor layouts for IMPOSDRgnAttr that cannot be served at
- * the same time:
- *
- *   T41 1.2.0/zh, 1.2.6 sizeof 432   (asserts above: fmt 28, data 32,
- *                                     osdispdraw 48, fontData 124,
- *                                     mosaicAttr 404)
- *   T41 1.2.0/en, 1.2.5 sizeof 256   (identical up to fontData, but
- *                                     IMPOSDFontAttrData is 104 instead of
- *                                     280, so mosaicAttr moves to 228)
- *
- * 1.2.5 is not hypothetical: the T41 board's thingino-raptor-hal compiles
- * hal_osd.c against ingenic-headers/T41/1.2.5/en (the header paths are in the
- * object's .d file) and passes a stack object of that size to
- * IMP_OSD_CreateRgn/SetRgnAttr. The first 256 bytes are valid and laid out
- * identically in both generations, so this is the largest prefix OpenIMP may
- * read from a caller object. The rest is zeroed instead of copied; mosaic
- * regions are therefore not drawn on T41 (no in-tree caller uses
- * OSD_REG_MOSAIC).
- *
- * The same limit applies in the other direction: IMP_OSD_GetRgnAttr writes
- * into an object owned by the caller, whose size OpenIMP cannot know, and
- * hal_osd_get_region_attr hands it the same 256 byte stack object. Writing
- * more than the common prefix would corrupt the caller's frame.
- */
-#define T23_OSD_RGN_ATTR_T41_MIN 256u
-_Static_assert(T23_OSD_RGN_ATTR_T41_MIN <= sizeof(IMPOSDRgnAttr),
-               "T41 IMPOSDRgnAttr is smaller than the readable prefix");
+#else
+#ifndef OPENIMP_T41_OSD_RGN_ATTR
+#define OPENIMP_T41_OSD_RGN_ATTR 256
+#endif
+#if OPENIMP_T41_OSD_RGN_ATTR == 256
+#define T23_OSD_RGN_ATTR_SHORT 1
+#elif OPENIMP_T41_OSD_RGN_ATTR == 432
+#define T23_OSD_RGN_ATTR_SHORT 0
+#else
+#error "OPENIMP_T41_OSD_RGN_ATTR must be 256 or 432"
+#endif
+_Static_assert(T23_OSD_RGN_ATTR_SHORT_MOSAIC == 228, "T41 short mosaicAttr");
+_Static_assert(T23_OSD_RGN_ATTR_SHORT_SIZE == 256, "T41 short IMPOSDRgnAttr");
 _Static_assert(sizeof(IMPOSDRgnAttr) == 432, "T41 IMPOSDRgnAttr");
+#endif
+#if T23_OSD_RGN_ATTR_SHORT
+#define T23_OSD_RGN_ATTR_COLTYPES T23_OSD_RGN_ATTR_SHORT_COLTYPES
+#define T23_OSD_RGN_ATTR_SERVED_SIZE T23_OSD_RGN_ATTR_SHORT_SIZE
+#else
+#define T23_OSD_RGN_ATTR_COLTYPES 64u
+#define T23_OSD_RGN_ATTR_SERVED_SIZE sizeof(IMPOSDRgnAttr)
+#endif
 #elif defined(PLATFORM_T32)
 /* T32 2.x: one layout (vendor 2.0.0 header = libimp 2.2.0, which copies 272
  * bytes in IMP_OSD_CreateRgn / GetRgnAttr), so plain struct copies */

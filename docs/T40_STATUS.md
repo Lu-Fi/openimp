@@ -208,8 +208,9 @@ is not available here; its OSD attribute is also larger than the 1.3.1 header):
 - **OSD** (`IMP_OSD_*`, 18 calls): the IPU OSD of `src/t23/openimp_t23_osd.c`.
   The vendor `ipu_osd`, `ipu_init`, `_ipu_set_osdx_para` and `osd_update` are
   instruction-identical to T41 1.2.6.  `IMPOSDRgnAttr` is 1772 bytes in the
-  1.3.1/en header and 1948 in the vendor libimp 1.3.1 (`colType[64]`); only the
-  shared 1772-byte prefix is read and written, mosaic regions are not drawn.
+  1.3.1/en header and 1948 in the vendor libimp 1.3.1 (`colType[64]`); OpenIMP
+  serves the 1772-byte header layout in full (`mosaicAttr` at 1744 converted to
+  and from its internal offset, #2315) and never writes past it.
 - **IVS** (`IMP_IVS_*`, 18 calls) and `IMP_FrameSource_SnapFrame`: the T31/T41
   framework; the vendor IVS code is the T41 code, the T40 frame record has the
   pool at 0x20 instead of `direct_phyAddr`.

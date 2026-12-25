@@ -50,7 +50,7 @@ CODES_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-encoder-codes-test
 CODES_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-encoder-codes-test
 POLL0_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-poll-nolimit-test
 POLL0_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-poll-nolimit-test
-.PHONY: check clean poll-nolimit rawvic rawrow p3-controls p3-ao-mute p3-gain audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts
+.PHONY: check clean poll-nolimit rawvic rawrow p3-controls p3-ao-mute p3-gain audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts osd-rgnattr
 
 check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) $(PUSH_TEST_BIN) $(PUSH_T40_TEST_BIN) \
 	$(CODES_TEST_BIN) $(CODES_T40_TEST_BIN) $(POLL0_TEST_BIN) $(POLL0_T40_TEST_BIN)
@@ -70,6 +70,7 @@ check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) 
 	$(MAKE) isp-osd
 	$(MAKE) osd-luma
 	$(MAKE) osd-ts
+	$(MAKE) osd-rgnattr
 	$(MAKE) rawvic
 	$(MAKE) rawrow
 	# CappedVBR/CappedQuality run the Allegro core (tests/t40 frame-rc)
@@ -276,6 +277,22 @@ osd-luma:
 		$(PROJECT_DIR)/src/t23/openimp_t23_osd.c $(PROJECT_DIR)/src/core/imp_log_emit.c \
 		-pthread -Wl,--unresolved-symbols=ignore-all -o "$(OSD_LUMA_TEST_BIN)"
 	$(OSD_LUMA_TEST_BIN)
+
+# #2315 IMPOSDRgnAttr caller layout (Create/Set/Get round trip of every served
+# byte, guard after it, internal mosaicAttr): T40 (1772), T41 256 and T41 432
+OSD_RGNATTR_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-osd-rgnattr-test
+OSD_RGNATTR_CC = $(CC) -std=gnu99 -O2 -Wall -Wextra -Werror \
+	'-D_Static_assert(c,m)=' -Wno-unused-result -Wno-unused-function -fno-pie -no-pie \
+	-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src osd_rgnattr_test.c \
+	$(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -Wl,--unresolved-symbols=ignore-all
+osd-rgnattr:
+	mkdir -p "$(dir $(OSD_RGNATTR_TEST_BIN))"
+	$(OSD_RGNATTR_CC) -DPLATFORM_T40 -o "$(OSD_RGNATTR_TEST_BIN)-t40"
+	"$(OSD_RGNATTR_TEST_BIN)-t40"
+	$(OSD_RGNATTR_CC) -DPLATFORM_T41 -DOPENIMP_T41_OSD_RGN_ATTR=256 -o "$(OSD_RGNATTR_TEST_BIN)-t41-256"
+	"$(OSD_RGNATTR_TEST_BIN)-t41-256"
+	$(OSD_RGNATTR_CC) -DPLATFORM_T41 -DOPENIMP_T41_OSD_RGN_ATTR=432 -o "$(OSD_RGNATTR_TEST_BIN)-t41-432"
+	"$(OSD_RGNATTR_TEST_BIN)-t41-432"
 
 # #889 IMP_OSD_SetRgnAttrWithTimestamp: only RECT/COVER like the vendor (T41/T32/T33 0x80020040,
 # T40 -1), type checked before the handle; built for T41 and T40

@@ -88,6 +88,10 @@ base_flags="$base_flags -ffunction-sections -fdata-sections"
 # OPENIMP_DEBUG=1 keeps LOG_DEBUG and the developer traces (default 0: compiled out).
 case "${OPENIMP_DEBUG:-0}" in 0|1) ;; *) echo "OPENIMP_DEBUG must be 0 or 1" >&2; exit 1 ;; esac
 base_flags="$base_flags -DOPENIMP_DEBUG=${OPENIMP_DEBUG:-0}"
+# IMPOSDRgnAttr layout served to callers (#2315, src/t23/openimp_t23_osd_abi.h):
+# 256 = T41 1.2.0/en and 1.2.5/en headers (default), 432 = 1.2.0/zh and 1.2.6.
+case "${OPENIMP_T41_OSD_RGN_ATTR:-256}" in 256|432) ;; *) echo "OPENIMP_T41_OSD_RGN_ATTR must be 256 or 432" >&2; exit 1 ;; esac
+base_flags="$base_flags -DOPENIMP_T41_OSD_RGN_ATTR=${OPENIMP_T41_OSD_RGN_ATTR:-256}"
 strict_flags="$base_flags -Wall -Wextra -Werror"
 repo_includes="-I$project_dir/include -I$project_dir/src"
 
