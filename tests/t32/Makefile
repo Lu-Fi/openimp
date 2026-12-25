@@ -281,7 +281,7 @@ else
 	@echo "WARNING: t33 enc-lock test SKIPPED (set T33_HEADERS to the vendor T33 2.0.2.1 en headers)"
 endif
 
-# #2222 (review E3-15, E3-18): our include/imp/imp_common.h + imp_encoder.h against the vendor T32 2.2.0 / T33 2.0.2.1
+# #2222 (review E3-15, E3-18), #2235: our include/imp/imp_common.h + imp_encoder.h (+ imp_ivs*.h, imp_osd.h) against the vendor T32 2.2.0 / T33 2.0.2.1
 # headers pinned by thingino (dl/thingino-raptor-hal ingenic-headers, else a build copy; T32_HEADERS / T33_HEADERS win):
 # every vendor type with the same sizeof, every member offsetof, every enumerator value, read from the generated
 # assembly (nothing runs).  Host compiler (our 64-bit ABI asserts off) and, when one is found, the mipsel cross
@@ -292,11 +292,16 @@ ENC_ABI_DL = $(wildcard /mnt/NVMe/git/thingino-firmware-LuFi/dl/thingino-raptor-
 ENC_ABI_T32 := $(or $(T32_HEADERS),$(call ENC_ABI_DL,T32/2.2.0),$(T32_VUI_HEADERS))
 ENC_ABI_T33 := $(or $(T33_HEADERS),$(call ENC_ABI_DL,T33/2.0.2.1),$(T33_VUI_HEADERS))
 ENC_ABI = python3 enc_abi_probe.py --ours $(PROJECT_DIR)/include --allow enc_abi_allow.txt \
-	--header imp_common.h --header imp_encoder.h --header imp_ivs.h --header imp_ivs_move.h
+	--header imp_common.h --header imp_encoder.h --header imp_ivs.h --header imp_ivs_move.h --header imp_osd.h \
+	$(foreach t,IMPISP_MASK_TYPE IMP_ISP_COLOR_VALUE IMPISPMaskBlockAttr IMPISPOSDBlockAttr IMPISPDrawWindAttr \
+	IMPISPDrawRangAttr IMPISPDrawLineAttr IMPISPDrawType IMPISPDrawBlockAttr,--type imp_isp.h:$(t))
+# #2235: imp_osd.h (IMPOSDIspDraw) and the ISP draw / picture / mask blocks it holds (vendor imp_isp.h);
+# the cover draw exists only in the T32 2.2.0 header
+ENC_ABI_T32_ONLY = --type imp_isp.h:IMPISPDrawCoverAttr
 enc-abi: enc_abi_probe.py enc_abi_allow.txt $(wildcard $(PROJECT_DIR)/include/imp/imp_*.h)
 ifneq ($(ENC_ABI_T32),)
-	$(ENC_ABI) --vendor $(ENC_ABI_T32) --cc $(CC) --ours-flag='-D_Static_assert(c,m)=' -D PLATFORM_T32
-	$(if $(ENC_ABI_CC),$(ENC_ABI) --vendor $(ENC_ABI_T32) --cc $(ENC_ABI_CC) -D PLATFORM_T32,@echo "t32 enc-abi: no mipsel compiler, host layout only")
+	$(ENC_ABI) $(ENC_ABI_T32_ONLY) --vendor $(ENC_ABI_T32) --cc $(CC) --ours-flag='-D_Static_assert(c,m)=' -D PLATFORM_T32
+	$(if $(ENC_ABI_CC),$(ENC_ABI) $(ENC_ABI_T32_ONLY) --vendor $(ENC_ABI_T32) --cc $(ENC_ABI_CC) -D PLATFORM_T32,@echo "t32 enc-abi: no mipsel compiler, host layout only")
 else
 	@echo "WARNING: t32 enc-abi probe SKIPPED (set T32_HEADERS to the vendor T32 2.2.0 en headers)"
 endif
