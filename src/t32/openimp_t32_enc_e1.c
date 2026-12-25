@@ -29,6 +29,7 @@
 
 #include "t32/openimp_t32_enc_e1.h"
 #include "t32/openimp_t32_pskip.h"
+#include "t32/openimp_t32_sf.h"
 
 #define T32_ENC_ERR_CHN     ((int)0x80040001)
 #define T32_ENC_ERR_PARAM   ((int)0x80040002)
@@ -38,7 +39,6 @@
 #define E1_ERR_NULL         ((int)0x80040010)
 #define E1_ERR_FULL         ((int)0x80040800)
 #define E1_ERR_OFF          ((int)0x80048000)
-#define ALIGN16(x) (((x) + 15u) & ~15u)
 #define T32_E1_UD_MAX   2                /* user-data queue entries (maxUserDataCnt: vendor range 0..2) */
 #define T32_E1_UD_BYTES 1024             /* bytes per entry (maxUserDataSize: vendor 16..1024) */
 #define T32_E1_CHNS     16
@@ -57,7 +57,9 @@ struct t32_e1 {
     int trans264, trans264_pend;
     IMPEncoderH265TransCfg trans265, trans265_pend;
     IMPEncoderSuperFrmCfg sf, sf_pend;
-    uint32_t sf_max;
+    uint32_t sf_max;                     /* IMP-layer I limit: (stream buffer - 8320) x 8 (#2299) */
+    int sf_codec;
+    uint32_t sf_w, sf_h;
     IMPEncoderCropCfg crop, crop_pend;
     int qpg, qpg_pend;
     IMPEncoderSrdCfg srd, srd_pend;
@@ -115,12 +117,9 @@ static int e1_get(int encChn, T32EncChnInfo *ci)
 void OpenIMP_T32_E1Reset(int encChn, const T32EncChnInfo *ci)
 {
     struct t32_e1 *x;
-    uint32_t h16, w;
 
     if (encChn < 0 || encChn >= T32_E1_CHNS)
         return;
-    h16 = ALIGN16(ci->height);
-    w = ci->width;
     pthread_mutex_lock(&e1_lock);
     x = &E1;
     memset(x, 0, sizeof(*x));
@@ -135,12 +134,11 @@ void OpenIMP_T32_E1Reset(int encChn, const T32EncChnInfo *ci)
     if (ci->codec == 2)
         x->hskip.maxSameSceneCnt = 1;
     x->mbrc = x->changeref = ci->codec == 1;
-    /* super frames: I threshold = (bufSize - 8320) * 8, P = I / 1.4, B = P / 1.3; mode none, RDO, 1 re-encode */
-    x->sf.superIFrmBitsThr = (ci->codec == 2 ? 2u : 4u) * w * h16;
-    x->sf.superPFrmBitsThr = (uint32_t)((uint64_t)x->sf.superIFrmBitsThr * 10u / 14u);
-    x->sf.superBFrmBitsThr = (uint32_t)((uint64_t)x->sf.superPFrmBitsThr * 10u / 13u);
+    /* super frames: the defaults need the stream buffer size, OpenIMP_T32_E1SetBsSize sets them (#2299) */
+    x->sf_codec = ci->codec;
+    x->sf_w = ci->width;
+    x->sf_h = ci->height;
     x->sf.maxReEncodeTimes = 1;
-    x->sf_max = x->sf.superIFrmBitsThr;
     x->sf_pend = x->sf;
     /* VUI getter images: timing from the channel's frame rate, video format 5, colour 2 / 2 / 2 */
     x->v4.vuiTimeInfo.timing_info_present_flag = 1;
@@ -157,6 +155,33 @@ void OpenIMP_T32_E1Reset(int encChn, const T32EncChnInfo *ci)
     x->vui.format = 5;
     x->ud_cnt = ci->ud_cnt > T32_E1_UD_MAX ? T32_E1_UD_MAX : ci->ud_cnt;
     x->ud_size = ci->ud_size > T32_E1_UD_BYTES ? T32_E1_UD_BYTES : ci->ud_size;
+    pthread_mutex_unlock(&e1_lock);
+}
+
+static void e1_sf_load(IMPEncoderSuperFrmCfg *c, const uint32_t v[T32_SF_N])
+{
+    c->superFrmMode = (IMPEncoderSuperFrmMode)v[T32_SF_MODE];
+    c->superIFrmBitsThr = v[T32_SF_I];
+    c->superPFrmBitsThr = v[T32_SF_P];
+    c->superBFrmBitsThr = v[T32_SF_B];
+    c->rcPriority = (IMPEncoderRcPriority)v[T32_SF_PRIO];
+    c->maxReEncodeTimes = (uint8_t)v[T32_SF_REENC];
+}
+
+/* CreateChn, once the stream buffer size is known (#2299): the vendor's super-frame defaults (openimp_t32_sf.h) */
+void OpenIMP_T32_E1SetBsSize(int encChn, uint32_t bs_size)
+{
+    struct t32_e1 *x;
+    uint32_t v[T32_SF_N];
+
+    if (encChn < 0 || encChn >= T32_E1_CHNS)
+        return;
+    pthread_mutex_lock(&e1_lock);
+    x = &E1;
+    x->sf_max = t32_sf_imp_max(bs_size);
+    t32_sf_defaults(x->sf_codec, x->sf_w, x->sf_h, bs_size, v);
+    e1_sf_load(&x->sf, v);
+    x->sf_pend = x->sf;
     pthread_mutex_unlock(&e1_lock);
 }
 
@@ -653,9 +678,16 @@ int IMP_Encoder_SetSuperFrameCfg(int encChn, const IMPEncoderSuperFrmCfg *c)
     pthread_mutex_lock(&e1_lock);
     int ok = e1_get(encChn, &ci) == 0;
     if (ok && ci.codec != 0) {
-        E1.sf_pend = *c;
-        if (c->superIFrmBitsThr > E1.sf_max)
-            E1.sf_pend.superIFrmBitsThr = E1.sf_max;
+        /* vendor (#2299): IMP layer min with (stream buffer - 8320) x 8, codec Set clips, then the codec's
+         * check at the IDR that takes the values (openimp_t32_sf.h) */
+        uint32_t v[T32_SF_N] = { (uint32_t)c->superFrmMode, c->superIFrmBitsThr, c->superPFrmBitsThr,
+                                 c->superBFrmBitsThr, (uint32_t)c->rcPriority, c->maxReEncodeTimes };
+
+        if (v[T32_SF_I] > E1.sf_max)
+            v[T32_SF_I] = E1.sf_max;
+        t32_sf_set_clip(ci.codec, v);
+        t32_sf_codec_check(ci.codec, E1.sf_w, E1.sf_h, v);
+        e1_sf_load(&E1.sf_pend, v);
         E1.rc_new |= T32_E1RC_SF;
     }
     pthread_mutex_unlock(&e1_lock);

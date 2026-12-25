@@ -31,7 +31,10 @@ Z(OpenIMP_T32_VpuClose) Z(OpenIMP_T32_VpuFlush) Z(OpenIMP_T32_VpuOpen) Z(OpenIMP
 Z(OpenIMP_T32_VpuRelease) Z(OpenIMP_T32_VpuRequest) Z(OpenIMP_T32_VpuRun) Z(OpenIMP_T32_VpuSetBsFull)
 Z(OpenIMP_T32_VpuStart) Z(OpenIMP_T32_VpuWait) Z(OpenIMP_T32_VpuWaitBsFull) Z(OpenIMP_T32_VpuWriteReg)
 Z(openimp_t33_resize_c) Z(t32_h264_escape) Z(t32_h264_pps) Z(t32_h264_sar_idc) Z(t32_h264_slice_head)
-Z(t32_h264_sps) Z(t32_h265_pps) Z(t32_h265_slice_head) Z(t32_h265_sps) Z(t32_h265_vps) 
+Z(t32_h264_sps) Z(t32_h265_slice_head)
+/* #2299: an H.265 channel needs non-empty VPS / SPS / PPS lengths (the sf check creates one) */
+#define L(f) int f(void); int f(void) { return 4; }
+L(t32_h265_pps) L(t32_h265_sps) L(t32_h265_vps)
 Z(t32_hera_h264_list)  Z(t32_hera_h265_list) Z(t32_hera_ring_prev)
 Z(t32_rc_default_attr) Z(t32_rc_end) Z(t32_rc_end_rows) Z(t32_rc_fixqp_take) Z(t32_rc_free) Z(t32_rc_gdr)
 Z(t32_rc_idr_params) Z(t32_rc_idr_rows) Z(t32_rc_init) Z(t32_rc_map) Z(t32_rc_map_roi) Z(t32_rc_pskip)
