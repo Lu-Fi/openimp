@@ -29,6 +29,7 @@ typedef struct {
 #define EFE_RAWC        0x20010u
 #define EFE_RAW_STRD    0x20014u
 #define EFE_FRM_QP      0x2001cu
+#define EFE_QPG_ROW     0x20318u        /* ..0x2033c: QpgAI foreBackMode delta row (48 x 6 bits) */
 #define EFE_CPLX_QP0    0x2003cu
 #define EFE_CPLX_QP1    0x20040u
 #define EFE_ROI_INFOA   0x20054u        /* ..D 0x20060 */
@@ -65,6 +66,7 @@ typedef struct {
 #define VMAU_MD_CFG0    0x80030u
 #define VMAU_FRM_SIZE   0x80054u
 #define VMAU_MD_CFG7    0x80114u
+#define VMAU_MD_CQP     0x800dcu        /* bits 28:24 chroma QP offset (#2396) */
 /* SDE: CABAC */
 #define SDE_SL_GEOM     0x68008u
 #define SDE_CFG1        0x68018u
@@ -184,6 +186,18 @@ static uint32_t rd32(const uint8_t *b)
     return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
 }
 
+/* #2374 / #2396: word k of the QpgAI delta row from s+0x205..0x234, six bits a byte, five a word
+ * from bit 24 down (the last word three, from bit 12); one reader for the T32 and T33 builders */
+uint32_t t32_hera_qpg_row(const uint8_t *sl, unsigned k)
+{
+    unsigned nb = k < 9u ? 5u : 3u;
+    uint32_t m = 0;
+
+    for (unsigned i = 0; i < nb; i++)
+        m = m << 6 | (sl[0x205 + 5u * k + i] & 0x3fu);
+    return m;
+}
+
 static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, const uint8_t *st,
                            unsigned idx)
 {
@@ -198,10 +212,14 @@ static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, co
          * s+0x42c, a refresh or skipped picture s+0x2c4 */
         case 0x40438u:
             return (v & ~1u) | (sl[0x42c] & 1u);
+        case VMAU_MD_CQP:               /* #2396: bits 28:24 s+0x18 (2.2.0 revision 6, the T33 0x40424) */
+            return (v & ~0x1f000000u) | ((sl[0x18] | (uint32_t)p->chroma_qp_offset) & 0x1fu) << 24;
         case 0x30048u:                  /* #2375: 2.2.0 0x3e6e0: s+0x2c4 << 18 | (s+0x2c0 << 2 & 0xffff) */
             return rd32(sl + 0x2c4) << 18 | (rd32(sl + 0x2c0) & 0x3fffu) << 2;
         case EFE_FRM_QP:                /* QP, MB QP min, max (vendor: s+0x153; the slice header's QP) */
-            return (sl[0x18] & 0x1fu) | qp << 8 | (uint32_t)sl[0x826] << 16 | (uint32_t)sl[0x825] << 24;
+            /* #2396: bits 4:0 s+0x18 = the PPS chroma QP offset (SetH264TransCfg): vendor 2.2.0
+             * QEMU t264 0x33012a03 after TransCfg 3; the controller port does not store s+0x18 */
+            return ((sl[0x18] | (uint32_t)p->chroma_qp_offset) & 0x1fu) | qp << 8 | (uint32_t)sl[0x826] << 16 | (uint32_t)sl[0x825] << 24;
         /* #977: vendor 2.2.0 H264E_T32V_SliceInit (0x48968, revision 6 branch at 0x4a0xx / 0x4d9xx):
          * the EFE control word and the EMC enables from the slice block (s+0x159 the byte map of
          * SetChnMapRoi, s+0x112 the ROI map of SetChnQpgAI) */
@@ -248,6 +266,10 @@ static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, co
         default:
             if (reg >= EFE_ROI_RECT && reg < EFE_ROI_RECT + 0x40u && !(reg & 3u))
                 return rd32(sl + 0x57 + 7u * ((reg - EFE_ROI_RECT) / 4u));
+            /* #2396: the QpgAI foreBackMode delta row s+0x205..0x234 on every picture (2.2.0
+             * H264E_T32V_SliceInit, not revision-gated), packed as on the T33 (#2374) */
+            if (reg >= EFE_QPG_ROW && reg <= EFE_QPG_ROW + 0x24u && !(reg & 3u))
+                return t32_hera_qpg_row(sl, (reg - EFE_QPG_ROW) / 4u);
             break;
         }
     }
@@ -262,7 +284,11 @@ static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, co
     case EFE_RAW_STRD:
         return p->src_stride << 16 | p->src_stride;
     case EFE_FRM_QP:                    /* base QP, min, max (the first picture: all the picture QP; later IDRs as P, #295) */
-        return (p->p_frame || !p->first) ? qp << 8 | 1u << 16 | 51u << 24 : qp << 8 | qp << 16 | qp << 24;
+        /* #2396: + the chroma QP offset in bits 4:0, as the controller path */
+        return ((uint32_t)p->chroma_qp_offset & 0x1fu) |
+               ((p->p_frame || !p->first) ? qp << 8 | 1u << 16 | 51u << 24 : qp << 8 | qp << 16 | qp << 24);
+    case VMAU_MD_CQP:                   /* #2396: chroma QP offset bits 28:24 */
+        return (v & ~0x1f000000u) | ((uint32_t)p->chroma_qp_offset & 0x1fu) << 24;
     case EFE_CPLX_QP0:
         return t32_hera_cplx_qp(qp, 0);
     case EFE_CPLX_QP1:
@@ -317,7 +343,9 @@ static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, co
     case SDE_SL_GEOM:
         return mbh << 24 | mbw << 16;
     case SDE_CFG1:                      /* QP, 8x8 transform, skip, slice type + 1 */
-        return qp << 8 | (p->no8x8 ? 0u : 1u << 5) | 1u << 4 | (p->p_frame ? 2u : 1u);
+        /* #2397: + two references in use (revision 6: s+0x2b4 << 6, 2.2.0 H264E_T32V_SliceInit) */
+        return qp << 8 | (p->no8x8 ? 0u : 1u << 5) | 1u << 4 | (p->p_frame ? 2u : 1u) |
+               (p->rc_slice && p->rc_slice[0x874] == 6u ? (p->rc_slice[0x2b4] & 1u) << 6 : 0u);
     case SDE_CTX_TBL: {
         unsigned s = st[idx];
         return hera_lps_range[s <= 63 ? 63 - s : s - 64] | (s >> 6 & 1u);

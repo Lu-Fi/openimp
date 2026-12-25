@@ -184,14 +184,8 @@ static uint32_t t33_field(const T33HeraH264Pic *t, uint32_t reg, uint32_t v, con
                 return rd32(sl + 0x57 + 7u * ((reg - EFE_ROI_RECT) / 4u));
             /* #2374: the QpgAI foreBackMode delta row, s+0x205..0x234 six bits each, five
              * per word from bit 24 down (the last word three, from bit 12) */
-            if (reg >= EFE_QPG_ROW && reg <= EFE_QPG_ROW + 0x24u && !(reg & 3u)) {
-                unsigned k = (reg - EFE_QPG_ROW) / 4u, nb = k < 9u ? 5u : 3u;
-                uint32_t m = 0;
-
-                for (unsigned i = 0; i < nb; i++)
-                    m = m << 6 | (sl[0x205 + 5u * k + i] & 0x3fu);
-                return m;
-            }
+            if (reg >= EFE_QPG_ROW && reg <= EFE_QPG_ROW + 0x24u && !(reg & 3u))
+                return t32_hera_qpg_row(sl, (reg - EFE_QPG_ROW) / 4u);
             break;
         }
     }

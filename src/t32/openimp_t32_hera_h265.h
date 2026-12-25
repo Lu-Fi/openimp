@@ -52,7 +52,7 @@ typedef struct {
                                          * (T65_SLICE_BYTES, vendor layout; revision 6, #720) */
     int noshare;                        /* T32 list: SetRdBufShare(0) (#99 row 37), vendor 2.2.0 */
     int chroma_qp_offset;               /* T33: SetH265TransCfg (#784), -12..12, cb = cr */
-    int motion_quality;                 /* T33: SetMotionQuality enable latched at the last IDR (#784) */
+    int motion_quality;                 /* SetMotionQuality enable latched at the last IDR (#784 T33, #2396 T32) */
 } T32HeraH265Pic;
 
 /* sizes of the analysis buffers the engine reads and writes */

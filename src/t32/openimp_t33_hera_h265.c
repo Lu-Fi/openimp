@@ -365,6 +365,8 @@ static uint32_t t33_h265_field(const T33HeraH265Pic *t, uint32_t reg, uint32_t v
         return t->noshare ? v & ~(1u << 26) : v;
     case MCE_BFSH_CFG:                  /* no share: bits 18, 19 off (vendor 002c3114 -> 00203114) */
         return t->noshare ? v & ~0xc0000u : v;
+    /* #2397: vendor s+0x3d8 << 18 | s+0x3d6 << 2 (s+0x3d8 = share && n * 0x40 < 200 ? n * 0x40 - 8 : 0xc0,
+     * n = cur+0x316); only n 1 seen. Our controller never stores cur+0x315 / 0x316: do not read s+0x3d8 */
     case MCE_CFG48:                     /* no share: vendor 00e00300 -> 03000300 */
         return t->noshare ? (v & ~0x00e00000u) | 0x03000000u : v;
     case MCE_BFSH_ADRY:                 /* P: the reference (as H.264, #393) */

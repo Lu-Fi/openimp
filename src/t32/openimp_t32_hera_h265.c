@@ -398,6 +398,34 @@ static uint32_t h265_field(const T32HeraH265Pic *p, uint32_t reg, uint32_t v, co
     return v;
 }
 
+/*
+ * #2396: IMP_Encoder_SetMotionQuality (enable 1, SetMotionQualityEnable before CreateChn), vendor
+ * 2.2.0 H.265 P lists from the next IDR on (QEMU -M ingenic-t32 640x368, audit issue2396 mqb265v vs
+ * mqc265v, the same sequence with SetMotionQuality enable 0): 0x20000 bit 14 set, 0x30000 bit 27
+ * clear, 0x30040 0x073a5049, 0x30048 0x00e00300 (H265E_T32V_SliceInit revision 6: s+0x3d8 << 18 |
+ * (s+0x3d6 & 0x3fff) << 2, mce ? 0x38 / 0xc0 : 0x20 / 0x40), 0x90000 bit 10; nothing else.
+ * (The T33 2.0.2.1 set differs: 0x301c4.. and 0x90000 bit 7, t33_h265_mq.)
+ */
+static uint32_t h265_mq(const T32HeraH265Pic *p, uint32_t reg, uint32_t v)
+{
+    if (!p->motion_quality || !p->p_frame)
+        return v;
+    switch (reg) {
+    case 0x20000u:
+        return v | 1u << 14;
+    case 0x30000u:
+        return v & ~(1u << 27);
+    case 0x30040u:
+        return 0x073a5049u;
+    case 0x30048u:
+        return 0x00e00300u;
+    case 0x90000u:
+        return v | 1u << 10;
+    default:
+        return v;
+    }
+}
+
 size_t t32_hera_h265_list(const T32HeraH265Pic *p, uint32_t *list)
 {
     static const size_t ents = sizeof(t32_hera_h265_tab) / sizeof(t32_hera_h265_tab[0]);
@@ -422,6 +450,7 @@ size_t t32_hera_h265_list(const T32HeraH265Pic *p, uint32_t *list)
 
             if (rc_slice6(p))
                 v = h265_skip_bits(rc_slice6(p), e->reg, v);
+            v = h265_mq(p, reg, v);
             if (n >= T32_HERA5_LIST_MAX_PAIRS)
                 return 0;
             list[2 * n] = v;
