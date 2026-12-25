@@ -348,6 +348,37 @@ static void destroy_cases(void)
     }
 }
 
+/* #2412 (E1a-50): T40 runs 13 video channels (#2294). Every one must join
+ * the waiter and count as a session of the core; destroying the channels
+ * in creation order must keep the core and the waiter while any is left. */
+static void many_channel_cases(void)
+{
+    enum { N = 13 };
+    ALAvpuContext x[N];
+    ALAvpuContext *host;
+
+    CHECK(g_tseries_irq_host == NULL);
+    memset(x, 0, sizeof(x));
+    for (int i = 0; i < N; ++i) {
+        x[i].fd = 14;
+        x[i].session_ready = 1;
+        CHECK(avpu_t41_irq_host_get(&x[i]) == 0);
+    }
+    host = g_tseries_irq_host;
+    CHECK(host != NULL);
+    CHECK(avpu_t40_other_ready_sessions(&x[0]) == N - 1);
+    for (int i = 0; i < N - 1; ++i) {
+        CHECK(avpu_t40_leave_shared_core(&x[i]) == 1);
+        CHECK(avpu_t41_irq_host_put(&x[i]) == (unsigned int)(N - 1 - i));
+        CHECK(g_tseries_irq_host == host && host->irq_thread_running);
+    }
+    /* the last one alone: it is the session that quiesces the core */
+    CHECK(avpu_t40_other_ready_sessions(&x[N - 1]) == 0);
+    CHECK(avpu_t40_leave_shared_core(&x[N - 1]) == 0);
+    CHECK(avpu_t41_irq_host_put(&x[N - 1]) == 0);
+    CHECK(g_tseries_irq_host == NULL);
+}
+
 int main(void)
 {
     /* b's fd only tells the callbacks apart: the waiter keeps a's fd */
@@ -421,6 +452,7 @@ int main(void)
         CHECK(unblock_calls == 2);
     }
     destroy_cases();
+    many_channel_cases();
     if (fails)
         return 1;
     printf("t40 irq host: OK\n");

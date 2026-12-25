@@ -318,6 +318,8 @@ static void make_attr(IMPEncoderCHNAttr *attr, int jpeg)
     attr->rcAttr.attrRcMode.attrFixQp.iInitialQP = 30;
     attr->rcAttr.outFrmRate.frmRateNum = 25;
     attr->rcAttr.outFrmRate.frmRateDen = 1;
+    /* as SetDefaultParam: T40 / T41 refuse other GOP modes (#2383) */
+    attr->gopAttr.uGopCtrlMode = IMP_ENC_GOP_CTRL_MODE_DEFAULT;
 }
 
 int main(void)

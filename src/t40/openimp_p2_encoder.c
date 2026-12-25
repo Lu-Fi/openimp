@@ -2166,6 +2166,22 @@ static int p2_valid_channel_at(int channel, const char *function)
 #define P2_EC_CODEC  (-1)
 #endif
 
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/* #2383: GOP control modes the vendor codec takes. CreateChn and the
+ * encoder-thread glue map SMARTP (0xfe) to DEFAULT (T41 1.2.6
+ * channel_encoder_init_avpu 0x30c8-0x30e4, imp_encoder.c.o 0x1e08-0x1e20;
+ * T40 1.3.1 channel_encoder_init 0x2310-0x232c, 0x11a4-0x11c8), and
+ * AL_Codec_Encode_ValidateGopParam (lib_codec.c.o 0x7c-0xac, T40 and T41)
+ * refuses every mode but 2 (DEFAULT), 4 (PYRAMIDAL) and 16 with -1.
+ * OpenIMP codes DEFAULT (I/P) for all accepted modes (docs/FEATURE_MATRIX.md). */
+static int p2_t4x_gop_mode_ok(uint32_t mode)
+{
+    if (mode == (uint32_t)IMP_ENC_GOP_CTRL_MODE_SMARTP)
+        mode = (uint32_t)IMP_ENC_GOP_CTRL_MODE_DEFAULT;
+    return mode == 2u || mode == 4u || mode == 16u;
+}
+#endif
+
 /* channel number, then "created" (unlocked read, as the vendor): 0 or the
  * code above */
 static int p2_chn_code_at(int channel, const char *function)
@@ -3417,6 +3433,19 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     /* T41 1.2.6 channel_encoder_init_avpu 0x2d6c returns 0x80048008 for
      * every failure (codec create 0x31e4), CreateChn passes it on (0x6d34,
      * #2358) */
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    /* #2383: vendor AL_Codec_Encode_Create validates the GOP first (T41
+     * lib_codec.c.o 0x1b34-0x1b3c, T40 0x14e4-0x14ec) and fails the
+     * create for an unknown control mode */
+    if (p2_attr_codec_type(attr) != IMP_ENC_TYPE_JPEG &&
+        !p2_t4x_gop_mode_ok(attr->gopAttr.uGopCtrlMode)) {
+        IMP_LOG_ERR("Encoder", "CreateChn(%d): GOP control mode 0x%x not "
+                    "supported (2, 4, 16 or SMARTP)", channel,
+                    (unsigned int)attr->gopAttr.uGopCtrlMode);
+        pthread_mutex_unlock(&ch->lock);
+        return P2_EC_CODEC;
+    }
+#endif
     if (AL_Codec_Encode_Create(&ch->codec, params) != 0) {
         pthread_mutex_unlock(&ch->lock);
         return P2_EC_CODEC;
@@ -8781,6 +8810,17 @@ int IMP_Encoder_SetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
         p2_t41_rb_hold(channel);
         if (!gop)
             return -1;
+        /* #2383: vendor stores it and returns 0; the glue's SetGopParam
+         * (imp_encoder.c.o 0x1e70, lib_codec.c.o 0x2a80-0x2aa8) refuses an
+         * unknown mode, so nothing is applied and GetChnGopAttr keeps the
+         * GOP in effect (channel +256, copied only on success 0x1f48) */
+        if (!p2_t4x_gop_mode_ok(gop->uGopCtrlMode)) {
+            IMP_LOG_LIMITED(LOG_ERR, "Encoder", "SetChnGopAttr(%d): GOP "
+                            "control mode 0x%x refused, GOP unchanged (as "
+                            "the vendor library)", channel,
+                            (unsigned int)gop->uGopCtrlMode);
+            return 0;
+        }
         /* vendor: stored without a check, the encoder applies length and
          * same-scene count (IDR every length * count pictures) */
         if (!gop->uGopLength) {
@@ -8833,6 +8873,15 @@ int IMP_Encoder_SetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
         uint32_t den = ch->attr.rcAttr.outFrmRate.frmRateDen;
 
         p2_t41_rb_hold(channel);
+        /* #2383: the glue's SetGopParam (imp_encoder.c.o 0x1214, lib_codec
+         * 0x2680-0x2688) refuses an unknown mode: return 0, keep the GOP */
+        if (!p2_t4x_gop_mode_ok(eff.uGopCtrlMode)) {
+            IMP_LOG_LIMITED(LOG_ERR, "Encoder", "SetChnGopAttr(%d): GOP "
+                            "control mode 0x%x refused, GOP unchanged (as "
+                            "the vendor library)", channel,
+                            (unsigned int)eff.uGopCtrlMode);
+            return 0;
+        }
         p2_t4x_gop_restart_if(ch, eff.uGopLength, eff.uMaxSameSenceCnt);
         if (eff.uGopLength &&
             eff.uGopLength != ch->attr.gopAttr.uGopLength)

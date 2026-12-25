@@ -289,7 +289,8 @@ int AL_Codec_Encode_CheckBsShare(void *codec)
 STUB1(AL_Codec_Encode_SetStreamBufferSize, int)
 int AL_Codec_Encode_SetDefaultParam(void *params) { (void)params; return 0; }
 int AL_Codec_Encode_SetFrameRate(void *c, void *a) { (void)c; (void)a; return 0; }
-int AL_Codec_Encode_SetGopParam(void *c, void *p) { (void)c; (void)p; return 0; }
+static int stub_gop_calls;       /* #2383: SetGopParam calls */
+int AL_Codec_Encode_SetGopParam(void *c, void *p) { (void)c; (void)p; stub_gop_calls++; return 0; }
 int AL_Codec_Encode_SetQpBounds(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetQpIPDelta(void *c, int a) { (void)c; (void)a; return 0; }
 #if defined(PLATFORM_T41)
