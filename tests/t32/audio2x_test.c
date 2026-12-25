@@ -648,6 +648,31 @@ static void *disable_sender(void *arg)
     return NULL;
 }
 
+/* #2407: waits are event based with a 60 s stall deadline, no fixed sleep
+ * (the old "usleep, then sender done?" raced with the sender thread's
+ * return under host load) */
+#define T32_STALL_NS (60LL * 1000 * 1000 * 1000)
+static long long t32_now_ns(void)
+{
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+#define WAIT_UNTIL(cond) do { long long t0_ = t32_now_ns(); \
+    while (!(cond)) { if (t32_now_ns() - t0_ > T32_STALL_NS) { \
+        fprintf(stderr, "FAIL %s:%d: no progress in 60 s: %s\n", __FILE__, \
+                __LINE__, #cond); _exit(3); } usleep(1000); } } while (0)
+
+/* the sender holds send_lock while it waits for a slot (t32_ao_queue_block) */
+static int send_lock_held(void)
+{
+    if (pthread_mutex_trylock(&t32_ao.send_lock) != 0)
+        return 1;
+    pthread_mutex_unlock(&t32_ao.send_lock);
+    return 0;
+}
+
 static void test_ao_disable_vs_blocked_send(void)
 {
     pthread_t sender;
@@ -657,11 +682,14 @@ static void test_ao_disable_vs_blocked_send(void)
     fill_noblock();
     disable_sender_done = 0;
     assert(pthread_create(&sender, NULL, disable_sender, NULL) == 0);
-    usleep(100000);                                 /* sender waits now */
+    /* paused + full: the first send needs a slot and waits with send_lock */
+    WAIT_UNTIL(send_lock_held());
     assert(!disable_sender_done);
     assert(IMP_AO_Disable(0) == 0);
-    /* old: Disable freed the queue with the sender still inside SendFrame */
-    assert(disable_sender_done);
+    /* old: Disable freed the queue with the sender still inside SendFrame
+     * (still holding send_lock, waiting up to 5 s for a slot) */
+    assert(!send_lock_held());
+    WAIT_UNTIL(disable_sender_done);
     pthread_join(sender, NULL);
     assert(block_ret == -1);
 }
