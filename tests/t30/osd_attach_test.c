@@ -13,6 +13,8 @@ void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
     (void)prio; (void)tag; (void)fmt;
 }
 
+void openimp_t31_osd_exit(void) __attribute__((weak));
+
 static int failures;
 #define CHECK(c) do { if (!(c)) { failures++; \
     fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -118,6 +120,35 @@ int main(void)
     CHECK(IMP_OSD_MemPoolRequest(2, 0, "pool") == -1);
     openimp_t31_osd_pool_reset();
     CHECK(IMP_OSD_MemPoolRequest(1, 4096, "pool") == 0);
+    /* #2327: IMP_System_Exit frees the OSD context like the stock OSDExit:
+     * regions left registered and started come back as a fresh table */
+    {
+        IMPOSDRgnAttr ra;
+        int h, i, ok = 1;
+
+        memset(&ra, 0, sizeof(ra));
+        ra.type = OSD_REG_COVER;
+        ra.rect.p1.x = 15;
+        ra.rect.p1.y = 15;
+        CHECK(IMP_OSD_CreateGroup(0) == 0);
+        for (i = 0; i < T31_OSD_REGIONS; i++) {
+            h = IMP_OSD_CreateRgn(&ra);
+            ok &= h == i && IMP_OSD_RegisterRgn(h, 0, NULL) == 0;
+        }
+        CHECK(ok);
+        CHECK(IMP_OSD_CreateRgn(&ra) < 0);            /* table full */
+        CHECK(IMP_OSD_Start(0) == 0);
+        CHECK(IMP_OSD_MemPoolRequest(2, 4096, "pool") == 0);
+        void (*volatile osd_exit)(void) = openimp_t31_osd_exit;
+
+        CHECK(osd_exit != NULL);
+        if (osd_exit)
+            osd_exit();
+        CHECK(IMP_OSD_DestroyGroup(0) == -1);         /* gone */
+        CHECK(IMP_OSD_CreateRgn(&ra) == 0);           /* fresh table */
+        CHECK(IMP_OSD_DestroyRgn(0) == 0);
+        CHECK(IMP_OSD_MemPoolRequest(2, 4096, "pool") == 0);
+    }
     if (failures) {
         fprintf(stderr, "osd_attach_test: %d failure(s)\n", failures);
         return 1;

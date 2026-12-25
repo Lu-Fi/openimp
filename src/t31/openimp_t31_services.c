@@ -746,6 +746,35 @@ void openimp_t31_osd_pool_reset(void)
     pthread_mutex_unlock(&t31_osd_pool_lock);
 }
 
+/* Stock OSDExit (T31 1.1.6 osd.c.o, IMP_System_Exit) frees the whole OSD
+ * context (free_osd.isra.3: 0x70 / 0x50 byte blocks): groups, regions and
+ * their memory are gone and the next IMP_System_Init starts empty.  Ours
+ * did only the pool table, so regions not destroyed before the exit kept
+ * their rmem and slots and were drawn again in the next session (#2327).
+ * Called by IMP_System_Exit (src/t40/openimp_p0.c) after the modules
+ * stopped; the frame path takes osd_lock, so no draw runs meanwhile. */
+void openimp_t31_osd_exit(void)
+{
+    int i;
+
+    pthread_mutex_lock(&osd_lock);
+    for (i = 0; i < T31_OSD_REGIONS; i++) {
+        if (osd_regions[i].created)
+            t31_osd_free_bitmaps(&osd_regions[i]);
+    }
+    memset(osd_regions, 0, sizeof(osd_regions));
+    memset(osd_groups, 0, sizeof(osd_groups));
+    osd_pool_size = 0;
+    if (osd_ipu_fd >= 0) {
+        close(osd_ipu_fd);
+        osd_ipu_fd = -1;
+    }
+    osd_ipu_errors = 0;
+    osd_backend_state = 0;
+    pthread_mutex_unlock(&osd_lock);
+    openimp_t31_osd_pool_reset();
+}
+
 int IMP_OSD_MemPoolRequest(int group, int size, const char *name)
 {
     if ((unsigned int)group >= T31_OSD_POOL_GROUPS || size <= 0)
