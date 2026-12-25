@@ -16,6 +16,8 @@ typedef struct OpenIMPT41CommandParams {
     uint32_t width;
     uint32_t height;
     uint32_t bitrate;
+    /* AL uMaxBitRate (word 178, #2381); 0 = bitrate. */
+    uint32_t max_bitrate;
     uint32_t fps_num;
     uint32_t fps_den;
     uint32_t min_qp;

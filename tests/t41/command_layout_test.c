@@ -760,6 +760,49 @@ static void test_hwrc_ring_initialization(void)
 /* #2366 / E1b-49 / E1b-55: vendor T41 1.2.6 GetTargetSize (RateCtrl_2.c.o
  * 0x94), PreprocessHwRateCtrl rows (0x23c) and UpdateHwRateCtrlParam word
  * 177 (RateCtrl_19.c.o 0x7c), hand values from the vendor formula. */
+/* #2381: word 178 = uMaxBitRate * groups / (frameRate * LCUs), frameRate
+ * the reduced numerator without clkRatio (vendor RateCtrl_19.c.o
+ * UpdateHwRateCtrlParam 0x108-0x15c, EncSliceParam.c.o 0xc70-0xc84).  Old
+ * code used the target bit rate and fps_den / fps_num. */
+static void test_hwrc_word178_vendor(void)
+{
+    uint32_t cmd[OPENIMP_T41_CL_SLOT_SIZE / 4u];
+    OpenIMPT41CommandParams params = {
+        .width = 1920, .height = 1080, .bitrate = 1000000,
+        .fps_num = 25, .fps_den = 1, .gop_length = 50,
+        .min_qp = 20, .picture_qp = 30, .max_qp = 51, .rate_control_qp = 30,
+        .picture_number = 1, .is_idr = 1,
+        .source_y = 0x06b0ad00, .source_uv = 0x06d08d00,
+        .reconstruction_y = 0x0634b200, .reconstruction_uv = 0x0655fa00,
+        .reconstruction_map_luma = 0x06669e00,
+        .reconstruction_map_chroma = 0x0666c000,
+        .reference_y = 0x0634b200, .reference_uv = 0x0655fa00,
+        .reference_map_luma = 0x06669e00, .reference_map_chroma = 0x0666c000,
+        .stream_buffer = 0x066fe700, .stream_part_offset = 0x000e7a80,
+        .ep2 = 0x066f6680, .ep1 = 0x066f0000, .mv_previous = 0x06670700,
+        .mv_current = 0x06670800, .ep3 = 0x06335d00,
+    };
+
+    /* CBR 25 / 1 (8 groups, 8160 LCUs): 8000000 / 204000 */
+    assert(openimp_t41_build_command(cmd, sizeof(cmd), &params) == 0);
+    assert(cmd[178] == (0x3f000000u | 39u));
+    /* VBR max 2 Mbit/s over a 1 Mbit/s target: the max (old: 39) */
+    params.max_bitrate = 2000000;
+    assert(openimp_t41_build_command(cmd, sizeof(cmd), &params) == 0);
+    assert(cmd[178] == (0x3f000000u | 78u));
+    /* 15 / 2 fps: frameRate 15, no clkRatio (old: 130) */
+    params.max_bitrate = 0;
+    params.fps_num = 15;
+    params.fps_den = 2;
+    assert(openimp_t41_build_command(cmd, sizeof(cmd), &params) == 0);
+    assert(cmd[178] == (0x3f000000u | 65u));
+    /* 30 / 2 reduces to 15 / 1: the same frameRate */
+    params.fps_num = 30;
+    params.fps_den = 2;
+    assert(openimp_t41_build_command(cmd, sizeof(cmd), &params) == 0);
+    assert(cmd[178] == (0x3f000000u | 65u));
+}
+
 static void test_hwrc_vendor_budget(void)
 {
     OpenIMPT41HwrcBudget budget = {
@@ -1046,6 +1089,7 @@ int main(void)
     test_sparse_command_publish();
     test_hwrc_ring_initialization();
     test_hwrc_vendor_budget();
+    test_hwrc_word178_vendor();
     test_runtime_rate_change();
     test_hwrc_level_lifecycle();
 
