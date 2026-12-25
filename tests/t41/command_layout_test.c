@@ -7,6 +7,12 @@
 #include "t40/t41_command_layout.h"
 #include "t40/t41_hw_rate_control.h"
 
+/* IMP default attributes: uMaxPictureSize = bit rate (pMaxPictureSize[I]),
+ * P / B derived by the vendor channel create (I / 1.4, P / 1.3). */
+#define IMP_DEFAULT_MAX(br)                                              \
+    { (uint32_t)((uint64_t)((uint64_t)(br) * 5u / 7u) * 10u / 13u),      \
+      (uint32_t)((uint64_t)(br) * 5u / 7u), (uint32_t)(br) }
+
 typedef struct ExpectedWord {
     uint16_t index;
     uint32_t value;
@@ -40,6 +46,7 @@ static void test_main_idr_oracle(void)
     const OpenIMPT41CommandParams params = {
         .width = 1920, .height = 1080, .bitrate = 3000000,
         .fps_num = 25, .fps_den = 1,
+        .gop_length = 25, .max_picture_bits = IMP_DEFAULT_MAX(3000000),
         .min_qp = 34, .picture_qp = 34, .max_qp = 51,
         .rate_control_qp = 34,
         .picture_number = 0, .is_idr = 1,
@@ -90,6 +97,7 @@ static void test_sub_first_p_oracle(void)
     const OpenIMPT41CommandParams params = {
         .width = 640, .height = 360, .bitrate = 1000000,
         .fps_num = 25, .fps_den = 1,
+        .gop_length = 25, .max_picture_bits = IMP_DEFAULT_MAX(1000000),
         .min_qp = 34, .picture_qp = 34, .max_qp = 51,
         .rate_control_qp = 38,
         .picture_number = 1, .is_idr = 0,
@@ -165,6 +173,7 @@ static void test_fixqp_p_oracle(void)
     const OpenIMPT41CommandParams params = {
         .width = 1280, .height = 720, .bitrate = 2000000,
         .fps_num = 15, .fps_den = 1,
+        .gop_length = 25, .max_picture_bits = IMP_DEFAULT_MAX(2000000),
         .min_qp = 30, .picture_qp = 30, .max_qp = 30,
         .rate_control_qp = 30,
         .picture_number = 19, .is_idr = 0,
@@ -273,6 +282,7 @@ static void test_hevc_command(void)
     OpenIMPT41CommandParams params = {
         .width = 1920, .height = 1080, .bitrate = 3000000,
         .fps_num = 25, .fps_den = 1,
+        .gop_length = 25, .max_picture_bits = IMP_DEFAULT_MAX(3000000),
         .min_qp = 15, .picture_qp = 30, .max_qp = 51,
         .rate_control_qp = 30,
         .picture_number = 3, .is_idr = 0,
@@ -685,6 +695,118 @@ static void test_hwrc_ring_initialization(void)
                ring, sizeof(ring) - 1u, 3000000u) == 0u);
 }
 
+/* #2366 / E1b-49 / E1b-55: vendor T41 1.2.6 GetTargetSize (RateCtrl_2.c.o
+ * 0x94), PreprocessHwRateCtrl rows (0x23c) and UpdateHwRateCtrlParam word
+ * 177 (RateCtrl_19.c.o 0x7c), hand values from the vendor formula. */
+static void test_hwrc_vendor_budget(void)
+{
+    OpenIMPT41HwrcBudget budget = {
+        .bitrate = 1000000, .fps_num = 25, .fps_den = 1, .gop_length = 50,
+    };
+    uint32_t max[3] = { 0, 0, 2000000 };
+    uint32_t ring[OPENIMP_T41_EP3_RING_SIZE / 4u];
+    uint32_t cmd[OPENIMP_T41_CL_SLOT_SIZE / 4u];
+    size_t slot1 = OPENIMP_T41_EP3_SLOT_STRIDE / 4u;
+    size_t slot2 = 2u * slot1;
+    uint32_t i;
+    OpenIMPT41CommandParams params = {
+        .width = 1920, .height = 1080, .bitrate = 1000000,
+        .fps_num = 25, .fps_den = 1, .gop_length = 50,
+        .min_qp = 20, .picture_qp = 30, .max_qp = 51, .rate_control_qp = 30,
+        .picture_number = 1, .is_idr = 1,
+        .source_y = 0x06b0ad00, .source_uv = 0x06d08d00,
+        .reconstruction_y = 0x0634b200, .reconstruction_uv = 0x0655fa00,
+        .reconstruction_map_luma = 0x06669e00,
+        .reconstruction_map_chroma = 0x0666c000,
+        .reference_y = 0x0634b200, .reference_uv = 0x0655fa00,
+        .reference_map_luma = 0x06669e00, .reference_map_chroma = 0x0666c000,
+        .stream_buffer = 0x066fe700, .stream_part_offset = 0x000e7a80,
+        .ep2 = 0x066f6680, .ep1 = 0x066f0000, .mv_previous = 0x06670700,
+        .mv_current = 0x06670800, .ep3 = 0x06335d00,
+    };
+
+    /* (a) no pMaxPictureSize: base = 1000000 / 25 = 40000; I = (base +
+     * 15 % * 24 * base) * 95 % = 174800; P / B = base * 85 % = 34000 */
+    assert(openimp_t41_hwrc_target_size(&budget, 2) == 174800u);
+    assert(openimp_t41_hwrc_target_size(&budget, 1) == 34000u);
+    assert(openimp_t41_hwrc_target_size(&budget, 0) == 34000u);
+    budget.gop_length = 10;         /* min(GOP, frame rate) - 1 = 9 */
+    assert(openimp_t41_hwrc_target_size(&budget, 2) == 89300u);
+    budget.gop_length = 1;          /* all types base * 95 % */
+    assert(openimp_t41_hwrc_target_size(&budget, 2) == 38000u);
+    assert(openimp_t41_hwrc_target_size(&budget, 1) == 38000u);
+    budget.gop_length = 50;
+    budget.fps_num = 50;            /* 50 / 2 reduces to 25 / 1 */
+    budget.fps_den = 2;
+    assert(openimp_t41_hwrc_target_size(&budget, 2) == 174800u);
+    budget.fps_num = 25;
+    budget.fps_den = 1;
+    budget.cpb_ticks = 9000;        /* cap 1000000 * 9000 / 90000 */
+    assert(openimp_t41_hwrc_target_size(&budget, 2) == 95000u);
+    budget.cpb_ticks = 0;
+
+    /* word 177 at 1080p (8 groups, 8160 LCUs): I 174800 * 8 / 8160,
+     * P 34000 * 8 / 8160 (old code: one second of bit rate, 931 / 665) */
+    assert(openimp_t41_build_command(cmd, sizeof(cmd), &params) == 0);
+    assert(cmd[177] == 171u);
+    params.is_idr = 0;
+    params.picture_number = 2;
+    assert(openimp_t41_build_command(cmd, sizeof(cmd), &params) == 0);
+    assert(cmd[177] == 33u);
+
+    /* rows: GetTargetSize * 150 % ...; Q20 words 2 / 4 only without max */
+    assert(openimp_t41_hwrc_ring_init_budget(ring, sizeof(ring), &budget) ==
+           OPENIMP_T41_EP3_PER_CORE_SIZE * OPENIMP_T41_EP3_SLOT_COUNT);
+    assert(ring[slot2] == 262200u && ring[slot1] == 51000u);
+    assert(ring[0] == 51000u);
+    assert(ring[slot2 + 2u] == 0x300000u && ring[slot2 + 4u] == 0x1e0000u);
+    assert(ring[slot1 + 8u + 4u] == 0x1cccccu);
+    assert(ring[slot1 + 6u * 8u + 2u] == 0x1cccccu);
+    assert(ring[slot1 + 6u * 8u + 4u] == 0u);
+    assert(ring[slot1 + 7u * 8u + 2u] == 0u);
+
+    /* (b) only pMaxPictureSize[I] (CreateChn, #604 1080p CBR 1000, I 2000
+     * kbit): P = I / 1.4, B = P / 1.3; rows and word 177 from the same
+     * value (old rows: 5/7 of the bit rate, factor 2 apart) */
+    openimp_t41_hwrc_derive_max_picture_bits(max);
+    assert(max[2] == 2000000u && max[1] == 1428571u && max[0] == 1098900u);
+    memcpy(budget.max_picture_bits, max, sizeof(max));
+    memcpy(params.max_picture_bits, max, sizeof(max));
+    assert(openimp_t41_hwrc_target_size(&budget, 1) == 1357142u);
+    assert(openimp_t41_build_command(cmd, sizeof(cmd), &params) == 0);
+    assert(cmd[177] == 1330u);
+    assert(openimp_t41_hwrc_ring_retarget_budget(ring, sizeof(ring),
+                                                 &budget) == 0);
+    assert(ring[slot1] == 2035713u);              /* 1357142 * 150 % */
+    assert(ring[slot2] == 2850000u && ring[0] == 1565932u);
+    assert(ring[slot2 + 2u] == 0u && ring[slot1 + 8u + 4u] == 0u);
+    /* GOP length 1: the P picture takes the I budget (0xe8-0xf8) */
+    params.gop_length = 1;
+    assert(openimp_t41_build_command(cmd, sizeof(cmd), &params) == 0);
+    assert(cmd[177] == 1862u);                    /* 1900000 * 8 / 8160 */
+
+    /* vendor derive rule: neighbours fill unset entries */
+    {
+        uint32_t p_only[3] = { 0, 700000, 0 };
+        uint32_t none[3] = { 0, 0, 0 };
+
+        openimp_t41_hwrc_derive_max_picture_bits(p_only);
+        assert(p_only[0] == 700000u && p_only[2] == 700000u);
+        openimp_t41_hwrc_derive_max_picture_bits(none);
+        assert(!none[0] && !none[1] && !none[2]);
+    }
+    /* integer form = vendor double I / 1.4, P / 1.3 (exhaustive over 2^32
+     * once on the host, sampled here) */
+    for (i = 0; i < 2000000u; i += 7u) {
+        uint32_t v = i * 2147u + (i & 13u);
+
+        assert((uint32_t)((double)v / 1.4) ==
+               (uint32_t)((uint64_t)v * 5u / 7u));
+        assert((uint32_t)((double)v / 1.3) ==
+               (uint32_t)((uint64_t)v * 10u / 13u));
+    }
+}
+
 /* Run-time SetChnBitRate / SetChnQpBounds: the next picture's command words
  * carry the new target and range, and the EP3 row thresholds are rebuilt
  * for the new rate (OEM AL_ApplyNewGOPAndRCParams), history kept. */
@@ -695,6 +817,7 @@ static void test_runtime_rate_change(void)
     OpenIMPT41CommandParams params = {
         .width = 640, .height = 360, .bitrate = 512000,
         .fps_num = 25, .fps_den = 1,
+        .gop_length = 25,
         .min_qp = 20, .picture_qp = 30, .max_qp = 51, .rate_control_qp = 30,
         .picture_number = 1, .is_idr = 0,
         .source_y = 0x06b0ad00, .source_uv = 0x06d08d00,
@@ -743,7 +866,9 @@ static void test_runtime_rate_change(void)
         p.width = 1920;
         p.height = 1080;
         p.bitrate = 1000000;
-        p.max_picture_bits = 2000000u * 5u / 7u;
+        p.max_picture_bits[2] = 2000000u;
+        openimp_t41_hwrc_derive_max_picture_bits(p.max_picture_bits);
+        p.gop_length = 25u;
         assert(openimp_t41_build_command(b, sizeof(b), &p) == 0);
         assert(b[177] == 1330u && (b[180] & 0xffffu) == 10u);
     }
@@ -857,6 +982,7 @@ int main(void)
     test_combined_rate_control_status_oracle();
     test_sparse_command_publish();
     test_hwrc_ring_initialization();
+    test_hwrc_vendor_budget();
     test_runtime_rate_change();
     test_hwrc_level_lifecycle();
 

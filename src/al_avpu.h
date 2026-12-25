@@ -305,6 +305,10 @@ typedef struct ALAvpuContext {
     uint32_t t41_max_picture_bits[3];
     uint32_t t41_rc_options;        /* CBR eRcOptions of CreateChn */
     uint32_t t41_hwrc_max_picture_bits[3];
+    /* frame rate and GOP length the EP3 rows were generated for */
+    uint32_t t41_hwrc_fps_num;
+    uint32_t t41_hwrc_fps_den;
+    uint32_t t41_hwrc_gop_length;
     uint32_t t41_picture_valid;
     uint32_t t41_picture_qp;
     uint32_t t41_picture_min_qp;

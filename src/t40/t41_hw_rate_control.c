@@ -34,49 +34,120 @@ static const uint32_t openimp_t41_hwrc_lambda_words[103] = {
     0xb504f3,
 };
 
-static uint32_t openimp_t41_hwrc_target(uint32_t bitrate,
-                                        unsigned int slot)
+/* Vendor libimp T41 1.2.6 AL_Codec_Encode_Create (lib_codec.c.o
+ * 0x1688-0x1748, 0x1af4-0x1b30): with pMaxPictureSize[P] unset, P = I / 1.4
+ * and B = P / 1.3 (doubles $LC40 / $LC42, truncated); then every unset
+ * entry takes its neighbour.  The integer forms below give the same
+ * result for every 32-bit input (I / 1.4 never lands within 2^-50 of an
+ * integer it does not equal; P / 1.3 at multiples of 13 rounds to the
+ * exact quotient). */
+void openimp_t41_hwrc_derive_max_picture_bits(uint32_t max_picture_bits[3])
 {
-    uint64_t target = bitrate;
-
-    if (slot < 2u)
-        target = target * 5u / 7u;
-    if (slot == 0u)
-        target = target * 10u / 13u;
-    return (uint32_t)target;
+    if (!max_picture_bits)
+        return;
+    if (!max_picture_bits[1]) {
+        max_picture_bits[1] =
+            (uint32_t)((uint64_t)max_picture_bits[2] * 5u / 7u);
+        max_picture_bits[0] =
+            (uint32_t)((uint64_t)max_picture_bits[1] * 10u / 13u);
+    }
+    if (!max_picture_bits[1])
+        max_picture_bits[1] = max_picture_bits[2];
+    if (!max_picture_bits[0])
+        max_picture_bits[0] = max_picture_bits[1];
+    if (!max_picture_bits[1])
+        max_picture_bits[1] = max_picture_bits[0];
+    if (!max_picture_bits[2])
+        max_picture_bits[2] = max_picture_bits[1];
 }
 
-/* One picture-class table (OEM PreprocessHwRateCtrl): the 11 row records,
- * the trailer record and the lambda table.  Everything the OEM rewrites
- * is in [0, 0x39c); the history at HISTORY_OFFSET is hardware state. */
-static void openimp_t41_hwrc_slot_fill_target(uint32_t *words,
-                                              uint32_t target);
-
-static void openimp_t41_hwrc_slot_fill(uint32_t *words, uint32_t bitrate,
-                                       unsigned int slot)
+/* Vendor T41 1.2.6 GetTargetSize (RateCtrl_2.c.o 0x94): pMaxPictureSize of
+ * the type * 95 % when set; else base = clkRatio * bitrate / (frameRate *
+ * 1000) (0xf4-0x118), P / B base * 85 % (0x14c), I base + 15 % of base per
+ * picture of min(GOP, frameRate) - 1, capped at bitrate * CPB / 90000, * 95 %
+ * (0x1b4-0x21c); GOP length < 2 (or AL GOP mode 8, which the IMP layer
+ * never sets: channel_encoder_init_avpu 0x3148 maps SmartP to 2) gives
+ * base * 95 % (0x12c-0x138).  frameRate / clkRatio are the reduced
+ * fraction (c_reduce_fraction, clkRatio = den * 1000). */
+uint32_t openimp_t41_hwrc_target_size(const OpenIMPT41HwrcBudget *budget,
+                                      unsigned int type)
 {
-    openimp_t41_hwrc_slot_fill_target(
-        words, openimp_t41_hwrc_target(bitrate, slot));
+    uint32_t num, den, a, b, frame_rate, clk_ratio, gop, n;
+    uint64_t base, size, cap;
+
+    if (!budget || type > 2u)
+        return 0u;
+    if (budget->max_picture_bits[type])
+        return (uint32_t)((uint64_t)budget->max_picture_bits[type] *
+                          95u / 100u);
+    num = budget->fps_num ? budget->fps_num : 25u;
+    den = budget->fps_den ? budget->fps_den : 1u;
+    a = num;
+    b = den;
+    while (b) {
+        uint32_t r = a % b;
+
+        a = b;
+        b = r;
+    }
+    frame_rate = (uint16_t)(num / a);
+    clk_ratio = (uint16_t)((den / a) * 1000u);
+    if (!frame_rate)
+        return 0u;
+    base = (uint64_t)clk_ratio * budget->bitrate /
+           ((uint64_t)frame_rate * 1000u);
+    base &= 0xffffffffu;
+    gop = budget->gop_length;
+    if (gop < 2u)
+        return (uint32_t)(base * 95u / 100u);
+    if (type != 2u)
+        return (uint32_t)(base * 85u / 100u);
+    n = (gop < frame_rate ? gop : frame_rate) - 1u;
+    size = base + ((uint64_t)(uint32_t)(n * 15u) * base / 100u);
+    size &= 0xffffffffu;
+    cap = (uint64_t)budget->bitrate *
+          (budget->cpb_ticks ? budget->cpb_ticks
+                             : OPENIMP_T41_HWRC_DEFAULT_CPB) / 90000u;
+    cap &= 0xffffffffu;
+    if (size >= cap)
+        size = cap;
+    return (uint32_t)(size * 95u / 100u);
 }
 
+/* One picture-class table (OEM PreprocessHwRateCtrl, RateCtrl_2.c.o 0x23c):
+ * the 11 row records, the trailer record and the lambda table.  Every
+ * row threshold is a percentage of GetTargetSize; words 2 and 4 of rows
+ * 0-6 carry Q20 factors only when pMaxPictureSize of the type is unset
+ * (0x2d4-0x35c, zero path 0x88c).  Everything the OEM rewrites is in
+ * [0, 0x39c); the history at HISTORY_OFFSET is hardware state. */
+static const uint32_t openimp_t41_hwrc_row_q20[7][2] = {
+    { 0x300000u, 0x1e0000u }, { 0x2cccccu, 0x1cccccu },
+    { 0x299999u, 0x1b9999u }, { 0x266666u, 0x1a6666u },
+    { 0x233333u, 0x193333u }, { 0x200000u, 0x180000u },
+    { 0x1cccccu, 0x000000u },
+};
+
 static void openimp_t41_hwrc_slot_fill_target(uint32_t *words,
-                                              uint32_t target)
+                                              uint32_t target,
+                                              int has_max)
 {
     static const uint8_t row_percent[11] = {
         150u, 130u, 120u, 110u, 105u, 100u, 95u, 90u, 80u, 70u, 50u,
     };
-    uint32_t base_target = (uint32_t)((uint64_t)target * 95u / 100u);
     unsigned int row;
 
     memset(words, 0, 0x400u);
     for (row = 0u; row < 11u; ++row) {
         uint32_t *record = words + row * 8u;
 
-        record[0] = (uint32_t)((uint64_t)base_target *
-                                row_percent[row] / 100u);
+        record[0] = (uint32_t)((uint64_t)target * row_percent[row] / 100u);
         record[1] = openimp_t41_hwrc_qp_words[row][0];
         record[3] = openimp_t41_hwrc_qp_words[row][1];
         record[5] = openimp_t41_hwrc_qp_words[row][2];
+        if (!has_max && row < 7u) {
+            record[2] = openimp_t41_hwrc_row_q20[row][0];
+            record[4] = openimp_t41_hwrc_row_q20[row][1];
+        }
     }
     words[11u * 8u] = 1u;
     words[11u * 8u + 1u] = openimp_t41_hwrc_qp_words[11][0];
@@ -84,23 +155,56 @@ static void openimp_t41_hwrc_slot_fill_target(uint32_t *words,
            sizeof(openimp_t41_hwrc_lambda_words));
 }
 
-size_t openimp_t41_hwrc_ring_init(void *ring, size_t ring_size,
-                                  uint32_t bitrate)
+/* Legacy entry points: uMaxPictureSize = bit rate (the IMP default
+ * attributes), P / B derived as the vendor channel create does. */
+static void openimp_t41_hwrc_budget_from_bitrate(OpenIMPT41HwrcBudget *budget,
+                                                 uint32_t bitrate)
+{
+    memset(budget, 0, sizeof(*budget));
+    budget->bitrate = bitrate;
+    budget->max_picture_bits[2] = bitrate;
+    openimp_t41_hwrc_derive_max_picture_bits(budget->max_picture_bits);
+}
+
+int openimp_t41_hwrc_ring_retarget_budget(void *ring, size_t ring_size,
+                                          const OpenIMPT41HwrcBudget *budget)
 {
     uint8_t *base = (uint8_t *)ring;
     unsigned int slot;
 
-    if (!base || ring_size < OPENIMP_T41_EP3_RING_SIZE)
+    if (!base || !budget || ring_size < OPENIMP_T41_EP3_RING_SIZE)
+        return -1;
+
+    for (slot = 0u; slot < OPENIMP_T41_EP3_SLOT_COUNT; ++slot) {
+        uint8_t *slot_base = base + (size_t)slot * OPENIMP_T41_EP3_SLOT_STRIDE;
+
+        openimp_t41_hwrc_slot_fill_target(
+            (uint32_t *)slot_base,
+            openimp_t41_hwrc_target_size(budget, slot),
+            budget->max_picture_bits[slot] != 0u);
+        memset(slot_base + OPENIMP_T41_EP3_LEVEL_OFFSET, 0, 0x20u);
+    }
+    return 0;
+}
+
+size_t openimp_t41_hwrc_ring_init_budget(void *ring, size_t ring_size,
+                                         const OpenIMPT41HwrcBudget *budget)
+{
+    if (!ring || !budget || ring_size < OPENIMP_T41_EP3_RING_SIZE)
         return 0u;
+    memset(ring, 0, OPENIMP_T41_EP3_RING_SIZE);
+    if (openimp_t41_hwrc_ring_retarget_budget(ring, ring_size, budget) != 0)
+        return 0u;
+    return OPENIMP_T41_EP3_PER_CORE_SIZE * OPENIMP_T41_EP3_SLOT_COUNT;
+}
 
-    memset(base, 0, OPENIMP_T41_EP3_RING_SIZE);
-    for (slot = 0u; slot < OPENIMP_T41_EP3_SLOT_COUNT; ++slot)
-        openimp_t41_hwrc_slot_fill(
-            (uint32_t *)(base + (size_t)slot * OPENIMP_T41_EP3_SLOT_STRIDE),
-            bitrate, slot);
+size_t openimp_t41_hwrc_ring_init(void *ring, size_t ring_size,
+                                  uint32_t bitrate)
+{
+    OpenIMPT41HwrcBudget budget;
 
-    return OPENIMP_T41_EP3_PER_CORE_SIZE *
-           OPENIMP_T41_EP3_SLOT_COUNT;
+    openimp_t41_hwrc_budget_from_bitrate(&budget, bitrate);
+    return openimp_t41_hwrc_ring_init_budget(ring, ring_size, &budget);
 }
 
 /* Run-time rate change: the OEM AL_ApplyNewGOPAndRCParams runs
@@ -110,41 +214,10 @@ size_t openimp_t41_hwrc_ring_init(void *ring, size_t ring_size,
 int openimp_t41_hwrc_ring_retarget(void *ring, size_t ring_size,
                                    uint32_t bitrate)
 {
-    uint8_t *base = (uint8_t *)ring;
-    unsigned int slot;
+    OpenIMPT41HwrcBudget budget;
 
-    if (!base || ring_size < OPENIMP_T41_EP3_RING_SIZE)
-        return -1;
-
-    for (slot = 0u; slot < OPENIMP_T41_EP3_SLOT_COUNT; ++slot) {
-        uint8_t *slot_base = base + (size_t)slot * OPENIMP_T41_EP3_SLOT_STRIDE;
-
-        openimp_t41_hwrc_slot_fill((uint32_t *)slot_base, bitrate, slot);
-        memset(slot_base + OPENIMP_T41_EP3_LEVEL_OFFSET, 0, 0x20u);
-    }
-    return 0;
-}
-
-int openimp_t41_hwrc_ring_retarget_max(void *ring, size_t ring_size,
-                                       uint32_t bitrate,
-                                       const uint32_t max_picture_bits[3])
-{
-    uint8_t *base = (uint8_t *)ring;
-    unsigned int slot;
-
-    if (!base || ring_size < OPENIMP_T41_EP3_RING_SIZE)
-        return -1;
-
-    for (slot = 0u; slot < OPENIMP_T41_EP3_SLOT_COUNT; ++slot) {
-        uint8_t *slot_base = base + (size_t)slot * OPENIMP_T41_EP3_SLOT_STRIDE;
-        uint32_t target = max_picture_bits && max_picture_bits[slot]
-            ? max_picture_bits[slot]
-            : openimp_t41_hwrc_target(bitrate, slot);
-
-        openimp_t41_hwrc_slot_fill_target((uint32_t *)slot_base, target);
-        memset(slot_base + OPENIMP_T41_EP3_LEVEL_OFFSET, 0, 0x20u);
-    }
-    return 0;
+    openimp_t41_hwrc_budget_from_bitrate(&budget, bitrate);
+    return openimp_t41_hwrc_ring_retarget_budget(ring, ring_size, &budget);
 }
 
 static int openimp_t41_hwrc_level_offset(const void *ring, size_t ring_size,

@@ -4408,6 +4408,34 @@ static int avpu_t41_fixqp_lda(const ALAvpuContext *ctx)
     return on;
 }
 
+/* The vendor AL_TRCParam / GOP fields the T41 GetTargetSize reads
+ * (bit rate, frame rate, GOP length, pMaxPictureSize[B, P, I]). */
+static void avpu_t41_hwrc_budget(const ALAvpuContext *ctx,
+                                 OpenIMPT41HwrcBudget *budget)
+{
+    memset(budget, 0, sizeof(*budget));
+    budget->bitrate = ctx->bitrate ? ctx->bitrate : 2000000u;
+    budget->fps_num = ctx->fps_num ? ctx->fps_num : 25u;
+    budget->fps_den = ctx->fps_den ? ctx->fps_den : 1u;
+    budget->gop_length = ctx->gop_length
+        ? ctx->gop_length : budget->fps_num / budget->fps_den;
+    if (!budget->gop_length)
+        budget->gop_length = 1u;
+    memcpy(budget->max_picture_bits, ctx->t41_max_picture_bits,
+           sizeof(budget->max_picture_bits));
+}
+
+static void avpu_t41_hwrc_budget_applied(ALAvpuContext *ctx,
+                                         const OpenIMPT41HwrcBudget *budget)
+{
+    ctx->t41_hwrc_bitrate = budget->bitrate;
+    ctx->t41_hwrc_fps_num = budget->fps_num;
+    ctx->t41_hwrc_fps_den = budget->fps_den;
+    ctx->t41_hwrc_gop_length = budget->gop_length;
+    memcpy(ctx->t41_hwrc_max_picture_bits, budget->max_picture_bits,
+           sizeof(ctx->t41_hwrc_max_picture_bits));
+}
+
 static int avpu_t41_prepare_picture(ALAvpuContext *ctx, int is_idr)
 {
     void *ep3_cpu;
@@ -4536,23 +4564,30 @@ static int avpu_t41_prepare_picture(ALAvpuContext *ctx, int is_idr)
      * (PreprocessHwRateCtrl) when a new rate is applied, and clears the
      * level.  The command words (cmd[177]/[178]) follow ctx->bitrate on
      * every picture already. */
-    if (ctx->t41_hwrc_bitrate &&
-        (ctx->t41_hwrc_bitrate != bitrate ||
-         memcmp(ctx->t41_hwrc_max_picture_bits, ctx->t41_max_picture_bits,
-                sizeof(ctx->t41_max_picture_bits)) != 0)) {
-        if (openimp_t41_hwrc_ring_retarget_max(
-                ep3_cpu, ctx->rec_trace_buf.size, bitrate,
-                ctx->t41_max_picture_bits) != 0)
-            return -1;
-        openimp_t41_hwrc_level_init(&ctx->t41_hwrc_level);
-        LOG_CODEC("AVPU: T41 hwrc ring retargeted %u -> %u bit/s max I/P %u/%u",
-                  ctx->t41_hwrc_bitrate, bitrate,
-                  ctx->t41_max_picture_bits[2],
-                  ctx->t41_max_picture_bits[1]);
-        memcpy(ctx->t41_hwrc_max_picture_bits, ctx->t41_max_picture_bits,
-               sizeof(ctx->t41_max_picture_bits));
+    {
+        OpenIMPT41HwrcBudget budget;
+
+        avpu_t41_hwrc_budget(ctx, &budget);
+        if (ctx->t41_hwrc_bitrate &&
+            (ctx->t41_hwrc_bitrate != budget.bitrate ||
+             ctx->t41_hwrc_fps_num != budget.fps_num ||
+             ctx->t41_hwrc_fps_den != budget.fps_den ||
+             ctx->t41_hwrc_gop_length != budget.gop_length ||
+             memcmp(ctx->t41_hwrc_max_picture_bits,
+                    budget.max_picture_bits,
+                    sizeof(budget.max_picture_bits)) != 0)) {
+            if (openimp_t41_hwrc_ring_retarget_budget(
+                    ep3_cpu, ctx->rec_trace_buf.size, &budget) != 0)
+                return -1;
+            openimp_t41_hwrc_level_init(&ctx->t41_hwrc_level);
+            LOG_CODEC("AVPU: T41 hwrc ring retargeted %u -> %u bit/s %u/%u fps gop %u max B/P/I %u/%u/%u",
+                      ctx->t41_hwrc_bitrate, budget.bitrate,
+                      budget.fps_num, budget.fps_den, budget.gop_length,
+                      budget.max_picture_bits[0], budget.max_picture_bits[1],
+                      budget.max_picture_bits[2]);
+        }
+        avpu_t41_hwrc_budget_applied(ctx, &budget);
     }
-    ctx->t41_hwrc_bitrate = bitrate;
 
     if (avpu_t41_fixqp_lda(ctx)) {
         /* FixQP: the vendor's dynamic lambda (constant-QP channels resolve
@@ -4808,16 +4843,17 @@ static int avpu_t41_fill_command(ALAvpuContext *ctx, void *slot,
     }
     params.picture_number = picture_number;
     params.is_idr = is_idr;
-    params.max_picture_bits = ctx->t41_max_picture_bits[is_idr ? 2 : 1];
-    /* #604 (vendor 1.2.6 capture, .34 1080p CBR 1000, uMaxPictureSize
-     * 2000): with only pMaxPictureSize[I] set, the P pictures' word 177
-     * is 5/7 of the I size (H.264 1330 = 2000000 * 5/7 * 95 % * 8/8160,
-     * H.265 3326), not 5/7 of the bit rate (665 / 1663); word 180 bits
-     * 15:0 follow.  OPENIMP_HWRC_VENDOR_QP=0 keeps the bit-rate target. */
-    if (!is_idr && !params.max_picture_bits &&
-        ctx->t41_max_picture_bits[2] && avpu_hwrc_vendor_qp())
-        params.max_picture_bits =
-            (uint32_t)((uint64_t)ctx->t41_max_picture_bits[2] * 5u / 7u);
+    /* Vendor GetTargetSize inputs (#2366): pMaxPictureSize[B, P, I] as the
+     * channel create derived them (P = I / 1.4, #604 capture: word 177
+     * 1330 with I 2000 kbit) and the GOP length for the I share. */
+    {
+        OpenIMPT41HwrcBudget budget;
+
+        avpu_t41_hwrc_budget(ctx, &budget);
+        memcpy(params.max_picture_bits, budget.max_picture_bits,
+               sizeof(params.max_picture_bits));
+        params.gop_length = budget.gop_length;
+    }
 
     params.source_y = src_phys;
     params.source_pitch = OpenIMP_T41_IvdcSourcePitch(src_phys,
@@ -13763,11 +13799,15 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                              * reconstruction storage, matching OEM ownership. */
                             if (avpu_alloc_encoder(fd, OPENIMP_T41_EP3_RING_SIZE,
                                                    "AVPU_EP3", &enc->avpu.rec_trace_buf) == 0) {
-                                size_t ep3_initialized =
-                                    openimp_t41_hwrc_ring_init(
+                                OpenIMPT41HwrcBudget ep3_budget;
+                                size_t ep3_initialized;
+
+                                avpu_t41_hwrc_budget(&enc->avpu, &ep3_budget);
+                                ep3_initialized =
+                                    openimp_t41_hwrc_ring_init_budget(
                                         enc->avpu.rec_trace_buf.map,
                                         enc->avpu.rec_trace_buf.size,
-                                        enc->avpu.bitrate ? enc->avpu.bitrate : 2000000u);
+                                        &ep3_budget);
                                 int ep3_flush = avpu_flush_dma_buf(
                                     fd, "ep3_ring", &enc->avpu.rec_trace_buf,
                                     enc->avpu.rec_trace_buf.size);
@@ -13782,9 +13822,8 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                             enc->avpu.rec_trace_buf.size);
                                 openimp_t41_hwrc_level_init(
                                     &enc->avpu.t41_hwrc_level);
-                                enc->avpu.t41_hwrc_bitrate =
-                                    enc->avpu.bitrate ? enc->avpu.bitrate
-                                                      : 2000000u;
+                                avpu_t41_hwrc_budget_applied(&enc->avpu,
+                                                             &ep3_budget);
                                 LOG_CODEC("AVPU: T41 ep3_ring phys=0x%08x size=%zu initialized=%zu flush=%d uncached=%p",
                                           enc->avpu.rec_trace_buf.phy_addr,
                                           enc->avpu.rec_trace_buf.size,
@@ -15652,8 +15691,14 @@ int AL_Codec_Encode_SetMaxPictureSizeT41(void *codec, uint32_t i_bits,
         return -1;
     enc = (AL_CodecEncode *)codec;
     enc->t41_max_picture_bits[2] = i_bits;
-    if (set_p)
+    if (set_p) {
         enc->t41_max_picture_bits[1] = p_bits;
+    } else {
+        /* channel create: vendor AL_Codec_Encode_Create derives P / B */
+        enc->t41_max_picture_bits[1] = 0u;
+        enc->t41_max_picture_bits[0] = 0u;
+        openimp_t41_hwrc_derive_max_picture_bits(enc->t41_max_picture_bits);
+    }
     memcpy(enc->avpu.t41_max_picture_bits, enc->t41_max_picture_bits,
            sizeof(enc->avpu.t41_max_picture_bits));
     LOG_CODEC("SetMaxPictureSize: codec=%p I=%u P=%u bits", codec,

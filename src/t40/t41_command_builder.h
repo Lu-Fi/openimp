@@ -30,9 +30,11 @@ typedef struct OpenIMPT41CommandParams {
     uint32_t hwrc_max_qp;
     uint32_t picture_number;
     int is_idr;
-    /* uMaxPictureSize of this picture type in bits (0 = bit rate based):
-     * the OEM HW rate-control target is 95 % of it (GetTargetSize). */
-    uint32_t max_picture_bits;
+    /* Vendor pMaxPictureSize per picture class in bits (0 B, 1 P, 2 I;
+     * 0 = budget from bit rate, frame rate and GOP: GetTargetSize) and the
+     * AL GOP length (I share; below 2 P uses the I budget). */
+    uint32_t max_picture_bits[3];
+    uint32_t gop_length;
 
     uint32_t source_y;
     uint32_t source_uv;
