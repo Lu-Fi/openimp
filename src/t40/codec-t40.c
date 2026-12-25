@@ -9752,6 +9752,12 @@ static void avpu_sync_runtime_encode_state(AL_CodecEncode *enc)
          * Baseline/CAVLC. */
         if (avpu_avc_profile_coherency(profile_idc, &avc_profile,
                                        &avc_entropy)) {
+            if (!avc_entropy) {
+                LOG_CODEC_THROTTLE(&enc->avpu,
+                                   "AVPU: AVC profile_idc %u CAVLC not supported yet (#2248), coding CABAC",
+                                   profile_idc);
+                avpu_avc_cabac_fallback(&avc_profile, &avc_entropy);
+            }
             enc->avpu.profile = (int)avc_profile;
             enc->avpu.entropy_mode = avc_entropy;
         } else {
