@@ -881,9 +881,11 @@ int DMA_FreePhys(uint32_t phys_addr)
     return IMP_Free((uintptr_t)phys_addr);
 }
 
-int IMP_FlushCache(void *address, uint32_t length)
+/* vendor T40 1.3.1 0x16f58 / T41 1.2.5 0x19678 IMP_FlushCache keep dir (a2) for the allocator
+ * flush method like T31; before #2320 ours always wrote back (dir 1). */
+int IMP_FlushCache(void *address, uint32_t length, int dir)
 {
-    return DMA_RmemFlushCache(address, length, 1);
+    return DMA_RmemFlushCache(address, length, dir);
 }
 
 /* The mapping is set up once and never torn down, so once it exists the
@@ -948,7 +950,7 @@ void IMP_PoolFree(void *address)
 
 int IMP_PoolFlushCache(void *address, uint32_t length)
 {
-    return IMP_FlushCache(address, length);
+    return IMP_FlushCache(address, length, 1);
 }
 
 void *IMP_PoolPhys_to_Virt(uint32_t physical)

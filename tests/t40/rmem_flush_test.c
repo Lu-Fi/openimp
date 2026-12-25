@@ -56,6 +56,17 @@ int main(void)
     /* well inside: 1 MiB stays 1 MiB */
     assert(DMA_RmemFlushCache(arena + 0x1000, 0x100000U, 0) == 0);
     assert(last.length == 0x100000U && last.direction == 0);
+    /* #2320: IMP_FlushCache(vaddr, size, dir) passes the caller's dir on
+     * (vendor T40 0x16f58 / T41 0x19678 keep a2); it was always 1 before */
+    {
+        int (*flush)(void *, uint32_t, int) =
+            (int (*)(void *, uint32_t, int))(void (*)(void))IMP_FlushCache;
+
+        assert(flush(arena + 0x2000, 0x1000U, 2) == 0);
+        assert(last.length == 0x1000U && last.direction == 2);
+        assert(IMP_PoolFlushCache(arena + 0x2000, 0x1000U) == 0);
+        assert(last.direction == 1);
+    }
 #if !defined(PLATFORM_T41)
     /* T40: a mapping outside the arena goes on unchanged */
     assert(DMA_RmemFlushCache(other, 0x100000U, 1) == 0);

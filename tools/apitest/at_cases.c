@@ -3234,7 +3234,7 @@ static void cs_alloc(void)
     int (*a_sp)(void *, uintptr_t) = (int (*)(void *, uintptr_t))dsym("IMP_Sp_Alloc");    /* vendor form on every SoC (#2321): (descriptor, physical address of a live buffer) = one more reference */
     void *(*p2v)(uint32_t) = (void *(*)(uint32_t))dsym("IMP_Phys_to_Virt");
     uint32_t (*v2p)(void *) = (uint32_t (*)(void *))dsym("IMP_Virt_to_Phys");
-    int (*flush)(void *, uint32_t) = (int (*)(void *, uint32_t))dsym("IMP_FlushCache");
+    int (*flush)(void *, uint32_t, int) = (int (*)(void *, uint32_t, int))dsym("IMP_FlushCache");   /* vendor form (vaddr, size, dir), #2320 */
     int (*aset)(uint32_t, uint32_t) = (int (*)(uint32_t, uint32_t))dsym("IMP_Alloc_Set_Attr");
     int (*aget)(uint32_t *, uint32_t *) = (int (*)(uint32_t *, uint32_t *))dsym("IMP_Alloc_Get_Attr");
     int (*adump)(void) = (int (*)(void))dsym("IMP_Alloc_Dump");
@@ -3276,9 +3276,9 @@ static void cs_alloc(void)
             if (v2p) { uint32_t ph = GATE("alloc_v2p", v2p(va + 100)); r = ph; rep(LBL("IMP_Virt_to_Phys"), 0, ph == d->phys + 100 ? V_PASS : V_FAIL, "virt+100 -> 0x%x (descriptor phys+100 = 0x%x)", ph, d->phys + 100); } else ALN("IMP_Virt_to_Phys");
             if (p2v) { void *pv = at_gate("alloc_p2v") ? NULL : p2v(d->phys + 100); rep(LBL("IMP_Phys_to_Virt"), 0, pv == (void *)(va + 100) ? V_PASS : V_FAIL, "phys+100 -> %p (expected %p)", pv, (void *)(va + 100)); } else ALN("IMP_Phys_to_Virt");
             if (flush) {
-                r = GATE("alloc_flush", flush(va, 8192));
+                r = GATE("alloc_flush", flush(va, 8192, 1));
                 for (i = 0, ok = 1; i < 8192; i++) if (va[i] != (unsigned char)(i * 7 + 3)) { ok = 0; break; }
-                rep(LBL("IMP_FlushCache"), r, (r == 0 && ok && flush(NULL, 0) == -1) ? V_PASS : V_FAIL, "8192 bytes flushed, pattern intact (%d), NULL/0 rejected", ok);
+                rep(LBL("IMP_FlushCache"), r, (r == 0 && ok && flush(NULL, 0, 1) == -1) ? V_PASS : V_FAIL, "8192 bytes flushed, pattern intact (%d), NULL/0 rejected", ok);
             } else ALN("IMP_FlushCache");
             if (adump) { r = GATE("alloc_dump", adump()); rep(LBL("IMP_Alloc_Dump"), r, r == 0 ? V_PASS : V_FAIL, "registry dump with a live buffer"); } else ALN("IMP_Alloc_Dump");
             if (adumpf) { r = GATE("alloc_dumpf", adumpf("/dev/null")); ok = GATE("alloc_dumpf_null", adumpf(NULL)) == -1; rep(LBL("IMP_Alloc_Dump_To_File"), r, (r == 0 && ok) ? V_PASS : V_FAIL, "/dev/null accepted, NULL path rejected"); } else ALN("IMP_Alloc_Dump_To_File");
@@ -6341,7 +6341,7 @@ static void cs_padframe_t23(void)
 {
     uintptr_t (*a_alloc)(void *, intptr_t, char *) = (uintptr_t (*)(void *, intptr_t, char *))dsym("IMP_Alloc");
     int (*a_free)(uintptr_t) = (int (*)(uintptr_t))dsym("IMP_Free");
-    int (*flush)(void *, uint32_t) = (int (*)(void *, uint32_t))dsym("IMP_FlushCache");
+    int (*flush)(void *, uint32_t, int) = (int (*)(void *, uint32_t, int))dsym("IMP_FlushCache");   /* vendor form (vaddr, size, dir), #2320 */
 
     NEED(IMP_Encoder_SetPadFrameAttr) NEED(IMP_Encoder_PadFrame) {
         IMPCell fs1 = { DEV_ID_FS, 1, 0 }, en1 = { DEV_ID_ENC, 1, 0 };
@@ -6359,7 +6359,7 @@ static void cs_padframe_t23(void)
         }
         memset((void *)(uintptr_t)d->virt, 16, (size_t)w * ha);
         memset((void *)(uintptr_t)(d->virt + w * ha), 128, (size_t)w * ha / 2);
-        if (flush) flush((void *)(uintptr_t)d->virt, w * ha * 3 / 2);
+        if (flush) flush((void *)(uintptr_t)d->virt, w * ha * 3 / 2, 1);
         for (i = 0; i < 4; i++) {
             memset(&g_pad_fi[i], 0, sizeof(g_pad_fi[i]));
             g_pad_fi[i].index = i; g_pad_fi[i].width = w; g_pad_fi[i].height = h; g_pad_fi[i].pixfmt = PIX_FMT_NV12;

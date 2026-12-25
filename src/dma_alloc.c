@@ -103,7 +103,7 @@ static char g_chosen_dev_path[64] = {0};
 
 static const uint32_t kCompatMaxAllocSize = 256u * 1024u * 1024u;
 
-int IMP_FlushCache(void *virt_addr, uint32_t size);
+int IMP_FlushCache(void *virt_addr, uint32_t size, int dir);
 
 /* OPENIMP_RMEM_NO_REUSE=1 keeps freed arena memory reserved, as the old
  * bump allocator did, to rule out reuse while debugging. */
@@ -1026,7 +1026,7 @@ int IMP_Flush_Cache(uint32_t phys_addr, uint32_t size) {
         return -1;
     }
 
-    return IMP_FlushCache(DMA_PhysToVirt(phys_addr), size);
+    return IMP_FlushCache(DMA_PhysToVirt(phys_addr), size, 1);
 }
 
 int DMA_AllocDescriptor(IMPDMABufferInfo *info_out, int size, const char *tag)
@@ -1205,14 +1205,23 @@ int DMA_Is_RMEM(void)
     return (g_is_rmem && g_rmem_virt_base != NULL) ? 1 : 0;
 }
 
-/* IMP_FlushCache - flush CPU cache for DMA coherency
- * Stub: on MIPS with coherent DMA, this is often a no-op */
-int IMP_FlushCache(void *virt_addr, uint32_t size) {
+/* IMP_FlushCache(vaddr, size, dir): vendor T23 1.3.0 0x15a98, T31 1.1.6
+ * 0x17418, T32 2.2.0 0x212b0, T33 2.0.2.1 0x279cc keep a0..a2 and tail-call
+ * the allocator flush method (+116); the kmem one (T31 alloc_kmem_flush_cache
+ * 0x17ccc..0x17d1c) is ioctl(fd, 0xc00c7200, {vaddr, size, dir}) and returns
+ * its result.  dir is passed through (1 = write back, 2 = invalidate).
+ * Before #2320 ours took no dir and returned 0 on rmem without flushing. */
+int IMP_FlushCache(void *virt_addr, uint32_t size, int dir) {
     if (virt_addr == NULL || size == 0) {
         return -1;
     }
 
-    if (dma_init() == 0 && g_rmem_supported && !g_is_rmem && g_mem_fd >= 0) {
+    if (dma_init() != 0)
+        return -1;
+    if (g_is_rmem || g_is_avpu)
+        return DMA_RmemFlushCache(virt_addr, size, dir);
+
+    if (g_rmem_supported && g_mem_fd >= 0) {
         uint32_t phys_addr = DMA_VirtToPhys(virt_addr);
         if (phys_addr != 0) {
             mem_alloc_req_t req;
@@ -1243,9 +1252,15 @@ void IMP_PoolFree(void *ptr)
     (void)IMP_Free((uintptr_t)ptr);
 }
 
+/* Vendor T23 0x17f48, T31 0x196e8, T32 0x253f4, T33 0x29788: return 0, no
+ * flush.  Ours also writes the lines back (beyond vendor, 6.x (#2320)) and
+ * keeps the NULL / 0 refusal; the result stays 0 like the vendor. */
 int IMP_PoolFlushCache(void *ptr, uint32_t size)
 {
-    return IMP_FlushCache(ptr, size);
+    if (ptr == NULL || size == 0)
+        return -1;
+    (void)IMP_FlushCache(ptr, size, 1);
+    return 0;
 }
 
 void *IMP_PoolPhys_to_Virt(uint32_t phys_addr)
