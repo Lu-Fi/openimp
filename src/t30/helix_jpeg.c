@@ -439,6 +439,8 @@ int HelixJpeg_BuildDescriptor(const HelixJpegSlice *slice, uint32_t *words,
               0);
     helix_put(&list, REG_EFE_RAW_DBA, sram, 0);
     ctrl = EFE_CTRL_JPEG | slice->raw_format;
+    /* not reached today: the entry and Reserve refuse T23 widths that are
+     * no multiple of 16 (kept for the hardware bit, #2379 E2-33) */
     if (slice->variant == HELIX_JPEG_T23 && (slice->width & 15u))
         ctrl |= EFE_CTRL_T23_UNALIGNED;
     if (list.t41 && (slice->raw_y & HELIX_IVDC_SRC_Y) &&
