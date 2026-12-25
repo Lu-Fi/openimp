@@ -54,4 +54,25 @@ static inline size_t nv12_compact_copy(uint8_t *dst, const uint8_t *src,
     return luma + luma / 2u;
 }
 
+/* #2303: the same for a source with a line pitch > width (a T31 frame
+ * rotated by SetChnRotate: pitch ALIGN16(width), chroma at
+ * pitch*ALIGN16(height), docs/T31_ROTATE.md). pitch == width is
+ * nv12_compact_copy. */
+static inline size_t nv12_compact_copy_pitch(uint8_t *dst, const uint8_t *src,
+                                             uint32_t width, uint32_t height,
+                                             uint32_t pitch)
+{
+    const uint8_t *uv = src + (size_t)pitch * nv12_compact_aligned_height(height);
+    size_t luma = (size_t)width * height;
+    uint32_t y;
+
+    if (pitch <= width)
+        return nv12_compact_copy(dst, src, width, height);
+    for (y = 0; y < height; y++)
+        memcpy(dst + (size_t)y * width, src + (size_t)y * pitch, width);
+    for (y = 0; y < height / 2u; y++)
+        memcpy(dst + luma + (size_t)y * width, uv + (size_t)y * pitch, width);
+    return luma + luma / 2u;
+}
+
 #endif

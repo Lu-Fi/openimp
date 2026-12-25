@@ -3531,11 +3531,26 @@ static int fs_depth_active(int chn)
 }
 
 /* Capture thread, every dequeued frame, before the bound group gets it. */
+/* #2303: line pitch of a capture record's NV12 picture. A T31 frame
+ * rotated by openimp_fs_rotate_capture (rotate_osdflag +0x28 = 1) has
+ * pitch ALIGN16(width) and its chroma at pitch*ALIGN16(height); every
+ * other frame has pitch = width. */
+static uint32_t fs_rec_nv12_pitch(const void *rec, uint32_t w)
+{
+#if defined(PLATFORM_T31)
+    if (fs_rec_u32(rec, 0x28) == 1)
+        return (w + 15u) & ~15u;
+#else
+    (void)rec;
+#endif
+    return w;
+}
+
 static void fs_depth_copy(int chn, const void *frame)
 {
     struct fs_depth *d = fs_depth_of(chn);
     const uint8_t *rec = (const uint8_t *)frame;
-    uint32_t w, h, fmt, size, virt;
+    uint32_t w, h, fmt, size, virt, pitch;
     struct fs_dnode *nd = NULL;
     size_t need;
     uint32_t t0;
@@ -3550,7 +3565,9 @@ static void fs_depth_copy(int chn, const void *frame)
     virt = fs_rec_u32(rec, 0x1c);
     if (virt == 0)
         return;
-    if (fs_depth_is_nv12(fmt) && size < nv12_compact_src_size(w, h))
+    pitch = fs_rec_nv12_pitch(rec, w);
+    if (fs_depth_is_nv12(fmt) &&
+        size < nv12_compact_src_size(pitch, h))
         fmt = 0;                    /* not the capture layout: plain copy */
     need = fs_depth_frame_bytes(w, h, fmt, size);
     if (need == 0)
@@ -3589,7 +3606,8 @@ static void fs_depth_copy(int chn, const void *frame)
     t0 = fs_depth_now_us();
     memcpy(&nd->info, rec, sizeof(nd->info));
     if (fs_depth_is_nv12(fmt))
-        nv12_compact_copy(nd->buf, (const uint8_t *)(uintptr_t)virt, w, h);
+        nv12_compact_copy_pitch(nd->buf, (const uint8_t *)(uintptr_t)virt,
+                                w, h, pitch);
     else
         memcpy(nd->buf, (const uint8_t *)(uintptr_t)virt, need);
     nd->info.size = (uint32_t)need;
@@ -3936,6 +3954,22 @@ int IMP_FrameSource_SnapFrame(int chnNum, IMPPixelFormat fmt, int width,
         return -1;
     }
 
+#if defined(PLATFORM_T31)
+    /* #2303: a rotated frame (record +0x28 = 1) is ow x oh with pitch
+     * ALIGN16(ow) and chroma at pitch*ALIGN16(oh): packed per line */
+    if ((fmt == PIX_FMT_NV12 || fmt == PIX_FMT_NV21) &&
+        fs_rec_u32(frame, 0x28) == 1) {
+        uint32_t ow = fs_rec_u32(frame, 0x08), oh = fs_rec_u32(frame, 0x0c);
+        uint32_t pitch = fs_rec_nv12_pitch(frame, ow);
+
+        if ((size_t)ow * oh * 3 / 2 != expected ||
+            (size_t)src_size < nv12_compact_src_size(pitch, oh)) {
+            VBMReleaseFrame(chnNum, frame);
+            return -1;
+        }
+        nv12_compact_copy_pitch(out_buffer, src, ow, oh, pitch);
+    } else
+#endif
     if ((fmt == PIX_FMT_NV12 || fmt == PIX_FMT_NV21) && (height & 15) &&
         (size_t)src_size >= (size_t)width * (((size_t)height + 15u) & ~15u) * 3 / 2) {
         /* the capture buffer holds the chroma after ALIGN16(height) luma
