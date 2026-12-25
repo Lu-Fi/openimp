@@ -6748,7 +6748,10 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
             ? raw->frame_type == 0u
             : p2_h264_stream_is_idr(
                   (const uint8_t *)(uintptr_t)raw->virt_addr, raw->length));
-#elif defined(PLATFORM_T30)
+#elif defined(PLATFORM_T30) || defined(PLATFORM_T40)
+        /* #2213: on T40 too the codec's picture type is the IDR mark
+         * (vendor 1.3.1 copies nal/slice type from the encoder's stream
+         * section); byte0 & 0x1f never matches an HEVC NAL header. */
         (ch->codec_type == IMP_ENC_TYPE_HEVC
             ? raw->frame_type == 0u
             : p2_h264_stream_is_idr(

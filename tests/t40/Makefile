@@ -6,6 +6,7 @@ STREAM_LAYOUT_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-stream-layout-test
 DENOISE_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-denoise-test
 
 P2_BUFSHARE_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p2-bufshare-test
+P2_HEVC_IDR_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p2-hevc-idr-test
 .PHONY: check clean abi-layout
 
 CAMERA_INPUT_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-camera-input-test
@@ -26,7 +27,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -38,6 +39,7 @@ check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(
 	$(CHAIN_TEST_BIN)
 	$(CHAIN41_TEST_BIN)
 	$(P2_BUFSHARE_TEST_BIN)
+	$(P2_HEVC_IDR_TEST_BIN)
 	$(STREAM_LAYOUT_TEST_BIN)
 	$(DENOISE_TEST_BIN)
 	$(CAMERA_INPUT_TEST_BIN)
@@ -296,6 +298,21 @@ $(P2_BUFSHARE_TEST_BIN): ../t31/p2_bufshare_test.c \
 		$(PROJECT_DIR)/src/openimp_profile.c \
 		$(PROJECT_DIR)/src/t40/t31_stream_layout.c \
 		-no-pie -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o $@
+
+# #2213: H.265 IDR/TRAIL pack metadata from the codec's frame_type; only
+# GetStream on an already completed stream runs, so the unused codec/OSD
+# entry points stay unresolved.
+$(P2_HEVC_IDR_TEST_BIN): p2_hevc_idr_test.c \
+	$(PROJECT_DIR)/src/t40/openimp_p2_encoder.c
+	mkdir -p "$(dir $@)"
+	$(CC) -std=gnu99 -O1 -g -Wall -Wextra -Werror -DPLATFORM_T40 \
+		'-D_Static_assert(c,m)=' -Wno-unused-result \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+		-I$(PROJECT_DIR)/src/t40 p2_hevc_idr_test.c \
+		$(PROJECT_DIR)/src/openimp_profile.c \
+		$(PROJECT_DIR)/src/t40/t31_stream_layout.c \
+		-no-pie -Wl,--unresolved-symbols=ignore-in-object-files \
+		-lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o $@
 
 # FrameSource I2D (hardware rotate/flip/mirror), source shared with tests/t41.
 $(I2D_TEST_BIN): ../t41/i2d_test.c $(PROJECT_DIR)/src/t40/p1_i2d.h
