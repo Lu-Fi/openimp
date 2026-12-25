@@ -99,6 +99,12 @@ ENCQ_BIN := $(BUILD)/t32-encq-test
 ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 # frame time stamp from the DQBUF capture time (#1655)
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
+# FrameSource PM state (#2307): real openimp_t32_fs.c with a fake framechan, T32 and T33 builds
+FSPM_SRC := fs_pm2307_test.c fs_pm2307_stubs.c $(PROJECT_DIR)/src/core/imp_log_emit.c
+FSPM_DEPS := $(FSPM_SRC) $(PROJECT_DIR)/src/t32/openimp_t32_fs.c $(PROJECT_DIR)/src/t32/openimp_t32_fs_f1.inc \
+	$(PROJECT_DIR)/src/t32/openimp_t32_fs_joint.inc
+FSPM_BIN := $(BUILD)/t32-fs-pm2307-test
+FSPM33_BIN := $(BUILD)/t33-fs-pm2307-test
 
 .PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes snapraw
 # check = check-main + check-timing.  The top-level `make check` runs check-main in its parallel part and
@@ -121,13 +127,15 @@ check-timing: $(ENCQ_BIN)
 	$(MAKE) enc-lock
 	$(MAKE) enc-codes
 
-check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN)
+check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN) $(FSPM_BIN) $(FSPM33_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
 	sh check_ex_server.sh
 	sh check_fs_packed.sh
 	sh check_fs_ts.sh
 	$(FSTS_BIN)
+	$(FSPM_BIN) >/dev/null 2>&1 || $(FSPM_BIN)
+	$(FSPM33_BIN) >/dev/null 2>&1 || $(FSPM33_BIN)
 	sh check_enc_pad.sh
 	sh check_vpu_fill_wb.sh
 	$(TEST_BIN)
@@ -203,6 +211,14 @@ check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN
 	# ISP tuning (#296): id, direction, VI and payload of every IMP_ISP_Tuning_*
 	# request and the return codes, vendor 2.2.0 vs OpenIMP
 	python3 $(PROJECT_DIR)/tools/t32/t32_tuning_table.py diff vendor-2.2.0-tuning.txt openimp-tuning.txt --rc
+
+$(FSPM_BIN): $(FSPM_DEPS)
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -Wno-unused-function $(INC) -o $@ $(FSPM_SRC) -pthread
+
+$(FSPM33_BIN): $(FSPM_DEPS)
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -Wno-unused-function $(INC) -DPLATFORM_T33 -o $@ $(FSPM_SRC) -pthread
 
 $(FSTS_BIN): fs_ts_test.c $(PROJECT_DIR)/src/t32/openimp_t32_fs_ts.h
 	@mkdir -p $(BUILD)

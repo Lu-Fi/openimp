@@ -34,7 +34,9 @@
  *   (0x80011000): the frame thread runs again, "FS_PM" goes to
  *   /sys/power/wake_lock (0x80014000 when the file cannot be written) and,
  *   when no channel is suspended any more nothing else (the vendor's one-shot
- *   tick runs only on the T33-V chips, cpu id 0x13 / 0x14).
+ *   tick runs only on the T33-V chips, cpu id 0x13 / 0x14).  DisableChn of a
+ *   suspended channel returns 0x80010040 as the vendor's (state word 3 != 2):
+ *   PM_Resume first (#2307).
  */
 
 #define FS_ERR_NOTREADY ((int)0x80011000)
@@ -434,6 +436,8 @@ int IMP_FrameSource_ReleaseFrameEx(int chnNum, IMPFrameInfo *frame)
 
 /* ---- PM_Suspend / PM_Resume ---------------------------------------------- */
 static int fs_pm_suspended;
+#define FS_PM_STOPPING  1
+#define FS_PM_SUSPENDED 2
 
 static int fs_pm_write(const char *path)
 {
@@ -455,20 +459,26 @@ static int fs_pm_write(const char *path)
 int IMP_FrameSource_PM_Suspend(int chnNum)
 {
     struct t32_fs_chn *c = fs_get(chnNum);
+    pthread_t th;
     int i;
 
     if (!c)
         return FS_ERR_STATE;
     pthread_mutex_lock(&fs_lock);
+    /* vendor T32 2.2.0 0xf954-0xf95c / T33 2.0.2.1 0x1434dc-0x1434e8: state != 2 (enabled) -> 0x80010040.  The
+     * state changes under fs_lock before the join (#2307): a second Suspend, a Resume or a DisableChn during the
+     * join sees a stopping channel and cannot cancel / join the same thread again */
     if (!c->created || !c->enabled || c->suspended) {
         pthread_mutex_unlock(&fs_lock);
         IMP_LOG_ERR(TAG, "PM_Suspend chn %d: channel not running", chnNum);
         return FS_ERR_STATE;
     }
     c->run = 0;
+    c->suspended = FS_PM_STOPPING;
+    th = c->thread;
     pthread_mutex_unlock(&fs_lock);
-    pthread_cancel(c->thread);          /* takes effect in the blocking request */
-    pthread_join(c->thread, NULL);
+    pthread_cancel(th);                 /* takes effect in the blocking request */
+    pthread_join(th, NULL);
     /* the bound modules finish their frames (vendor: flush_module_tree_sync) */
     for (i = 0; i < 100; i++) {
         int j, held = 0;
@@ -482,7 +492,7 @@ int IMP_FrameSource_PM_Suspend(int chnNum)
         usleep(10000);
     }
     pthread_mutex_lock(&fs_lock);
-    c->suspended = 1;
+    c->suspended = FS_PM_SUSPENDED;     /* vendor: sw 3 -> +52 (T32 0xfab8-0xfabc, T33 0x143634) */
     fs_pm_suspended++;
     pthread_cond_broadcast(&c->ready);
     pthread_mutex_unlock(&fs_lock);
@@ -497,7 +507,9 @@ int IMP_FrameSource_PM_Resume(int chnNum)
     if (!c)
         return FS_ERR_NOTREADY;
     pthread_mutex_lock(&fs_lock);
-    if (!c->suspended) {
+    /* vendor T32 2.2.0 0xf468-0xf474 / T33 2.0.2.1 0x143054-0x143060: state != 3 -> 0x80011000; a channel
+     * whose PM_Suspend still joins its thread is not suspended yet (#2307) */
+    if (!c->created || !c->enabled || c->suspended != FS_PM_SUSPENDED) {
         pthread_mutex_unlock(&fs_lock);
         IMP_LOG_ERR(TAG, "PM_Resume chn %d: channel not suspended", chnNum);
         return FS_ERR_NOTREADY;
