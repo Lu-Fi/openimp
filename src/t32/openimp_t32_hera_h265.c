@@ -130,15 +130,54 @@ static const uint8_t bc_ctx[145] = {
     149
 };
 
-void t32_hera_h265_aux_sizes(uint32_t width, uint32_t height, uint32_t size[T32_HERA5_AUX])
+static uint32_t al256(uint32_t v)
 {
-    uint32_t mbs = ((width + 15u) / 16u) * ((height + 15u) / 16u);
+    return (v + 255u) & ~255u;
+}
 
-    size[T32_HERA5_CPS] = (mbs * 24u + 511u) & ~255u;
-    size[T32_HERA5_A24] = (mbs * 4u + 511u) & ~255u;
-    size[T32_HERA5_QPT] = (mbs + 511u) & ~255u;
-    size[T32_HERA5_AI] = (mbs * 4u + 511u) & ~255u;
-    size[T32_HERA5_A2C] = (mbs * 4u + 511u) & ~255u;
+static uint32_t work_units(uint32_t width, uint32_t height)
+{
+    return ((width + 31u) / 32u) * ((height + 31u) / 32u);
+}
+
+uint32_t t32_hera_h265_work_size(uint32_t width, uint32_t height)
+{
+    uint32_t n32 = work_units(width, height);
+
+    return al256(n32 * 0x60u) + 4u * al256(n32 * 0x10u) + al256(n32 * 4u);
+}
+
+uint32_t t32_hera_h265_work_fill(T32HeraH265Pic *p, uint32_t pa, uint8_t *va, uint32_t size,
+                                 const uint8_t *tab, const uint32_t *off, uint32_t span, uint32_t *n)
+{
+    uint32_t n32 = work_units(p->width, p->height), a16 = al256(n32 * 0x10u), a60 = al256(n32 * 0x60u);
+    uint32_t o[5], first = 0, i;
+
+    *n = 0;
+    /* the controller's order (T65_TAB_*): GDR, ROI QP, AI, motion search, 0x90018 */
+    o[0] = a60;
+    o[1] = a60 + a16;
+    o[2] = o[1] + al256(n32 * 4u);
+    o[4] = o[2];
+    o[3] = o[4] + a16;
+    if (tab && off && span && span <= size) {
+        for (i = 0; i < 5; i++)
+            o[i] = off[i];
+        first = o[0];
+        for (i = 1; i < 5; i++)
+            first = o[i] < first ? o[i] : first;
+        if (va && first < span) {
+            memcpy(va + first, tab + first, span - first);
+            *n = span - first;
+        }
+    }
+    p->aux[T32_HERA5_CPS] = pa;
+    p->aux[T32_HERA5_A24] = pa + o[0];
+    p->aux[T32_HERA5_QPT] = pa + o[1];
+    p->aux[T32_HERA5_AI] = pa + o[2];
+    p->aux[T32_HERA5_A2C] = pa + o[3];
+    p->ai_m = pa + o[4];
+    return first;
 }
 
 static uint32_t band(unsigned b, int qp, uint32_t def)
@@ -388,7 +427,9 @@ static uint32_t h265_field(const T32HeraH265Pic *p, uint32_t reg, uint32_t v, co
         return p->aux[T32_HERA5_A24];
     case EMC_QPT:
         return p->aux[T32_HERA5_QPT];
-    case EMC_AI: case EMC_AI2:
+    case EMC_AI:        /* #2408: the still map moves it past the AI table (vendor s+0x2f4) */
+        return p->ai_m ? p->ai_m : p->aux[T32_HERA5_AI];
+    case EMC_AI2:
         return p->aux[T32_HERA5_AI];
     case EMC_AI_PREV:
         return p->after_p ? p->aux[T32_HERA5_AI] : 0u;

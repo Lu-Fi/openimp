@@ -57,6 +57,12 @@ MS_SRC := ms784_test.c $(filter-out hera_list_test.c,$(HERA_SRC))
 MR_BIN := $(BUILD)/t33-maproi99-test
 MR_SRC := maproi99_test.c $(filter-out pskip784_test.c,$(PSK_SRC)) $(filter-out hera_list_test.c,$(HERA_SRC))
 # #2373 / #2374 / #2375: QP window, QpgAI still map, 0x30048 / SDE_CFG1 from the slice block vs vendor 2.0.2.1 (QEMU bq26x / qa26x)
+# #2408: the H.265 controller's per-unit tables into the analysis work buffer (revision 7; ../t32/aux2408_test.c)
+AUX08_BIN := $(BUILD)/t33-aux2408-test
+AUX08_SRC := ../t32/aux2408_test.c $(filter-out pskip784_test.c,$(PSK_SRC)) $(PROJECT_DIR)/src/t32/openimp_t32_hera_h265.c \
+	$(PROJECT_DIR)/src/t32/openimp_t32_h265.c $(PROJECT_DIR)/src/t30/radix/t30_radix_hevc.c \
+	$(PROJECT_DIR)/src/t30/radix/t30_radix_cabac.c $(PROJECT_DIR)/src/t32/openimp_t32_hera.c \
+	$(PROJECT_DIR)/src/t30/h264enc/cabac.c $(PROJECT_DIR)/src/t30/h264enc/common.c $(PROJECT_DIR)/src/t32/openimp_t32_h264.c
 H23_BIN := $(BUILD)/t33-hera2373-test
 H23_SRC := hera2373_test.c $(filter-out maproi99_test.c,$(MR_SRC))
 
@@ -65,12 +71,13 @@ H23_SRC := hera2373_test.c $(filter-out maproi99_test.c,$(MR_SRC))
 ALGO_BIN := $(BUILD)/t33-algo805-test
 ALGO_SRC := algo805_test.c $(PROJECT_DIR)/src/t40/openimp_p1_algo.c algo805_inc/imp/imp_isp.h
 
-check: $(HERA_BIN) $(OSD_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5_BIN) $(RC_BIN) $(MS_BIN) $(YP_BIN) $(MQ_BIN) $(MR_BIN) $(H23_BIN) $(ALGO_BIN) $(JD_BIN)
+check: $(HERA_BIN) $(OSD_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5_BIN) $(RC_BIN) $(MS_BIN) $(YP_BIN) $(MQ_BIN) $(MR_BIN) $(H23_BIN) $(AUX08_BIN) $(ALGO_BIN) $(JD_BIN)
 	$(JD_BIN)
 	sh check_jpeg_detach1442.sh
 	$(ALGO_BIN)
 	$(MR_BIN)
 	$(H23_BIN)
+	$(AUX08_BIN)
 	$(YUV_BIN)
 	$(HDR_BIN)
 	$(GDR_BIN)
@@ -115,6 +122,11 @@ $(PSK5_BIN): $(PSK5_SRC) $(HERA_DEPS) $(PROJECT_DIR)/src/t32/openimp_t32_rc.h $(
 $(MR_BIN): $(MR_SRC) $(HERA_DEPS) $(PROJECT_DIR)/src/t32/openimp_t32_rc.h $(PROJECT_DIR)/src/t32/openimp_t32_rc33.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -std=gnu99 -ffp-contract=off '-D_Static_assert(c,m)=' $(INC) -o $@ $(MR_SRC) -lm
+
+$(AUX08_BIN): $(AUX08_SRC) $(HERA_DEPS) $(PROJECT_DIR)/src/t32/openimp_t32_rc.h $(PROJECT_DIR)/src/t32/openimp_t32_rc33.h \
+	$(PROJECT_DIR)/src/t32/openimp_t32_hera_h265.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -std=gnu99 -ffp-contract=off '-D_Static_assert(c,m)=' $(INC) -o $@ $(AUX08_SRC) -lm
 
 $(H23_BIN): $(H23_SRC) $(HERA_DEPS) $(PROJECT_DIR)/src/t32/openimp_t32_rc.h $(PROJECT_DIR)/src/t32/openimp_t32_rc33.h
 	@mkdir -p $(BUILD)

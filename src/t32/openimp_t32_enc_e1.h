@@ -46,6 +46,7 @@ typedef struct {
     uint8_t crop;
     uint32_t crop_x, crop_y, crop_w, crop_h;
     uint8_t motion_quality;             /* #784: H.265 SetMotionQuality enable, from this IDR on */
+    uint8_t motion_level;               /* #2408: its level 0..3 (the controller's motion search table) */
 } T32E1Hdr;
 void OpenIMP_T32_E1Hdr(int encChn, T32E1Hdr *h);
 
