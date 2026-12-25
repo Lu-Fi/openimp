@@ -9270,10 +9270,19 @@ int IMP_Encoder_SetChnEntropyMode(int channel, IMPEncoderEntropyMode mode)
     EncoderInit();
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
-    ch->entropy_mode = (int)mode;
-    ch->entropy_mode_set = 1;
-    if (ch->created)
-        result = AL_Codec_Encode_SetEntropyMode(ch->codec, (int)mode);
+    /* Vendor T31 1.1.6 imp_encoder.c.o 0x92b8: a created channel answers
+     * -1 and keeps its mode (switching on a running channel without new
+     * PPS / IDR breaks the stream, #2212 E1b-27); before CreateChn the mode
+     * is only stored (0x92f4) and applied by CreateChn.  T40 1.3.1 / T41
+     * 1.2.6 have no such function; ours follows the T31 rule there. */
+    if (ch->created) {
+        IMP_LOG_ERR("Encoder", "%s: chn %d already created\n", __func__,
+                    channel);
+        result = -1;
+    } else {
+        ch->entropy_mode = (int)mode;
+        ch->entropy_mode_set = 1;
+    }
     pthread_mutex_unlock(&ch->lock);
     return result;
 }
