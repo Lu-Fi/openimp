@@ -689,11 +689,27 @@ static void p3_process_effects(int16_t *samples, int count)
 }
 
 #if !defined(PLATFORM_T32)
+/* vendor IMP_AI_SetPubAttr (T41 1.2.6 0x304c, T40 1.3.1 likewise):
+ * device < 2, chnCnt < 3, stereo needs chnCnt 2 and mono chnCnt 1
+ * (0x30b8-0x315c), numPerFrm * 1000 / rate a multiple of 10 ms (0x3160-
+ * 0x318c), then memcpy, no ioctl (#2364).  OpenIMP also refuses a negative
+ * device and numPerFrm <= 0 (the vendor indexes / runs no capture). */
+static int p3_ai_attr_ok(int device, const IMPAudioIOAttr *attribute)
+{
+    if (device < 0 || device > 1 || !p3_attr_valid(attribute) ||
+        attribute->numPerFrm <= 0)
+        return 0;
+    if (attribute->chnCnt !=
+        (attribute->soundmode == AUDIO_SOUND_MODE_STEREO ? 2 : 1))
+        return 0;
+    return ((uint32_t)attribute->numPerFrm * 1000U /
+            (uint32_t)attribute->samplerate) % 10U == 0;
+}
+
 int IMP_AI_SetPubAttr(int device, IMPAudioIOAttr *attribute)
 {
-    (void)device;
     /* vendor stores the attribute only; __ai_dev_init sends it (#2360) */
-    if (p3_audio.ai_enabled || !p3_attr_valid(attribute))
+    if (p3_audio.ai_enabled || !p3_ai_attr_ok(device, attribute))
         return -1;
     p3_audio.ai_attr = *attribute;
     return 0;

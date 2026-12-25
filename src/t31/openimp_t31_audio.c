@@ -1187,10 +1187,29 @@ static void t31_capture_stop(void)
     t31_audio.capture_valid = 0;
 }
 
+/* vendor IMP_AI_SetPubAttr: numPerFrm * 1000 / rate a multiple of 10 ms;
+ * T20/T21/T30/T31 chnCnt < 2 (T31 1.1.6 0x22bc-0x2314); T23 1.3.0
+ * chnCnt < 3 with stereo = 2, mono = 1 channels (0x32b4-0x32d4) (#2364) */
+static int t31_ai_attr_ok(const IMPAudioIOAttr *attribute)
+{
+    if (!t31_valid_attr(attribute))
+        return 0;
+#if defined(PLATFORM_T23)
+    if (attribute->chnCnt !=
+        (attribute->soundmode == AUDIO_SOUND_MODE_STEREO ? 2 : 1))
+        return 0;
+#else
+    if (attribute->chnCnt >= 2)
+        return 0;
+#endif
+    return ((uint32_t)attribute->numPerFrm * 1000U /
+            (uint32_t)attribute->samplerate) % 10U == 0;
+}
+
 int IMP_AI_SetPubAttr(int device, IMPAudioIOAttr *attribute)
 {
     if ((device != 0 && device != 1) || t31_audio.ai_enabled ||
-        !t31_valid_attr(attribute))
+        !t31_ai_attr_ok(attribute))
         return -1;
     t31_audio.ai_attr = *attribute;
     t31_audio.capture_valid = 0;

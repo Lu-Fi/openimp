@@ -180,6 +180,21 @@ static void test_bad_numbers(void)
 
     CHECK(IMP_AI_SetPubAttr(-1, &attr) != 0, "AI SetPubAttr -1");
     CHECK(IMP_AI_SetPubAttr(2, &attr) != 0, "AI SetPubAttr 2");
+    /* #2364: vendor IMP_AI_SetPubAttr (T31 1.1.6 0x22bc-0x2314): chnCnt < 2
+     * and numPerFrm * 1000 / rate a multiple of 10 ms */
+    {
+        IMPAudioIOAttr bad = attr_for(16000, 500, 8);   /* 31.25 ms */
+
+        CHECK(IMP_AI_SetPubAttr(0, &bad) != 0, "AI SetPubAttr 31.25 ms frames");
+        bad = attr_for(16000, 400, 8);                   /* 25 ms */
+        CHECK(IMP_AI_SetPubAttr(0, &bad) != 0, "AI SetPubAttr 25 ms frames");
+        bad = attr_for(16000, 160, 8);
+        bad.chnCnt = 2;
+        CHECK(IMP_AI_SetPubAttr(0, &bad) != 0, "AI SetPubAttr chnCnt 2");
+        bad = attr_for(16000, 330, 8);                   /* 20.6 -> 20 */
+        CHECK(IMP_AI_SetPubAttr(0, &bad) == 0, "AI SetPubAttr 330 @16k (vendor 0)");
+        CHECK(IMP_AI_SetPubAttr(0, &attr) == 0, "AI SetPubAttr 10 ms");
+    }
     CHECK(IMP_AI_Enable(-1) != 0 && IMP_AI_Enable(2) != 0, "AI Enable");
     CHECK(IMP_AI_EnableChn(0, 1) != 0 && IMP_AI_EnableChn(0, -1) != 0,
           "AI EnableChn channel");
