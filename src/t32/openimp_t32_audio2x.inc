@@ -543,6 +543,7 @@ static void t32_ai_effects(int16_t *samples, int count, int aec_done)
 static struct {
     pthread_mutex_t lock;       /* queue + thread state */
     pthread_mutex_t send_lock;  /* the open block (one producer at a time) */
+    pthread_mutex_t fx_lock;    /* effect handles + order (#2263; inner to send_lock) */
     pthread_cond_t cond;        /* to the play thread */
     pthread_cond_t done;        /* from the play thread */
     pthread_t thread;
@@ -564,6 +565,7 @@ static struct {
     int busy;
     int head;
     unsigned generation;        /* ClearChnBuf */
+    unsigned vol_gen;           /* last volume command; a ramp stops when it changes (#2264) */
     int clear_flag;             /* vendor clear_flag: Clear until the next Flush */
     double vol_live;
     double vol_saved;
@@ -584,6 +586,7 @@ static struct {
 } t32_ao = {
     .lock = PTHREAD_MUTEX_INITIALIZER,
     .send_lock = PTHREAD_MUTEX_INITIALIZER,
+    .fx_lock = PTHREAD_MUTEX_INITIALIZER,
     .cond = PTHREAD_COND_INITIALIZER,
     .done = PTHREAD_COND_INITIALIZER,
 };
@@ -819,12 +822,17 @@ int IMP_AO_DisableChn(int device, int channel)
         return -1;
     if (!t32_ao.chn_enabled)
         return 0;
-    pthread_mutex_lock(&t32_ao.send_lock);
+    /* stop the channel before send_lock: a BLOCK sender waiting for a free
+     * slot holds send_lock and returns -1 on chn_enabled == 0 (#2265) */
     pthread_mutex_lock(&t32_ao.lock);
     t32_ao.chn_enabled = 0;
     t32_ao.chn_idle = 0;
     pthread_cond_broadcast(&t32_ao.cond);
     pthread_cond_broadcast(&t32_ao.done);
+    pthread_mutex_unlock(&t32_ao.lock);
+    pthread_mutex_lock(&t32_ao.send_lock);
+    pthread_mutex_lock(&t32_ao.lock);
+    pthread_cond_broadcast(&t32_ao.cond);
     t32_deadline(&deadline, 2000);
     while (!t32_ao.chn_idle &&
            pthread_cond_timedwait(&t32_ao.done, &t32_ao.lock, &deadline) == 0)
@@ -853,6 +861,9 @@ static void t32_ao_effects(int16_t *samples, int count)
     if (attr->bitwidth != AUDIO_BIT_WIDTH_16 ||
         !t32_ten_ms(t32_ao.node_samples, attr->samplerate))
         return;
+    /* vendor 2.2.0 SendFrame 0x171cdc locks each effect around its run; one
+     * lock here, also taken by every Enable/Disable (#2263) */
+    pthread_mutex_lock(&t32_ao.fx_lock);
     for (i = 0; i < T32_AO_ORDER_N; i++) {
         switch (t32_ao.order_set ? t32_ao.order[i] : i) {
         case AO_MODULE_HPF:
@@ -873,6 +884,7 @@ static void t32_ao_effects(int16_t *samples, int count)
         }
     }
     t32_drc_eq_run(&t32_ao.drc, samples, count);
+    pthread_mutex_unlock(&t32_ao.fx_lock);
 }
 
 /* lock held; a free block index, or -1 (NOBLOCK, or the channel went away) */
@@ -893,9 +905,13 @@ static int t32_ao_queue_block(IMPBlock block, int effects)
 {
     int slot;
     unsigned char *node;
+    unsigned generation;
+    double volume;
 
     pthread_mutex_lock(&t32_ao.lock);
     slot = t32_ao_get_free(block);
+    generation = t32_ao.generation;
+    volume = t32_ao.vol_live;
     pthread_mutex_unlock(&t32_ao.lock);
     if (slot < 0)
         return -1;
@@ -905,11 +921,14 @@ static int t32_ao_queue_block(IMPBlock block, int effects)
                        (int)(t32_ao.node_bytes / sizeof(int16_t)));
     t32_apply_volume((const int16_t *)(const void *)t32_ao.open_block,
                      (int16_t *)(void *)node,
-                     t32_ao.node_bytes / sizeof(int16_t), t32_ao.vol_live);
+                     t32_ao.node_bytes / sizeof(int16_t), volume);
     pthread_mutex_lock(&t32_ao.lock);
-    t32_ao.busy++;
-    t32_ao.free_n--;
-    pthread_cond_broadcast(&t32_ao.cond);
+    /* a ClearChnBuf in between reset the queue: the block is dropped */
+    if (generation == t32_ao.generation) {
+        t32_ao.busy++;
+        t32_ao.free_n--;
+        pthread_cond_broadcast(&t32_ao.cond);
+    }
     pthread_mutex_unlock(&t32_ao.lock);
     return 0;
 }
@@ -1010,7 +1029,9 @@ int IMP_AO_ClearChnBuf(int device, int channel)
 {
     if (!t32_ao_ready(device, channel))
         return -1;
-    pthread_mutex_lock(&t32_ao.send_lock);
+    /* vendor 2.2.0 ClearChnBuf 0x172b28 takes only the queue mutex: the
+     * queue is emptied first, so a BLOCK sender waiting with send_lock
+     * held gets its slot and lets go (#2265) */
     pthread_mutex_lock(&t32_ao.lock);
     t32_ao.generation++;
     t32_ao.busy = 0;
@@ -1018,11 +1039,14 @@ int IMP_AO_ClearChnBuf(int device, int channel)
     t32_ao.head = 0;
     if (ioctl(P3_AO_FD, AMIC_AO_CLEAR_STREAM, 0) != 0)
         IMP_LOG_LIMITED(LOG_ERR, "AO", "ao dev clear buf error");
+    pthread_cond_broadcast(&t32_ao.done);
+    pthread_mutex_unlock(&t32_ao.lock);
+    pthread_mutex_lock(&t32_ao.send_lock);
+    pthread_mutex_lock(&t32_ao.lock);
     if (t32_ao.open_block)
         memset(t32_ao.open_block, 0, t32_ao.node_bytes);
     t32_ao.fill = 0;
     t32_ao.clear_flag = 1;
-    pthread_cond_broadcast(&t32_ao.done);
     pthread_mutex_unlock(&t32_ao.lock);
     pthread_mutex_unlock(&t32_ao.send_lock);
     return 0;
@@ -1095,6 +1119,7 @@ int IMP_AO_SetVol(int device, int channel, int value)
     pthread_mutex_lock(&t32_ao.lock);
     t32_ao.vol_live = t32_ao.vol_saved = factor;
     t32_ao.vol = value;
+    t32_ao.vol_gen++;
     pthread_mutex_unlock(&t32_ao.lock);
     return 0;
 }
@@ -1103,7 +1128,9 @@ int IMP_AO_GetVol(int device, int channel, int *value)
 {
     if (!t32_ao_ready(device, channel) || !value)
         return -1;
+    pthread_mutex_lock(&t32_ao.lock);   /* vendor GetVol 0x173c48 locks too */
     *value = t32_ao.vol;
+    pthread_mutex_unlock(&t32_ao.lock);
     return 0;
 }
 
@@ -1122,7 +1149,9 @@ int IMP_AO_SetGain(int device, int channel, int value)
     volume.gain[0] = volume.gain[1] = (uint32_t)value;
     if (ioctl(P3_AO_FD, AMIC_SPK_SET_GAIN, &volume) != 0)
         IMP_LOG_LIMITED(LOG_ERR, "AO", "Set ao Play Gain Error");
+    pthread_mutex_lock(&t32_ao.lock);
     t32_ao.gain = value;
+    pthread_mutex_unlock(&t32_ao.lock);
     return 0;
 }
 
@@ -1130,7 +1159,9 @@ int IMP_AO_GetGain(int device, int channel, int *value)
 {
     if (!t32_ao_ready(device, channel) || !value)
         return -1;
+    pthread_mutex_lock(&t32_ao.lock);
     *value = t32_ao.gain;
+    pthread_mutex_unlock(&t32_ao.lock);
     return 0;
 }
 
@@ -1138,9 +1169,12 @@ int IMP_AO_SetVolMute(int device, int channel, int mute)
 {
     if (!t32_ao_ready(device, channel) || (mute != 0 && mute != 1))
         return -1;
+    pthread_mutex_lock(&t32_ao.lock);
     t32_ao.vol_live = mute ? 0.0 : t32_ao.vol_saved;
     t32_ao.mute = mute;
+    t32_ao.vol_gen++;                   /* a running soft ramp stops (#2264) */
     p3_audio.ao_mute = mute;
+    pthread_mutex_unlock(&t32_ao.lock);
     return 0;
 }
 
@@ -1148,40 +1182,46 @@ int IMP_AO_SetVolMute(int device, int channel, int mute)
  * 3 (1.5 dB) every 150 ms down to -30 / up to the set volume */
 static void *t32_ao_ramp_main(void *argument)
 {
-    int down = argument != NULL;
-    int step;
+    unsigned gen = (unsigned)(uintptr_t)argument >> 1;
+    int down = (int)((uintptr_t)argument & 1U);
+    int step, end, level;
 
     openimp_thread_setname(down ? "ao-_ao_play_mute_thread"
                                 : "ao-_ao_play_unmute_thread");
-    if (down) {
-        for (step = t32_ao.vol; step > -30; step -= 3) {
-            int level = step;
-
-            t32_ao.vol_live = t32_vol_factor(&level);
-            usleep(150000);
-        }
-        t32_ao.vol_live = 0.0;
-    } else {
-        for (step = -30; step < t32_ao.vol; step += 3) {
-            int level = step;
-
-            t32_ao.vol_live = t32_vol_factor(&level);
-            usleep(150000);
-        }
-        step = t32_ao.vol;
-        t32_ao.vol_live = t32_vol_factor(&step);
+    /* vol_live under t32_ao.lock; a newer volume command (SetVol, SetVolMute,
+     * another ramp) ends this ramp, so the last command wins (#2264) */
+    pthread_mutex_lock(&t32_ao.lock);
+    end = t32_ao.vol;
+    step = down ? end : -30;
+    while ((t32_ao.vol_gen & 0x7fffffffU) == gen && (down ? step > -30 : step < end)) {
+        level = step;
+        t32_ao.vol_live = t32_vol_factor(&level);
+        pthread_mutex_unlock(&t32_ao.lock);
+        usleep(150000);
+        pthread_mutex_lock(&t32_ao.lock);
+        step += down ? -3 : 3;
     }
+    if ((t32_ao.vol_gen & 0x7fffffffU) == gen) {
+        level = end;
+        t32_ao.vol_live = down ? 0.0 : t32_vol_factor(&level);
+    }
+    pthread_mutex_unlock(&t32_ao.lock);
     return NULL;
 }
 
 static int t32_ao_ramp(int device, int channel, int down)
 {
     pthread_t thread;
+    unsigned gen;
 
     if (!t32_ao_ready(device, channel))
         return -1;
+    pthread_mutex_lock(&t32_ao.lock);
+    gen = ++t32_ao.vol_gen & 0x7fffffffU;
+    pthread_mutex_unlock(&t32_ao.lock);
     if (pthread_create(&thread, NULL, t32_ao_ramp_main,
-                       down ? (void *)&t32_ao : NULL) != 0)
+                       (void *)(uintptr_t)(((uintptr_t)gen << 1) |
+                                           (down ? 1U : 0U))) != 0)
         return -1;
     pthread_detach(thread);
     return 0;
@@ -1203,9 +1243,11 @@ int IMP_AO_SetAlgoOrder(int device, int channel, AudioAO_Type order[])
 
     if (device < 0 || device >= 1 || channel != 0 || !order)
         return -1;
+    pthread_mutex_lock(&t32_ao.fx_lock);
     for (i = 0; i < T32_AO_ORDER_N; i++)
         t32_ao.order[i] = (int)order[i];
     t32_ao.order_set = 1;
+    pthread_mutex_unlock(&t32_ao.fx_lock);
     return 0;
 }
 
@@ -1230,15 +1272,23 @@ int IMP_AO_SetHpfCoFrequency(int frequency)
 {
     if (!p3_audio.ao_enabled)
         return 0;                       /* vendor: logged, 0 */
+    pthread_mutex_lock(&t32_ao.fx_lock);
     t32_ao.hpf_cutoff = frequency;
+    pthread_mutex_unlock(&t32_ao.fx_lock);
     return 0;
 }
 
 int IMP_AO_EnableHpf(IMPAudioIOAttr *attribute)
 {
-    if (!t32_ao_attr_ok(attribute) || t32_ao.hpf_cutoff < 0 ||
-        t32_ao.hpf_cutoff > (int)attribute->samplerate || p3_effects_load() != 0)
+    if (!t32_ao_attr_ok(attribute) || p3_effects_load() != 0)
         return -1;
+    /* vendor EnableHpf 0x16f0a4 / EnableAgc 0x16e994 / DisableAgc 0x16eee0
+     * take no lock (beyond vendor: fx_lock, #2263) */
+    pthread_mutex_lock(&t32_ao.fx_lock);
+    if (t32_ao.hpf_cutoff < 0 || t32_ao.hpf_cutoff > (int)attribute->samplerate) {
+        pthread_mutex_unlock(&t32_ao.fx_lock);
+        return -1;
+    }
     memset(t32_ao.hpf_state, 0, sizeof(t32_ao.hpf_state));
     p3_audio.hpf_create(t32_ao.hpf_state, t32_ao.hpf_state + 8, 0, 0, 8, 8);
     if (p3_audio.effects_neo && t32_ao.hpf_cutoff > 0 &&
@@ -1247,12 +1297,15 @@ int IMP_AO_EnableHpf(IMPAudioIOAttr *attribute)
                            t32_ao.hpf_cutoff);
     if (p3_audio.ao_enabled)
         t32_ao.hpf_enabled = 1;
+    pthread_mutex_unlock(&t32_ao.fx_lock);
     return 0;
 }
 
 int IMP_AO_DisableHpf(void)
 {
+    pthread_mutex_lock(&t32_ao.fx_lock);
     t32_ao.hpf_enabled = 0;
+    pthread_mutex_unlock(&t32_ao.fx_lock);
     return 0;
 }
 
@@ -1265,29 +1318,37 @@ int IMP_AO_EnableAgc(IMPAudioIOAttr *attribute, IMPAudioAgcConfig configuration)
     if (attribute->samplerate != 8000 && attribute->samplerate != 16000 &&
         attribute->samplerate != 32000 && attribute->samplerate != 48000)
         return -1;
+    pthread_mutex_lock(&t32_ao.fx_lock);
     if (!t32_ao.agc)
         t32_ao.agc = p3_audio.agc_create();
-    if (!t32_ao.agc)
+    if (!t32_ao.agc) {
+        pthread_mutex_unlock(&t32_ao.fx_lock);
         return -1;
+    }
     config.target_level_dbfs = (int16_t)configuration.TargetLevelDbfs;
     config.compression_gain_db = (int16_t)configuration.CompressionGaindB;
     config.limiter_enable = 1;
     if (p3_audio.agc_set_config(t32_ao.agc, 0, 255,
                                 p3_audio.agc_mode ? p3_audio.agc_mode : 2,
-                                attribute->samplerate, config) != 0)
+                                attribute->samplerate, config) != 0) {
+        pthread_mutex_unlock(&t32_ao.fx_lock);
         return -1;
+    }
     if (p3_audio.ao_enabled)
         t32_ao.agc_enabled = 1;
+    pthread_mutex_unlock(&t32_ao.fx_lock);
     return 0;
 }
 
 int IMP_AO_DisableAgc(void)
 {
-    if (!t32_ao.agc)
-        return 0;
-    t32_ao.agc_enabled = 0;
-    p3_audio.agc_free(t32_ao.agc);
-    t32_ao.agc = NULL;
+    pthread_mutex_lock(&t32_ao.fx_lock);
+    if (t32_ao.agc) {
+        t32_ao.agc_enabled = 0;
+        p3_audio.agc_free(t32_ao.agc);
+        t32_ao.agc = NULL;
+    }
+    pthread_mutex_unlock(&t32_ao.fx_lock);
     return 0;
 }
 
@@ -1297,6 +1358,8 @@ int IMP_AO_EnableNs(IMPAudioIOAttr *attribute, int mode)
 
     if (!t32_ao_attr_ok(attribute))
         return -1;
+    int ret = -1;
+
     if ((unsigned)mode > 3U)
         mode = 3;                       /* vendor: unsigned compare */
     if (t32_ao.ns_enabled)
@@ -1306,40 +1369,60 @@ int IMP_AO_EnableNs(IMPAudioIOAttr *attribute, int mode)
         return -1;
     if (rate != 8000 && rate != 16000 && rate != 32000 && rate != 48000)
         return -1;
+    /* vendor EnableNs 0x16f72c / DisableNs 0x16feb4 lock the NS mutex */
+    pthread_mutex_lock(&t32_ao.fx_lock);
+    if (t32_ao.ns_enabled) {
+        ret = 0;
+        goto out;
+    }
     if (!t32_ao.ns)
         t32_ao.ns = p3_audio.ns_create();
     if (!t32_ao.ns)
-        return -1;
+        goto out;
     if (p3_audio.ns_set_config(t32_ao.ns, rate, mode) != 0) {
         p3_audio.ns_free(t32_ao.ns);
         t32_ao.ns = NULL;
-        return -1;
+        goto out;
     }
     t32_ao.ns_frame = t32_algo_frame(rate);
     if (p3_audio.ao_enabled)
         t32_ao.ns_enabled = 1;
-    return 0;
+    ret = 0;
+out:
+    pthread_mutex_unlock(&t32_ao.fx_lock);
+    return ret;
 }
 
 int IMP_AO_DisableNs(void)
 {
-    if (!t32_ao.ns)
-        return 0;
-    t32_ao.ns_enabled = 0;
-    p3_audio.ns_free(t32_ao.ns);
-    t32_ao.ns = NULL;
+    pthread_mutex_lock(&t32_ao.fx_lock);
+    if (t32_ao.ns) {
+        t32_ao.ns_enabled = 0;
+        p3_audio.ns_free(t32_ao.ns);
+        t32_ao.ns = NULL;
+    }
+    pthread_mutex_unlock(&t32_ao.fx_lock);
     return 0;
 }
 
 int IMP_AO_EnableDrcAndEq(IMPAudioIOAttr *attribute, IMPAudioDrcEqConfig *config,
                           int drc_enable, int eq_enable)
 {
-    return t32_drc_eq_enable(&t32_ao.drc, attribute, config, drc_enable,
-                             eq_enable, p3_audio.ao_enabled, "AO");
+    int ret;
+
+    /* vendor EnableDrcAndEq 0x170100 / DisableDrcAndEq 0x170828 lock the
+     * DRC mutex (+0x5a2c) that SendFrame holds over _ao_DrcEq_Process */
+    pthread_mutex_lock(&t32_ao.fx_lock);
+    ret = t32_drc_eq_enable(&t32_ao.drc, attribute, config, drc_enable,
+                            eq_enable, p3_audio.ao_enabled, "AO");
+    pthread_mutex_unlock(&t32_ao.fx_lock);
+    return ret;
 }
 
 int IMP_AO_DisableDrcAndEq(void)
 {
+    pthread_mutex_lock(&t32_ao.fx_lock);
     t32_drc_eq_free(&t32_ao.drc);
+    pthread_mutex_unlock(&t32_ao.fx_lock);
     return 0;
 }

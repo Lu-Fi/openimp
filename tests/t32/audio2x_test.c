@@ -331,6 +331,261 @@ static void test_aec_post_effects(void)
     p3_audio.hpf_enabled = saved_en;
 }
 
+/* #2263: effect handles freed / reconfigured by Enable/Disable while a
+ * SendFrame thread runs them.  The stubs poison instead of freeing, the
+ * run stubs count a poisoned or half-configured handle. */
+#define FX_ALIVE 0x600dU
+#define FX_DEAD 0xdeadU
+typedef struct { volatile unsigned magic; } FxStub;
+static FxStub fx_pool[8192];
+static unsigned fx_next;
+static volatile int fx_bad, fx_runs;
+
+static void *fx_create(void)
+{
+    FxStub *h = &fx_pool[__atomic_fetch_add(&fx_next, 1, __ATOMIC_SEQ_CST) % 8192];
+
+    h->magic = FX_ALIVE;
+    return h;
+}
+static int fx_free(void *handle)
+{
+    ((FxStub *)handle)->magic = FX_DEAD;
+    return 0;
+}
+static void fx_check(void *handle)
+{
+    FxStub *h = handle;
+
+    if (h->magic != FX_ALIVE)
+        fx_bad++;
+    usleep(50);
+    if (h->magic != FX_ALIVE)
+        fx_bad++;
+    fx_runs++;
+}
+static int fx_ns_config(void *handle, int rate, int mode)
+{
+    (void)rate; (void)mode;
+    ((FxStub *)handle)->magic = 0;      /* reconfiguring: not usable */
+    usleep(50);
+    ((FxStub *)handle)->magic = FX_ALIVE;
+    return 0;
+}
+static void fx_ns_process(void *handle, const float *const *in, int n, float *const *out)
+{
+    (void)in; (void)n; (void)out;
+    fx_check(handle);
+}
+static int fx_agc_config(void *handle, int a, int b, int c, int d, P3WebRtcAgcConfig cfg)
+{
+    (void)a; (void)b; (void)c; (void)d; (void)cfg;
+    return fx_ns_config(handle, 0, 0);
+}
+static int fx_agc_process(void *handle, const int16_t *const *in, size_t bands,
+                          size_t samples, int16_t *const *out, int32_t level_in,
+                          int32_t *level_out, int16_t echo, uint8_t *saturated)
+{
+    (void)in; (void)bands; (void)samples; (void)out; (void)level_in;
+    (void)level_out; (void)echo; (void)saturated;
+    fx_check(handle);
+    return 0;
+}
+static void fx_hpf_create(int16_t *a, int16_t *b, int16_t c, int16_t d, int e, int f)
+{
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
+}
+static int fx_hpf_process(int16_t *state, int16_t *samples, int n)
+{
+    (void)state; (void)samples; (void)n;
+    return 0;
+}
+
+static volatile int fx_stop;
+static void *fx_sender(void *arg)
+{
+    (void)arg;
+    while (!fx_stop)
+        send(2, 100, BLOCK, 0);
+    return NULL;
+}
+
+static void ao_open(void)
+{
+    IMPAudioIOAttr attr;
+
+    memset(&attr, 0, sizeof attr);
+    attr.samplerate = AUDIO_SAMPLE_RATE_16000;
+    attr.bitwidth = AUDIO_BIT_WIDTH_16;
+    attr.soundmode = AUDIO_SOUND_MODE_MONO;
+    attr.frmNum = 20;
+    attr.numPerFrm = 320;
+    attr.chnCnt = 1;
+    assert(IMP_AO_SetPubAttr(0, &attr) == 0 && IMP_AO_Enable(0) == 0 &&
+           IMP_AO_EnableChn(0, 0) == 0);
+}
+
+static void ao_close(void)
+{
+    assert(IMP_AO_DisableChn(0, 0) == 0 && IMP_AO_Disable(0) == 0);
+}
+
+static void test_ao_effects_race(void)
+{
+    IMPAudioIOAttr attr;
+    IMPAudioAgcConfig agc = { 3, 9 };
+    pthread_t sender;
+    int i;
+
+    p3_audio.effects_library = (void *)&fx_pool;    /* p3_effects_load: loaded */
+    p3_audio.ns_create = fx_create;
+    p3_audio.ns_free = fx_free;
+    p3_audio.ns_set_config = fx_ns_config;
+    p3_audio.ns_process = (P3NsProcess)fx_ns_process;
+    p3_audio.agc_create = fx_create;
+    p3_audio.agc_free = fx_free;
+    p3_audio.agc_set_config = (P3AgcSetConfig)fx_agc_config;
+    p3_audio.agc_process = (P3AgcProcess)fx_agc_process;
+    p3_audio.hpf_create = fx_hpf_create;
+    p3_audio.hpf_process = fx_hpf_process;
+    ao_open();
+    assert(IMP_AO_CacheSwitch(0, 0, 0) == 0);
+    attr = p3_audio.ao_attr;
+    fx_bad = fx_runs = 0;
+    fx_stop = 0;
+    assert(pthread_create(&sender, NULL, fx_sender, NULL) == 0);
+    for (i = 0; i < 3000; i++) {
+        assert(IMP_AO_EnableNs(&attr, 1) == 0);
+        assert(IMP_AO_EnableAgc(&attr, agc) == 0);
+        assert(IMP_AO_EnableAgc(&attr, agc) == 0);  /* reconfigure a live handle */
+        usleep(100);
+        assert(IMP_AO_DisableNs() == 0 && IMP_AO_DisableAgc() == 0);
+    }
+    fx_stop = 1;
+    pthread_join(sender, NULL);
+    fprintf(stderr, "ao effects race: %d runs, %d bad\n", fx_runs, fx_bad);
+    assert(fx_runs > 0);
+    assert(fx_bad == 0);
+    ao_close();
+}
+
+/* #2264: an explicit mute wins over a running soft-unmute ramp */
+static void test_ao_mute_vs_ramp(void)
+{
+    ao_open();
+    assert(IMP_AO_SetVol(0, 0, -15) == 0);          /* 5 ramp steps, 750 ms */
+    assert(IMP_AO_Soft_UNMute(0, 0) == 0);
+    usleep(200000);
+    assert(IMP_AO_SetVolMute(0, 0, 1) == 0);
+    usleep(1000000);
+    if (t32_ao.vol_live != 0.0)
+        fprintf(stderr, "mute vs ramp: vol_live %f\n", t32_ao.vol_live);
+    assert(t32_ao.vol_live == 0.0 && t32_ao.mute == 1);
+    assert(IMP_AO_SetVolMute(0, 0, 0) == 0);
+    ao_close();
+}
+
+/* #2265: ClearChnBuf (and DisableChn) return while a BLOCK sender waits for
+ * a free slot of a paused, full queue */
+static volatile int clear_done;
+static void *clear_thread(void *arg)
+{
+    (void)arg;
+    assert(IMP_AO_ClearChnBuf(0, 0) == 0);
+    clear_done = 1;
+    return NULL;
+}
+static void *disable_thread(void *arg)
+{
+    (void)arg;
+    assert(IMP_AO_DisableChn(0, 0) == 0);
+    clear_done = 1;
+    return NULL;
+}
+static int16_t block_pcm[320];
+static volatile int block_ret;
+static void *block_sender(void *arg)
+{
+    IMPAudioFrame f;
+    int i;
+
+    (void)arg;
+    memset(&f, 0, sizeof f);
+    f.bitwidth = AUDIO_BIT_WIDTH_16;
+    f.soundmode = AUDIO_SOUND_MODE_MONO;
+    f.virAddr = (uint32_t *)(void *)block_pcm;
+    f.len = sizeof block_pcm;
+    block_ret = 0;
+    for (i = 0; i < 2 && block_ret == 0; i++)       /* the 2nd completes a block */
+        block_ret = IMP_AO_SendFrame(0, 0, &f, BLOCK);
+    return NULL;
+}
+
+static void fill_noblock(void)
+{
+    IMPAudioFrame f;
+    int i;
+
+    memset(&f, 0, sizeof f);
+    f.bitwidth = AUDIO_BIT_WIDTH_16;
+    f.soundmode = AUDIO_SOUND_MODE_MONO;
+    f.virAddr = (uint32_t *)(void *)block_pcm;
+    f.len = sizeof block_pcm;
+    for (i = 0; i < 100 && IMP_AO_SendFrame(0, 0, &f, NOBLOCK) == 0; i++)
+        ;
+    /* the open block holds a half block now; the next frame needs a slot */
+    if (t32_ao.fill)
+        return;
+    assert(IMP_AO_SendFrame(0, 0, &f, NOBLOCK) == 0);   /* half again */
+}
+
+static void test_ao_clear_vs_blocked_send(void)
+{
+    pthread_t sender, clearer;
+    int i;
+
+    ao_open();
+    assert(IMP_AO_PauseChn(0, 0) == 0);
+    fill_noblock();
+    stat(20, 0, 20);
+    assert(pthread_create(&sender, NULL, block_sender, NULL) == 0);
+    usleep(100000);                                 /* sender waits now */
+    clear_done = 0;
+    assert(pthread_create(&clearer, NULL, clear_thread, NULL) == 0);
+    for (i = 0; i < 100 && !clear_done; i++)
+        usleep(10000);
+    if (!clear_done) {
+        fprintf(stderr, "ClearChnBuf blocked behind a waiting BLOCK sender\n");
+        IMP_AO_ResumeChn(0, 0);                     /* unstick, then fail */
+        pthread_join(clearer, NULL);
+        pthread_join(sender, NULL);
+        assert(0);
+    }
+    pthread_join(clearer, NULL);
+    pthread_join(sender, NULL);
+    assert(block_ret == 0);
+    /* paused and full again: DisableChn must not wait for the sender */
+    fill_noblock();
+    stat(20, 0, 20);
+    assert(pthread_create(&sender, NULL, block_sender, NULL) == 0);
+    usleep(100000);
+    clear_done = 0;
+    assert(pthread_create(&clearer, NULL, disable_thread, NULL) == 0);
+    for (i = 0; i < 300 && !clear_done; i++)        /* DisableChn: 2 s bound */
+        usleep(10000);
+    if (!clear_done) {
+        fprintf(stderr, "DisableChn blocked behind a waiting BLOCK sender\n");
+        IMP_AO_ResumeChn(0, 0);
+        pthread_join(clearer, NULL);
+        pthread_join(sender, NULL);
+        assert(0);
+    }
+    pthread_join(clearer, NULL);
+    pthread_join(sender, NULL);
+    assert(block_ret == -1);
+    assert(IMP_AO_Disable(0) == 0);
+}
+
 int main(void)
 {
     /* the 20 vendor 2.0.0 extras exist (DMIC ones in openimp_t31_dmic.c) */
@@ -351,7 +606,11 @@ int main(void)
     test_ai();
     test_ao();
     test_aec_post_effects();
+    test_ao_clear_vs_blocked_send();
+    test_ao_mute_vs_ramp();
+    test_ao_effects_race();
     printf("t32 audio2x: ok (HPF after AEC #667, volume curve, AI vol/gain/mute/order, AO queue 20/15/5, "
-           "flush 6 blocks, cache, pause/clear)\n");
+           "flush 6 blocks, cache, pause/clear, clear vs blocked send #2265, mute vs ramp #2264, "
+           "effects vs SendFrame #2263)\n");
     return 0;
 }
