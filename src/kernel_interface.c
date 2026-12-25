@@ -374,6 +374,63 @@ static uint32_t pixfmt_to_fourcc(int pixfmt) {
  * Based on decompilation at 0x9ecf8:
  * The format structure needs to be properly initialized with all fields
  */
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+/* #2314 / #2304: IMP_FrameSource_SetChnAttr on a running channel sends the
+ * changed crop/scaler to the driver like the vendor:
+ *  - T21 1.0.33 (md5 dd0383fa) 0x5ce54: 0x4c-byte block, ioctl 0xc04c56d6;
+ *  - T23 1.3.0 (md5 8cd60494) 0x877b8: 0x70-byte block, SET_FMT 0xc07056c3
+ *    (frame-crop words left 0).
+ * Block: type 1, width, height, fourcc (-1 for an unknown format),
+ * colorspace 8, byte (crop.enable != 0), top, left, width, height, byte
+ * (scaler.enable != 0), out width, out height, rate 0 / 1. With
+ * from_driver (PIX_FMT_RAW) the vendor sends the block GET_FMT returned and
+ * takes width / height / fourcc from it (-2: GET_FMT failed, -1: the
+ * update failed). */
+#if defined(PLATFORM_T21)
+#define FS_IOCTL_LIVE_FMT 0xc04c56d6u
+#else
+#define FS_IOCTL_LIVE_FMT VIDIOC_SET_FMT
+#endif
+int fs_update_format(int fd, fs_format_t *fmt, int from_driver)
+{
+    struct fs_ioctl_format70 s;
+
+    if (fd < 0 || fmt == NULL)
+        return -1;
+    memset(&s, 0, sizeof(s));
+    s.type = 1;
+    if (from_driver) {
+        if (ioctl(fd, VIDIOC_GET_FMT, &s) != 0)
+            return -2;
+        fmt->width = (int)s.width;
+        fmt->height = (int)s.height;
+        fmt->pixelformat = (int)s.pixelformat;
+    } else {
+        s.width = (uint32_t)fmt->width;
+        s.height = (uint32_t)fmt->height;
+        s.pixelformat = (fmt->pixelformat >= 1 && fmt->pixelformat <= 0x1d) ?
+                        pixfmt_to_fourcc(fmt->pixelformat) : 0xffffffffu;
+        s.colorspace = 8;
+        s.crop_enable = fmt->crop_enable != 0;
+        s.crop_top = (uint32_t)fmt->crop_y;
+        s.crop_left = (uint32_t)fmt->crop_x;
+        s.crop_width = (uint32_t)fmt->crop_width;
+        s.crop_height = (uint32_t)fmt->crop_height;
+        s.scaler_enable = fmt->scaler_enable != 0;
+        s.scaler_outwidth = (uint32_t)fmt->scaler_outwidth;
+        s.scaler_outheight = (uint32_t)fmt->scaler_outheight;
+        s.rate_bits = 0;
+        s.rate_mask = 1;
+    }
+    if (ioctl(fd, FS_IOCTL_LIVE_FMT, &s) != 0) {
+        fprintf(stderr, "[KernelIF] live format update 0x%x failed: %s\n",
+                (unsigned int)FS_IOCTL_LIVE_FMT, strerror(errno));
+        return -1;
+    }
+    return 0;
+}
+#endif
+
 int fs_set_format(int fd, fs_format_t *fmt) {
     if (fd < 0 || fmt == NULL) {
         return -1;

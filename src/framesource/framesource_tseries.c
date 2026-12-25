@@ -1738,6 +1738,102 @@ int32_t get_frame(int32_t *arg1, void *arg2)
  * imp_log_fun calls with the stock __FILE__/__FUNCTION__/line triples.
  * =================================================================== */
 
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+/* #2314 / #2304: SetChnAttr on an enabled physical channel, as the vendor
+ * (T21 1.0.33 0x5ce54, T23 1.3.0 0x877b8): the picture size must stay
+ * (else -1), an unchanged crop/scaler is refused (-1, "no need to scale
+ * and crop"), RAW only on channel 0 (the block from GET_FMT), NV12-only
+ * pixel formats 0xf / 0x23 refused; otherwise picWidth..nrVBs are stored
+ * and the new crop/scaler goes to the driver (fs_update_format). g_fs_lock
+ * held. */
+static int fs_set_attr_running(int chnNum, const IMPFSChnAttr *a)
+{
+    const char *tag = "IMP_FrameSource_SetChnAttr";
+    FsChnCtx *ctx = &g_fs_ctx[chnNum];
+    const IMPFSChnAttr *o = &ctx->attr;
+    const size_t stored = offsetof(IMPFSChnAttr, nrVBs) + sizeof(a->nrVBs);
+    IMPFSChnAttr n;
+    fs_format_t fmt;
+    int changed, from_driver = 0, rc = 0;
+    uint8_t *cb;
+
+    if (a->picWidth != o->picWidth || a->picHeight != o->picHeight) {
+        imp_log_fun(6, IMP_Log_Get_Option(), 2, "Framesource",
+            "/home/user/git/proj/sdk-lv3/src/imp/framesource/framesource_tseries.c",
+            0x4fb, tag,
+            "chnNum=%d, picWidth=%d, picHeight=%d must equal to old picwidth=%d and picHeight=%d\n",
+            chnNum, a->picWidth, a->picHeight, o->picWidth, o->picHeight);
+        return -1;
+    }
+    changed = a->scaler.enable != o->scaler.enable;
+    if (!changed)
+        changed = a->scaler.outwidth != o->scaler.outwidth ||
+                  a->scaler.outheight != o->scaler.outheight;
+    if (a->crop.enable != o->crop.enable)
+        changed = 1;
+    else if (a->crop.left != o->crop.left || a->crop.top != o->crop.top ||
+             a->crop.width != o->crop.width || a->crop.height != o->crop.height)
+        changed = 1;
+    if (!changed) {
+        imp_log_fun(5, IMP_Log_Get_Option(), 2, "Framesource",
+            "/home/user/git/proj/sdk-lv3/src/imp/framesource/framesource_tseries.c",
+            0x50e, tag, "chnNum=%d, no need to scale and crop\n", chnNum);
+        return -1;
+    }
+    if (a->pixFmt == PIX_FMT_RAW) {
+        if (chnNum != 0) {
+            IMP_LOG_ERR("Framesource", "chn%d: RAW attr change only on channel 0", chnNum);
+            return -1;
+        }
+        from_driver = 1;
+    } else if ((int)a->pixFmt == 0xf || (int)a->pixFmt == 0x23) {
+        IMP_LOG_ERR("Framesource", "chn%d: pixFmt %d can not be changed while enabled",
+                    chnNum, (int)a->pixFmt);
+        return -1;
+    }
+    memset(&fmt, 0, sizeof(fmt));
+    fmt.width = a->picWidth;
+    fmt.height = a->picHeight;
+    fmt.pixelformat = a->pixFmt;
+    fmt.crop_enable = a->crop.enable;
+    fmt.crop_x = a->crop.left;
+    fmt.crop_y = a->crop.top;
+    fmt.crop_width = a->crop.width;
+    fmt.crop_height = a->crop.height;
+    fmt.scaler_enable = a->scaler.enable;
+    fmt.scaler_outwidth = a->scaler.outwidth;
+    fmt.scaler_outheight = a->scaler.outheight;
+    /* the vendor stores picWidth..nrVBs before the update ioctl; RAW: the
+     * driver's width / height / format from GET_FMT (its failure stores
+     * nothing, fs_update_format -2) */
+    if (from_driver) {
+        rc = fs_update_format(ctx->fd, &fmt, 1);
+        if (rc == -2)
+            return -1;
+    }
+    memcpy(&n, o, sizeof(n));
+    memcpy(&n, a, stored);
+    if (from_driver) {
+        n.picWidth = fmt.width;
+        n.picHeight = fmt.height;
+        n.pixFmt = (IMPPixelFormat)fmt.pixelformat;
+    }
+    cb = fs_channel_base(chnNum);
+    if (cb != NULL)
+        memcpy(cb + 0x20, &n, sizeof(n));
+    memcpy(&ctx->attr, &n, sizeof(n));
+    if (!from_driver)
+        rc = fs_update_format(ctx->fd, &fmt, 0);
+    if (rc != 0) {
+        imp_log_fun(6, IMP_Log_Get_Option(), 2, "Framesource",
+            "/home/user/git/proj/sdk-lv3/src/imp/framesource/framesource_tseries.c",
+            0x54f, tag, "chn%d: update crop/scaler failed\n", chnNum);
+        return -1;
+    }
+    return 0;
+}
+#endif
+
 int IMP_FrameSource_SetChnAttr(int chnNum, IMPFSChnAttr *chn_attr)
 {
     const char *tag = "IMP_FrameSource_SetChnAttr";
@@ -1810,6 +1906,14 @@ int IMP_FrameSource_SetChnAttr(int chnNum, IMPFSChnAttr *chn_attr)
 #endif
     chn_attr = &fixed;
     FS_LOCK();
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+    if (chn_attr->type == FS_PHY_CHANNEL && fs_chan_get_state(chnNum) == 2) {
+        int ret = fs_set_attr_running(chnNum, chn_attr);
+
+        FS_UNLOCK();
+        return ret;
+    }
+#endif
     memcpy(fs_channel_base(chnNum) + 0x20, chn_attr, sizeof(IMPFSChnAttr));
     memcpy(&g_fs_ctx[chnNum].attr, chn_attr, sizeof(IMPFSChnAttr));
     FS_UNLOCK();

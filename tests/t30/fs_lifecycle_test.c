@@ -214,6 +214,10 @@ static int fake_qbuf_freed;     /* QBUF of memory that is not allocated */
 static int fake_qbuf_moved;     /* an index queued with another address */
 static int fake_closed_streaming; /* closed while streaming */
 static int fake_inject;
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+static uint32_t fake_live_fmt[0x70 / 4], fake_live_req;
+static int fake_live_n;
+#endif
 static int fake_streamoffs;
 static unsigned int fake_dqbuf_delay_us; /* time spent "in the driver" */
 /* The stock frame channel (T20, and the open tx-isp-t30 that copies it):
@@ -361,6 +365,16 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
         return fake_fail(EBADF);
     }
     c = &fake[fd];
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+    /* #2314: a format block sent while streaming (SetChnAttr live update:
+     * T21 0xc04c56d6, T23 SET_FMT 0xc07056c3) */
+    if (c->streaming && ((uint32_t)request == 0xc04c56d6u ||
+                         (uint32_t)request == 0xc07056c3u)) {
+        memcpy(fake_live_fmt, arg, ((uint32_t)request >> 16 & 0x3fff));
+        fake_live_req = (uint32_t)request;
+        fake_live_n++;
+    }
+#endif
     switch ((uint32_t)request) {
     case 0xc0145608u:                           /* REQBUFS */
         if (fake_inject == INJ_REQBUFS) {
@@ -2901,6 +2915,68 @@ static void test_depth_getframe_only(void)
 }
 #endif
 
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+/* #2314 / #2304: SetChnAttr on an enabled channel (vendor T21 1.0.33
+ * 0x5ce54, T23 1.3.0 0x877b8): another picture size -1, the same crop /
+ * scaler -1, a new crop goes to the driver (T21 0xc04c56d6 0x4c bytes,
+ * T23 SET_FMT 0x70 bytes) and GetChnAttr reports it. */
+static void test_set_attr_running(void)
+{
+    IMPFSChnAttr a = attr_for(1280, 720, 2), b, g;
+#if defined(PLATFORM_T21)
+    const uint32_t req = 0xc04c56d6u, crop = 0x24 / 4, rate = 0x44 / 4;
+#else
+    const uint32_t req = 0xc07056c3u, crop = 0x34 / 4, rate = 0x54 / 4;
+#endif
+
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "live attr: create");
+    b = a;
+    b.picWidth = 640;
+    b.picHeight = 360;
+    CHECK(IMP_FrameSource_SetChnAttr(0, &b) == 0, "live attr: size change before enable");
+    CHECK(IMP_FrameSource_SetChnAttr(0, &a) == 0, "live attr: size back before enable");
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "live attr: enable");
+    fake_live_n = 0;
+    CHECK(IMP_FrameSource_SetChnAttr(0, &b) == -1,
+          "live attr: size change of an enabled channel must fail");
+    CHECK(IMP_FrameSource_GetChnAttr(0, &g) == 0 && g.picWidth == 1280 &&
+          g.picHeight == 720, "live attr: size kept (%dx%d)", g.picWidth, g.picHeight);
+    CHECK(IMP_FrameSource_SetChnAttr(0, &a) == -1,
+          "live attr: unchanged crop/scaler must fail (vendor: no need to scale and crop)");
+    CHECK(fake_live_n == 0, "live attr: %d driver updates for refused calls", fake_live_n);
+    b = a;
+    b.crop.enable = 1;
+    b.crop.left = 16;
+    b.crop.top = 8;
+    b.crop.width = 1264;
+    b.crop.height = 704;
+    b.nrVBs = 3;
+    CHECK(IMP_FrameSource_SetChnAttr(0, &b) == 0, "live attr: crop change");
+    CHECK(fake_live_n == 1 && fake_live_req == req,
+          "live attr: %d updates, request 0x%x (want 1, 0x%x)", fake_live_n,
+          fake_live_req, req);
+    CHECK(fake_live_fmt[0] == 1 && fake_live_fmt[1] == 1280 && fake_live_fmt[2] == 720 &&
+          fake_live_fmt[3] == 0x3231564eu && fake_live_fmt[7] == 8,
+          "live attr: header %u %ux%u 0x%x cs %u", fake_live_fmt[0], fake_live_fmt[1],
+          fake_live_fmt[2], fake_live_fmt[3], fake_live_fmt[7]);
+    CHECK(fake_live_fmt[crop] == 1 && fake_live_fmt[crop + 1] == 8 &&
+          fake_live_fmt[crop + 2] == 16 && fake_live_fmt[crop + 3] == 1264 &&
+          fake_live_fmt[crop + 4] == 704 && fake_live_fmt[crop + 5] == 0,
+          "live attr: crop words %u top %u left %u %ux%u scaler %u",
+          fake_live_fmt[crop], fake_live_fmt[crop + 1], fake_live_fmt[crop + 2],
+          fake_live_fmt[crop + 3], fake_live_fmt[crop + 4], fake_live_fmt[crop + 5]);
+    CHECK(fake_live_fmt[rate] == 0 && fake_live_fmt[rate + 1] == 1,
+          "live attr: rate %u/%u", fake_live_fmt[rate], fake_live_fmt[rate + 1]);
+    CHECK(IMP_FrameSource_GetChnAttr(0, &g) == 0 && g.crop.enable == 1 &&
+          g.crop.left == 16 && g.crop.width == 1264 && g.nrVBs == 3,
+          "live attr: GetChnAttr crop %d %d %d nrVBs %d", g.crop.enable, g.crop.left,
+          g.crop.width, g.nrVBs);
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "live attr: disable");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "live attr: destroy");
+    check_clean("live attr");
+}
+#endif
+
 int main(void)
 {
     /* rotate spares (opt-in on a device): the record / release paths */
@@ -2930,6 +3006,9 @@ int main(void)
     RUN(create_while_enabled);
     RUN(bad_channels);
     RUN(stale_release);
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+    RUN(set_attr_running);
+#endif
     RUN(getframe_wait);
     RUN(getframe_compact);
     RUN(pull_during_disable);
