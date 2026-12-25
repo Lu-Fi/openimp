@@ -31,10 +31,25 @@ typedef enum {
 /**
  * Device IDs for binding
  */
+#if defined(PLATFORM_T32)
+/* T32 2.2.0 / T33 2.0.2.1: an enum, same values as the defines below (#2222) */
+typedef enum {
+    DEV_ID_FS,
+    DEV_ID_ENC,
+    DEV_ID_DEC,
+    DEV_ID_IVS,
+    DEV_ID_OSD,
+    DEV_ID_FG1DIRECT,
+    DEV_ID_RESERVED_START,
+    DEV_ID_RESERVED_END = 23,
+    NR_MAX_DEVICES,
+} IMPDeviceID;
+#else
 #define DEV_ID_FS       0   /**< Frame Source */
 #define DEV_ID_ENC      1   /**< Encoder */
 #define DEV_ID_IVS      3   /**< IVS */
 #define DEV_ID_OSD      4   /**< OSD */
+#endif
 
 /**
  * Video input interface (T40/T41)
@@ -106,6 +121,16 @@ typedef enum {
     PIX_FMT_RAW = 34,         /**< Raw data (ISP bypass / raw sensor) */
     PIX_FMT_HSV = 35,         /**< HSV */
     PIX_FMT_NB = 36,          /**< Number of pixel formats */
+#if defined(PLATFORM_T32)
+    /* T32 2.2.0 / T33 2.0.2.1: listed after PIX_FMT_NB (#2222) */
+    PIX_FMT_YUV422 = 37,
+    PIX_FMT_YVU422 = 38,
+    PIX_FMT_UVY422 = 39,
+    PIX_FMT_VUY422 = 40,
+    PIX_FMT_RAW8 = 41,
+    PIX_FMT_RAW16 = 42,
+    PIX_FMT_2BIT = 43,
+#endif
 } IMPPixelFormat;
 
 _Static_assert(PIX_FMT_NV12 == 10, "PIX_FMT_NV12 ABI mismatch");
@@ -262,6 +287,14 @@ typedef struct {
     uint32_t priv[0];
 } IMPFrameInfo;
 
+#if defined(PLATFORM_T32)
+typedef struct {
+    uint64_t ts;
+    uint64_t minus;
+    uint64_t plus;
+} IMPFrameTimestamp;
+#endif
+
 _Static_assert(offsetof(IMPFrameInfo, width) == 0x08,
                "T41 IMPFrameInfo.width ABI mismatch");
 _Static_assert(offsetof(IMPFrameInfo, virAddr) == 0x1c,
@@ -310,6 +343,13 @@ typedef struct {
     int x;              /**< X coordinate */
     int y;              /**< Y coordinate */
 } IMPPoint;
+
+#if defined(PLATFORM_T32)
+/* T32 2.2.0 / T33 2.0.2.1 (#2222) */
+typedef struct {
+    IMPPoint p0;
+} IMPLine;
+#endif
 
 /**
  * Sensor control interface type
