@@ -394,7 +394,7 @@ int main(void)
         CHECK(ch->attr.gopAttr.uGopLength == 50, "gop");
 #endif
     }
-    CHECK(IMP_Encoder_CreateChn(P2_MAX_CHANNELS, NULL) == -1,
+    CHECK(IMP_Encoder_CreateChn(P2_MAX_CHANNELS, NULL) == P2_EC_CHN,
           "hidden slot not public");
 
     /* Vbm: page aligned rmem, V2P/P2V round trip, non-rmem -> 0 */

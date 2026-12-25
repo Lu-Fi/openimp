@@ -46,11 +46,16 @@ YUV_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-yuv-encode-test
 YUV_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-yuv-encode-test
 PUSH_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-push-self-test
 PUSH_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-push-self-test
+CODES_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-encoder-codes-test
+CODES_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-encoder-codes-test
 .PHONY: check clean rawvic rawrow p3-controls p3-ao-mute p3-gain audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts
 
-check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) $(PUSH_TEST_BIN) $(PUSH_T40_TEST_BIN)
+check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) $(PUSH_TEST_BIN) $(PUSH_T40_TEST_BIN) \
+	$(CODES_TEST_BIN) $(CODES_T40_TEST_BIN)
 	$(YUV_TEST_BIN)
 	$(YUV_T40_TEST_BIN)
+	$(CODES_TEST_BIN)
+	$(CODES_T40_TEST_BIN)
 	$(PUSH_TEST_BIN)
 	$(PUSH_T40_TEST_BIN)
 	$(MAKE) audio-ext
@@ -359,6 +364,17 @@ $(YUV_TEST_BIN): $(YUV_DEPS)
 $(YUV_T40_TEST_BIN): $(YUV_DEPS)
 	mkdir -p "$(dir $@)"
 	$(CC) $(YUV_FLAGS) -DPLATFORM_T40 yuv_encode_test.c \
+		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(YUV_LIBS) -o $@
+
+# IMP_Encoder_* error codes per (call, condition): T41 vendor 1.2.6 codes, T40 -1
+$(CODES_TEST_BIN): encoder_codes_test.c $(YUV_DEPS)
+	mkdir -p "$(dir $@)"
+	$(CC) $(YUV_FLAGS) -DPLATFORM_T41 encoder_codes_test.c \
+		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(PROJECT_DIR)/src/hw_encoder.c \
+		$(PROJECT_DIR)/src/t40/openimp_t41_ivdc.c $(YUV_LIBS) -o $@
+$(CODES_T40_TEST_BIN): encoder_codes_test.c $(YUV_DEPS)
+	mkdir -p "$(dir $@)"
+	$(CC) $(YUV_FLAGS) -DPLATFORM_T40 encoder_codes_test.c \
 		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(YUV_LIBS) -o $@
 
 # #1283: T41/T40 push model (Encoder-N thread encodes, PollingStream waits)
