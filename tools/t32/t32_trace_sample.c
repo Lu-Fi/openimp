@@ -976,7 +976,15 @@ again:
             int v, n;
 
             while (p && sscanf(p, "%2[a-z]=%d%n", k, &v, &n) == 2) {
-                if (m->rcMode == IMP_ENC_RC_MODE_CBR) {
+                /* #2373: "bq/mx/mn" = blkQpEn / maxQp / minQp, the same three bytes in every
+                 * rate-controlled mode (CBR, VBR, SMART, CVBR, AVBR) */
+                if (m->rcMode != IMP_ENC_RC_MODE_FIXQP &&
+                    (!strcmp(k, "bq") || !strcmp(k, "mx") || !strcmp(k, "mn"))) {
+                    IMPEncoderAttrH264CBR *c = &m->attrH264Cbr;
+                    if (k[0] == 'b') c->blkQpEn = v != 0;
+                    else if (k[1] == 'x') c->maxQp = (uint8_t)v;
+                    else c->minQp = (uint8_t)v;
+                } else if (m->rcMode == IMP_ENC_RC_MODE_CBR) {
                     IMPEncoderAttrH264CBR *c = &m->attrH264Cbr;
                     if (!strcmp(k, "ip")) c->IPfrmQPDelta = (uint16_t)v;
                     else if (!strcmp(k, "pp")) c->PPfrmQPDelta = (uint16_t)v;

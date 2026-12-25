@@ -44,6 +44,7 @@ typedef struct {
 #define EFE_MBQP_CFG    0x2029cu        /* MB QP clamp and map enables (rate control) */
 #define EFE_ROI_INFO    0x20054u        /* ..0x20060: 16 region QP / mode bytes */
 #define EFE_ROI_RECT    0x20064u        /* ..0x200a0: 16 region rectangles (MBs) */
+#define EFE_QPG_ROW     0x20318u        /* ..0x2033c: QpgAI foreBackMode delta row (48 x 6 bits) */
 #define EFE_ROI_EN      0x200c0u        /* one enable bit a region */
 /* VMAU row rate control (revision 7, #706) */
 #define RC_ROW_CFG      0x40100u        /* unit MBs - 1, enable, unit count */
@@ -157,14 +158,17 @@ static uint32_t t33_field(const T33HeraH264Pic *t, uint32_t reg, uint32_t v, con
         /* SetChnMapRoi (#99): H264E_T32V_SliceInit 0x4b6c8 revision 7 sums 0x20038 from
          * s+0x152 + s+0x159 * 2 + ..., 0x90000 from 3 + s+0x260 * 4 + .. + s+0x159 * 0x40 + ..:
          * the byte map's enable s+0x159 the controller sets while a map is in */
+        /* #2373: + the picture's MB QP window s+0x156 (max, bits 13:8) / s+0x157 (min, bits 19:14);
+         * #2374: + the QpgAI / still map enable s+0x112 into 0x90000 bit 12 */
         case 0x20038u:
-            return (v & ~2u) | (sl[0x159] & 1u) << 1;
+            return (v & ~(2u | 0xfff00u)) | (sl[0x159] & 1u) << 1 | (sl[0x156] & 0x3fu) << 8 |
+                   (sl[0x157] & 0x3fu) << 14;
         case 0x90000u:
-            return (v & ~0x40u) | (sl[0x159] & 1u) << 6;
+            return (v & ~(0x40u | 0x1000u)) | (sl[0x159] & 1u) << 6 | (sl[0x112] & 1u) << 12;
         case VMAU_MD_CFG10:
             return (v & ~1u) | (sl[0x42c] & 1u);
-        case MCE_CFG48:
-            return rd32(sl + 0x2c4) ? v : v & ~(1u << 23);
+        case MCE_CFG48:                 /* #2375: s+0x2c4 << 18 | (s+0x2c0 & 0x3fff) << 2 */
+            return rd32(sl + 0x2c4) << 18 | (rd32(sl + 0x2c0) & 0x3fffu) << 2;
         case RC_ROW_TGT:
             return rd32(sl + 0x54e);
         case RC_ROW_TGT + 0xc: case RC_ROW_TGT + 0x10: case RC_ROW_TGT + 0x14: case RC_ROW_TGT + 0x18:
@@ -178,6 +182,16 @@ static uint32_t t33_field(const T33HeraH264Pic *t, uint32_t reg, uint32_t v, con
         default:
             if (reg >= EFE_ROI_RECT && reg < EFE_ROI_RECT + 0x40u && !(reg & 3u))
                 return rd32(sl + 0x57 + 7u * ((reg - EFE_ROI_RECT) / 4u));
+            /* #2374: the QpgAI foreBackMode delta row, s+0x205..0x234 six bits each, five
+             * per word from bit 24 down (the last word three, from bit 12) */
+            if (reg >= EFE_QPG_ROW && reg <= EFE_QPG_ROW + 0x24u && !(reg & 3u)) {
+                unsigned k = (reg - EFE_QPG_ROW) / 4u, nb = k < 9u ? 5u : 3u;
+                uint32_t m = 0;
+
+                for (unsigned i = 0; i < nb; i++)
+                    m = m << 6 | (sl[0x205 + 5u * k + i] & 0x3fu);
+                return m;
+            }
             break;
         }
     }
@@ -262,7 +276,9 @@ static uint32_t t33_field(const T33HeraH264Pic *t, uint32_t reg, uint32_t v, con
     case SDE_SL_GEOM:
         return mbh << 24 | mbw << 16;
     case SDE_CFG1:                      /* QP, core EPB, 8x8 transform, slice type + 1 */
-        return qp << 8 | SDE_CFG1_EPB | 1u << 5 | (p->p_frame ? 2u : 1u);
+        /* #2375: + two references in use (s+0x2b4) bit 6, s+0x824 bit 4 (rev 7: always 0) */
+        return qp << 8 | SDE_CFG1_EPB | 1u << 5 | (p->p_frame ? 2u : 1u) |
+               (sl ? (sl[0x2b4] & 1u) << 6 | (sl[0x824] & 1u) << 4 : 0u);
     case SDE_CTX_TBL:
         return t32_hera_sde_ctx(st[idx]);
     case EMC_BSFULL_EN:
