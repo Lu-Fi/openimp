@@ -728,7 +728,8 @@ static void cs_sinter(void)
         IMP_ISP_Tuning_SetSinterDnsAttr(o);
         if (hi.ok && lo.ok) {
             int eff = lo.h > hi.h * 1.03 + 0.05;
-            rep(LBL("IMP_ISP_Tuning_SetSinterDnsAttr(manual 0/255)"), r4, (r4 == 0 && lo.y > 5 && hi.y > 5) ? V_PASS : V_FAIL, "%sdetail H %.3f at 0 vs %.3f at 255, Y %.1f/%.1f", RTMSG(eff), lo.h, hi.h, lo.y, hi.y);
+            /* #2308: the effect is required; a cache-only Set passed here before */
+            rep(LBL("IMP_ISP_Tuning_SetSinterDnsAttr(manual 0/255)"), r4, (r4 == 0 && lo.y > 5 && hi.y > 5 && eff) ? V_PASS : V_FAIL, "%sdetail H %.3f at 0 vs %.3f at 255, Y %.1f/%.1f", eff ? "" : "NO EFFECT (need H(0) > H(255) * 1.03 + 0.05): ", lo.h, hi.h, lo.y, hi.y);
         }
         gfree(o); gfree(a); gfree(b);
     }

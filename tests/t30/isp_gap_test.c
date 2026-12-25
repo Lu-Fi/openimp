@@ -58,6 +58,8 @@ static int tbl_calls, tbl_set_table;
 static uint16_t tbl_last[3][2];
 #if defined(PLATFORM_T30)
 static int temper_calls, temper_dir;
+static int sinter_calls, sinter_dir, sinter_fail;
+static unsigned char sinter_blk[112];
 #define ISP_FD 78
 static unsigned long link_req[8], link_fail;
 static int32_t link_arg[8];
@@ -151,6 +153,22 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
             return 0;
         }
 #if defined(PLATFORM_T30)
+        if (w[1] == 0x800002c) {        /* SYSTEM_TAB: 112-byte sinter block by pointer (#2308) */
+            void *pp;
+
+            memcpy(&pp, (char *)arg + 8, sizeof(pp));
+            sinter_calls++;
+            sinter_dir = w[0];
+            if (sinter_fail) {
+                errno = EINVAL;
+                return -1;
+            }
+            if (w[0] == 0)
+                memcpy(sinter_blk, pp, sizeof(sinter_blk));
+            else
+                memcpy(pp, sinter_blk, sizeof(sinter_blk));
+            return 0;
+        }
         if (w[1] == 0x8000083) {        /* TEMPER_ATTR: 8-byte {mode, strength} by pointer */
             static unsigned char temper[8];
             void *pp;
@@ -312,6 +330,52 @@ int main(void)
         isp.tuning_state = 1;
         CHECK(IMP_ISP_Tuning_SetTemperDnsAttr(&tn) == -1 && temper_calls == 3);
         isp.tuning_state = 2;
+        {
+            /* Sinter attr (vendor 1.0.5 0xc6860 / 0xc6b80, #2308): tuning SET/GET
+             * 0x800002c with the 112-byte system-table block; [70] = 1, MANUAL also
+             * [10] = [98] = 1 and [43] = strength; unknown type: empty block. */
+            IMPISPSinterDenoiseAttr sa = { .enable = IMPISP_TUNING_OPS_MODE_ENABLE,
+                                           .type = IMPISP_TUNING_OPS_TYPE_MANUAL,
+                                           .sinter_strength = 77 };
+            IMPISPSinterDenoiseAttr sg;
+            unsigned char z[112];
+
+            memset(z, 0, sizeof(z));
+            sinter_calls = 0;
+            CHECK(IMP_ISP_Tuning_SetSinterDnsAttr(&sa) == 0 && sinter_calls == 1 && sinter_dir == 0);
+            CHECK(sinter_blk[70] == 1 && sinter_blk[10] == 1 && sinter_blk[98] == 1 &&
+                  sinter_blk[43] == 77);
+            memset(&sg, 0xff, sizeof(sg));
+            CHECK(IMP_ISP_Tuning_GetSinterDnsAttr(&sg) == 0 && sinter_calls == 2 && sinter_dir == 1 &&
+                  sg.enable == IMPISP_TUNING_OPS_MODE_ENABLE &&
+                  sg.type == IMPISP_TUNING_OPS_TYPE_MANUAL && sg.sinter_strength == 77);
+            sa.type = IMPISP_TUNING_OPS_TYPE_AUTO;
+            sa.enable = IMPISP_TUNING_OPS_MODE_DISABLE; /* ignored by the vendor */
+            CHECK(IMP_ISP_Tuning_SetSinterDnsAttr(&sa) == 0 && sinter_calls == 3);
+            CHECK(sinter_blk[70] == 1 && sinter_blk[10] == 0 && sinter_blk[98] == 0 &&
+                  sinter_blk[43] == 0);
+            CHECK(IMP_ISP_Tuning_GetSinterDnsAttr(&sg) == 0 &&
+                  sg.type == IMPISP_TUNING_OPS_TYPE_AUTO && sg.sinter_strength == 0);
+            sa.type = (IMPISPTuningOpsType)7;      /* unknown: sent as an empty block */
+            CHECK(IMP_ISP_Tuning_SetSinterDnsAttr(&sa) == 0 && sinter_calls == 5 &&
+                  memcmp(sinter_blk, z, sizeof(z)) == 0);
+            sinter_fail = 1;                      /* ioctl result passes through */
+            sa.type = IMPISP_TUNING_OPS_TYPE_MANUAL;
+            CHECK(IMP_ISP_Tuning_SetSinterDnsAttr(&sa) == -1 && sinter_calls == 6);
+            memset(&sg, 0, sizeof(sg));
+            CHECK(IMP_ISP_Tuning_GetSinterDnsAttr(&sg) == -1 && sinter_calls == 7 &&
+                  sg.enable == IMPISP_TUNING_OPS_MODE_ENABLE); /* filled anyway */
+            sinter_fail = 0;
+            CHECK(IMP_ISP_Tuning_SetSinterDnsAttr(NULL) == -1);
+            CHECK(IMP_ISP_Tuning_GetSinterDnsAttr(NULL) == -1 && sinter_calls == 7);
+            isp.tuning_state = 1;
+            CHECK(IMP_ISP_Tuning_SetSinterDnsAttr(&sa) == -1);
+            CHECK(IMP_ISP_Tuning_GetSinterDnsAttr(&sg) == -1 && sinter_calls == 7);
+            isp.tuning_state = 2;
+            isp.tuning = NULL;
+            CHECK(IMP_ISP_Tuning_SetSinterDnsAttr(&sa) == -1 && sinter_calls == 7);
+            isp.tuning = &isp;
+        }
     }
     {
         /* Sinter/Temper strength (T30 1.0.5 0xdb0dc / 0xdaff0): the stock libimp
