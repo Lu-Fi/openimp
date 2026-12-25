@@ -252,6 +252,12 @@ struct t32_enc_grp {
 };
 
 static pthread_mutex_t enc_lock = PTHREAD_MUTEX_INITIALIZER;
+/* #2298: the rate controller block's lifetime.  Held around t32_rc_init /
+ * t32_rc_reconfig / t32_rc_free and the GetChnAttrRcMode read-back, so the
+ * read-back never walks a freed block.  Leaf lock: taken after enc_lock (the
+ * read-back) or alone (the encoder thread's restart at the IDR); nothing
+ * else is taken while it is held. */
+static pthread_mutex_t rc_life_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct t32_enc_grp enc_grp[T32_ENC_GROUPS];
 static struct t32_enc_chn enc_chn[T32_ENC_CHNS];
 static uint32_t enc_jpeg_bs_size;       /* IMP_Encoder_SetJpegBsSize, 0 = default */
@@ -857,8 +863,12 @@ static void rc_setup(struct t32_enc_chn *e, const IMPEncoderAttrRcMode *m, int a
 {
     struct t32_h264 *a = &e->avc;
     const IMPEncoderCHNAttr *at = &e->attr;
-    int r = (again ? t32_rc_reconfig : t32_rc_init)(&a->rc, m, at->encAttr.picWidth, at->encAttr.picHeight,
-                                                    at->encAttr.bufSize, a->gop, a->rc_num, a->rc_den, e->hevc);
+    int r;
+
+    pthread_mutex_lock(&rc_life_lock);
+    r = (again ? t32_rc_reconfig : t32_rc_init)(&a->rc, m, at->encAttr.picWidth, at->encAttr.picHeight,
+                                                at->encAttr.bufSize, a->gop, a->rc_num, a->rc_den, e->hevc);
+    pthread_mutex_unlock(&rc_life_lock);
 
     /* #977: a new controller keeps the SetChnMapRoi / QpgAI maps (vendor: P+0x250.. survive
      * i264e_ratecontrol_init; H.265 i265e+0x1a0.., +0x2d4).  T33 (#99): the map the same
@@ -2133,7 +2143,9 @@ static void h264_free(struct t32_enc_chn *e)
     OpenIMP_T32_VpuBufFree(&e->avc.ebs);
     for (i = 0; i < T32_HERA5_AUX; i++)
         OpenIMP_T32_VpuBufFree(&e->avc.aux[i]);
+    pthread_mutex_lock(&rc_life_lock);
     t32_rc_free(&e->avc.rc);
+    pthread_mutex_unlock(&rc_life_lock);
 }
 
 /* the H.265 channel's analysis buffers and parameter sets: 0 or -1 */
@@ -2815,15 +2827,22 @@ int IMP_Encoder_SetChnMaxPictureSize(int encChn, uint32_t maxPictureSizeI, uint3
 int IMP_Encoder_GetChnAttrRcMode(int encChn, IMPEncoderAttrRcMode *rcMode)
 {
     struct t32_enc_chn *e;
+#ifndef PLATFORM_T33
+    int rb;
+#endif
 
     if (!rcMode)
         return -1;
     pthread_mutex_lock(&enc_lock);
     e = chn_get(encChn);
 #ifndef PLATFORM_T33
-    if (e && e->attr.encAttr.enType == PT_H264 && e->avc.rc.t33) {     /* #1324, T32 vendor 1.0.5 0xdd2e8 */
+    /* #2298: the encoder thread may be restarting the controller at an IDR */
+    pthread_mutex_lock(&rc_life_lock);
+    rb = e && e->attr.encAttr.enType == PT_H264 && e->avc.rc.t33;
+    if (rb)                             /* #1324, T32 vendor 1.0.5 0xdd2e8 */
         t32_rc_readback(&e->avc.rc, e->attr.rcAttr.attrRcMode.rcMode, rcMode);
-    } else
+    pthread_mutex_unlock(&rc_life_lock);
+    if (!rb)
 #endif
     if (e) {
         *rcMode = e->avc.rb_hold ? e->avc.rb : e->attr.rcAttr.attrRcMode;

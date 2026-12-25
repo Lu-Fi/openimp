@@ -3,7 +3,11 @@
  * and looks the channel up through OpenIMP_T32_EncChnQuery (enc_lock).  No path may take e1_lock under enc_lock.
  * One thread feeds frames into the real enc_sink of an H.264 channel (pad frames on: every source frame asks
  * for the pad state), one loops E1 calls for 3 s; both must then stop when asked (the old order deadlocked).  Build with -fsanitize=thread too
- * by hand (-fsanitize=thread on all objects): TSan reports a lock-order inversion without needing the hang. */
+ * by hand (-fsanitize=thread on all objects): TSan reports a lock-order inversion without needing the hang.
+ * #2298 (review E3-10), second phase: the frame sink restarts the rate controller at every IDR (after a
+ * SetChnAttrRcMode) while another thread loops GetChnAttrRcMode, whose read-back reads the controller block; the
+ * fake controller blocks are never freed but marked dead, and a read-back that sees a dead block is the old
+ * use after free. */
 #define _GNU_SOURCE
 #include <pthread.h>
 #include <stdint.h>
@@ -20,6 +24,7 @@
 #include "t32/openimp_t32_hera_h265.h"
 #include "t32/openimp_t33_hera.h"
 #include "t32/openimp_t32_vpu.h"
+#include "t32/openimp_t32_rc.h"
 
 int enc_lock_e1_round(int chn, int pad);      /* enc_lock_e1.c */
 
@@ -75,6 +80,62 @@ void OpenIMP_T32_VpuBufFree(T32VpuBuf *b)
         munmap((void *)(uintptr_t)b->dma.virt_addr, b->size);
     memset(b, 0, sizeof(*b));
 }
+/* ---- fake rate controller (#2298): blocks marked dead instead of freed ------------------------------- */
+struct fake_rc { volatile uint32_t magic; };
+#define RC_LIVE 0x4c495645u
+#define RC_DEAD 0xdeaddeadu
+static volatile unsigned long n_restart, n_readback, n_uaf;
+
+static void fake_nap(long ns)
+{
+    struct timespec ts = { 0, ns };
+
+    nanosleep(&ts, NULL);
+}
+void t32_rc_free(T32Rc *rc)
+{
+    struct fake_rc *c = (struct fake_rc *)rc->t33;
+
+    if (c)
+        c->magic = RC_DEAD;             /* the real one frees the block and its arena */
+    rc->t33 = NULL;
+    rc->on = 0;
+}
+int t32_rc_init(T32Rc *rc, const IMPEncoderAttrRcMode *m, uint32_t pic_w, uint32_t pic_h, uint32_t bufsize,
+                uint32_t gop, uint32_t fps_num, uint32_t fps_den, int hevc)
+{
+    struct fake_rc *c;
+
+    (void)m; (void)pic_w; (void)pic_h; (void)bufsize; (void)gop; (void)fps_num; (void)fps_den; (void)hevc;
+    t32_rc_free(rc);
+    fake_nap(20000);                    /* calloc + t32_rc33_open of the new block */
+    c = calloc(1, sizeof(*c));
+    if (!c)
+        return -1;
+    c->magic = RC_LIVE;
+    rc->t33 = (T32Rc33 *)c;
+    rc->on = 1;
+    return 0;
+}
+int t32_rc_reconfig(T32Rc *rc, const IMPEncoderAttrRcMode *m, uint32_t pic_w, uint32_t pic_h, uint32_t bufsize,
+                    uint32_t gop, uint32_t fps_num, uint32_t fps_den, int hevc)
+{
+    n_restart++;
+    fake_nap(1000000);                  /* the stash copy and runtime words before the old block goes (1 ms) */
+    return t32_rc_init(rc, m, pic_w, pic_h, bufsize, gop, fps_num, fps_den, hevc);
+}
+void t32_rc_readback(T32Rc *rc, IMPEncoderRcMode mode, IMPEncoderAttrRcMode *out)
+{
+    struct fake_rc *c = (struct fake_rc *)rc->t33;
+
+    (void)out;
+    out->rcMode = mode;
+    n_readback++;
+    fake_nap(1000000);                  /* the read-back walks the parameter words (1 ms: a wide window) */
+    if (!c || c->magic != RC_LIVE)
+        n_uaf++;
+}
+
 /* ---- the two threads ----------------------------------------------------------------------------------- */
 static void *feed(void *arg)
 {
@@ -101,6 +162,69 @@ static void *e1(void *arg)
             _exit(2);
         }
         n_e1++;
+    }
+    __atomic_add_fetch(&done, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+/* #2298: a frame with a buffer behind it (the encoder reads it) */
+static void *feed_buf(void *arg)
+{
+    static IMPFrameInfo f;
+    uint32_t sz = 1920u * 1088u * 3u / 2u;
+    void *p = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+
+    (void)arg;
+    if (p == MAP_FAILED)
+        _exit(2);
+    memset(&f, 0, sizeof(f));
+    f.width = 1920;
+    f.height = 1080;                    /* the buffer has the 1088 padded rows */
+    f.size = sz;
+    f.virAddr = (uint32_t)(uintptr_t)p;
+    f.phyAddr = (uint32_t)(uintptr_t)p;
+    while (!stop) {
+        sink(sink_ctx, 0, &f);
+        n_sink++;
+        fake_nap(1000000);
+    }
+    __atomic_add_fetch(&done, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+static void *rc_set(void *arg)
+{
+    IMPEncoderAttrRcMode m;
+
+    (void)arg;
+    while (!stop) {
+        if (IMP_Encoder_GetChnAttrRcMode(0, &m) == 0) {
+            m.rcMode = IMP_ENC_RC_MODE_FIXQP;
+            (void)IMP_Encoder_SetChnAttrRcMode(0, &m);
+        }
+        (void)IMP_Encoder_RequestIDR(0);
+        fake_nap(2000000);
+        for (int k = 0; k < 8; k++) {       /* hand the streams back: the encoder needs free slots */
+            IMPEncoderStream st;
+
+            if (IMP_Encoder_GetStream(0, &st, 0) != 0)
+                break;
+            (void)IMP_Encoder_ReleaseStream(0, &st);
+        }
+    }
+    __atomic_add_fetch(&done, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+static void *rc_get(void *arg)
+{
+    IMPEncoderAttrRcMode m;
+
+    (void)arg;
+    while (!stop) {
+        (void)IMP_Encoder_GetChnAttrRcMode(0, &m);
+        n_e1++;
+        fake_nap(200000);                   /* let the others take enc_lock */
     }
     __atomic_add_fetch(&done, 1, __ATOMIC_SEQ_CST);
     return NULL;
@@ -155,5 +279,50 @@ int main(int argc, char **argv)
     pthread_join(t1, NULL);
     pthread_join(t2, NULL);
     printf("enc_lock: ok (%d s: %lu sink passes, %lu E1 rounds, no hang)\n", secs, n_sink, n_e1);
+
+    /* #2298: controller restarts at the IDR against GetChnAttrRcMode read-backs */
+    {
+        pthread_t t3;
+
+        stop = 0;
+        done = 0;
+        n_sink = n_e1 = 0;
+        n_restart = n_readback = n_uaf = 0;
+        if (enc_lock_e1_round(0, 0) != 0)   /* pad frames off: the captures reach the encoder */
+            return setup_fail("E1 calls (pad off)");
+        pthread_create(&t1, NULL, feed_buf, NULL);
+        pthread_create(&t2, NULL, rc_get, NULL);
+        pthread_create(&t3, NULL, rc_set, NULL);
+        for (i = 0; i < secs * 10; i++)
+            fake_nap(100 * 1000 * 1000);
+        stop = 1;
+        for (i = 0; i < 100 && done < 3; i++)
+            fake_nap(100 * 1000 * 1000);
+        if (done < 3) {
+            printf("enc_lock: FAIL: rc phase hang (restarts %lu, read-backs %lu)\n", n_restart, n_readback);
+            fflush(stdout);
+            _exit(1);
+        }
+        pthread_join(t1, NULL);
+        pthread_join(t2, NULL);
+        pthread_join(t3, NULL);
+        if (!n_restart || !n_e1) {
+            printf("enc_lock: FAIL: rc phase did not run (restarts %lu, GetChnAttrRcMode %lu)\n", n_restart, n_e1);
+            return 1;
+        }
+#ifndef PLATFORM_T33
+        if (!n_readback) {
+            printf("enc_lock: FAIL: no controller read-back (restarts %lu)\n", n_restart);
+            return 1;
+        }
+#endif
+        if (n_uaf) {
+            printf("enc_lock: FAIL: %lu of %lu read-backs saw a freed controller (%lu restarts, #2298)\n", n_uaf,
+                   n_readback, n_restart);
+            return 1;
+        }
+        printf("enc_lock: rc ok (%lu restarts, %lu GetChnAttrRcMode, %lu read-backs, none of a freed controller)\n",
+               n_restart, n_e1, n_readback);
+    }
     return 0;
 }

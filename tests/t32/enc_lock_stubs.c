@@ -33,9 +33,9 @@ Z(OpenIMP_T32_VpuStart) Z(OpenIMP_T32_VpuWait) Z(OpenIMP_T32_VpuWaitBsFull) Z(Op
 Z(openimp_t33_resize_c) Z(t32_h264_escape) Z(t32_h264_pps) Z(t32_h264_sar_idc) Z(t32_h264_slice_head)
 Z(t32_h264_sps) Z(t32_h265_pps) Z(t32_h265_slice_head) Z(t32_h265_sps) Z(t32_h265_vps) 
 Z(t32_hera_h264_list)  Z(t32_hera_h265_list) Z(t32_hera_ring_prev)
-Z(t32_rc_default_attr) Z(t32_rc_end) Z(t32_rc_end_rows) Z(t32_rc_fixqp_take) Z(t32_rc_free) Z(t32_rc_gdr)
-Z(t32_rc_idr_params) Z(t32_rc_idr_rows) Z(t32_rc_init) Z(t32_rc_map) Z(t32_rc_map_roi) Z(t32_rc_pskip)
-Z(t32_rc_qpgai) Z(t32_rc_readback) Z(t32_rc_reconfig) Z(t32_rc_roi) Z(t32_rc_row_regs) Z(t32_rc_set_param)
+Z(t32_rc_default_attr) Z(t32_rc_end) Z(t32_rc_end_rows) Z(t32_rc_fixqp_take) Z(t32_rc_gdr)
+Z(t32_rc_idr_params) Z(t32_rc_idr_rows) Z(t32_rc_map) Z(t32_rc_map_roi) Z(t32_rc_pskip)
+Z(t32_rc_qpgai) Z(t32_rc_roi) Z(t32_rc_row_regs) Z(t32_rc_set_param)
 Z(t32_rc_slice) Z(t32_rc_start) Z(t32_rc_vendor_rate) Z(t32_rc_yuv_h264_defaults) Z(t33_hera_h264_list)
 Z(t33_hera_h265_hdr) Z(t33_hera_h265_list)  
 
