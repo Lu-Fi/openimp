@@ -14615,7 +14615,10 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
              * OEM parity: AL_EncCore_Encode1 calls Rtos_FlushCacheMemory(cl_base, 0x100000)
              * which flushes 1MB — on MIPS T31 with ~16-32KB L1 D-cache this effectively
              * flushes the ENTIRE cache. This ensures all DMA buffers (CL, stream headers,
-             * intermediate, rec/ref) are coherent. Match that by flushing 1MB. */
+             * intermediate, rec/ref) are coherent. Match that by flushing 1MB.
+             * #2286: DMA_RmemFlushCache clips the range to the owning buffer
+             * (T31) or the rmem mapping (T40/T41), so on T31 this is the
+             * ring remainder, not a whole-cache flush. */
             /* TEST: Restore 1MB flush from commit 93de1a9 which had continuous
              * AVPU interrupts. The 512-byte flush may leave other DMA buffers
              * (intermediate, rec/ref) incoherent — the 1MB flush on T31's small
@@ -14685,14 +14688,17 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                     1 /* WBACK */,
                     OPENIMP_PROFILE_CACHE_COMMAND_PUBLISH);
 #else
+            /* #2286: from the ring bases, not the current entries: the
+             * 1 MiB covers every slot and DMA_RmemFlushCache clips it to
+             * the end of the rmem mapping instead of syncing past it. */
             cl_flush_ret = ctx->cl_ring.uncached_map
                 ? 0
-                : avpu_flush_cache(fd, entry,
+                : avpu_flush_cache(fd, ctx->cl_ring.map,
                                    (unsigned int)cl_flush_size,
                                    1 /* WBACK */);
             submit_flush_ret = ctx->cl_submit_ring.uncached_map
                 ? 0
-                : avpu_flush_cache(fd, submit_entry,
+                : avpu_flush_cache(fd, ctx->cl_submit_ring.map,
                                    (unsigned int)cl_flush_size,
                                    1 /* WBACK */);
 #endif
