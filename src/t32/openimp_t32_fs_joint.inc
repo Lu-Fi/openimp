@@ -322,7 +322,7 @@ static void fs_joint_detach_locked(struct t32_fs_chn *c, int chn)
                 if (!ob->jheld)
                     continue;
                 ob->jheld = 0;
-                if (ob->holds > 0 && --ob->holds == 0 && ob->out && o->run)
+                if (ob->holds > 0 && --ob->holds == 0 && ob->out && FS_FLOWS(o))
                     fs_qbuf(o, ob);
             }
         }
@@ -404,7 +404,7 @@ static void fs_joint_requeue_locked(struct t32_fs_chn *c, struct t32_fs_buf *b)
         if (!ob->jheld)
             continue;
         ob->jheld = 0;
-        if (ob->holds > 0 && --ob->holds == 0 && ob->out && o->run && !o->direct)
+        if (ob->holds > 0 && --ob->holds == 0 && ob->out && FS_FLOWS(o) && !o->direct)
             fs_qbuf(o, ob);
     }
 }

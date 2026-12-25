@@ -422,7 +422,7 @@ int IMP_FrameSource_ReleaseFrameEx(int chnNum, IMPFrameInfo *frame)
 
         if (b->frame.phyAddr != frame->phyAddr || b->holds <= 0)
             continue;
-        if (--b->holds == 0 && b->out && c->run && !c->direct)
+        if (--b->holds == 0 && b->out && FS_FLOWS(c) && !c->direct)
             fs_qbuf(c, b);
         rc = 0;
         break;
@@ -502,7 +502,7 @@ int IMP_FrameSource_PM_Suspend(int chnNum)
 int IMP_FrameSource_PM_Resume(int chnNum)
 {
     struct t32_fs_chn *c = fs_get(chnNum);
-    int i, left;
+    int left;
 
     if (!c)
         return FS_ERR_NOTREADY;
@@ -514,10 +514,8 @@ int IMP_FrameSource_PM_Resume(int chnNum)
         IMP_LOG_ERR(TAG, "PM_Resume chn %d: channel not suspended", chnNum);
         return FS_ERR_NOTREADY;
     }
-    /* buffers a module held over the suspend go back to the driver */
-    for (i = 0; i < c->nbufs; i++)
-        if (c->buf[i].out && !c->buf[i].holds && !c->direct)
-            fs_qbuf(c, &c->buf[i]);
+    /* no QBUF here, as the vendor (T32 2.2.0 0x148af8: resume_module_tree_sync, sem_init, pthread_create, state 2;
+     * T33 2.0.2.1 0x143008 the same without sem_init): a buffer held over the suspend was queued at its release */
     c->run = 1;
     if (pthread_create(&c->thread, NULL, fs_thread, (void *)(intptr_t)chnNum) != 0) {
         c->run = 0;

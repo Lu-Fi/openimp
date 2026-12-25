@@ -207,6 +207,12 @@ static struct t32_fs_bind fs_bind[T32_FS_MAX_BINDS];
 static struct t32_fs_sink fs_sink[T32_FS_MAX_SINKS];
 static pthread_once_t fs_once = PTHREAD_ONCE_INIT;
 
+/* a buffer nobody holds goes back to the driver at once, also while PM_Suspend stops or has stopped the
+ * channel (the stream stays on); only DisableChn's stream-off ends that.  Vendor VBMUnLockFrame queues at
+ * refcount 0 inside release_Frame under the frame lock and does not look at the channel state word +52
+ * (T32 2.2.0 0x2ad54 -> QBUF 0x1391bc, T33 2.0.2.1 0x2ec84 -> QBUF 0x1335e8, #2332) */
+#define FS_FLOWS(c) ((c)->run || (c)->suspended)
+
 static void fs_init_once(void)
 {
     pthread_condattr_t ca;
@@ -370,7 +376,7 @@ static void fs_nocopy_put_locked(struct t32_fs_chn *c, struct t32_fs_slot *s)
 
     s->nb = NULL;
     s->state = SLOT_FREE;
-    if (b && b->holds > 0 && --b->holds == 0 && b->out && c->run && !c->direct)
+    if (b && b->holds > 0 && --b->holds == 0 && b->out && FS_FLOWS(c) && !c->direct)
         fs_qbuf(c, b);
 }
 
@@ -1080,7 +1086,7 @@ static void *fs_thread(void *arg)
         pthread_mutex_lock(&fs_lock);
         if (c->direct)
             b->out = 0;             /* the driver hands it out again by itself */
-        else if (c->run && b->out && !b->holds)
+        else if (FS_FLOWS(c) && b->out && !b->holds)
             fs_qbuf(c, b);
         pthread_mutex_unlock(&fs_lock);
     }
@@ -2190,7 +2196,7 @@ int OpenIMP_FrameSource_ReleaseSinkFrame(int fs_chn_num, IMPFrameInfo *frame)
         frame == &c->buf[frame->index].frame) {
         struct t32_fs_buf *b = &c->buf[frame->index];
 
-        if (b->holds > 0 && --b->holds == 0 && b->out && c->run && !c->direct)
+        if (b->holds > 0 && --b->holds == 0 && b->out && FS_FLOWS(c) && !c->direct)
             fs_qbuf(c, b);
         rc = 0;
     }

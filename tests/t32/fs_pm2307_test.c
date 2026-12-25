@@ -7,7 +7,10 @@
  * so a later PM_Resume started a second frame thread on the running channel.
  *
  * pthread_create / cancel / join are wrapped: a cancel or join of a thread id that is not live (already
- * joined) is counted instead of done (it is undefined behaviour in NPTL). */
+ * joined) is counted instead of done (it is undefined behaviour in NPTL).
+ *
+ * #2332: a held frame is queued again when it is released, also while the channel is suspended (vendor
+ * VBMUnLockFrame -> release_Frame -> QBUF, no look at the state word), and PM_Resume itself queues nothing. */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <errno.h>
@@ -96,15 +99,63 @@ static int n_live(void)
     return n;
 }
 
-/* ---- fake framechan -------------------------------------------------------- */
+/* ---- fake framechan: hands out a queued buffer for every frame in `due` ------ */
+static pthread_mutex_t dl = PTHREAD_MUTEX_INITIALIZER;
+static T32IocBuffer dq[8];
+static int dq_queued[8], due, qbufs;
+
 static int fake_ioctl(int fd, unsigned long req, void *arg)
 {
+    T32IocBuffer *q = arg;
+    int i, rc = 0;
+
     (void)fd;
     if (req == OI_T32_IOC_LISTEN_BUF) {
         usleep(2000);                   /* a listen timeout without a frame */
-        *(int32_t *)arg = 0;
+        *(int32_t *)arg = __atomic_load_n(&due, __ATOMIC_SEQ_CST) > 0;
+    } else if (req == OI_T32_IOC_QBUF) {
+        assert(q->index < 8);
+        pthread_mutex_lock(&dl);
+        dq[q->index] = *q;
+        dq_queued[q->index] = 1;
+        qbufs++;
+        pthread_mutex_unlock(&dl);
+    } else if (req == OI_T32_IOC_DQBUF) {
+        pthread_mutex_lock(&dl);
+        for (i = 0; i < 8 && !dq_queued[i]; i++)
+            ;
+        if (due > 0 && i < 8) {
+            due--;
+            dq_queued[i] = 0;
+            *q = dq[i];
+        } else {
+            errno = EAGAIN;
+            rc = -1;
+        }
+        pthread_mutex_unlock(&dl);
     }
-    return 0;
+    return rc;
+}
+
+static int n_qbufs(void)
+{
+    int n;
+
+    pthread_mutex_lock(&dl);
+    n = qbufs;
+    pthread_mutex_unlock(&dl);
+    return n;
+}
+
+static int n_queued(void)
+{
+    int i, n = 0;
+
+    pthread_mutex_lock(&dl);
+    for (i = 0; i < 8; i++)
+        n += dq_queued[i];
+    pthread_mutex_unlock(&dl);
+    return n;
 }
 
 static int fake_open(const char *path, int flags)
@@ -189,6 +240,93 @@ static int fails;
 #define CHECK(cond, ...) do { if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
     printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+/* ---- #2332: the module bound to the channel ---------------------------------- */
+static IMPFrameInfo *held;
+static int sink_wait;                   /* 1: return the frame only once PM_Suspend stops the channel */
+
+static int sink(void *ctx, int chn, IMPFrameInfo *frame)
+{
+    (void)ctx;
+    if (__atomic_load_n(&sink_wait, __ATOMIC_SEQ_CST)) {
+        int stop = 0;
+
+        __atomic_store_n(&held, frame, __ATOMIC_SEQ_CST);
+        while (!stop) {                 /* PM_Suspend joins this thread: it always comes */
+            usleep(1000);
+            pthread_mutex_lock(&fs_lock);
+            stop = fs_chn[chn].suspended != 0;
+            pthread_mutex_unlock(&fs_lock);
+        }
+        return 0;
+    }
+    __atomic_store_n(&held, frame, __ATOMIC_SEQ_CST);
+    return 1;
+}
+
+/* one frame to the sink; the event always comes, 60 s is only the stall limit of a loaded host */
+static void one_frame(void)
+{
+    int i;
+
+    __atomic_store_n(&held, NULL, __ATOMIC_SEQ_CST);
+    pthread_mutex_lock(&dl);
+    due = 1;
+    pthread_mutex_unlock(&dl);
+    for (i = 0; i < 60000 && !__atomic_load_n(&held, __ATOMIC_SEQ_CST); i++)
+        usleep(1000);
+    assert(held);
+}
+
+static void requeue_test(const IMPFSChnAttr *attr)
+{
+    IMPCell fs = { DEV_ID_FS, 0, 0 }, enc = { DEV_ID_ENC, 0, 0 };
+    IMPFSChnAttr a = *attr;
+    int n;
+
+    memset(dq_queued, 0, sizeof(dq_queued));    /* the fake's REQBUFS 0 drops nothing */
+    assert(OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, sink, NULL) == 0);
+    assert(IMP_System_Bind(&fs, &enc) == 0);
+    assert(IMP_FrameSource_CreateChn(0, &a) == 0);
+    assert(IMP_FrameSource_EnableChn(0) == 0);
+    CHECK(n_queued() == 2, "enable: %d of 2 buffers queued", n_queued());
+
+    /* a frame the module holds over the suspend: QBUF at its release, none in PM_Resume */
+    one_frame();
+    CHECK(IMP_FrameSource_PM_Suspend(0) == 0, "suspend with a held frame");
+    CHECK(n_queued() == 1, "held over the suspend: %d of 2 buffers queued", n_queued());
+    CHECK(OpenIMP_FrameSource_ReleaseSinkFrame(0, held) == 0, "release while suspended");
+    CHECK(n_queued() == 2, "released while suspended: %d of 2 buffers queued (vendor: QBUF at the release)",
+          n_queued());
+    n = n_qbufs();
+    CHECK(IMP_FrameSource_PM_Resume(0) == 0, "resume");
+    CHECK(n_qbufs() == n, "PM_Resume: %d QBUF (vendor: none)", n_qbufs() - n);
+
+    /* a frame held past the resume: queued once, at its release */
+    one_frame();
+    CHECK(IMP_FrameSource_PM_Suspend(0) == 0, "suspend 2");
+    CHECK(IMP_FrameSource_PM_Resume(0) == 0, "resume 2");
+    n = n_qbufs();
+    CHECK(n_queued() == 1, "still held after the resume: %d of 2 buffers queued", n_queued());
+    CHECK(OpenIMP_FrameSource_ReleaseSinkFrame(0, held) == 0, "release after the resume");
+    CHECK(n_queued() == 2 && n_qbufs() == n + 1, "release after the resume: %d queued, %d QBUF", n_queued(),
+          n_qbufs() - n);
+
+    /* the frame in the frame thread when PM_Suspend stops it: queued by that thread */
+    __atomic_store_n(&sink_wait, 1, __ATOMIC_SEQ_CST);
+    one_frame();
+    CHECK(IMP_FrameSource_PM_Suspend(0) == 0, "suspend 3");
+    CHECK(n_queued() == 2, "frame in flight at the suspend: %d of 2 buffers queued", n_queued());
+    n = n_qbufs();
+    CHECK(IMP_FrameSource_PM_Resume(0) == 0, "resume 3");
+    CHECK(n_qbufs() == n, "PM_Resume 3: %d QBUF (vendor: none)", n_qbufs() - n);
+    __atomic_store_n(&sink_wait, 0, __ATOMIC_SEQ_CST);
+
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "disable 3");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy 3");
+    assert(IMP_System_UnBind(&fs, &enc) == 0);
+    OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, NULL, NULL);
+}
+
 int main(void)
 {
     IMPFSChnAttr a;
@@ -244,6 +382,8 @@ int main(void)
     CHECK(n_live() == 0, "disable 2: %d frame threads", n_live());
     CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy 2");
     CHECK(bad_cancel == 0 && bad_join == 0, "%d stale cancels, %d stale joins", bad_cancel, bad_join);
+
+    requeue_test(&a);
 
     /* 5: PM on a channel that is not enabled */
     CHECK(IMP_FrameSource_PM_Suspend(0) == (int)0x80010040, "suspend of a destroyed channel");
