@@ -442,6 +442,30 @@ int main(void)
     }
 #endif
 
+    /* #2294 (review E1b-40): channel / group limits = vendor CreateChn / CreateGroup slti
+     * (T40 1.3.1 0x69480 / 0x68500: 13 / 13; T41 1.2.6 0x39650 / 0x3801c: 8 / 6;
+     * T31 1.1.6 0x852ec / 0x84224: 9 / 6) */
+    {
+#if defined(PLATFORM_T40)
+        const int nchn = 13, ngrp = 13;
+#elif defined(PLATFORM_T41)
+        const int nchn = 8, ngrp = 6;
+#else
+        const int nchn = 9, ngrp = 6;
+#endif
+        CHECK(P2_MAX_CHANNELS == nchn && P2_MAX_GROUPS == ngrp,
+              "limits %d channels / %d groups, vendor %d / %d", P2_MAX_CHANNELS,
+              P2_MAX_GROUPS, nchn, ngrp);
+        CHECK(IMP_Encoder_CreateGroup(ngrp - 1) == 0, "highest group");
+        CHECK(IMP_Encoder_CreateGroup(ngrp) != 0, "group past the vendor's");
+        CHECK(IMP_Encoder_CreateChn(nchn - 1, &jpeg) == 0, "highest channel");
+        CHECK(IMP_Encoder_CreateChn(nchn, &jpeg) != 0, "channel past the vendor's");
+        CHECK(IMP_Encoder_RegisterChn(ngrp - 1, nchn - 1) == 0 &&
+              IMP_Encoder_UnRegisterChn(nchn - 1) == 0, "highest pair registers");
+        CHECK(IMP_Encoder_DestroyChn(nchn - 1) == 0 &&
+              IMP_Encoder_DestroyGroup(ngrp - 1) == 0, "limits cleanup");
+    }
+
     if (failures) {
         fprintf(stderr, "p2_bufshare_test: %d FAILED\n", failures);
         return 1;

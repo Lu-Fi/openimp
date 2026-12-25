@@ -151,12 +151,15 @@ extern int OpenIMP_T40_FrameSource_WaitFrame(int channel, void **frame,
 
 /* Encoder groups, IMP_Encoder_CreateGroup bound per vendor libimp:
  *   slti a0,6   T20 3.12.0, T21 1.0.33, T23 1.1.0/1.1.2, T30 1.0.5,
- *               T31 1.1.6 (0x82668), T41 1.2.0/1.2.5
+ *               T31 1.1.6 (0x82668), T41 1.2.0/1.2.5/1.2.6 (1.2.6 0x3801c)
  *   slti a0,9   T23 1.3.0 (the headers raptor-hal builds T23 against)
- *   slti a0,13  T40 1.3.1
- * T23 and T40 keep OpenIMP's previous 8 (no narrowing below the vendor
- * versions the streamers use, no untested widening either). */
-#if defined(PLATFORM_T23) || defined(PLATFORM_T40)
+ *   slti a0,13  T40 1.3.1 (0x68500)
+ * T23 keeps OpenIMP's previous 8 (no narrowing below the vendor versions
+ * the streamers use, no untested widening either); T40 has the 1.3.1
+ * thirteen (#2294, review E1b-40). */
+#if defined(PLATFORM_T40)
+#define P2_MAX_GROUPS 13
+#elif defined(PLATFORM_T23)
 #define P2_MAX_GROUPS 8
 #else
 #define P2_MAX_GROUPS 6
@@ -169,7 +172,9 @@ extern int OpenIMP_T40_FrameSource_WaitFrame(int channel, void **frame,
  *
  *   T31 1.1.6   0x1b48 / 0x308 = 9   slti a0,9
  *   T31 1.1.1   0x15c0 / 0x2b8 = 8   slti a0,8
+ *   T40 1.3.1   0x3538 / 0x418 = 13  slti a0,13 (0x69480)
  *   T40 1.0.2   0x1500 / 0x2a0 = 8   slti a0,8
+ *   T41 1.2.6   0x2b40              slti a0,8 (0x39650)
  *   T41 1.0.1   0x20c0 / 0x418 = 8   slti a0,8
  *   T21 1.0.33  0x35d0 / 0x8f8 = 6   slti a0,6
  *   T23 1.1.0   0x38a0 / 0x970 = 6   slti a0,6
@@ -183,6 +188,8 @@ extern int OpenIMP_T40_FrameSource_WaitFrame(int channel, void **frame,
  */
 #if defined(PLATFORM_T31)
 #define P2_MAX_CHANNELS 9
+#elif defined(PLATFORM_T40)
+#define P2_MAX_CHANNELS 13              /* T40 1.3.1 (#2294) */
 #else
 #define P2_MAX_CHANNELS 8
 #endif

@@ -10688,7 +10688,11 @@ static int avpu_queue_completed_stream(ALAvpuContext *ctx, int buf_idx, void *us
 /* Global codec state */
 static void *g_pCodec = NULL;
 static pthread_mutex_t g_codec_mutex = PTHREAD_MUTEX_INITIALIZER;
-static AL_CodecEncode *g_codec_instances[6] = {NULL};
+/* #2294 (review E1a-07): vendor lib_codec has no instance table; its AL scheduler hands out 32 channel ids
+ * (AL_SchedulerEnc_Init T40 1.3.1 0x4a7dc..0x4a82c).  Six slots made the 7th channel fail although the IMP layer
+ * allows 8 / 9 / 13 channels plus 4 YUV slots (T40 / T41). */
+#define CODEC_MAX_INSTANCES 32
+static AL_CodecEncode *g_codec_instances[CODEC_MAX_INSTANCES] = {NULL};
 
 /**
  * AL_Codec_Encode_SetDefaultParam - based on decompilation at 0x790b8
@@ -11299,7 +11303,7 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
     pthread_mutex_lock(&g_codec_mutex);
     CODEC_STARTUP_MARKER("openimp/codec marker A7 global lock acquired\n");
     codec_startup_trace("openimp/codec startup: global codec lock acquired\n");
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < CODEC_MAX_INSTANCES; i++) {
         if (g_codec_instances[i] == NULL) {
             g_codec_instances[i] = enc;
             enc->channel_id = i + 1;
@@ -11334,6 +11338,8 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
     if (enc->hw_params.codec_type == IMP_ENC_TYPE_JPEG)
         OpenIMP_HelixJpeg_Release();
 #endif
+    if (enc->event)                     /* #2294: no eventfd leak per refused Create */
+        close((int)(uintptr_t)enc->event);
     Fifo_Deinit(enc->fifo_frames);
     Fifo_Deinit(enc->fifo_streams);
     free(enc->fifo_frames);
@@ -11597,7 +11603,7 @@ static int al_codec_encode_destroy_impl(void *codec) {
 
     /* Unregister from global instances */
     pthread_mutex_lock(&g_codec_mutex);
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < CODEC_MAX_INSTANCES; i++) {
         if (g_codec_instances[i] == enc) {
             g_codec_instances[i] = NULL;
             break;
