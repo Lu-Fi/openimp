@@ -36,6 +36,14 @@ int main(int argc, char **argv)
     size_t shared_size;
     unsigned char *shared;
     uint32_t init_flags = 0u;
+    /* Started as "<name>-failN" (a link; the bridge passes no environment):
+     * answer -EIO to every Nth ENCODE of this worker process, as a
+     * per-picture OEM encoder error. */
+    const char *fail_tag = strrchr(argv[0], '-');
+    unsigned long fail_every =
+        (fail_tag && !strncmp(fail_tag, "-fail", 5))
+            ? strtoul(fail_tag + 5, NULL, 10) : 0u;
+    unsigned long encodes = 0u;
 
     if (argc != 4)
         return 2;
@@ -58,6 +66,13 @@ int main(int argc, char **argv)
         response.command = request.command;
         if (request.version != T23_HELIX_IPC_VERSION) {
             response.status = -EPROTO;
+        } else if (request.command == T23_HELIX_COMMAND_SET_PARAM) {
+            uint32_t word = 0u;
+
+            /* a value of 0xbad is refused, as the OEM i264e refuses one */
+            memcpy(&word, request.param, sizeof(word));
+            if (word == 0xbadu)
+                response.status = -EIO;
         } else if (request.command == T23_HELIX_COMMAND_INIT) {
             init_flags = request.flags;
         } else if (request.command == T23_HELIX_COMMAND_ENCODE) {
@@ -66,7 +81,10 @@ int main(int argc, char **argv)
             uint32_t value = 0u;
             uint32_t i;
 
-            if (request.input_physical == FAKE_UNREACHABLE_PHYS) {
+            encodes++;
+            if (fail_every && encodes % fail_every == 0u) {
+                response.status = -EIO;
+            } else if (request.input_physical == FAKE_UNREACHABLE_PHYS) {
                 response.status = -EFAULT;
             } else {
                 if (request.input_physical) {

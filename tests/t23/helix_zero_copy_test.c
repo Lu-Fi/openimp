@@ -2,7 +2,10 @@
  * reserved memory go to the worker by physical address (no copy), others
  * and OPENIMP_T23_HELIX_COPY=1 are copied, a worker that cannot reach a
  * frame turns zero-copy off with that frame still encoded, and an exit with
- * no worker leaves descriptor 0 alone. */
+ * no worker leaves descriptor 0 alone.  "recover": sporadic per-picture
+ * worker errors never use up the restart budget (E2-17); "broken": a worker
+ * that keeps failing still runs out of restarts; "params": a refused
+ * SetParam keeps the last accepted value for the replay (E2-20). */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <fcntl.h>
@@ -168,6 +171,72 @@ int main(int argc, char **argv)
         assert(rc == 0);
         (void)rc;
         puts("An exit with no worker sends nothing and closes nothing");
+        return 0;
+    }
+    if (!strcmp(argv[1], "params")) {
+        uint32_t good = 7u, bad = 0xbadu;
+
+        memset(&input, 0, sizeof(input));
+        memset(&bridge, 0, sizeof(bridge));
+        assert(OpenIMP_T23_HelixInitYuv(&bridge, WIDTH, HEIGHT, &input) == 0);
+        assert(OpenIMP_T23_HelixSetParam(&bridge, T23_I264E_GOP, 0, &good,
+                                         sizeof(good)) == 0);
+        assert(OpenIMP_T23_HelixSetParam(&bridge, T23_I264E_GOP, 0, &bad,
+                                         sizeof(bad)) != 0);
+        assert(OpenIMP_T23_HelixSetParam(&bridge, T23_I264E_FPS, 0, &bad,
+                                         sizeof(bad)) != 0);
+        assert(bridge.cache && bridge.cache->count == 1u);
+        assert(bridge.cache->params[0].id == T23_I264E_GOP);
+        memcpy(&value, bridge.cache->params[0].data, sizeof(value));
+        assert(value == good);
+        OpenIMP_T23_HelixExit(&bridge);
+        puts("T23 Helix refused parameters keep the accepted value");
+        return 0;
+    }
+    if (!strcmp(argv[1], "recover") || !strcmp(argv[1], "broken")) {
+        int broken = !strcmp(argv[1], "broken");
+        IMPFrameInfo frame;
+        unsigned char out[16];
+        uint32_t length, i, failures = 0u;
+        unsigned char *mem = frame_memory();
+
+        /* Every worker process fails its Nth picture; the retry after the
+         * restart is its replacement's first. */
+        char link_path[4096];
+
+        snprintf(link_path, sizeof(link_path), "%s-fail%u", argv[2],
+                 broken ? 2u : 260u);
+        unlink(link_path);
+        assert(symlink(argv[2], link_path) == 0);
+        setenv("OPENIMP_T23_HELIX_HELPER", link_path, 1);
+        setenv("OPENIMP_T23_HELIX_COPY", "1", 1);
+        memset(&input, 0, sizeof(input));
+        memset(&bridge, 0, sizeof(bridge));
+        assert(OpenIMP_T23_HelixInitYuv(&bridge, WIDTH, HEIGHT, &input) == 0);
+        memset(&frame, 0, sizeof(frame));
+        frame.width = WIDTH;
+        frame.height = HEIGHT;
+        frame.size = FRAME_SIZE;
+        frame.virAddr = (uint32_t)(uintptr_t)mem;
+        for (i = 0; i < (broken ? 40u : 12u * 260u); i++) {
+            length = sizeof(out);
+            if (OpenIMP_T23_HelixEncodeInto(&bridge, &frame, out,
+                                            &length) != 0)
+                failures++;
+        }
+        if (broken) {
+            /* 8 restarts, then the failing pictures are dropped. */
+            assert(bridge.recoveries == 8u);
+            assert(failures > 0u);
+        } else {
+            /* 11 worker errors over the run, all recovered. */
+            assert(failures == 0u);
+            assert(bridge.recoveries <= 1u);
+        }
+        assert(!bridge.failed && bridge.worker_pid > 0);
+        OpenIMP_T23_HelixExit(&bridge);
+        unlink(link_path);
+        printf("T23 Helix %s worker tests passed\n", argv[1]);
         return 0;
     }
     if (copy_mode)

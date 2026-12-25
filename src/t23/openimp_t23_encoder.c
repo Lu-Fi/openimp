@@ -35,6 +35,7 @@
 #define T23_ENC_CHANNELS 8
 
 extern T23HelixBridge *OpenIMP_T23_CodecBridge(void *codec);
+extern int OpenIMP_T23_CodecNative(void *codec);
 
 /* ---- per-channel state the P2 channel does not keep ------------------- */
 
@@ -83,6 +84,34 @@ static T23HelixBridge *h264_bridge(void *codec, int codec_type)
     if (!codec || codec_type != IMP_ENC_TYPE_AVC || !params_enabled())
         return NULL;
     return OpenIMP_T23_CodecBridge(codec);
+}
+
+/* The native Helix encoder codes no GDR, initial QP, ChangeRef or crop
+ * (docs/T23_NATIVE_HELIX.md): the value is kept with the vendor return
+ * code for the OEM worker and the getters; say so once per setter. */
+enum {
+    T23_NOTE_CROP,
+    T23_NOTE_CHANGE_REF,
+    T23_NOTE_INIT_QP,
+    T23_NOTE_GDR,
+    T23_NOTE_REQUEST_GDR,
+    T23_NOTE_COUNT
+};
+
+static void native_note(void *codec, int codec_type, int which)
+{
+    static const char *const names[T23_NOTE_COUNT] = {
+        "SetChnCrop", "SetChangeRef", "SetChnInitQP", "SetGDRCfg",
+        "RequestGDR",
+    };
+    static int noted[T23_NOTE_COUNT];
+
+    if (codec_type != IMP_ENC_TYPE_AVC || !OpenIMP_T23_CodecNative(codec) ||
+        __sync_lock_test_and_set(&noted[which], 1))
+        return;
+    IMP_LOG_WARN("Encoder", "T23: IMP_Encoder_%s is kept but not coded by "
+                 "the native Helix encoder (OPENIMP_T23_ENCODER=worker "
+                 "codes it)", names[which]);
 }
 
 static int push(void *codec, int codec_type, uint32_t id, uint32_t key,
@@ -330,6 +359,7 @@ static int set_crop_cb(OpenIMPT23P2View *v, void *arg)
     pthread_mutex_lock(&extra_lock);
     extras[c->channel].crop = *cfg;
     pthread_mutex_unlock(&extra_lock);
+    native_note(v->codec, v->codec_type, T23_NOTE_CROP);
     return 0;
 }
 
@@ -472,6 +502,7 @@ static int change_ref_cb(OpenIMPT23P2View *v, void *arg)
     pthread_mutex_lock(&extra_lock);
     extras[c->channel].change_ref = (int)value;
     pthread_mutex_unlock(&extra_lock);
+    native_note(v->codec, v->codec_type, T23_NOTE_CHANGE_REF);
     return 0;
 }
 
@@ -576,6 +607,7 @@ static int init_qp_cb(OpenIMPT23P2View *v, void *arg)
     pthread_mutex_lock(&extra_lock);
     extras[c->channel].frame_ctl.init_qp = c->value;
     pthread_mutex_unlock(&extra_lock);
+    native_note(v->codec, v->codec_type, T23_NOTE_INIT_QP);
     return send_frame_ctl(v, c->channel);
 }
 
@@ -609,6 +641,7 @@ static int set_gdr_cb(OpenIMPT23P2View *v, void *arg)
     e->frame_ctl.gdr_cycle = e->gdr.gdrCycle;
     e->frame_ctl.gdr_frames = e->gdr.gdrFrames;
     pthread_mutex_unlock(&extra_lock);
+    native_note(v->codec, v->codec_type, T23_NOTE_GDR);
     return send_frame_ctl(v, c->channel);
 }
 
@@ -651,6 +684,7 @@ static int request_gdr_cb(OpenIMPT23P2View *v, void *arg)
     extras[c->channel].frame_ctl.gdr_frames = c->value;
     extras[c->channel].gdr.gdrFrames = c->value;
     pthread_mutex_unlock(&extra_lock);
+    native_note(v->codec, v->codec_type, T23_NOTE_REQUEST_GDR);
     return send_frame_ctl(v, c->channel);
 }
 

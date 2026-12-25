@@ -16037,6 +16037,26 @@ T23HelixBridge *OpenIMP_T23_CodecBridge(void *codec)
         return NULL;
     return codec ? &((AL_CodecEncode *)codec)->t23_helix : NULL;
 }
+
+/* 1 when this H.264 codec is (or, before its first picture, will be)
+ * coded by the native Helix encoder, which does not read the OEM-only
+ * picture controls (E2-19). */
+int OpenIMP_T23_CodecNative(void *codec)
+{
+    const AL_CodecEncode *enc = (const AL_CodecEncode *)codec;
+
+    if (!enc)
+        return 0;
+    switch (enc->t23_backend) {
+    case T23_BACKEND_NATIVE:
+    case T23_BACKEND_NATIVE_STOPPED:
+        return 1;
+    case T23_BACKEND_WORKER:
+        return 0;
+    default:
+        return t23_native_wanted();
+    }
+}
 #endif
 
 /* IMP_Encoder_SetChnSeiAttr / GetChnSeiAttr (vendor AL_Codec_Encode_SetSei

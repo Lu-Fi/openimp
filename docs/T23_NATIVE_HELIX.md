@@ -31,6 +31,27 @@ Still on the worker in both modes: the unbound `IMP_Encoder_Yuv*` API and
 the hardware JPEG `IMP_Decoder`. JPEG snapshots, OSD, IVS and audio do not
 use the Helix core.
 
+Not coded by the native encoder (review E2-19, 2026-12-25): the vendor
+T23 1.3.0 hands these to its i264e encoder (libimp.so
+`IMP_Encoder_SetGDRCfg` 0x580a4, `IMP_Encoder_RequestGDR` 0x5847c,
+`IMP_Encoder_SetChnInitQP` 0x5c22c, `IMP_Encoder_SetChangeRef` 0x56488,
+`IMP_Encoder_SetChnCrop` 0x52ef0); the native Helix encoder has no GDR
+(intra refresh), no application start QP, no ChangeRef reference control
+and no T23 crop path. On a native channel the calls keep the vendor return
+codes and the value (getters read it back, the worker backend codes it
+after a fallback), and the first call of each logs `IMP_Encoder_<name> is
+kept but not coded by the native Helix encoder`. Use
+`OPENIMP_T23_ENCODER=worker` (image built with `T23_BUILD_OEM_WORKER=1`)
+where these matter. API table cells: cache on T23.
+
+Worker restarts (review E2-17): every failed or timed-out ENCODE restarts
+the worker and retries the picture; at most 8 restarts in a row. After 250
+good pictures the budget is full again (log `restart budget reset`), so
+sporadic errors over days never stop the channel; a worker that keeps
+failing still stops being restarted after 8. A refused parameter
+(`SetParam` answered with an error) keeps the last accepted value for the
+replay after a restart (E2-20).
+
 ## Feasibility: T23 versus T30/T21
 
 | Item | T30 | T21 | T23 | Evidence |
