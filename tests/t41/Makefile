@@ -479,12 +479,16 @@ p3-gain: p3_gain_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c
 
 # T41 media memory pools: the P2 ledger (pool carve, buffers, release, no leak)
 # and IMP_FrameSource_SetPool/GetPool + the capture allocation routing
-fs-pool: mempool_ledger_test.c fs_pool_test.c $(PROJECT_DIR)/src/t40/openimp_p2_dma.c $(PROJECT_DIR)/src/t40/openimp_p1.c
+fs-pool: mempool_ledger_test.c alloc_form_test.c fs_pool_test.c $(PROJECT_DIR)/src/t40/openimp_p2_dma.c $(PROJECT_DIR)/src/t40/openimp_p1.c
 	mkdir -p "$(PROJECT_DIR)/build/tests"
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -Wno-unused-function -D_GNU_SOURCE -DPLATFORM_T41 \
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src mempool_ledger_test.c \
 		-o "$(PROJECT_DIR)/build/tests/t41-mempool-ledger-test"
 	"$(PROJECT_DIR)/build/tests/t41-mempool-ledger-test"
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -Wno-unused-function -D_GNU_SOURCE -DPLATFORM_T41 \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src alloc_form_test.c \
+		-o "$(PROJECT_DIR)/build/tests/t41-alloc-form-test"
+	"$(PROJECT_DIR)/build/tests/t41-alloc-form-test"
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T41 \
 		'-D_Static_assert(c,m)=' -no-pie \
 		-I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include fs_pool_test.c \

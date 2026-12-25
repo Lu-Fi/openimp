@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -546,17 +547,47 @@ int OpenIMP_P2_DMARegion(uint32_t *base, uint32_t *size, void **mapping)
     return result;
 }
 
-/* Public T40 allocator compatibility.  libimp consumers use both the
- * descriptor ABI (IMP_Alloc(info, size, tag) -> status) and older pointer ABI
- * (IMP_Alloc(size) -> virtual address).  A valid MIPS userspace pointer is
- * well above the largest supported allocation, so the first argument makes
- * the two forms unambiguous on this target. */
+/* Public T40/T41 allocator.  The vendor (T40 1.3.1 / T41 1.2.5
+ * imp_alloc_api.c.o IMP_Alloc, Jz_mempool.c.o IMP_PoolAlloc) only has the
+ * descriptor form IMP_Alloc(info, size, owner) -> status (NULL info: -1).
+ * A legacy size form IMP_Alloc(size) -> virtual address (raptor-hal
+ * hal_memory.c) is kept, but only when the first argument is not writable
+ * memory of this process: a non-PIE program's static/heap info pointer lies
+ * below 96 MB and must take the vendor path (#2324). */
+static int p2_user_range_writable(uintptr_t addr, size_t len)
+{
+    char line[256];
+    uintptr_t cur = addr, end = addr + len;
+    FILE *maps;
+
+    maps = fopen("/proc/self/maps", "r");
+    if (!maps)
+        return 1;               /* cannot tell: the vendor form wins */
+    while (cur < end && fgets(line, sizeof(line), maps)) {
+        unsigned long lo, hi;
+        char perms[8];
+
+        if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) != 3)
+            continue;
+        if (lo <= cur && cur < hi && perms[0] == 'r' && perms[1] == 'w')
+            cur = hi;
+    }
+    fclose(maps);
+    return cur >= end;
+}
+
+static int p2_is_legacy_size_arg(uintptr_t first)
+{
+    return first > 0 && first <= P2_RMEM_SIZE &&
+           !p2_user_range_writable(first, sizeof(IMPDMABufferInfo));
+}
+
 uintptr_t IMP_Alloc(void *info_or_size, intptr_t size, char *tag)
 {
     uintptr_t first = (uintptr_t)info_or_size;
     IMPDMABufferInfo info;
 
-    if (first > 0 && first <= P2_RMEM_SIZE) {
+    if (p2_is_legacy_size_arg(first)) {
         if (DMA_AllocDescriptor(&info, (int)first, "imp") != 0)
             return (uintptr_t)0;
         return (uintptr_t)info.virt_addr;
@@ -576,7 +607,7 @@ uintptr_t IMP_PoolAlloc(int pool_id, void *info_or_size, intptr_t size,
     /* an existing pool (IMP_System_MemPoolRequest): the buffer comes from
      * it, as in the vendor library; an unknown id keeps the arena */
     if (IMP_MemPool_GetById(pool_id)) {
-        if (second > 0 && second <= P2_RMEM_SIZE) {
+        if (p2_is_legacy_size_arg(second)) {
             if (DMA_PoolAllocDescriptor(pool_id, &info, (int)second, "pool") != 0)
                 return (uintptr_t)0;
             return (uintptr_t)info.virt_addr;
@@ -585,7 +616,7 @@ uintptr_t IMP_PoolAlloc(int pool_id, void *info_or_size, intptr_t size,
             (IMPDMABufferInfo *)info_or_size, (int)size, tag);
     }
 #endif
-    if (second > 0 && second <= P2_RMEM_SIZE) {
+    if (p2_is_legacy_size_arg(second)) {
         result = DMA_AllocDescriptor(&info, (int)second, "pool");
         if (result != 0)
             return (uintptr_t)0;
