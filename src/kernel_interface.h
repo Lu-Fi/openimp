@@ -43,6 +43,12 @@ typedef struct {
     int fps_num;                /* 0x58: FPS numerator (arg2[13]) */
     int fps_den;                /* 0x5c: FPS denominator (arg2[14]) */
     char padding[0x10];         /* 0x60-0x6f: Reserved/padding */
+    /* #2313: IMPFSChnAttr.fcrop (T23 / T31), SET_FMT +0x5c..+0x6c */
+    int fcrop_enable;
+    int fcrop_x;
+    int fcrop_y;
+    int fcrop_width;
+    int fcrop_height;
 } fs_format_t;
 
 /* FrameSource device operations */

@@ -536,6 +536,16 @@ int fs_set_format(int fd, fs_format_t *fmt) {
     /* These are mscaler loop/mask fields, not the public fps fraction. */
     s.rate_bits = 0;
     s.rate_mask = 1;
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+    /* #2313: the channel's frame crop, as vendor EnableChn (T31 1.1.6
+     * md5 97ca48de 0x9eee4..0x9eef4, T23 1.3.0 0x8b87c..0x8b8c0): byte
+     * (enable != 0) at +0x5c, then top, left, width, height */
+    s.fcrop_enable = fmt->fcrop_enable != 0;
+    s.fcrop_top = (uint32_t)fmt->fcrop_y;
+    s.fcrop_left = (uint32_t)fmt->fcrop_x;
+    s.fcrop_width = (uint32_t)fmt->fcrop_width;
+    s.fcrop_height = (uint32_t)fmt->fcrop_height;
+#endif
 
     /* Debug: dump structure before ioctl */
     OPENIMP_TRACE_STDERR("[KernelIF] SET_FMT before ioctl:\n");
