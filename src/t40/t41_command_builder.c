@@ -344,12 +344,16 @@ int openimp_t41_build_command(void *slot, size_t slot_size,
      * log2 max TU - 2 (11:10), log2 min CU - 4 (22:20), log2 CTB - 4
      * (26:24); bit 31 is the last slice.  HEVC: TU 4..32, CU 8, CTB 32. */
     cmd[0] = hevc ? 0x81700c01u : 0x80700400u;
+    if (!hevc && params->avc_no_high_tools)
+        cmd[0] &= ~0x00000c00u;     /* max TU 4 below High */
     cmd[1] = (((height_8 - 1u) & 0x7ffu) << 16) |
              ((width_8 - 1u) & 0x7ffu);
     cmd[2] = 0x00010006u;
     /* bit 30 temporal MV prediction, bits 9:8 uCabacInitIdc (the HEVC
      * slice cabac_init_flag), bit 10 CABAC, bits 6:4 merge candidates. */
     cmd[3] = 0x40000d50u;
+    if (!hevc && params->avc_cavlc)
+        cmd[3] &= ~0x00000400u;
     if (hevc && params->hevc_no_tmvp)
         cmd[3] &= ~0x40000000u;
     if (hevc && params->hevc_cabac_init_idc0)
@@ -440,6 +444,8 @@ int openimp_t41_build_command(void *slot, size_t slot_size,
     /* bit 6 is the channel's scaling-list tool; HEVC sets it with the
      * vendor default scaling lists (#604), else runs without them. */
     cmd[152] = (hevc && !params->hevc_vendor) ? 0x000000b6u : 0x000000f6u;
+    if (!hevc && params->avc_no_high_tools)
+        cmd[152] &= ~0x00000040u;   /* no scaling lists below High */
     if (params->is_idr)
         cmd[153] = 0x007fe7ffu;
     else
@@ -481,6 +487,8 @@ int openimp_t41_build_command(void *slot, size_t slot_size,
         entropy = cmd + OPENIMP_T41_CL_ENTROPY_OFFSET / sizeof(uint32_t);
         entropy[0] = 0x000a0c80u;
         entropy[1] = cmd[24] | 0x00000d06u;
+        if (params->avc_cavlc)
+            entropy[1] &= ~0x00000400u;
         entropy[3] = cmd[34];
         entropy[4] = cmd[5];
     }
