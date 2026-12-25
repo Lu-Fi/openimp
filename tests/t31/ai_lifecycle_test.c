@@ -194,6 +194,14 @@ static void test_bad_numbers(void)
         bad = attr_for(16000, 330, 8);                   /* 20.6 -> 20 */
         CHECK(IMP_AI_SetPubAttr(0, &bad) == 0, "AI SetPubAttr 330 @16k (vendor 0)");
         CHECK(IMP_AI_SetPubAttr(0, &attr) == 0, "AI SetPubAttr 10 ms");
+        /* #2378: the vendor writes 40 ms back into the caller's struct
+         * (T31 1.1.6 0x2340-0x2374); OpenIMP leaves it (beyond vendor,
+         * OPENIMP_BEYOND_VENDOR 6.x (#2378)); GetPubAttr = caller's value */
+        CHECK(attr.numPerFrm == 160, "caller's numPerFrm kept, got %d",
+              attr.numPerFrm);
+        bad = attr;
+        CHECK(IMP_AI_GetPubAttr(0, &bad) == 0 && bad.numPerFrm == 160,
+              "GetPubAttr numPerFrm %d, vendor 160", bad.numPerFrm);
     }
     CHECK(IMP_AI_Enable(-1) != 0 && IMP_AI_Enable(2) != 0, "AI Enable");
     CHECK(IMP_AI_EnableChn(0, 1) != 0 && IMP_AI_EnableChn(0, -1) != 0,
