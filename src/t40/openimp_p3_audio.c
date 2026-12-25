@@ -565,7 +565,25 @@ static int p3_audio_parameter(int command, const IMPAudioIOAttr *attribute)
     return ioctl(fd, command, &parameter);
 }
 
+/* NS/AGC/HPF handles: the GetFrame caller runs them while the application
+ * may switch them (#2362; the T31 file has t31_ai_fx_lock) */
+static pthread_mutex_t p3_fx_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int p3_effects_load_locked(void);
+
+/* AI, AO and AEC may load the library from different threads */
 static int p3_effects_load(void)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    int result;
+
+    pthread_mutex_lock(&lock);
+    result = p3_effects_load_locked();
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static int p3_effects_load_locked(void)
 {
     if (p3_audio.effects_library)
         return 0;
@@ -576,7 +594,7 @@ static int p3_effects_load(void)
     do {                                                                      \
         *(void **)(&p3_audio.name) = dlsym(p3_audio.effects_library, symbol); \
         if (!p3_audio.name)                                                   \
-            return -1;                                                        \
+            goto failure;                                                     \
     } while (0)
     P3_EFFECT(hpf_create, "audio_process_hpf_create");
     P3_EFFECT(hpf_process, "audio_process_hpf_process");
@@ -593,6 +611,25 @@ static int p3_effects_load(void)
     p3_audio.effects_neo =
         dlsym(p3_audio.effects_library, "audio_process_drc_create") != NULL;
     return 0;
+
+failure:
+    /* a library without one of the 11 symbols is not used at all: the next
+     * Enable* loads again and fails again (old code: kept the handle and
+     * called a NULL pointer, #2362) */
+    p3_audio.hpf_create = NULL;
+    p3_audio.hpf_process = NULL;
+    p3_audio.hpf_free = NULL;
+    p3_audio.ns_create = NULL;
+    p3_audio.ns_set_config = NULL;
+    p3_audio.ns_process = NULL;
+    p3_audio.ns_free = NULL;
+    p3_audio.agc_create = NULL;
+    p3_audio.agc_set_config = NULL;
+    p3_audio.agc_process = NULL;
+    p3_audio.agc_free = NULL;
+    dlclose(p3_audio.effects_library);
+    p3_audio.effects_library = NULL;
+    return -1;
 }
 
 /* vendor T40 1.3.1 / T41 1.2.5 _ai_record_thread order (#591): NS over all
@@ -606,6 +643,7 @@ static void p3_process_effects(int16_t *samples, int count)
     int frame_samples = sample_rate / 100;
     int offset;
 
+    pthread_mutex_lock(&p3_fx_lock);
     if (frame_samples > 0 && frame_samples <= 160 &&
         p3_audio.ns_enabled && sample_rate <= 16000) {
         for (offset = 0; offset + frame_samples <= count;
@@ -645,6 +683,7 @@ static void p3_process_effects(int16_t *samples, int count)
     }
     if (p3_audio.hpf_enabled)
         p3_audio.hpf_process(p3_audio.hpf_state, samples, count);
+    pthread_mutex_unlock(&p3_fx_lock);
 }
 
 #if !defined(PLATFORM_T32)
@@ -1161,7 +1200,7 @@ static void p3_hpf_neo_overlay(int16_t state[16], int sample_rate, int cutoff)
     memcpy(state, bq, sizeof(bq));
 }
 
-int IMP_AI_EnableHpf(IMPAudioIOAttr *attribute)
+static int p3_ai_enable_hpf_locked(IMPAudioIOAttr *attribute)
 {
     if (!attribute || p3_effects_load() != 0)
         return -1;
@@ -1177,12 +1216,32 @@ int IMP_AI_EnableHpf(IMPAudioIOAttr *attribute)
     return 0;
 }
 
-int IMP_AI_DisableHpf(void)
+int IMP_AI_EnableHpf(IMPAudioIOAttr *attribute)
+{
+    int result;
+
+    pthread_mutex_lock(&p3_fx_lock);
+    result = p3_ai_enable_hpf_locked(attribute);
+    pthread_mutex_unlock(&p3_fx_lock);
+    return result;
+}
+
+static int p3_ai_disable_hpf_locked(void)
 {
     if (p3_audio.hpf_enabled)
         p3_audio.hpf_free();
     p3_audio.hpf_enabled = 0;
     return 0;
+}
+
+int IMP_AI_DisableHpf(void)
+{
+    int result;
+
+    pthread_mutex_lock(&p3_fx_lock);
+    result = p3_ai_disable_hpf_locked();
+    pthread_mutex_unlock(&p3_fx_lock);
+    return result;
 }
 
 int IMP_AI_SetHpfCoFrequency(int frequency)
@@ -1194,7 +1253,7 @@ int IMP_AI_SetHpfCoFrequency(int frequency)
     return 0;
 }
 
-int IMP_AI_EnableNs(IMPAudioIOAttr *attribute, int mode)
+static int p3_ai_enable_ns_locked(IMPAudioIOAttr *attribute, int mode)
 {
     /* Mode 4 is libaudioProcess-neo's non-pumping music/video profile. */
     if (!attribute || mode < 0 || mode > 4 || p3_effects_load() != 0)
@@ -1208,7 +1267,17 @@ int IMP_AI_EnableNs(IMPAudioIOAttr *attribute, int mode)
     return 0;
 }
 
-int IMP_AI_DisableNs(void)
+int IMP_AI_EnableNs(IMPAudioIOAttr *attribute, int mode)
+{
+    int result;
+
+    pthread_mutex_lock(&p3_fx_lock);
+    result = p3_ai_enable_ns_locked(attribute, mode);
+    pthread_mutex_unlock(&p3_fx_lock);
+    return result;
+}
+
+static int p3_ai_disable_ns_locked(void)
 {
     if (p3_audio.ns)
         p3_audio.ns_free(p3_audio.ns);
@@ -1217,7 +1286,18 @@ int IMP_AI_DisableNs(void)
     return 0;
 }
 
-int IMP_AI_EnableAgc(IMPAudioIOAttr *attribute, IMPAudioAgcConfig configuration)
+int IMP_AI_DisableNs(void)
+{
+    int result;
+
+    pthread_mutex_lock(&p3_fx_lock);
+    result = p3_ai_disable_ns_locked();
+    pthread_mutex_unlock(&p3_fx_lock);
+    return result;
+}
+
+static int p3_ai_enable_agc_locked(IMPAudioIOAttr *attribute,
+                                   IMPAudioAgcConfig configuration)
 {
     P3WebRtcAgcConfig config;
 
@@ -1238,13 +1318,33 @@ int IMP_AI_EnableAgc(IMPAudioIOAttr *attribute, IMPAudioAgcConfig configuration)
     return 0;
 }
 
-int IMP_AI_DisableAgc(void)
+int IMP_AI_EnableAgc(IMPAudioIOAttr *attribute, IMPAudioAgcConfig configuration)
+{
+    int result;
+
+    pthread_mutex_lock(&p3_fx_lock);
+    result = p3_ai_enable_agc_locked(attribute, configuration);
+    pthread_mutex_unlock(&p3_fx_lock);
+    return result;
+}
+
+static int p3_ai_disable_agc_locked(void)
 {
     if (p3_audio.agc)
         p3_audio.agc_free(p3_audio.agc);
     p3_audio.agc = NULL;
     p3_audio.agc_enabled = 0;
     return 0;
+}
+
+int IMP_AI_DisableAgc(void)
+{
+    int result;
+
+    pthread_mutex_lock(&p3_fx_lock);
+    result = p3_ai_disable_agc_locked();
+    pthread_mutex_unlock(&p3_fx_lock);
+    return result;
 }
 
 int IMP_AI_Set_WebrtcProfileIni_Path(char *path)
