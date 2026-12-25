@@ -887,7 +887,7 @@ static void live_common(int chn, int codec)
     NEED(IMP_Encoder_SetChnQp) { r = IMP_Encoder_SetChnQp(chn, 30); RET0(IMP_Encoder_SetChnQp, r, "qp 30 (no getter; FIXQP mode function)"); }
 #endif
 #if HAS_IMP_Encoder_SetChnEntropyMode
-    if (codec == CODEC_H264) NEED(IMP_Encoder_SetChnEntropyMode) { r = IMP_Encoder_SetChnEntropyMode(chn, IMP_ENC_ENTROPY_MODE_CABAC); RET0(IMP_Encoder_SetChnEntropyMode, r, "CABAC (no getter)"); }
+    if (codec == CODEC_H264) NEED(IMP_Encoder_SetChnEntropyMode) { r = IMP_Encoder_SetChnEntropyMode(chn, IMP_ENC_ENTROPY_MODE_CABAC); rep(FN(IMP_Encoder_SetChnEntropyMode), r, r == -1 ? V_PASS : V_FAIL, "created channel: ret %d (vendor T31 -1, #2212)", r); }
 #endif
 #if HAS_IMP_Encoder_SetFrameRelease
     NEED(IMP_Encoder_SetFrameRelease) { r = IMP_Encoder_SetFrameRelease(chn, 1, 1); RET0(IMP_Encoder_SetFrameRelease, r, "1/1 (no getter)"); }

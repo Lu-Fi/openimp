@@ -26,7 +26,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc avc-profile vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc avc-profile avc-create-entropy vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -281,6 +281,18 @@ avc-profile:
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -I$(PROJECT_DIR)/src \
 		avc_profile_test.c -o $(PROJECT_DIR)/build/tests/t40-avc-profile-test
 	$(PROJECT_DIR)/build/tests/t40-avc-profile-test
+
+.PHONY: avc-create-entropy
+avc-create-entropy:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	grep -qF 'enc->entropy_mode = (profile_idc == IMP_ENC_AVC_PROFILE_IDC_BASELINE) ? 0u : 1u;' $(PROJECT_DIR)/src/t40/codec-t40.c
+	grep -qF 'enc->entropy_mode = (mode == 2) ? 1u : 0u;' $(PROJECT_DIR)/src/t40/codec-t40.c
+	for soc in T40 T41; do \
+		$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_$$soc '-D_Static_assert(c,m)=' -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
+			avc_create_entropy_test.c $(PROJECT_DIR)/src/t40/openimp_avc.c \
+			-o $(PROJECT_DIR)/build/tests/t40-avc-create-entropy-$$soc && \
+		$(PROJECT_DIR)/build/tests/t40-avc-create-entropy-$$soc || exit 1; \
+	done
 
 .PHONY: frame-rc
 frame-rc:

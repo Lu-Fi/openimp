@@ -200,8 +200,10 @@ int OpenIMP_AVC_Create(OpenIMPAVCEncoder **encoder,
         AL_Codec_Encode_SetStreamBufferSize(created->codec,
                     (int)config->stream_buffer_size) != 0)
         goto fail_codec;
-    if (AL_Codec_Encode_SetEntropyMode(created->codec,
-                                       config->entropy_coding ? 2 : 1) != 0)
+    /* entropy_coding 0 = profile default (Baseline CAVLC, Main / High
+     * CABAC, as before #2212 on T40/T41); 1 = CABAC request. */
+    if (config->entropy_coding &&
+        AL_Codec_Encode_SetEntropyMode(created->codec, 2) != 0)
         goto fail_codec;
     created->config = *config;
     created->frame.index = -1;
