@@ -4095,6 +4095,31 @@ static void p2_wait_poll_idle(P2EncoderChannel *ch)
 
 static int p2_destroy_chn(int channel);
 
+#if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/* #2357 (review E1b-44): the vendor DestroyChn tears a running, registered
+ * channel down itself: receiving -> IMP_Encoder_StopRecvPic, registered ->
+ * IMP_Encoder_UnRegisterChn, return values not tested (T40 1.3.1
+ * imp_encoder.c.o 0x6040-0x6070, T41 1.2.6 0x9200 / 0x9220, T31 1.1.6
+ * 0x6a2c / 0x6a0c).  OpenIMP returned -1 and kept the channel.  A stream
+ * the application still holds keeps the refusal below (BEYOND_VENDOR). */
+static void p2_destroy_teardown(int channel)
+{
+    P2EncoderChannel *ch = &p2_channels[channel];
+    int receiving, registered;
+
+    pthread_mutex_lock(&ch->lock);
+    receiving = ch->created && ch->receiving;
+    pthread_mutex_unlock(&ch->lock);
+    if (receiving)
+        (void)IMP_Encoder_StopRecvPic(channel);
+    pthread_mutex_lock(&ch->lock);
+    registered = ch->created && ch->registered;
+    pthread_mutex_unlock(&ch->lock);
+    if (registered)
+        (void)IMP_Encoder_UnRegisterChn(channel);
+}
+#endif
+
 int IMP_Encoder_DestroyChn(int channel)
 {
 #if defined(PLATFORM_T41)
@@ -4105,6 +4130,9 @@ int IMP_Encoder_DestroyChn(int channel)
      * 0x80040008 (0x91e4) */
     if (!p2_valid_channel(channel))
         return P2_EC_CHN;
+#if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    p2_destroy_teardown(channel);
+#endif
 #if defined(PLATFORM_T41)
     if (!p2_channels[channel].created)
         return P2_EC_NOCHN;
