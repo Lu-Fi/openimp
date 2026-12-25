@@ -2389,6 +2389,7 @@ int IMP_Encoder_CreateChn(int encChn, IMPEncoderCHNAttr *attr)
 #else
     e->bs_size = t33_bs_size(attr, 1);
 #endif
+    OpenIMP_T32_E1SetBsSize(encChn, e->bs_size);    /* super-frame defaults (#2299) */
 #ifdef PLATFORM_T33
     /* JPEG out through 2 x 250 KiB sections, as the vendor (jpegBs, #391);
      * H.26x keeps h264_setup's (the OPENIMP_T32_HERA_SECTION_KB test knob, #746) */
