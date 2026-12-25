@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include "imp/imp_encoder.h"
@@ -51,7 +52,7 @@ struct waiter {
     pthread_t t;
     int kind;                           /* 0 PollingStream(chn, 0), 1 GetStream(chn, block 1) */
     int chn;
-    volatile int done, rc;
+    volatile int done, rc, tid;
 };
 
 static void *waiter_run(void *arg)
@@ -59,6 +60,7 @@ static void *waiter_run(void *arg)
     struct waiter *w = arg;
     IMPEncoderStream s;
 
+    __atomic_store_n(&w->tid, (int)syscall(SYS_gettid), __ATOMIC_SEQ_CST);
     w->rc = w->kind ? IMP_Encoder_GetStream(w->chn, &s, 1) : IMP_Encoder_PollingStream(w->chn, 0);
     __atomic_store_n(&w->done, 1, __ATOMIC_SEQ_CST);
     return NULL;
@@ -72,12 +74,35 @@ static void waiter_start(struct waiter *w, int kind, int chn)
     pthread_create(&w->t, NULL, waiter_run, w);
 }
 
+/* the waiter thread sleeps (state S: in the condition wait, nothing else in the call sleeps); a host under load
+ * may start it late, and an end call before the wait would be missed (the vendor would wait for ever too) */
+static int waiter_sleeping(const struct waiter *w)
+{
+    char path[64], buf[256], *p;
+    FILE *f;
+    size_t n;
+
+    if (!w->tid)
+        return 0;
+    snprintf(path, sizeof(path), "/proc/self/task/%d/stat", w->tid);
+    f = fopen(path, "r");
+    if (!f)
+        return 0;
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    p = strrchr(buf, ')');
+    return p && p[1] == ' ' && p[2] == 'S';
+}
+
 /* the waiter must still wait after 300 ms, then end within 5 s of `end` with `want` */
 static void waiter_check(struct waiter *w, const char *call, const char *cond, int (*end)(int), int end_want,
                          int want)
 {
     int i;
 
+    for (i = 0; i < 100 && !waiter_sleeping(w) && !w->done; i++)
+        sleep_ms(100);
     sleep_ms(300);
     rows++;
     if (w->done) {
