@@ -6380,12 +6380,11 @@ static void avpu_complete_frame(ALAvpuContext *ctx, const char *source)
             LOG_CODEC("%s: released unqueued stream buf[%d] len=%u flush_ret=%d",
                       source ? source : "EndEncoding",
                       buf_idx, frame_size, flush_ret);
-#if defined(PLATFORM_T31)
             /* The decoder never sees this picture and its reconstruction
              * may be broken: restart the prediction chain with an IDR
-             * instead of streaming artefacts until the next GOP. */
+             * instead of streaming artefacts until the next GOP (all
+             * platforms, #2282). */
             ctx->reference_valid = 0;
-#endif
         }
         __sync_add_and_fetch(&ctx->dropped_completions, 1u);
         if (buf_idx >= 0) {
