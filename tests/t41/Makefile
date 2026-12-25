@@ -49,17 +49,19 @@ PUSH_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-push-self-test
 CODES_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-encoder-codes-test
 CODES_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-encoder-codes-test
 GOP1_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-gop1-glue-test
+IVDC_CREATE_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-ivdc-create-test
 POLL0_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-poll-nolimit-test
 POLL0_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-poll-nolimit-test
 .PHONY: check clean poll-nolimit rawvic rawrow p3-controls p3-ao-mute p3-gain audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts osd-rgnattr
 
 check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) $(PUSH_TEST_BIN) $(PUSH_T40_TEST_BIN) \
-	$(CODES_TEST_BIN) $(CODES_T40_TEST_BIN) $(GOP1_TEST_BIN) $(POLL0_TEST_BIN) $(POLL0_T40_TEST_BIN)
+	$(CODES_TEST_BIN) $(CODES_T40_TEST_BIN) $(GOP1_TEST_BIN) $(IVDC_CREATE_TEST_BIN) $(POLL0_TEST_BIN) $(POLL0_T40_TEST_BIN)
 	$(YUV_TEST_BIN)
 	$(YUV_T40_TEST_BIN)
 	$(CODES_TEST_BIN)
 	$(CODES_T40_TEST_BIN)
 	$(GOP1_TEST_BIN)
+	$(IVDC_CREATE_TEST_BIN)
 	$(POLL0_TEST_BIN)
 	$(POLL0_T40_TEST_BIN)
 	$(PUSH_TEST_BIN)
@@ -409,6 +411,13 @@ $(GOP1_TEST_BIN): gop1_glue_test.c $(YUV_DEPS)
 	$(CC) $(YUV_FLAGS) -DPLATFORM_T41 gop1_glue_test.c \
 		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(PROJECT_DIR)/src/hw_encoder.c \
 		$(PROJECT_DIR)/src/t40/openimp_t41_ivdc.c $(YUV_LIBS) -o $@
+
+# #2384: CreateChn claims misc-ivdc behind the "exists" check, releases on error
+$(IVDC_CREATE_TEST_BIN): ivdc_create_test.c $(YUV_DEPS) $(PROJECT_DIR)/src/t40/openimp_t41_ivdc.c
+	mkdir -p "$(dir $@)"
+	$(CC) $(YUV_FLAGS) -DPLATFORM_T41 ivdc_create_test.c \
+		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(PROJECT_DIR)/src/hw_encoder.c \
+		$(YUV_LIBS) -o $@
 
 # #2356: PollingStream(chn, 0) waits without a limit (vendor sem_wait)
 $(POLL0_TEST_BIN): poll_nolimit_test.c $(YUV_DEPS)

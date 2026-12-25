@@ -3337,6 +3337,19 @@ static void p2_t31_raise_max_picture(IMPEncoderCHNAttr *attr)
 }
 #endif
 
+/* CreateChn failed behind the IVDC claim: give it back (T41, #2384) and
+ * unlock the channel */
+static int p2_create_fail(P2EncoderChannel *ch, int channel, int code)
+{
+#if defined(PLATFORM_T41)
+    OpenIMP_T41_IvdcEncDestroy(channel);
+#else
+    (void)channel;
+#endif
+    pthread_mutex_unlock(&ch->lock);
+    return code;
+}
+
 static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
 {
     P2EncoderChannel *ch;
@@ -3392,21 +3405,6 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     hw_rc_mode = p2_codec_rc_mode(attr, channel);
     if (hw_rc_mode < 0)
         return -1;
-#if defined(PLATFORM_T41)
-    /* vendor IMP_Encoder_CreateChn 0x6174: bEnableIvdc asks misc-ivdc
-     * GET_DIRECT; no device or a failed ioctl fails the channel (#1221)
-     * with 0x80042000 (1.2.6 0x696c, ioctl 0x6998 -> 0x6970; #2358) */
-    if (attr->bEnableIvdc &&
-        OpenIMP_T41_IvdcEncCreate(channel, (uint32_t)p2_attr_profile(attr),
-                                  (uint32_t)p2_attr_height(attr)) < 0)
-        return P2_EC_IVDC;
-    if ((unsigned int)channel < 32u)
-        p2_t41_ivdc_pics[channel] = 0;
-#endif
-#if defined(PLATFORM_T23)
-    if ((unsigned int)channel < 32u)
-        p2_t23_ivdc_pics[channel] = 0;      /* #1241 */
-#endif
     P2_STARTUP_MARKER("openimp/P2 marker C1 args valid\n");
     EncoderInit();
     p2_bufshare_check(channel, attr);
@@ -3426,6 +3424,25 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         pthread_mutex_unlock(&ch->lock);
         return P2_EC_EXIST;
     }
+#if defined(PLATFORM_T41)
+    /* vendor IMP_Encoder_CreateChn: bEnableIvdc asks misc-ivdc GET_DIRECT;
+     * no device or a failed ioctl fails the channel (#1221) with 0x80042000
+     * (1.2.6 0x696c, ioctl 0x6998 -> 0x6970; #2358).  Only after the
+     * "channel exists" check (0x67c0-0x681c, open 0x6910; #2384): a live
+     * channel keeps its fd, threshold and picture count */
+    if (attr->bEnableIvdc &&
+        OpenIMP_T41_IvdcEncCreate(channel, (uint32_t)p2_attr_profile(attr),
+                                  (uint32_t)p2_attr_height(attr)) < 0) {
+        pthread_mutex_unlock(&ch->lock);
+        return P2_EC_IVDC;
+    }
+    if ((unsigned int)channel < 32u)
+        p2_t41_ivdc_pics[channel] = 0;
+#endif
+#if defined(PLATFORM_T23)
+    if ((unsigned int)channel < 32u)
+        p2_t23_ivdc_pics[channel] = 0;      /* #1241 */
+#endif
     P2_STARTUP_MARKER("openimp/P2 marker C5 before codec params\n");
     p2_codec_params(params, attr, hw_rc_mode, channel);
     P2_STARTUP_MARKER("openimp/P2 marker C6 codec params returned\n");
@@ -3443,13 +3460,11 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         IMP_LOG_ERR("Encoder", "CreateChn(%d): GOP control mode 0x%x not "
                     "supported (2, 4, 16 or SMARTP)", channel,
                     (unsigned int)attr->gopAttr.uGopCtrlMode);
-        pthread_mutex_unlock(&ch->lock);
-        return P2_EC_CODEC;
+        return p2_create_fail(ch, channel, P2_EC_CODEC);
     }
 #endif
     if (AL_Codec_Encode_Create(&ch->codec, params) != 0) {
-        pthread_mutex_unlock(&ch->lock);
-        return P2_EC_CODEC;
+        return p2_create_fail(ch, channel, P2_EC_CODEC);
     }
     P2_STARTUP_MARKER("openimp/P2 marker C8 codec create returned\n");
 #if defined(PLATFORM_T41)
@@ -3767,8 +3782,7 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         if (has_rc && AL_Codec_Encode_SetRcParam(ch->codec, &codec_rc) != 0) {
             AL_Codec_Encode_Destroy(ch->codec);
             ch->codec = NULL;
-            pthread_mutex_unlock(&ch->lock);
-            return -1;
+            return p2_create_fail(ch, channel, -1);
         }
     }
 #endif
@@ -3786,8 +3800,7 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
                                              ch->max_stream_count) != 0) {
         AL_Codec_Encode_Destroy(ch->codec);
         ch->codec = NULL;
-        pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return p2_create_fail(ch, channel, -1);
     }
     p2_startup_trace("openimp/P2 startup: CreateChn stream count set=%d\n",
                      ch->max_stream_count);
@@ -3796,16 +3809,14 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
                                             (int)ch->stream_buf_size) != 0) {
         AL_Codec_Encode_Destroy(ch->codec);
         ch->codec = NULL;
-        pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return p2_create_fail(ch, channel, -1);
     }
 #if defined(PLATFORM_T41)
     if (p2_attr_codec_type(attr) != IMP_ENC_TYPE_JPEG &&
         AL_Codec_Encode_CheckBsShare(ch->codec) != 0) {
         AL_Codec_Encode_Destroy(ch->codec);
         ch->codec = NULL;
-        pthread_mutex_unlock(&ch->lock);
-        return (int)0x80048008u;
+        return p2_create_fail(ch, channel, (int)0x80048008u);
     }
 #endif
     ch->attr = *attr;
@@ -3939,8 +3950,7 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         AL_Codec_Encode_Destroy(ch->codec);
         ch->codec = NULL;
         ch->created = 0;
-        pthread_mutex_unlock(&ch->lock);
-        return -1;
+        return p2_create_fail(ch, channel, -1);
     }
     pthread_mutex_unlock(&ch->lock);
 #if defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T30) || \
