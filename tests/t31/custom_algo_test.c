@@ -33,6 +33,7 @@ static void *awb_open_arg = (void *)1;
 static int open_on_enabled;
 static ISPDevice dev;
 static int inj_ae_get, inj_ae_set, inj_awb_get, inj_err, inj_err2; /* injected failures left */
+static int n_inj_ae_get;                /* injected AE get failures returned (#2389) */
 
 static int inject(uint32_t req)
 {
@@ -41,6 +42,8 @@ static int inject(uint32_t req)
 
     if (!n || *n == 0)
         return 0;
+    if (n == &inj_ae_get)
+        n_inj_ae_get++;
     if (*n > 0)
         (*n)--;                         /* < 0: fail forever */
     errno = (req == 0x800456dcU || (*n & 1)) ? inj_err2 : inj_err;
@@ -115,12 +118,40 @@ static int awb_open(void *p) { (void)p; c_awb_open++; return 0; }
 static void awb_close(void *p) { (void)p; c_awb_close++; }
 static void awb_handle(void *p, const uint32_t *info, uint32_t *attr) { (void)p; awb_info_r = info[0]; attr[0] = 1; attr[1] = 0x155; attr[2] = 0x166; c_awb_handle++; }
 
+/*
+ * #2389: every wait for worker progress polls the event it needs (with a 60 s stall deadline) instead of
+ * sleeping a fixed time: under host load the worker threads can be off the CPU for far longer than 50-200 ms.
+ * The deadline only bounds a stall; the checks after the waits are unchanged.
+ */
+static int locked_int(int *v)
+{
+    int x;
+
+    pthread_mutex_lock(&lk);
+    x = *v;
+    pthread_mutex_unlock(&lk);
+    return x;
+}
+
 static void wait_for(volatile int *v, int n)
 {
     int i;
 
-    for (i = 0; i < 400 && *v < n; i++)
+    for (i = 0; i < 12000 && *v < n; i++)
         usleep(5000);
+}
+
+static void wait_locked(int *v, int n, int below)  /* below: wait for *v <= n, else *v >= n */
+{
+    int i;
+
+    for (i = 0; i < 12000; i++) {
+        int x = locked_int(v);
+
+        if (below ? x <= n : x >= n)
+            return;
+        usleep(5000);
+    }
 }
 
 int main(void)
@@ -156,7 +187,7 @@ int main(void)
     CHECK(awb_info_r == 0x123, "AWB info = get buffer + 8");
 
     us_mode = 1;                        /* integration time in us: vendor divisor ((den * 1e6) / vts) * num */
-    usleep(50000);
+    wait_locked(&n_ae_set, locked_int(&n_ae_set) + 2, 0);   /* 2nd set: its handle ran after us_mode = 1 */
     d = ((1U * 1000000U) / 1125U) * 25U;
     pthread_mutex_lock(&lk);
     CHECK(ae_set_it == 40000U / d, "us -> lines like the vendor worker");
@@ -175,12 +206,13 @@ int main(void)
         inj_ae_get = 6;                 /* ETIMEDOUT / EINTR alternating */
         inj_awb_get = 6;
         pthread_mutex_unlock(&lk);
-        usleep(200000);
+        wait_locked(&inj_ae_get, 0, 1);
+        wait_locked(&inj_awb_get, 0, 1);
         pthread_mutex_lock(&lk);
         CHECK(inj_ae_get == 0 && inj_awb_get == 0, "injected get failures consumed");
         inj_ae_set = 3;                 /* EINTR on the set */
         pthread_mutex_unlock(&lk);
-        usleep(100000);
+        wait_locked(&inj_ae_set, 0, 1);
         pthread_mutex_lock(&lk);
         CHECK(inj_ae_set == 0, "injected set failures consumed");
         pthread_mutex_unlock(&lk);
@@ -213,8 +245,9 @@ int main(void)
         pthread_mutex_lock(&lk);
         inj_err = inj_err2 = EFAULT;
         inj_ae_get = -1;
+        n_inj_ae_get = 0;
         pthread_mutex_unlock(&lk);
-        usleep(50000);
+        wait_locked(&n_inj_ae_get, 1, 0);       /* the worker got its EFAULT: no handle call after it */
         h = c_ae_handle;
         usleep(50000);
         CHECK(c_ae_handle == h, "EFAULT ends the AE worker");
