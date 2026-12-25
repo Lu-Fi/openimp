@@ -411,12 +411,14 @@ enc-settings:
 .PHONY: hwrc-vendor
 # #2382 (E1b-59): T40 EP3 Q20 words 2 / 4 without pMaxPictureSize (vendor
 # 1.3.1 PreprocessHwRateCtrl); #2380: T41 run-time maximum on a channel
-# created without one is applied (beyond vendor).
+# created without one is applied (beyond vendor); #2405: run-time
+# SetBitRate updates the maximum as the vendor (CBR: target).
 hwrc-vendor:
 	mkdir -p $(PROJECT_DIR)/build/tests
 	for p in T40 T41; do \
 		$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_$$p \
-			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src hwrc_vendor_host_test.c $(PROJECT_DIR)/src/t40/t41_hw_rate_control.c -pthread \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src hwrc_vendor_host_test.c $(PROJECT_DIR)/src/t40/t41_hw_rate_control.c \
+			$(PROJECT_DIR)/src/t40/t31_al_rc.c -pthread \
 			-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/hwrc-vendor-$$p || exit 1; \
 		$(PROJECT_DIR)/build/tests/hwrc-vendor-$$p || exit 1; \
 	done
