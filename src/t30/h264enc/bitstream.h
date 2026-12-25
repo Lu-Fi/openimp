@@ -169,10 +169,14 @@ static inline void bs_write_ue_big( bs_t *s, unsigned int val )
     bs_write( s, (size>>1)+1, val );
 }
 
-/* Only works on values under 255. */
+/* ue(v) for any value: table path under 255, long codes via
+ * bs_write_ue_big (SPS crop offsets, wide pictures; #2275). */
 static inline void bs_write_ue( bs_t *s, int val )
 {
-    bs_write( s, x264_ue_size_tab[val+1], val+1 );
+    if( (unsigned int)val < 255u )
+        bs_write( s, x264_ue_size_tab[val+1], val+1 );
+    else
+        bs_write_ue_big( s, (unsigned int)val );
 }
 static inline void bs_write_se( bs_t *s, int val )
 {

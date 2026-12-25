@@ -5939,24 +5939,41 @@ int OpenIMP_T30_HelixSetCrop(T30HelixEncoder *encoder, int enable,
                              uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
     uint32_t sx = 0, sy = 0, sw, sh;
+    uint32_t old_on, old_x, old_y, old_w, old_h;
 
     if (!encoder)
         return -1;
     sw = encoder->params.width;
     sh = encoder->params.height;
     if (enable) {
-        if (((x | y | w | h) & 1u) || !w || !h || x + w > sw || y + h > sh)
+        /* x > sw || w > sw - x: no uint32 wrap (#2276) */
+        if (((x | y | w | h) & 1u) || !w || !h || x > sw || w > sw - x ||
+            y > sh || h > sh - y)
             return -1;
         sx = x; sy = y; sw = w; sh = h;
     }
+    old_on = encoder->crop_on;
+    old_x = encoder->crop_x;
+    old_y = encoder->crop_y;
+    old_w = encoder->crop_w;
+    old_h = encoder->crop_h;
     encoder->crop_on = enable ? 1u : 0u;
     encoder->crop_x = sx;
     encoder->crop_y = sy;
     encoder->crop_w = sw;
     encoder->crop_h = sh;
     t30_init_parameter_sets(encoder);
-    if (t30_generate_headers(encoder) != 0)
+    if (t30_generate_headers(encoder) != 0) {
+        /* all or nothing: rebuild the previous SPS/PPS and headers (#2277) */
+        encoder->crop_on = old_on;
+        encoder->crop_x = old_x;
+        encoder->crop_y = old_y;
+        encoder->crop_w = old_w;
+        encoder->crop_h = old_h;
+        t30_init_parameter_sets(encoder);
+        (void)t30_generate_headers(encoder);
         return -1;
+    }
     encoder->force_idr = 1;
     return 0;
 }

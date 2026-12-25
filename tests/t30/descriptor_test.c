@@ -232,6 +232,101 @@ static void test_high_profile_sps(void)
     assert(read_bits(&reader, 1) == 0u); /* vui_parameters_present_flag */
 }
 
+/* ue(v) over the whole range: the table path ends at 254, every longer code
+ * goes through the long writer; read back with the reader above (#2275). */
+static void test_ue_range(void)
+{
+    static uint32_t storage[4096];
+    static const int edges[] = { 253, 254, 255, 256, 300, 510, 511, 640,
+                                 1000, 4095, 65534, 65535, 65536, 1 << 20 };
+    bs_t bits;
+    BitReader reader;
+    int value;
+    size_t i;
+
+    memset(storage, 0, sizeof(storage));
+    bs_init(&bits, storage, sizeof(storage));
+    for (value = 0; value < 2048; value++)
+        bs_write_ue(&bits, value);
+    for (i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
+        bs_write_ue(&bits, edges[i]);
+        bs_write_ue(&bits, 7);
+    }
+    bs_flush(&bits);
+    reader.data = (const uint8_t *)storage;
+    reader.bit_count = (size_t)bs_pos(&bits);
+    reader.offset = 0;
+    for (value = 0; value < 2048; value++)
+        assert(read_ue(&reader) == (uint32_t)value);
+    for (i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
+        assert(read_ue(&reader) == (uint32_t)edges[i]);
+        assert(read_ue(&reader) == 7u);
+    }
+}
+
+/* SPS frame cropping round trip for small and large offsets (pixels; the
+ * SPS carries pixels >> 1 for 4:2:0).  1920x1088 coded picture, so a
+ * 640x360 crop gives right/bottom offsets of 640 and 360 (#2275). */
+static void test_sps_crop_offsets(void)
+{
+    static const int crops[] = { 8, 254, 255 * 2, 510, 640, 1000, 1280 };
+    size_t i;
+
+    for (i = 0; i < sizeof(crops) / sizeof(crops[0]); i++) {
+        uint32_t storage[32] = {0};
+        h264_sps_t sps;
+        bs_t bits;
+        BitReader reader;
+        int c = crops[i] & ~1;
+
+        memset(&sps, 0, sizeof(sps));
+        sps.i_profile_idc = PROFILE_HIGH;
+        sps.i_level_idc = 40;
+        sps.i_chroma_format_idc = CHROMA_420;
+        sps.i_log2_max_frame_num = 10;
+        sps.i_poc_type = 2;
+        sps.i_num_ref_frames = 1;
+        sps.i_mb_width = 256;          /* 4096 wide: width_minus1 = 255 */
+        sps.i_mb_height = 68;
+        sps.b_frame_mbs_only = 1;
+        sps.b_direct8x8_inference = 1;
+        sps.b_crop = 1;
+        sps.crop.i_left = c;
+        sps.crop.i_right = c + 2;
+        sps.crop.i_top = c;
+        sps.crop.i_bottom = c + 2;
+        sps.b_vui = 0;
+
+        bs_init(&bits, storage, sizeof(storage));
+        h264e_sps_write(&bits, &sps);
+        bs_write1(&bits, 1);            /* marker after the SPS fields */
+        bs_flush(&bits);
+        reader.data = (const uint8_t *)storage;
+        reader.bit_count = (size_t)bs_pos(&bits);
+        reader.offset = 0;
+
+        assert(read_bits(&reader, 24) == ((uint32_t)PROFILE_HIGH << 16 | 40u));
+        assert(read_ue(&reader) == 0u);
+        assert(read_ue(&reader) == 1u);
+        assert(read_ue(&reader) == 0u);
+        assert(read_ue(&reader) == 0u);
+        assert(read_bits(&reader, 2) == 0u);
+        assert(read_ue(&reader) == 6u);
+        assert(read_ue(&reader) == 2u);
+        assert(read_ue(&reader) == 1u);
+        assert(read_bits(&reader, 1) == 0u);
+        assert(read_ue(&reader) == 255u);  /* pic_width_in_mbs_minus1 */
+        assert(read_ue(&reader) == 67u);
+        assert(read_bits(&reader, 3) == 7u); /* mbs_only, 8x8, cropping */
+        assert(read_ue(&reader) == (uint32_t)c / 2u);
+        assert(read_ue(&reader) == (uint32_t)(c + 2) / 2u);
+        assert(read_ue(&reader) == (uint32_t)c / 2u);
+        assert(read_ue(&reader) == (uint32_t)(c + 2) / 2u);
+        assert(read_bits(&reader, 1) == 0u); /* vui_parameters_present_flag */
+        assert(read_bits(&reader, 1) == 1u); /* marker */
+    }
+}
+
 /* Command lists the stock T10/T20 libimp (H264E_T10_SliceInit) built on a
  * T10L (jxh42, 1280x720 NV12), captured from VDMA TASKRG with the encoder
  * stopped: fixtures/t10_stock_{I,P}.txt, one "vdma_word=value" per pair. */
@@ -418,6 +513,8 @@ int main(void)
     test_p_descriptor();
     test_mbrc_descriptor();
     test_high_profile_sps();
+    test_ue_range();
+    test_sps_crop_offsets();
     test_t10_matches_stock("fixtures/t10_stock_I.txt", 0);
     test_t10_matches_stock("fixtures/t10_stock_P.txt", 1);
     puts("T30 encoder tests passed (incl. T10 stock command lists)");
