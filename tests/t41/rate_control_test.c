@@ -1,4 +1,8 @@
+#ifdef NDEBUG
+#error "assert() is the test: build without NDEBUG"
+#endif
 #include <assert.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,6 +12,13 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <unistd.h>
+
+#ifndef TRACE_DIR
+#define TRACE_DIR "traces"
+#endif
+/* trace lines: the 440-byte vendor object behind its function pointers */
+#define OEM_TRACE_FIRST 40u
+#define OEM_TRACE_WORDS ((440u - OEM_TRACE_FIRST) / 4u)
 
 static void newton_alarm(int sig)
 {
@@ -895,6 +906,76 @@ static uint32_t controller_oem_semantic_hash(
     return hash;
 }
 
+/* one word of the vendor controller object in traces/rc_cbr_40.trc */
+static uint32_t trace_word(const uint32_t *state, size_t offset)
+{
+    return state[(offset - OEM_TRACE_FIRST) / 4u];
+}
+
+/* a field of 1, 2 or 4 bytes (little endian) */
+static uint32_t trace_field(const uint32_t *state, size_t offset, size_t size)
+{
+    uint32_t value = trace_word(state, offset & ~(size_t)3) >>
+                     (8u * (offset & 3u));
+
+    return size == 4u ? value : value & ((1u << (8u * size)) - 1u);
+}
+
+/* controller_oem_semantic_hash() over the vendor's own object: the same
+ * fields in the same order, taken at the offsets where the vendor code
+ * (RateCtrl_16.c.o / RateCtrl_23.c.o, T41 1.2.6) keeps them. */
+static uint32_t trace_semantic_hash(const uint32_t *state)
+{
+    static const struct {
+        uint16_t offset;
+        uint8_t size;
+    } fields[] = {
+        { 300, 4 }, { 316, 4 }, { 352, 4 },     /* models: bits, QP, scale */
+        { 304, 4 }, { 320, 4 }, { 356, 4 },
+        { 312, 4 }, { 328, 4 }, { 364, 4 },
+        { 120, 2 },                             /* current_qp */
+        { 272, 4 },                             /* adaptive_model_bits */
+        { 284, 4 },                             /* allocation compensation */
+        { 296, 4 },                             /* residual_policy_mode */
+        { 385, 1 }, { 386, 1 },                 /* latches */
+        { 308, 4 }, { 324, 4 }, { 360, 4 },     /* feedback_model */
+        { 260, 4 },                             /* ... bound distance */
+        { 276, 4 },                             /* baseline_ratio */
+        { 288, 4 }, { 292, 4 }, { 296, 4 },     /* modes */
+        { 344, 4 },                             /* feedback reference */
+        { 348, 4 },                             /* previous bits */
+        { 332, 4 }, { 336, 4 },                 /* QP sum, P count */
+        { 340, 4 },                             /* last picture target */
+        { 368, 4 },                             /* GOP picture count */
+    };
+    uint32_t hash = 2166136261u;
+    size_t index;
+
+    for (index = 0u; index < OPENIMP_T41_RATE_CONTROL_WINDOW_WORDS; ++index)
+        hash = mix_oem_semantic_word(hash,
+                                     trace_word(state, 160u + 4u * index));
+    for (index = 0u; index < sizeof(fields) / sizeof(fields[0]); ++index)
+        hash = mix_oem_semantic_word(
+            hash, trace_field(state, fields[index].offset,
+                              fields[index].size));
+    return hash;
+}
+
+/* next state line of the trace; comment lines are skipped */
+static void trace_next(FILE *trace, uint32_t state[OEM_TRACE_WORDS])
+{
+    size_t index;
+    int c;
+
+    while ((c = getc(trace)) == '#')
+        while ((c = getc(trace)) != '\n' && c != EOF)
+            ;
+    ungetc(c, trace);
+    for (index = 0u; index < OEM_TRACE_WORDS; ++index)
+        assert(fscanf(trace, "%" SCNx32, &state[index]) == 1);
+    assert(getc(trace) == '\n');
+}
+
 static void test_oem_full_trace_controller(void)
 {
     struct CompletionFixture {
@@ -906,7 +987,9 @@ static void test_oem_full_trace_controller(void)
     };
     /* Inputs and post-call state come from one uninterrupted production OEM
      * trace.  The hash intentionally mixes named semantic fields rather than
-     * copying the OEM private-object layout into OpenIMP. */
+     * copying the OEM private-object layout into OpenIMP.
+     * oracle/rc_cbr_oracle.py runs the vendor code with these inputs; the
+     * vendor states it wrote must give the same 40 hashes (#2384). */
     static const struct CompletionFixture fixtures[] = {
         { 7602880u, 0u, 100u, 1, 0x76c15050u },
         { 537464u, 0u, 100u, 0, 0x7478ac86u },
@@ -951,8 +1034,12 @@ static void test_oem_full_trace_controller(void)
     };
     OpenIMPT41RateController controller;
     OpenIMPT41RateControlFeedback feedback = { 0 };
+    uint32_t state[OEM_TRACE_WORDS];
+    FILE *trace = fopen(TRACE_DIR "/rc_cbr_40.trc", "r");
     size_t index;
 
+    assert(trace != NULL);
+    trace_next(trace, state);       /* vendor object after setParam */
     assert(openimp_t41_rate_controller_init(
                &controller, 8000000u, 25u, 1u, 50u,
                34u, 51u, 38u) == 0);
@@ -965,6 +1052,12 @@ static void test_oem_full_trace_controller(void)
         assert(openimp_t41_rate_controller_complete(
                    &controller, fixture->completed_bits, fixture->is_idr,
                    &feedback) == 0);
+        trace_next(trace, state);
+        if (trace_semantic_hash(state) != fixture->expected_semantic_hash)
+            fprintf(stderr, "vendor trace call %zu hash %08x != %08x\n",
+                    index + 1u, trace_semantic_hash(state),
+                    fixture->expected_semantic_hash);
+        assert(trace_semantic_hash(state) == fixture->expected_semantic_hash);
         {
             uint32_t actual_hash =
                 controller_oem_semantic_hash(&controller);
@@ -977,6 +1070,8 @@ static void test_oem_full_trace_controller(void)
             assert(actual_hash == fixture->expected_semantic_hash);
         }
     }
+    assert(getc(trace) == EOF);
+    fclose(trace);
 }
 
 static void test_controller_configuration_matrix(void)

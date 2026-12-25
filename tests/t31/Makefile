@@ -1,5 +1,9 @@
 CC ?= cc
 CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Werror
+# many tests here only assert(): with NDEBUG they pass without testing (#2384)
+ifneq ($(findstring -DNDEBUG,$(CC) $(CFLAGS)),)
+$(error -DNDEBUG switches the assert() tests off)
+endif
 PROJECT_DIR := ../..
 STREAM_LAYOUT_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-stream-layout-test
 RATE_CONTROL_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-rate-control-test
