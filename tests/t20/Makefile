@@ -13,14 +13,15 @@ BYPASS_TEST := $(BUILD)/t20-bypass-test
 FLIP_TEST := $(BUILD)/t20-flip-test
 
 DECODER_TEST := $(BUILD)/t20-decoder-test
+JPEGDEC_GUARD_TEST := $(BUILD)/t20-jpegdec-guard-test
 
-.PHONY: check clean flicker-glue-check bypass-check flip-check flip-guard-check flip-guard-check decoder-check onejob-check
+.PHONY: check clean flicker-glue-check bypass-check flip-check flip-guard-check flip-guard-check decoder-check jpegdec-guard-check onejob-check
 
 ifeq ($(shell command -v $(T20_CC) 2>/dev/null),)
-check: flicker-glue-check bypass-check flip-check flip-guard-check decoder-check onejob-check pushcond-check
+check: flicker-glue-check bypass-check flip-check flip-guard-check decoder-check jpegdec-guard-check onejob-check pushcond-check
 	@echo "t20_abi_test: skipped ($(T20_CC) not found; set T20_CC to a 32-bit compiler)"
 else
-check: $(OBJ) flicker-glue-check bypass-check flip-check flip-guard-check decoder-check onejob-check pushcond-check
+check: $(OBJ) flicker-glue-check bypass-check flip-check flip-guard-check decoder-check jpegdec-guard-check onejob-check pushcond-check
 	@echo t20_abi_test: ok
 endif
 
@@ -71,6 +72,18 @@ $(DECODER_TEST): decoder_test.c $(PROJECT_DIR)/src/t23/openimp_t23_decoder.c $(P
 		-DOPENIMP_DECODER_SW_ONLY -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		decoder_test.c $(PROJECT_DIR)/src/t23/openimp_t23_decoder.c $(PROJECT_DIR)/src/t23/openimp_t23_jpegdec.c \
 		-lpthread -o $@
+
+# software JPEG decoder under a guard-page allocator (#2326: refused SOF sampling layouts, no heap over-read)
+jpegdec-guard-check: $(JPEGDEC_GUARD_TEST)
+	$(JPEGDEC_GUARD_TEST)
+
+$(JPEGDEC_GUARD_TEST): jpegdec_guard_test.c $(PROJECT_DIR)/src/t23/openimp_t23_jpegdec.c
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -fno-pie -no-pie \
+		-Dmalloc=guard_malloc -Dcalloc=guard_calloc -Dfree=guard_free -I$(PROJECT_DIR)/src \
+		-c $(PROJECT_DIR)/src/t23/openimp_t23_jpegdec.c -o $@.jpegdec.o
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -fno-pie -no-pie -I$(PROJECT_DIR)/src \
+		jpegdec_guard_test.c $@.jpegdec.o -o $@
 
 $(OBJ): t20_abi_test.c $(PROJECT_DIR)/include/imp/imp_encoder.h \
 		$(PROJECT_DIR)/include/imp/imp_isp.h
