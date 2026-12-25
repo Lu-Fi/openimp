@@ -6741,6 +6741,9 @@ int IMP_Encoder_PollingModuleStream(uint32_t *channel_bitmap,
     }
     deadline = p2_monotonic_us() + (uint64_t)timeout_ms * 1000u;
     while (!ready) {
+        uint64_t round_us = p2_monotonic_us();
+        uint64_t now_us;
+
         /* slices over every selected channel: waiting the whole timeout on
          * the first active one would starve the others */
         for (channel = 0; channel < P2_MAX_CHANNELS && !ready; channel++) {
@@ -6755,8 +6758,13 @@ int IMP_Encoder_PollingModuleStream(uint32_t *channel_bitmap,
             if (active && IMP_Encoder_PollingStream(channel, 5) == 0)
                 ready |= 1u << channel;
         }
-        if (ready || p2_monotonic_us() >= deadline)
+        now_us = p2_monotonic_us();
+        if (ready || now_us >= deadline)
             break;
+        /* #2293: no selected channel is receiving, or every poll returned at
+         * once (channel closing): wait a slice instead of spinning */
+        if (now_us - round_us < 1000u)
+            p2_sleep_us(deadline - now_us < 5000u ? deadline - now_us : 5000u);
     }
     *channel_bitmap = ready;
     if (__sync_add_and_fetch(&trace_count, 1) <= 4)
