@@ -462,9 +462,16 @@ int DMA_RmemFlushCache(void *address, uint32_t length, int direction)
     info.address = p2_dma.base + offset;
 #else
     /* T40's rmem driver runs dma_cache_sync() on the caller's virtual
-     * address, which is valid for any mapping of the calling process. */
-    (void)base;
-    (void)offset;
+     * address, which is valid for any mapping of the calling process.
+     * #2286: the encoder rounds command-ring syncs up to 1 MiB; inside
+     * the rmem mapping clip the range to its end so it never leaves the
+     * mapping (other mappings are passed on as before). */
+    base = (uintptr_t)p2_dma.mapping;
+    if (virt >= base && virt < base + p2_dma.size) {
+        offset = (uint32_t)(virt - base);
+        if (length > p2_dma.size - offset)
+            length = p2_dma.size - offset;
+    }
     info.address = (uint32_t)virt;
 #endif
     info.length = length;
