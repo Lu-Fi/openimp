@@ -278,6 +278,12 @@ int main(void)
         rawio.result = EIO;
         assert(IMP_ISP_GetRaw(IMPVI_MAIN, &r) == -1);
         rawio.result = 0;
+        /* O-37: w*h above 2^32 must not wrap into a small buffer */
+        { int a1 = nalloc;
+          r.raw_width = 0x10000; r.raw_height = 0x10001; r.raw_bit = 8;
+          assert(IMP_ISP_GetRaw(IMPVI_MAIN, &r) == -2 && nalloc == a1);
+          r.raw_width = 0x8000; r.raw_height = 0x8000; r.raw_bit = 16;
+          assert(IMP_ISP_GetRaw(IMPVI_MAIN, &r) == -2 && nalloc == a1); }
     }
 
     printf("t40 isp osd: ok\n");
