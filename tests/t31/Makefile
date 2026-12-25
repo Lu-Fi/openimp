@@ -52,6 +52,11 @@ LOG_SINK_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-log-sink-test
 # #342: the shared DMIC (T31 build and the OSS3 T41 build)
 DMIC_SWITCH_TEST_BINS := $(PROJECT_DIR)/build/tests/dmic-switch-test-t31 \
 	$(PROJECT_DIR)/build/tests/dmic-switch-test-t41
+# #2243 / #2244: OSS3 DMIC disable ioctl and the T32/T33 HPF set-up
+DMIC_OSS3_TEST_BINS := $(PROJECT_DIR)/build/tests/dmic-oss3-test-t40 \
+	$(PROJECT_DIR)/build/tests/dmic-oss3-test-t41 \
+	$(PROJECT_DIR)/build/tests/dmic-oss3-test-t32 \
+	$(PROJECT_DIR)/build/tests/dmic-oss3-test-t33
 
 .PHONY: check clean sanitize p2-jpeg-source bench
 
@@ -63,9 +68,10 @@ check: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) \
 	$(P2_RC_MODE_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HOLD_TEST_BIN) $(MASK_RGB2YUV_TEST_BIN) $(AL_RC_TRACE_TEST_BIN) $(AL_RC_OVERLOAD_TEST_BIN) \
 	$(LOG_LIMIT_TEST_BIN) $(LOG_LEVEL_TEST_BIN) $(LOG_LEVEL_DBG_TEST_BIN) $(ISP_AE_ATTR_TEST_BIN) $(VIDEO_DROP_TEST_BIN) $(VBM_DELAY_TEST_BIN) $(ROI_CLAMP_TEST_BIN) \
 	$(FIXED_CONTRAST_TEST_BIN) $(EVAL_INFO_TEST_BIN) $(BIN_PATH_TEST_BIN) $(LOG_SINK_TEST_BIN) \
-	$(DMIC_SWITCH_TEST_BINS) $(CUSTOM_ALGO_TEST_BINS)
+	$(DMIC_SWITCH_TEST_BINS) $(DMIC_OSS3_TEST_BINS) $(CUSTOM_ALGO_TEST_BINS)
 	$(STREAM_LAYOUT_TEST_BIN)
 	for bin in $(DMIC_SWITCH_TEST_BINS); do $$bin || exit 1; done
+	for bin in $(DMIC_OSS3_TEST_BINS); do $$bin || exit 1; done
 	$(AL_RC_TRACE_TEST_BIN) traces
 	$(AL_RC_OVERLOAD_TEST_BIN)
 	sh ./ep3_runtime_guard.sh $(PROJECT_DIR)
@@ -397,6 +403,20 @@ $(PROJECT_DIR)/build/tests/dmic-switch-test-%: dmic_switch_test.c \
 		-I$(PROJECT_DIR)/src -Wl,--wrap=open,--wrap=close,--wrap=ioctl \
 		dmic_switch_test.c -o "$@" -pthread -ldl
 
+DMIC_OSS3_DEPS := dmic_oss3_test.c $(PROJECT_DIR)/src/t31/openimp_t31_dmic.c \
+	$(PROJECT_DIR)/src/audio/openimp_hpf.h
+DMIC_OSS3_CC = $(CC) $(filter-out -std=c99,$(CFLAGS)) -std=gnu99 -D_GNU_SOURCE \
+	-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+	-Wl,--wrap=open,--wrap=close,--wrap=ioctl
+
+$(PROJECT_DIR)/build/tests/dmic-oss3-test-t33: $(DMIC_OSS3_DEPS)
+	mkdir -p "$(dir $@)"
+	$(DMIC_OSS3_CC) -DPLATFORM_T32 -DPLATFORM_T33 dmic_oss3_test.c -o "$@" -pthread -ldl -lm
+
+$(PROJECT_DIR)/build/tests/dmic-oss3-test-%: $(DMIC_OSS3_DEPS)
+	mkdir -p "$(dir $@)"
+	$(DMIC_OSS3_CC) -DPLATFORM_$(shell echo $* | tr a-z A-Z) dmic_oss3_test.c -o "$@" -pthread -ldl -lm
+
 clean:
 	$(RM) $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) \
 		$(READY_EVENT_TEST_BIN) $(ACODEC_TEST_BIN) $(ACODEC_SOC_TEST_BINS) $(FRAME_PIN_TEST_BIN) \
@@ -406,7 +426,7 @@ clean:
 		$(FAKE_AUDIO_PROCESS) \
 		$(OSD_DRAW_TEST_BIN) $(OSD_THICK_BENCH_BIN) \
 		$(P2_JPEG_SOURCE_TEST_BIN) $(P2_RC_MODE_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HOLD_TEST_BIN) $(EVAL_INFO_TEST_BIN) \
-		$(DMIC_SWITCH_TEST_BINS)
+		$(DMIC_SWITCH_TEST_BINS) $(DMIC_OSS3_TEST_BINS)
 
 # A JPEG channel that is the only one on its framesource (timps' jpeg.*
 # channel) gets frames from PollingStream (p2_jpeg_frames_from_fanout), and
