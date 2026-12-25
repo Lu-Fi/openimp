@@ -29,7 +29,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings rmem-flush t40-completion coherent-reuse audio-aec-race audio-ao-fx osd-exit-cycle vendor-hdr-guard avc-profile avc-create-entropy audio-enable-param audio-fx-lock
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings rmem-flush t40-completion coherent-reuse audio-aec-race audio-ao-fx osd-exit-cycle vendor-hdr-guard avc-profile avc-create-entropy audio-enable-param audio-fx-lock audio-hpf-stock
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -253,6 +253,19 @@ audio-fx-lock: audio_fx_lock_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c
 			$(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl -lm \
 			-o "$(PROJECT_DIR)/build/tests/audio-fx-lock-test-$$soc" && \
 		"$(PROJECT_DIR)/build/tests/audio-fx-lock-test-$$soc" || exit 1; \
+	done
+
+# #2361: HPF state for the stock libaudioProcess (coefficient pointer at
+# +12, vendor _ai/_ao_InitializeFilter layout).  T40 + T41.
+.PHONY: audio-hpf-stock
+audio-hpf-stock: audio_hpf_stock_test.c $(PROJECT_DIR)/src/t40/openimp_p3_audio.c
+	mkdir -p "$(PROJECT_DIR)/build/tests"
+	for soc in T40 T41; do \
+		$(CC) -std=gnu99 -O1 -g -Wall -Wextra -Werror -Wno-unused-function -DPLATFORM_$$soc \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src audio_hpf_stock_test.c \
+			$(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -ldl -lm \
+			-o "$(PROJECT_DIR)/build/tests/audio-hpf-stock-test-$$soc" && \
+		"$(PROJECT_DIR)/build/tests/audio-hpf-stock-test-$$soc" || exit 1; \
 	done
 
 # #1930: IMP_AI_EnableAec cancels a known echo end to end (reference
