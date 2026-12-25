@@ -31,10 +31,7 @@
 #include "t32/openimp_t32_pskip.h"
 #include "t32/openimp_t32_sf.h"
 
-#define T32_ENC_ERR_CHN     ((int)0x80040001)
-#define T32_ENC_ERR_PARAM   ((int)0x80040002)
-#define T32_ENC_ERR_NOCHN   ((int)0x80040008)
-#define T32_ENC_ERR_MODE    ((int)0x80040080)
+#include "t32/openimp_t32_enc_codes.h"
 #define E1_ERR_PARAM        ((int)0x80040002)
 #define E1_ERR_NULL         ((int)0x80040010)
 #define E1_ERR_FULL         ((int)0x80040800)

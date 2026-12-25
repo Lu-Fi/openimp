@@ -90,6 +90,7 @@ int OpenIMP_T32_EncQpgAIOn(int encChn);         /* SetChnQpgAIEnable (openimp_t3
 #include "t32/openimp_t33_resize.h"
 #endif
 #include "t32/openimp_t32_gdr.h"
+#include "t32/openimp_t32_enc_codes.h"
 
 #if !defined(PLATFORM_T32)
 #error "openimp_t32_encoder.c is the PLATFORM_T32 build only"
@@ -184,6 +185,8 @@ struct t32_h264 {                       /* H.264 / H.265 channel state */
 struct t32_enc_chn {
     int created, registered, recv, quit;
     int grp;
+    int waiters;                        /* threads in wait_ready_locked (DestroyChn waits for them to leave) */
+    unsigned stop_gen;                  /* bumped by StopRecvPic / UnRegisterChn: releases the waiters (#2267) */
     IMPEncoderCHNAttr attr;
     int bs_shared;                      /* H.26x: the engine's shared section buffer (not with OPENIMP_T32_HERA_SECTION_KB) */
     int qp;                             /* jpegQp 0..98 */
@@ -359,6 +362,19 @@ static void t33_bs_put(struct t32_enc_chn *e)
 static struct t32_enc_chn *chn_get(int n)
 {
     return n >= 0 && n < T32_ENC_CHNS && enc_chn[n].created ? &enc_chn[n] : NULL;
+}
+
+/* #2266 (review E3-21 / P13): the channel look-up of the API calls, enc_lock held.  Vendor T33 2.0.2.1 /
+ * T32 2.2.0 imp_encoder.c: slti a0,16 -> 0x80040001, channel word +0 < 0 (not created) -> 0x80040008 (e.g.
+ * Query +0x105a0 / +0x10600).  The vendor compare is signed (a negative channel indexes before its table);
+ * here a negative channel is out of range too.  Channels 9..15 exist for the vendor range but are never created. */
+static int chn_ref_locked(int encChn, struct t32_enc_chn **out)
+{
+    *out = NULL;
+    if (encChn < 0 || encChn >= T32_ENC_API_CHNS)
+        return T32_ENC_ERR_CHN;
+    *out = chn_get(encChn);
+    return *out ? 0 : T32_ENC_ERR_NOCHN;
 }
 
 /* #480: what openimp_t32_enc_e1.c needs to know of a channel */
@@ -2478,6 +2494,8 @@ static void chn_stop_locked(struct t32_enc_chn *e)
     int was = e->recv;
 
     e->recv = 0;
+    e->stop_gen++;                      /* #2267: PollingStream(chn, 0) / GetStream(block) waiters return */
+    pthread_cond_broadcast(&e->done);
     while (e->pending || e->busy)
         pthread_cond_wait(&e->done, &enc_lock);
     if (was)
@@ -2491,17 +2509,22 @@ static void chn_stop_locked(struct t32_enc_chn *e)
 int IMP_Encoder_DestroyChn(int encChn)
 {
     struct t32_enc_chn *e;
+    int rc;
 
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (!e) {
+    rc = chn_ref_locked(encChn, &e);    /* vendor +0x11f34 / +0x11ec8 */
+    if (rc) {
         pthread_mutex_unlock(&enc_lock);
-        return -1;
+        return rc;
     }
     chn_stop_locked(e);
     e->registered = 0;
     e->quit = 1;
     pthread_cond_signal(&e->work);
+    /* #2267: a stream waiter must be out of the condition before it is destroyed */
+    pthread_cond_broadcast(&e->done);
+    while (e->waiters)
+        pthread_cond_wait(&e->done, &enc_lock);
     pthread_mutex_unlock(&enc_lock);
     if (e->thread_up)
         pthread_join(e->thread, NULL);
@@ -2527,12 +2550,13 @@ int IMP_Encoder_DestroyChn(int encChn)
 int IMP_Encoder_GetChnAttr(int encChn, IMPEncoderChnAttr *attr)
 {
     struct t32_enc_chn *e;
+    int rc;
 
-    if (!attr)
-        return -1;
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e) {
+    rc = chn_ref_locked(encChn, &e);    /* vendor +0x14d98 / +0x14ea8, NULL attr after them +0x14e4c */
+    if (!rc && !attr)
+        rc = T32_ENC_ERR_NULL;
+    if (!rc) {
         *attr = e->attr;
         if (e->avc.rb_hold)
             attr->rcAttr.attrRcMode = e->avc.rb;
@@ -2540,30 +2564,30 @@ int IMP_Encoder_GetChnAttr(int encChn, IMPEncoderChnAttr *attr)
             attr->rcAttr.attrRcMode.attrJPEGFixQp.qp = (uint32_t)e->qp;
     }
     pthread_mutex_unlock(&enc_lock);
-    return e ? 0 : -1;
+    return rc;
 }
 
 int IMP_Encoder_GetChnEncType(int encChn, IMPPayloadType *encType)
 {
     struct t32_enc_chn *e;
+    int rc;
 
-    if (!encType)
-        return -1;
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e)
+    rc = chn_ref_locked(encChn, &e);    /* vendor +0x14fc0 / +0x15020; no NULL test there (it faults) */
+    if (!rc && !encType)
+        rc = -1;
+    if (!rc)
         *encType = e->attr.encAttr.enType;
     pthread_mutex_unlock(&enc_lock);
-    return e ? 0 : -1;
+    return rc;
 }
 
 /* vendor 2.0.2.1 codes (#56): channel >= 16 0x80040001, qp > 98 0x80040002, not created
  * 0x80040008, not a JPEG channel 0x80040080 (Get: NULL after the channel checks 0x80040002) */
-#define T32_ENC_API_CHNS 16
-#define E_ENC_CHN     ((int)0x80040001)
-#define E_ENC_PARAM   ((int)0x80040002)
-#define E_ENC_UNEXIST ((int)0x80040008)
-#define E_ENC_STATE   ((int)0x80040080)
+#define E_ENC_CHN     T32_ENC_ERR_CHN
+#define E_ENC_PARAM   T32_ENC_ERR_PARAM
+#define E_ENC_UNEXIST T32_ENC_ERR_NOCHN
+#define E_ENC_STATE   T32_ENC_ERR_MODE
 
 static int jpeg_chn_locked(int encChn, struct t32_enc_chn **out)
 {
@@ -2673,12 +2697,6 @@ int IMP_Encoder_SetChnAttrRcMode(int encChn, IMPEncoderAttrRcMode *rcMode)
  * which takes it at the next IDR (t32_rc_set_param).  H.265 channels (T23
  * controller revision) restart their controller at the next IDR instead.
  */
-#define T32_ENC_ERR_CHN     ((int)0x80040001)
-#define T32_ENC_ERR_PARAM   ((int)0x80040002)
-#define T32_ENC_ERR_NOCHN   ((int)0x80040008)
-#define T32_ENC_ERR_MODE    ((int)0x80040080)
-#define T32_ENC_ERR_TIMEOUT ((int)0x80044000)
-
 static int rc_setter(int encChn, unsigned id, const uint32_t a[4], int fixqp_ok)
 {
     struct t32_enc_chn *e;
@@ -2950,18 +2968,14 @@ int IMP_Encoder_SetMaxStreamCnt(int encChn, int cnt)
 int IMP_Encoder_GetMaxStreamCnt(int encChn, int *cnt)
 {
     struct t32_enc_chn *e;
-    int rc = T32_ENC_ERR_NOCHN;
+    int rc;
 
-    if (encChn < 0 || encChn > 15)
-        return T32_ENC_ERR_CHN;
-    if (!cnt)
-        return -1;
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e) {
+    rc = chn_ref_locked(encChn, &e);    /* vendor +0x1284c / +0x128ac; no NULL test there */
+    if (!rc && !cnt)
+        rc = -1;
+    if (!rc)
         *cnt = e->max_streams;
-        rc = 0;
-    }
     pthread_mutex_unlock(&enc_lock);
     return rc;
 }
@@ -2970,16 +2984,20 @@ int IMP_Encoder_GetMaxStreamCnt(int encChn, int *cnt)
 int IMP_Encoder_RegisterChn(int encGroup, int encChn)
 {
     struct t32_enc_chn *e;
-    int rc = -1;
+    int rc;
 
-    if (encGroup < 0 || encGroup >= T32_ENC_GROUPS)
-        return -1;
+    /* #2266: vendor 2.0.2.1 RegisterChn: group >= 12 (slti a0,12 +0xf330) 0x80040002 (+0xf530), then the channel
+     * (+0xf590 / +0xf5f0); a group 6..11, a group not created or a channel already registered pass there
+     * (re-register overwrites) and are refused here with -1 (BEYOND_VENDOR) */
+    if (encGroup < 0 || encGroup >= T32_ENC_API_GROUPS)
+        return T32_ENC_ERR_PARAM;
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e && !e->registered && enc_grp[encGroup].created) {
+    rc = chn_ref_locked(encChn, &e);
+    if (!rc && (encGroup >= T32_ENC_GROUPS || e->registered || !enc_grp[encGroup].created))
+        rc = -1;
+    if (!rc) {
         e->grp = encGroup;
         e->registered = 1;
-        rc = 0;
     }
     pthread_mutex_unlock(&enc_lock);
     if (rc)
@@ -2990,28 +3008,31 @@ int IMP_Encoder_RegisterChn(int encGroup, int encChn)
 int IMP_Encoder_UnRegisterChn(int encChn)
 {
     struct t32_enc_chn *e;
+    int rc;
 
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e && e->registered) {
+    rc = chn_ref_locked(encChn, &e);    /* vendor +0xf7f4 / +0xf854 */
+    if (!rc && e->registered) {
         chn_stop_locked(e);
         e->registered = 0;
     }
     pthread_mutex_unlock(&enc_lock);
-    return e ? 0 : -1;
+    return rc;
 }
 
 int IMP_Encoder_StartRecvPic(int encChn)
 {
     struct t32_enc_chn *e;
-    int rc = -1, grp = -1, fs = -1, started;
+    int rc, grp = -1, fs = -1, started;
 
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
+    rc = chn_ref_locked(encChn, &e);    /* vendor +0x101e0 / +0x1023c */
     if (e && e->registered)
         grp = e->grp;
     started = e && e->recv;
     pthread_mutex_unlock(&enc_lock);
+    if (rc)
+        return rc;
     /* the FrameSource channel feeding the group (also through OSD); IVDC direct mode (#301): a channel fed
      * by FrameSource channel 0 codes its pictures over IVDC */
     if (grp >= 0)
@@ -3025,6 +3046,8 @@ int IMP_Encoder_StartRecvPic(int encChn)
         return (int)0x80048000;
     }
 
+    /* not registered: the vendor reads the group pointer (NULL) and faults (+0xf8e8); -1 here (BEYOND_VENDOR) */
+    rc = -1;
     pthread_mutex_lock(&enc_lock);
     e = chn_get(encChn);
     if (e && e->registered) {
@@ -3049,19 +3072,23 @@ int IMP_Encoder_StartRecvPic(int encChn)
 int IMP_Encoder_StopRecvPic(int encChn)
 {
     struct t32_enc_chn *e;
+    int rc;
 
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e)
+    rc = chn_ref_locked(encChn, &e);    /* vendor +0x11aa4 / +0x11b58 */
+    if (!rc)
         chn_stop_locked(e);
     pthread_mutex_unlock(&enc_lock);
-    return e ? 0 : -1;
+    return rc;
 }
 
 /* ---- streams ------------------------------------------------------------------ */
+/* timeout_ms < 0: no limit, 0: no wait.  #2267: a wait ends early (-1) when the channel is stopped,
+ * unregistered or destroyed (stop_gen / quit); DestroyChn waits until every waiter has left */
 static int wait_ready_locked(struct t32_enc_chn *e, int64_t timeout_ms)
 {
     struct timespec t;
+    unsigned gen = e->stop_gen;
 
     if (e->q.rcount)
         return 0;
@@ -3076,13 +3103,16 @@ static int wait_ready_locked(struct t32_enc_chn *e, int64_t timeout_ms)
             t.tv_nsec -= 1000000000L;
         }
     }
-    while (!e->q.rcount && e->created && !e->quit) {
+    e->waiters++;
+    while (!e->q.rcount && e->created && !e->quit && gen == e->stop_gen) {
         if (timeout_ms < 0)
             pthread_cond_wait(&e->done, &enc_lock);
         else if (pthread_cond_timedwait(&e->done, &enc_lock, &t) == ETIMEDOUT)
             break;
     }
-    return e->q.rcount ? 0 : -1;
+    if (--e->waiters == 0 && e->quit)
+        pthread_cond_broadcast(&e->done);
+    return e->q.rcount && !e->quit ? 0 : -1;
 }
 
 int IMP_Encoder_PollingStream(int encChn, uint32_t timeoutMsec)
@@ -3093,14 +3123,15 @@ int IMP_Encoder_PollingStream(int encChn, uint32_t timeoutMsec)
     /* vendor T32 2.2.0 (libimp 98071ecd) and T33 2.1.0 (SDK libimp, PollingStream 0xe654c: slti/bltz paths to 0x80040001 at 0xe6754,
      * 0x80040008 at 0xe6748, 0x80044000 at 0xe675c) (#937): PollingStream 0xdf2d0 returns 0x80040001 for a channel >= 16 (0xdf54c), 0x80040008
      * for a channel that is not created (0xdf4d4) and 0x80044000 when the wait ends without a picture (0xdf4e0) */
-    if (encChn < 0 || encChn > 15)
-        return T32_ENC_ERR_CHN;
+    /* #2267 (review E3-19): T33 2.0.2.1 +0x1112c (T32 2.2.0 +0xe5b8): channel byte +192 (registered) 0 -> 0x80040008
+     * at once (+0x112bc); +0x1115c bnez timeout: a timed wait, timeout 0 -> sem_wait without limit (+0x11168, T32
+     * +0xe5ec).  The wait without limit still ends at StopRecvPic / UnRegisterChn / DestroyChn (BEYOND_VENDOR) */
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e)
-        rc = wait_ready_locked(e, (int64_t)timeoutMsec);
-    else
+    rc = chn_ref_locked(encChn, &e);
+    if (!rc && !e->registered)
         rc = T32_ENC_ERR_NOCHN;
+    if (!rc)
+        rc = wait_ready_locked(e, timeoutMsec ? (int64_t)timeoutMsec : -1);
     if (rc == -1)
         rc = T32_ENC_ERR_TIMEOUT;
     pthread_mutex_unlock(&enc_lock);
@@ -3114,13 +3145,19 @@ int IMP_Encoder_GetStream(int encChn, IMPEncoderStream *stream, int block)
     char c;
     int si;
 
-    if (!stream)
-        return -1;
+    int rc;
+
+    /* #2266: vendor +0x10de4 / +0x10e40, no stream 0x80040400 (+0x10bb0); NULL stream: no vendor test (-1 here).
+     * #2268 (review E3-20): block 0 returns at once; the vendor first sleeps until a stream is ready (BEYOND_VENDOR) */
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (!e || wait_ready_locked(e, block ? -1 : 0) != 0) {
+    rc = chn_ref_locked(encChn, &e);
+    if (!rc && !stream)
+        rc = -1;
+    if (!rc && wait_ready_locked(e, block ? -1 : 0) != 0)
+        rc = T32_ENC_ERR_NOBUF;
+    if (rc) {
         pthread_mutex_unlock(&enc_lock);
-        return -1;
+        return rc;
     }
     si = t32_encq_take(&e->q);
     s = &e->slot[si];
@@ -3138,19 +3175,23 @@ int IMP_Encoder_GetStream(int encChn, IMPEncoderStream *stream, int block)
 int IMP_Encoder_ReleaseStream(int encChn, IMPEncoderStream *stream)
 {
     struct t32_enc_chn *e;
-    int i, rc = -1;
+    int i, rc;
 
-    if (!stream || !stream->pack)
-        return -1;
+    /* #2266: vendor +0x11060 / +0x110c0; a pack that is no record of the channel 0x80040002 (+0x10f3c) */
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    for (i = 0; e && i < e->nslots; i++)
-        if (stream->pack == e->slot[i].pack) {
-            rc = t32_encq_release(&e->q, i);
-            break;
-        }
+    rc = chn_ref_locked(encChn, &e);
+    if (!rc && !stream)
+        rc = -1;                        /* no vendor test (it faults) */
+    if (!rc) {
+        rc = T32_ENC_ERR_PARAM;
+        for (i = 0; stream->pack && i < e->nslots; i++)
+            if (stream->pack == e->slot[i].pack) {
+                rc = t32_encq_release(&e->q, i);
+                break;
+            }
+    }
     pthread_mutex_unlock(&enc_lock);
-    if (rc)
+    if (rc == T32_ENC_ERR_PARAM)
         IMP_LOG_ERR(TAG, "ReleaseStream(%d): not a stream of this channel", encChn);
     return rc;
 }
@@ -3162,26 +3203,26 @@ int IMP_Encoder_FlushStream(int encChn)
     /* vendor T32 2.2.0 (libimp 98071ecd) and T33 2.1.0 (SDK libimp, FlushStream 0xe7784: slti a0,16 at 0xe7794, codes 0x80040001 at
      * 0xe7a5c, 0x80040008 at 0xe7ac4) (#937): FlushStream 0xe0508 returns 0x80040001 for a channel >= 16 (0xe07e0) and
      * 0x80040008 for a channel that is not created (0xe0848) */
-    if (encChn < 0 || encChn > 15)
-        return T32_ENC_ERR_CHN;
+    int rc;
+
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e)
+    rc = chn_ref_locked(encChn, &e);
+    if (!rc)
         chn_notify_drop_locked(e, t32_encq_drop_ready(&e->q));
     pthread_mutex_unlock(&enc_lock);
-    return e ? 0 : T32_ENC_ERR_NOCHN;
+    return rc;
 }
 
 int IMP_Encoder_Query(int encChn, IMPEncoderCHNStat *stat)
 {
     struct t32_enc_chn *e;
-    int i;
+    int i, rc;
 
-    if (!stat)
-        return -1;
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e) {
+    rc = chn_ref_locked(encChn, &e);    /* vendor +0x105a0 / +0x10600; no NULL test there */
+    if (!rc && !stat)
+        rc = -1;
+    if (!rc) {
         memset(stat, 0, sizeof(*stat));
         stat->registered = e->registered;
         stat->leftPics = (uint32_t)(e->pending + e->busy);
@@ -3203,17 +3244,17 @@ int IMP_Encoder_Query(int encChn, IMPEncoderCHNStat *stat)
 #endif
     }
     pthread_mutex_unlock(&enc_lock);
-    return e ? 0 : -1;
+    return rc;
 }
 
 int IMP_Encoder_GetFd(int encChn)
 {
     struct t32_enc_chn *e;
-    int fd = -1;
+    int fd;
 
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e)
+    fd = chn_ref_locked(encChn, &e);    /* vendor +0x120ec / +0x1214c */
+    if (!fd)
         fd = e->pipefd[0];              /* readable while a stream is ready */
     pthread_mutex_unlock(&enc_lock);
     return fd;
@@ -3222,13 +3263,14 @@ int IMP_Encoder_GetFd(int encChn)
 int IMP_Encoder_RequestIDR(int encChn)
 {
     struct t32_enc_chn *e;
+    int rc;
 
     pthread_mutex_lock(&enc_lock);
-    e = chn_get(encChn);
-    if (e && e->h264)                   /* every JPEG picture stands alone */
+    rc = chn_ref_locked(encChn, &e);    /* vendor +0x12264 / +0x122c4 */
+    if (!rc && e->h264)                 /* every JPEG picture stands alone */
         e->avc.idr_req = 1;
     pthread_mutex_unlock(&enc_lock);
-    return e ? 0 : -1;
+    return rc;
 }
 
 /* ---- stand-alone encoder contexts (#752) -------------------------------------------------------
