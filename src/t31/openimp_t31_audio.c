@@ -33,6 +33,7 @@
 #include "audio/openimp_aec.h"
 #include "audio/openimp_ai_stale.h"
 #include "audio/openimp_ao_cache.h"
+#include "audio/openimp_ao_hold.h"
 #include "audio/openimp_hpf.h"
 #include "t31/openimp_alsa_pcm.h"
 
@@ -1633,12 +1634,16 @@ int IMP_AI_DisableHpf(void)
     return 0;
 }
 
-/* libimp stores the cut-off for the next IMP_AI_EnableHpf and always
- * returns 0 (prudynt passes 0 to mean "default"). EnableHpf designs the
- * filter for it (libimp's Hpf_gen_filter_coefficients); libaudioProcess-neo
- * gets it as a float biquad in the state (openimp_hpf_neo_overlay). */
+/* libimp stores the cut-off for the next IMP_AI_EnableHpf only while the AI
+ * device is enabled (T31 1.1.6 ai.c.o 0x2110, T23 1.3.0 0x2d98; else
+ * logged) and always returns 0 (#2359, A-34; prudynt passes 0 to mean
+ * "default"). EnableHpf designs the filter for it (libimp's
+ * Hpf_gen_filter_coefficients); libaudioProcess-neo gets it as a float
+ * biquad in the state (openimp_hpf_neo_overlay). */
 int IMP_AI_SetHpfCoFrequency(int frequency)
 {
+    if (!t31_audio.ai_enabled)
+        return 0;                   /* vendor: logged */
     pthread_mutex_lock(&t31_ai_fx_lock);
     t31_audio.hpf_cutoff = frequency;
     pthread_mutex_unlock(&t31_ai_fx_lock);
@@ -2104,6 +2109,15 @@ int IMP_AO_Enable(int device)
  * IMP_AO_ClearChnBuf / IMP_AO_QueryChnStat take the channel mutex; #2359
  * A-31) */
 static pthread_mutex_t t31_ao_data_lock = PTHREAD_MUTEX_INITIALIZER;
+/* frames of a paused channel, under t31_ao_data_lock (#2359, A-32) */
+static pthread_cond_t t31_ao_hold_cond = PTHREAD_COND_INITIALIZER;
+static openimp_ao_hold t31_ao_hold;
+
+static void t31_ao_hold_reset_locked(void)
+{
+    openimp_ao_hold_drop(&t31_ao_hold);
+    pthread_cond_broadcast(&t31_ao_hold_cond);
+}
 
 static int t31_ao_disable_locked(int device)
 {
@@ -2133,6 +2147,7 @@ static int t31_ao_disable_locked(int device)
     t31_audio.ao_paused = 0;
     t31_audio.ao_period_valid = 0;
     openimp_ao_cache_drop(&t31_audio.ao_cache);
+    t31_ao_hold_reset_locked();
     return result;
 }
 
@@ -2178,6 +2193,7 @@ static int t31_ao_disable_chn_locked(int device, int channel)
                                        t31_ao_bytes_per_sec(),
                                        t31_ao_driver_write, NULL);
     t31_audio.ao_channel_enabled = 0;
+    t31_ao_hold_reset_locked();
     return 0;
 }
 
@@ -2326,7 +2342,7 @@ static int t31_ao_send_frame_locked(int device, int channel,
     (void)block;
     if (device != 0 || channel != 0 || !frame || !frame->virAddr ||
         frame->len <= 0 || !t31_audio.ao_channel_enabled ||
-        t31_audio.ao_paused || t31_audio.ao_fd < 0 ||
+        t31_audio.ao_fd < 0 ||
         !t31_audio.ao_period || !t31_audio.ao_period_bytes)
         return -1;
     data = (const unsigned char *)(const void *)frame->virAddr;
@@ -2353,7 +2369,26 @@ int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
     int result;
 
     pthread_mutex_lock(&t31_ao_data_lock);
-    result = t31_ao_send_frame_locked(device, channel, frame, block);
+    if (t31_audio.ao_paused && device == 0 && channel == 0 && frame &&
+        frame->virAddr && frame->len > 0 && t31_audio.ao_channel_enabled) {
+        /* vendor T31 1.1.6 SendFrame has no pause test: queued
+         * (openimp_ao_hold.h) */
+        int depth = t31_audio.ao_attr.frmNum;
+
+        if (openimp_ao_hold_full(&t31_ao_hold, depth) &&
+            (block != BLOCK ||
+             openimp_ao_hold_wait(&t31_ao_hold, depth, &t31_audio.ao_paused,
+                                  &t31_audio.ao_channel_enabled,
+                                  &t31_ao_hold_cond, &t31_ao_data_lock) != 0))
+            result = -1;
+        else if (t31_audio.ao_paused && t31_audio.ao_channel_enabled)
+            result = openimp_ao_hold_add(&t31_ao_hold, frame->virAddr,
+                                         (size_t)frame->len);
+        else
+            result = t31_ao_send_frame_locked(device, channel, frame, block);
+    } else {
+        result = t31_ao_send_frame_locked(device, channel, frame, block);
+    }
     pthread_mutex_unlock(&t31_ao_data_lock);
     return result;
 }
@@ -2434,6 +2469,8 @@ int IMP_AO_ClearChnBuf(int device, int channel)
 
     pthread_mutex_lock(&t31_ao_data_lock);
     result = t31_ao_clear_locked(device, channel);
+    if (device == 0 && channel == 0)
+        t31_ao_hold_reset_locked();
     pthread_mutex_unlock(&t31_ao_data_lock);
     return result;
 }
@@ -2474,7 +2511,9 @@ int IMP_AO_PauseChn(int device, int channel)
 {
     if (device != 0 || channel != 0)
         return -1;
+    pthread_mutex_lock(&t31_ao_data_lock);
     t31_audio.ao_paused = 1;
+    pthread_mutex_unlock(&t31_ao_data_lock);
     return 0;
 }
 
@@ -2482,7 +2521,19 @@ int IMP_AO_ResumeChn(int device, int channel)
 {
     if (device != 0 || channel != 0)
         return -1;
+    pthread_mutex_lock(&t31_ao_data_lock);
     t31_audio.ao_paused = 0;
+    /* the vendor play thread goes on with the queued frames */
+    if (t31_ao_hold.len) {
+        IMPAudioFrame held;
+
+        memset(&held, 0, sizeof(held));
+        held.virAddr = (uint32_t *)(void *)t31_ao_hold.data;
+        held.len = (int)t31_ao_hold.len;
+        (void)t31_ao_send_frame_locked(0, 0, &held, BLOCK);
+    }
+    t31_ao_hold_reset_locked();
+    pthread_mutex_unlock(&t31_ao_data_lock);
     return 0;
 }
 
@@ -2539,7 +2590,9 @@ int IMP_AO_EnableHpf(IMPAudioIOAttr *attribute)
         return -1;
     pthread_mutex_lock(&t31_ao_fx_lock);
     cutoff = t31_ao_fx.hpf_cutoff;
-    if (cutoff < 0 || (int64_t)cutoff * 2 >= (int64_t)attribute->samplerate) {
+    /* T31 1.1.6 ao.c.o IMP_AO_EnableHpf 0x18c4 / 0x18d0: negative or above
+     * the sample rate (as AI; old: 2 x cut-off >= rate, #2359 A-34) */
+    if (cutoff < 0 || (unsigned int)attribute->samplerate < (unsigned int)cutoff) {
         pthread_mutex_unlock(&t31_ao_fx_lock);
         return -1;                  /* "HPF cut-off frequency is illegal" */
     }
@@ -2567,10 +2620,12 @@ int IMP_AO_DisableHpf(void)
     return 0;
 }
 
+/* T31 1.1.6 ao.c.o 0x1b6c: stored only while the AO device is enabled, no
+ * range check, always 0 (#2359, A-34) */
 int IMP_AO_SetHpfCoFrequency(int frequency)
 {
-    if (frequency < 0)
-        return -1;
+    if (!t31_audio.ao_enabled)
+        return 0;                   /* vendor: logged */
     pthread_mutex_lock(&t31_ao_fx_lock);
     t31_ao_fx.hpf_cutoff = frequency;
     pthread_mutex_unlock(&t31_ao_fx_lock);

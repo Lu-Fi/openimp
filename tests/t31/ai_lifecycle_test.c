@@ -464,8 +464,12 @@ static void test_ai_hpf_cutoff(void)
     CHECK(last != NULL, "fake library");
     if (!last)
         return;
+    /* vendor T31 1.1.6 0x2110: dropped while AI is disabled (#2359) */
+    CHECK(IMP_AI_SetHpfCoFrequency(-5) == 0, "SetHpfCoFrequency off");
     CHECK(IMP_AI_SetPubAttr(0, &attr) == 0 && IMP_AI_Enable(0) == 0 &&
           IMP_AI_EnableChn(0, 0) == 0, "channel");
+    CHECK(IMP_AI_EnableHpf(&attr) == 0, "AI HPF: value of a disabled AI kept");
+    IMP_AI_DisableHpf();
     CHECK(IMP_AI_SetHpfCoFrequency(-5) == 0, "SetHpfCoFrequency -5");
     CHECK(IMP_AI_EnableHpf(&attr) != 0, "AI HPF negative cut-off accepted");
     CHECK(IMP_AI_SetHpfCoFrequency(16001) == 0 &&
@@ -498,14 +502,28 @@ static void test_ao_hpf_cutoff(void)
 {
     IMPAudioIOAttr attr = attr_for(16000, 160, 8);
 
-    CHECK(IMP_AO_SetHpfCoFrequency(INT_MAX) == 0, "SetHpfCoFrequency");
-    CHECK(IMP_AO_EnableHpf(&attr) != 0, "AO HPF cut-off INT_MAX accepted");
+    /* #2359 (A-34), vendor T31 1.1.6 ao.c.o: SetHpfCoFrequency 0x1b6c keeps
+     * the value only while AO is enabled, no range check, always 0;
+     * EnableHpf 0x18c4 / 0x18d0: negative or above the rate is illegal */
+    CHECK(IMP_AO_SetHpfCoFrequency(INT_MAX) == 0, "SetHpfCoFrequency off");
+    CHECK(IMP_AO_SetPubAttr(0, &attr) == 0 && IMP_AO_Enable(0) == 0,
+          "hpf: AO enable");
+    CHECK(IMP_AO_EnableHpf(&attr) == 0, "AO HPF: value of a disabled AO kept");
+    IMP_AO_DisableHpf();
+    CHECK(IMP_AO_SetHpfCoFrequency(-1) == 0, "SetHpfCoFrequency -1: vendor 0");
+    CHECK(IMP_AO_EnableHpf(&attr) != 0, "AO HPF negative cut-off accepted");
+    CHECK(IMP_AO_SetHpfCoFrequency(INT_MAX) == 0 &&
+          IMP_AO_EnableHpf(&attr) != 0, "AO HPF cut-off INT_MAX accepted");
+    CHECK(IMP_AO_SetHpfCoFrequency(16001) == 0 &&
+          IMP_AO_EnableHpf(&attr) != 0, "AO HPF above the rate accepted");
     CHECK(IMP_AO_SetHpfCoFrequency(8000) == 0 &&
-          IMP_AO_EnableHpf(&attr) != 0, "AO HPF at Nyquist accepted");
+          IMP_AO_EnableHpf(&attr) == 0, "AO HPF at Nyquist refused (vendor accepts)");
+    IMP_AO_DisableHpf();
     CHECK(IMP_AO_SetHpfCoFrequency(300) == 0 &&
           IMP_AO_EnableHpf(&attr) == 0, "AO HPF 300 Hz refused");
     IMP_AO_DisableHpf();
     IMP_AO_SetHpfCoFrequency(0);
+    IMP_AO_Disable(0);
 }
 
 /* #2363: vendor IMP_AI_SetGain / IMP_AO_SetGain (T31 1.1.6 0x657c / 0x3ad8,

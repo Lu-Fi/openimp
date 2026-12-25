@@ -850,3 +850,8 @@ Why: no use after free on an application shutdown with a separate playback threa
 What: with libaudioProcess-neo (thingino default) EnableDrcAndEq logs and returns -1; with the stock library it passes the vendor words as before.
 Vendor: vendor libimp passes the 8 config words (ai.c.o 0x4af0..0x4b0c), the stock library reads 8 words (0xe57c); with neo it would hand `freq_low` / `freq_high` over as `int *` / `float *` (crash when `eq_type` > 0).
 Why: refusing is safe; a mapping of the vendor config to neo's dB / band arrays needs the stock semantics first (follow-up only if DRC/EQ is wanted on thingino).
+
+### 6.x (#2359) AO frames sent while paused are written by `IMP_AO_ResumeChn` (T10, T20, T21, T23, T30, T31, T40, T41, 2026-12-25, review A-32; standing beyond-vendor OK 2026-12-22)
+What: `IMP_AO_SendFrame` on a paused channel holds up to frmNum frames (NOBLOCK fails when full, BLOCK waits up to 5 s) like the vendor; `IMP_AO_ResumeChn` writes them to the driver in the caller's thread, so it returns after the driver took them.
+Vendor: frames queue in the channel ring (T41 1.2.6 ao.c.o `_ao_chn_enable` 0xd74, `_ao_get_emptybuf` 0x2680; T31 1.1.6 0xd70); only `_ao_play_thread` tests the pause flag and plays the ring in its own thread after ResumeChn, so the vendor ResumeChn returns at once.
+Why: these SoCs have no AO play thread in OpenIMP (T32 / T33 have one and queue already); writing in ResumeChn keeps the order without a new thread.

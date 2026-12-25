@@ -22,6 +22,7 @@
 #include <imp/imp_audio.h>
 #include "../imp_log_int.h"
 #include "../audio/openimp_ao_cache.h"
+#include "../audio/openimp_ao_hold.h"
 
 #define P3_SIOR(number, type) _IOC(_IOC_READ, 'P', (number), sizeof(type))
 
@@ -1284,6 +1285,13 @@ static int p3_ai_enable_hpf_locked(IMPAudioIOAttr *attribute)
 {
     if (!attribute || p3_effects_load() != 0)
         return -1;
+    /* vendor T41 1.2.6 IMP_AI_EnableHpf 0x2984 / 0x2990 (as AO): a negative
+     * cut-off or one above the sample rate is illegal (#2359, A-34) */
+    if (p3_audio.hpf_cutoff < 0 ||
+        (unsigned int)attribute->samplerate < (unsigned int)p3_audio.hpf_cutoff) {
+        IMP_LOG_LIMITED(LOG_ERR, "AI", "HPF cut-off frequency is illegal");
+        return -1;
+    }
     p3_hpf_setup(p3_audio.hpf_state, p3_audio.hpf_coefficients,
                  attribute->samplerate, p3_audio.hpf_cutoff);
     p3_audio.hpf_enabled = 1;
@@ -1318,12 +1326,18 @@ int IMP_AI_DisableHpf(void)
     return result;
 }
 
+/* vendor T41 1.2.6 0x2bb4 / T40 1.3.1 / T32 2.2.0 0x3c20: stored only while
+ * the AI device is enabled (else logged), no range check (EnableHpf does
+ * it), always 0 (#2359, A-34); 0 = default cut-off (prudynt passes 0) */
 int IMP_AI_SetHpfCoFrequency(int frequency)
 {
-    if (frequency < 0)
-        return -1;
-    /* 0 = default cut-off (prudynt passes 0), as on T31 */
+    if (!p3_audio.ai_enabled) {
+        IMP_LOG_LIMITED(LOG_ERR, "AI", "SetHpfCoFrequency: ai device is no enabled");
+        return 0;
+    }
+    pthread_mutex_lock(&p3_fx_lock);
     p3_audio.hpf_cutoff = frequency;
+    pthread_mutex_unlock(&p3_fx_lock);
     return 0;
 }
 
@@ -1470,6 +1484,8 @@ int IMP_AO_Enable(int device)
 
 static void p3_ao_cache_release(void);
 
+static void p3_ao_hold_reset(void);
+
 int IMP_AO_Disable(int device)
 {
     int result = 0;
@@ -1480,6 +1496,7 @@ int IMP_AO_Disable(int device)
         result = ioctl(p3_audio.fd, AMIC_AO_DISABLE_STREAM, 1);
     p3_audio.ao_enabled = 0;
     p3_audio.ao_channel_enabled = 0;
+    p3_ao_hold_reset();
     p3_audio_maybe_close();
     return result;
 }
@@ -1548,39 +1565,85 @@ int IMP_AO_DisableChn(int device, int channel)
     if (p3_audio.ao_channel_enabled)
         p3_ao_cache_release();
     p3_audio.ao_channel_enabled = 0;
+    p3_ao_hold_reset();
     return 0;
 }
 
 static void p3_ao_process_effects(int16_t *samples, int count);
 
+/* frames of a paused channel (#2359, A-32): pause lock -> ao_mute_lock */
+static pthread_mutex_t p3_ao_pause_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t p3_ao_pause_cond = PTHREAD_COND_INITIALIZER;
+static openimp_ao_hold p3_ao_hold;
+
+static int p3_ao_send_data(const void *data, int len);
+
+/* the channel stopped or was cleared: held frames are gone (vendor: the
+ * ring is emptied / freed), waiting senders see it */
+static void p3_ao_hold_reset(void)
+{
+    pthread_mutex_lock(&p3_ao_pause_lock);
+    openimp_ao_hold_drop(&p3_ao_hold);
+    pthread_cond_broadcast(&p3_ao_pause_cond);
+    pthread_mutex_unlock(&p3_ao_pause_lock);
+}
+
 int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
                      IMPBlock block)
 {
     (void)device;
-    (void)block;
     if (channel != 0 || !frame || !frame->virAddr || frame->len <= 0 ||
-        !p3_audio.ao_channel_enabled || p3_audio.ao_paused)
+        !p3_audio.ao_channel_enabled)
         return -1;
+    pthread_mutex_lock(&p3_ao_pause_lock);
+    if (p3_audio.ao_paused) {
+        /* vendor: queued while paused (openimp_ao_hold.h) */
+        int depth = p3_audio.ao_attr.frmNum, result = -1;
+
+        if (openimp_ao_hold_full(&p3_ao_hold, depth) &&
+            (block != BLOCK ||
+             openimp_ao_hold_wait(&p3_ao_hold, depth, &p3_audio.ao_paused,
+                                  &p3_audio.ao_channel_enabled,
+                                  &p3_ao_pause_cond, &p3_ao_pause_lock) != 0)) {
+            pthread_mutex_unlock(&p3_ao_pause_lock);
+            return -1;
+        }
+        if (!p3_audio.ao_channel_enabled)
+            result = -1;
+        else if (!p3_audio.ao_paused)
+            result = p3_ao_send_data(frame->virAddr, frame->len);
+        else
+            result = openimp_ao_hold_add(&p3_ao_hold, frame->virAddr,
+                                         (size_t)frame->len);
+        pthread_mutex_unlock(&p3_ao_pause_lock);
+        return result;
+    }
+    pthread_mutex_unlock(&p3_ao_pause_lock);
+    return p3_ao_send_data(frame->virAddr, frame->len);
+}
+
+static int p3_ao_send_data(const void *data, int len)
+{
     if (p3_audio.ao_mute) {
         int result;
 
         /* the silence buffer lives in p3_audio under its mutex: two threads
          * in SendFrame must not realloc/free it under each other */
         pthread_mutex_lock(&p3_audio.ao_mute_lock);
-        if ((size_t)frame->len > p3_audio.ao_silence_size) {
+        if ((size_t)len > p3_audio.ao_silence_size) {
             unsigned char *grown =
-                realloc(p3_audio.ao_silence, (size_t)frame->len);
+                realloc(p3_audio.ao_silence, (size_t)len);
             if (!grown) {
                 pthread_mutex_unlock(&p3_audio.ao_mute_lock);
                 return -1;
             }
             p3_audio.ao_silence = grown;
-            p3_audio.ao_silence_size = (size_t)frame->len;
+            p3_audio.ao_silence_size = (size_t)len;
         }
-        memset(p3_audio.ao_silence, 0, (size_t)frame->len);
+        memset(p3_audio.ao_silence, 0, (size_t)len);
         result = openimp_ao_cache_submit(&p3_audio.ao_cache,
                                          p3_audio.ao_silence,
-                                         (size_t)frame->len, p3_ao_now_ns(),
+                                         (size_t)len, p3_ao_now_ns(),
                                          p3_ao_bytes_per_sec(),
                                          p3_ao_driver_write, NULL);
         pthread_mutex_unlock(&p3_audio.ao_mute_lock);
@@ -1594,25 +1657,25 @@ int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
         p3_audio.ao_agc_enabled) {
         int result;
 
-        if ((size_t)frame->len > p3_audio.ao_scaled_size) {
+        if ((size_t)len > p3_audio.ao_scaled_size) {
             unsigned char *grown =
-                realloc(p3_audio.ao_scaled, (size_t)frame->len);
+                realloc(p3_audio.ao_scaled, (size_t)len);
             if (!grown) {
                 pthread_mutex_unlock(&p3_audio.ao_mute_lock);
                 return -1;
             }
             p3_audio.ao_scaled = grown;
-            p3_audio.ao_scaled_size = (size_t)frame->len;
+            p3_audio.ao_scaled_size = (size_t)len;
         }
-        memcpy(p3_audio.ao_scaled, frame->virAddr, (size_t)frame->len);
+        memcpy(p3_audio.ao_scaled, data, (size_t)len);
         p3_ao_process_effects((int16_t *)(void *)p3_audio.ao_scaled,
-                              frame->len / (int)sizeof(int16_t));
+                              len / (int)sizeof(int16_t));
         p3_soft_volume((int16_t *)(void *)p3_audio.ao_scaled,
                        (const int16_t *)(const void *)p3_audio.ao_scaled,
-                       frame->len / (int)sizeof(int16_t), p3_audio.ao_vgain);
+                       len / (int)sizeof(int16_t), p3_audio.ao_vgain);
         result = openimp_ao_cache_submit(&p3_audio.ao_cache,
                                          p3_audio.ao_scaled,
-                                         (size_t)frame->len, p3_ao_now_ns(),
+                                         (size_t)len, p3_ao_now_ns(),
                                          p3_ao_bytes_per_sec(),
                                          p3_ao_driver_write, NULL);
         pthread_mutex_unlock(&p3_audio.ao_mute_lock);
@@ -1621,8 +1684,8 @@ int IMP_AO_SendFrame(int device, int channel, IMPAudioFrame *frame,
     pthread_mutex_unlock(&p3_audio.ao_mute_lock);
 #endif
     /* cache off (default): straight to the driver as before */
-    return openimp_ao_cache_submit(&p3_audio.ao_cache, frame->virAddr,
-                                   (size_t)frame->len, p3_ao_now_ns(),
+    return openimp_ao_cache_submit(&p3_audio.ao_cache, data,
+                                   (size_t)len, p3_ao_now_ns(),
                                    p3_ao_bytes_per_sec(), p3_ao_driver_write,
                                    NULL);
 }
@@ -1758,6 +1821,7 @@ int IMP_AO_ClearChnBuf(int device, int channel)
     if (channel != 0 || p3_audio.fd < 0)
         return -1;
     openimp_ao_cache_drop(&p3_audio.ao_cache);
+    p3_ao_hold_reset();
     return ioctl(p3_audio.fd, AMIC_AO_CLEAR_STREAM, 0);   /* vendor: 0 (#681) */
 }
 
@@ -1779,7 +1843,9 @@ int IMP_AO_PauseChn(int device, int channel)
     (void)device;
     if (channel != 0)
         return -1;
+    pthread_mutex_lock(&p3_ao_pause_lock);
     p3_audio.ao_paused = 1;
+    pthread_mutex_unlock(&p3_ao_pause_lock);
     return 0;
 }
 
@@ -1788,7 +1854,14 @@ int IMP_AO_ResumeChn(int device, int channel)
     (void)device;
     if (channel != 0)
         return -1;
+    pthread_mutex_lock(&p3_ao_pause_lock);
     p3_audio.ao_paused = 0;
+    /* the vendor play thread goes on with the queued frames */
+    if (p3_ao_hold.len && p3_audio.ao_channel_enabled)
+        (void)p3_ao_send_data(p3_ao_hold.data, (int)p3_ao_hold.len);
+    openimp_ao_hold_drop(&p3_ao_hold);
+    pthread_cond_broadcast(&p3_ao_pause_cond);
+    pthread_mutex_unlock(&p3_ao_pause_lock);
     return 0;
 }
 
