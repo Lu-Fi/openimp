@@ -623,10 +623,15 @@ int t31_ivs_base_move_datalen(const T31IvsBaseMove *b)
 int t31_ivs_base_move_set_param(T31IvsBaseMove *b,
                                 const IMP_IVS_BaseMoveParam *param)
 {
+    /* vendor T31 1.1.6 imp_set_base_move_param: sense outside 0..3 logs and
+     * returns -1 with the old threshold kept (sltiu 4 -> li -1, #2247); a
+     * non-zero sadMode applies the threshold and returns -1 */
+    if (param->sense < 0 || param->sense > 3)
+        return -1;
     b->param.sense = param->sense;
     b->thr = base_sense_threshold(param->sense);
     base_build_lut(b);
-    return 0;
+    return param->sadMode != 0 ? -1 : 0;
 }
 
 void t31_ivs_base_move_get_param(const T31IvsBaseMove *b,

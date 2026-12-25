@@ -691,7 +691,13 @@ static int base_set_param(IMPIVSInterface *inf, void *param)
 
     if (!p || !param)
         return -1;
-    return t31_ivs_base_move_set_param(p->alg, param);
+    if (t31_ivs_base_move_set_param(p->alg, param) != 0) {
+        IMP_LOG_ERR("IVS", "base move: SetParam sense %d / sadMode %d refused\n",
+                    ((IMP_IVS_BaseMoveParam *)param)->sense,
+                    ((IMP_IVS_BaseMoveParam *)param)->sadMode);
+        return -1;
+    }
+    return 0;
 }
 
 IMPIVSInterface *IMP_IVS_CreateBaseMoveInterface(IMP_IVS_BaseMoveParam *param)
