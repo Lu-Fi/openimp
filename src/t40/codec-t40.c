@@ -254,6 +254,12 @@ void OpenIMP_P3_FrameStats(uint32_t luma, uint32_t u_mean,
 static pthread_mutex_t g_tseries_irq_host_lock = PTHREAD_MUTEX_INITIALIZER;
 static ALAvpuContext *g_tseries_irq_host;
 static ALAvpuContext *volatile g_tseries_irq_owner;
+#if defined(AVPU_T40_NATIVE)
+/* Video Process (first one opens the pool, joins the waiter and inits the
+ * core) and Destroy (quiesce, put, pool close) on the one T40 core. Never
+ * taken by the IRQ thread; taken after the p2 locks. */
+static pthread_mutex_t g_t40_core_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
 #if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
 /* Users of the shared waiter (codecs, and on T31 the hardware JPEG path).
  * Sized for every P2 channel plus the JPEG path, so a join cannot fail for
@@ -7841,6 +7847,23 @@ static unsigned int avpu_t40_other_ready_sessions(const ALAvpuContext *ctx)
     return n;
 }
 
+/* Decide and leave under one lock: ctx stops being a session of the core
+ * only while another ready session keeps it. Returns 1 if it left. */
+static int avpu_t40_leave_shared_core(ALAvpuContext *ctx)
+{
+    int left = 0;
+
+    pthread_mutex_lock(&g_tseries_irq_host_lock);
+    for (int i = 0; i < 10 && !left; ++i)
+        if (g_t41_irq_users[i] && g_t41_irq_users[i] != ctx &&
+            g_t41_irq_users[i]->session_ready)
+            left = 1;
+    if (left)
+        ctx->session_ready = 0;
+    pthread_mutex_unlock(&g_tseries_irq_host_lock);
+    return left;
+}
+
 /* Wait until no command of ctx is on the core: the IRQ thread clears the
  * owner on completion, the poll fallback empties the pending queue. */
 static int avpu_t40_wait_own_idle(ALAvpuContext *ctx, unsigned int timeout_ms)
@@ -11393,6 +11416,9 @@ static int al_codec_encode_destroy_impl(void *codec) {
 #elif defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
     unsigned int surviving_irq_users = 0;
 #endif
+#if defined(AVPU_T40_NATIVE)
+    int t40_keep_irq_mask = 0;
+#endif
 
     LOG_CODEC("Destroy: codec=%p, channel=%d", codec, enc->channel_id - 1);
     codec_startup_trace(
@@ -11465,10 +11491,12 @@ static int al_codec_encode_destroy_impl(void *codec) {
          * Only the last session quiesces, once this one's command is done. */
         if (enc->avpu.session_ready &&
             avpu_t40_other_ready_sessions(&enc->avpu)) {
-            if (avpu_t40_wait_own_idle(&enc->avpu, 500u) == 0) {
-                enc->avpu.session_ready = 0;
+            if (avpu_t40_wait_own_idle(&enc->avpu, 500u) == 0 &&
+                avpu_t40_leave_shared_core(&enc->avpu)) {
                 IMP_LOG_INFO("Codec", "AVC: other session(s) active, core left initialized");
-            } else {
+            } else if (avpu_t40_other_ready_sessions(&enc->avpu)) {
+                /* T40 arms its IRQ mask once per session, not per picture */
+                t40_keep_irq_mask = 1;
                 IMP_LOG_ERR("Codec", "AVC: command still on the core after 500 ms, resetting it");
             }
         }
@@ -11547,6 +11575,12 @@ static int al_codec_encode_destroy_impl(void *codec) {
             avpu_turn_off_gc(enc->avpu.fd, 0);
             codec_startup_trace(
                 "openimp/codec teardown: core clock gated\n");
+#if defined(AVPU_T40_NATIVE)
+            /* the next picture of the survivor turns the clock on and
+             * resets the core itself */
+            if (t40_keep_irq_mask && mask_read_ret == 0)
+                avpu_write_reg(enc->avpu.fd, AVPU_INTERRUPT_MASK, irq_mask);
+#endif
             enc->avpu.session_ready = 0;
             LOG_CODEC("AVPU: T-series core quiesced before DMA teardown");
         }
@@ -11704,6 +11738,20 @@ int AL_Codec_Encode_Destroy(void *codec)
     pthread_mutex_lock(&g_t31_encode_core_lock);
     ret = al_codec_encode_destroy_impl(codec);
     pthread_mutex_unlock(&g_t31_encode_core_lock);
+    return ret;
+#elif defined(AVPU_T40_NATIVE)
+    AL_CodecEncode *enc = codec;
+    int ret;
+
+    if (!enc)
+        return -1;
+    if (codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_JPEG)
+        return al_codec_encode_destroy_impl(codec);
+    /* Not while another channel opens, initializes or submits to the core,
+     * and one Destroy at a time decides who is the last session. */
+    pthread_mutex_lock(&g_t40_core_lock);
+    ret = al_codec_encode_destroy_impl(codec);
+    pthread_mutex_unlock(&g_t40_core_lock);
     return ret;
 #else
     return al_codec_encode_destroy_impl(codec);
@@ -15144,6 +15192,17 @@ int AL_Codec_Encode_Process(void *codec, void *frame, void *user_data)
         }
     }
     pthread_mutex_unlock(&g_t31_encode_core_lock);
+    return ret;
+#elif defined(AVPU_T40_NATIVE)
+    AL_CodecEncode *enc = codec;
+    int ret;
+
+    /* JPEG is the CPU encoder on T40: it never touches the AVPU core */
+    if (!enc || codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_JPEG)
+        return al_codec_encode_process_impl(codec, frame, user_data);
+    pthread_mutex_lock(&g_t40_core_lock);
+    ret = al_codec_encode_process_impl(codec, frame, user_data);
+    pthread_mutex_unlock(&g_t40_core_lock);
     return ret;
 #else
     return al_codec_encode_process_impl(codec, frame, user_data);
