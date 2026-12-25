@@ -146,7 +146,26 @@ int AL_Codec_Encode_Create(void **codec, void *params)
     *codec = calloc(1, sizeof(StubCodec));
     return *codec ? 0 : -1;
 }
-int AL_Codec_Encode_Destroy(void *codec) { free(codec); return 0; }
+static int stub_destroy_fail;          /* Destroy calls that fail (T41) */
+#if defined(PLATFORM_T40)
+static int stub_destroy_core_free;     /* T40 video Destroy without p2_core_lock */
+#endif
+int AL_Codec_Encode_Destroy(void *codec)
+{
+#if defined(PLATFORM_T40)
+    /* #2292: the T40 codec Destroy resets the shared core */
+    if (pthread_mutex_trylock(&p2_core_lock) == 0) {
+        stub_destroy_core_free++;
+        pthread_mutex_unlock(&p2_core_lock);
+    }
+#endif
+    if (stub_destroy_fail) {
+        stub_destroy_fail--;
+        return -1;     /* T41: core still busy, nothing freed */
+    }
+    free(codec);
+    return 0;
+}
 int AL_Codec_Encode_Process(void *codec, void *frame, void *user)
 {
     StubCodec *c = codec;
@@ -440,6 +459,28 @@ int main(void)
               IMP_Encoder_GetFisheyeEnableStatus(0, NULL) == -1,
               "fisheye argument checks");
     }
+#endif
+
+#if defined(PLATFORM_T41)
+    /* #2284: a failed T41 codec Destroy freed nothing: the channel stays
+     * created (no leaked codec / instance slot) and a retry succeeds */
+    CHECK(IMP_Encoder_CreateChn(5, &video) == 0, "video CreateChn (5)");
+    stub_destroy_fail = 1;
+    CHECK(IMP_Encoder_DestroyChn(5) != 0 && p2_channels[5].created &&
+          p2_channels[5].codec, "failed codec Destroy kept the channel");
+    CHECK(IMP_Encoder_DestroyChn(5) == 0 && !p2_channels[5].created,
+          "DestroyChn retry");
+#endif
+#if defined(PLATFORM_T40)
+    /* #2292: a video DestroyChn runs the codec Destroy under p2_core_lock */
+    CHECK(IMP_Encoder_CreateChn(5, &video) == 0, "video CreateChn (5)");
+    stub_destroy_core_free = 0;
+    CHECK(IMP_Encoder_DestroyChn(5) == 0 && !p2_channels[5].created,
+          "video DestroyChn (5)");
+    CHECK(stub_destroy_core_free == 0,
+          "codec Destroy ran without p2_core_lock (%d)", stub_destroy_core_free);
+    CHECK(pthread_mutex_trylock(&p2_core_lock) == 0, "p2_core_lock given back");
+    pthread_mutex_unlock(&p2_core_lock);
 #endif
 
     if (failures) {
