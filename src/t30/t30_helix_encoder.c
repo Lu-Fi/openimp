@@ -4035,7 +4035,7 @@ static void t30_ring_dump(T30HelixEncoder *encoder, size_t pairs)
         0xb0030, 0xb0034
     };
     const uint32_t *d = (const uint32_t *)(uintptr_t)encoder->descriptor.virt_addr;
-    char line[400];
+    char line[400] = "";
     size_t n = 0, i, j;
 
     if (!encoder->ref_share_debug || encoder->ring_dumped >= 8u)
@@ -4043,7 +4043,7 @@ static void t30_ring_dump(T30HelixEncoder *encoder, size_t pairs)
     encoder->ring_dumped++;
     for (i = 0; i < sizeof(regs) / sizeof(regs[0]); i++)
         for (j = 0; j < pairs; j++)
-            if ((d[2 * j + 1] & 0xffffcu) == regs[i]) {
+            if ((d[2 * j + 1] & 0xffffcu) == regs[i] && n < sizeof(line)) {
                 n += (size_t)snprintf(line + n, sizeof(line) - n,
                                       " %x=%08x", regs[i], d[2 * j]);
                 break;
