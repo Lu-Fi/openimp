@@ -1199,3 +1199,11 @@ Test: `tests/t41` rate control test with `traces/rc_cbr_gopn.trc`.
 
 ### 6.x (#2331) T32 / T33: `SetAeAlgoFunc` / `SetAwbAlgoFunc` say when the driver has no library support (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - The vendor libraries (T32 2.2.0 0x10bdb0 / 0x10c02c, T33 2.0.2.1 0x10b818 / 0x10ba94) store the record and answer 0; a failing open at `EnableSensor` is only logged. OpenIMP asks the driver first (open request with version 0, which opens nothing) and answers -1 / `ENOTSUP` when it gets ENOTTY: the open T32 module (#2516) and T33 modules older than #805. With a module that serves the ioctls the calls work as in the vendor library.
+
+### 6.x (#2304) T21 / T23: FrameSource attribute check and live crop (2026-12-26; standing beyond-vendor OK 2026-12-22)
+`IMP_FrameSource_CreateChn` and `SetChnAttr` refuse contradicting attributes as the vendor's `check_framesource_chn_attr` (T21 1.0.33 0x59bb0, T23 1.3.0). Three details are not vendor-equal:
+- Heights that are not a multiple of 8 (900, 1620) are accepted for the picture, the scaler and the crop. Vendor: -1. The width rule (multiple of 16) is the vendor's.
+- T21: a scaler output of the sensor's own size is accepted. Vendor: -1.
+- T23: a crop / scaler change of a running channel keeps the frame crop (`fcrop`) of the channel. Vendor sends zeros in these words of SET_FMT, which switches the frame crop off in the driver while `GetChnAttr` still reports it.
+
+Known limit, vendor-equal: on T23 a crop / scaler change of a running channel answers 0 but the picture changes only with the next `EnableChn` (vendor driver `tisp_channel_main_attr_set` stores the window, only `tisp_channel_start` loads it into the hardware). Use `IMP_ISP_Tuning_SetFrontCrop` for a live zoom, or disable and enable the channel.

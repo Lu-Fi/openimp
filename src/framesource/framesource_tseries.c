@@ -1748,6 +1748,149 @@ int32_t get_frame(int32_t *arg1, void *arg2)
  * imp_log_fun calls with the stock __FILE__/__FUNCTION__/line triples.
  * =================================================================== */
 
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+/* #2304: vendor check_framesource_chn_attr (T21 1.0.33 0x59bb0, T23 1.3.0),
+ * CreateChn and SetChnAttr: attributes that contradict each other are
+ * refused. The picture is what leaves the channel, so it is the size of the
+ * crop, or of the scaler when there is no crop; the crop lies in the scaler's
+ * picture at an even place. Not taken over (beyond vendor): heights that are
+ * not a multiple of 8 (900, 1620) and, T21, the refusal of a scaler at the
+ * sensor's own size. */
+static int fs_check_attr(int chnNum, const IMPFSChnAttr *a, const char *tag)
+{
+    const char *what = NULL;
+
+    if (a->picWidth < 16 || a->picHeight < 8)
+        what = "picture smaller than 16x8";
+    else if (a->scaler.enable && !a->crop.enable) {
+        if (a->scaler.outwidth != a->picWidth || a->scaler.outheight != a->picHeight)
+            what = "scaler output is not the picture size";
+    } else if (a->crop.enable) {
+        if (a->scaler.enable && ((a->scaler.outwidth | a->scaler.outheight) & 3))
+            what = "scaler output before a crop must be a multiple of 4";
+        else if ((a->crop.left | a->crop.top) & 1)
+            what = "crop position must be even";
+        else if (a->scaler.enable &&
+                 ((int64_t)a->crop.left + a->crop.width > a->scaler.outwidth ||
+                  (int64_t)a->crop.top + a->crop.height > a->scaler.outheight))
+            what = "crop leaves the scaler output";
+        else if (a->crop.width != a->picWidth || a->crop.height != a->picHeight)
+            what = "crop size is not the picture size";
+    }
+    if (!what)
+        return 0;
+    IMP_LOG_ERR("Framesource", "%s(chn%d): %s: picture %dx%d, crop %d %d,%d %dx%d, "
+                "scaler %d %dx%d", tag, chnNum, what, a->picWidth, a->picHeight,
+                a->crop.enable, a->crop.left, a->crop.top, a->crop.width,
+                a->crop.height, a->scaler.enable, a->scaler.outwidth,
+                a->scaler.outheight);
+    return -1;
+}
+
+/* #2314 / #2304: SetChnAttr on an enabled physical channel, as the vendor
+ * (T21 1.0.33 0x5ce54, T23 1.3.0 0x877b8): the picture size must stay
+ * (else -1), an unchanged crop/scaler is refused (-1, "no need to scale
+ * and crop"), RAW only on channel 0 (the block from GET_FMT), NV12-only
+ * pixel formats 0xf / 0x23 refused; otherwise picWidth..nrVBs are stored
+ * and the new crop/scaler goes to the driver (fs_update_format). g_fs_lock
+ * held. */
+static int fs_set_attr_running(int chnNum, const IMPFSChnAttr *a)
+{
+    const char *tag = "IMP_FrameSource_SetChnAttr";
+    FsChnCtx *ctx = &g_fs_ctx[chnNum];
+    const IMPFSChnAttr *o = &ctx->attr;
+    const size_t stored = offsetof(IMPFSChnAttr, nrVBs) + sizeof(a->nrVBs);
+    IMPFSChnAttr n;
+    fs_format_t fmt;
+    int changed, from_driver = 0, rc = 0;
+    uint8_t *cb;
+
+    if (a->picWidth != o->picWidth || a->picHeight != o->picHeight) {
+        imp_log_fun(6, IMP_Log_Get_Option(), 2, "Framesource",
+            "/home/user/git/proj/sdk-lv3/src/imp/framesource/framesource_tseries.c",
+            0x4fb, tag,
+            "chnNum=%d, picWidth=%d, picHeight=%d must equal to old picwidth=%d and picHeight=%d\n",
+            chnNum, a->picWidth, a->picHeight, o->picWidth, o->picHeight);
+        return -1;
+    }
+    changed = a->scaler.enable != o->scaler.enable;
+    if (!changed)
+        changed = a->scaler.outwidth != o->scaler.outwidth ||
+                  a->scaler.outheight != o->scaler.outheight;
+    if (a->crop.enable != o->crop.enable)
+        changed = 1;
+    else if (a->crop.left != o->crop.left || a->crop.top != o->crop.top ||
+             a->crop.width != o->crop.width || a->crop.height != o->crop.height)
+        changed = 1;
+    if (!changed) {
+        imp_log_fun(5, IMP_Log_Get_Option(), 2, "Framesource",
+            "/home/user/git/proj/sdk-lv3/src/imp/framesource/framesource_tseries.c",
+            0x50e, tag, "chnNum=%d, no need to scale and crop\n", chnNum);
+        return -1;
+    }
+    if (a->pixFmt == PIX_FMT_RAW) {
+        if (chnNum != 0) {
+            IMP_LOG_ERR("Framesource", "chn%d: RAW attr change only on channel 0", chnNum);
+            return -1;
+        }
+        from_driver = 1;
+    } else if ((int)a->pixFmt == 0xf || (int)a->pixFmt == 0x23) {
+        IMP_LOG_ERR("Framesource", "chn%d: pixFmt %d can not be changed while enabled",
+                    chnNum, (int)a->pixFmt);
+        return -1;
+    }
+    memset(&fmt, 0, sizeof(fmt));
+    fmt.width = a->picWidth;
+    fmt.height = a->picHeight;
+    fmt.pixelformat = a->pixFmt;
+    fmt.crop_enable = a->crop.enable;
+    fmt.crop_x = a->crop.left;
+    fmt.crop_y = a->crop.top;
+    fmt.crop_width = a->crop.width;
+    fmt.crop_height = a->crop.height;
+    fmt.scaler_enable = a->scaler.enable;
+    fmt.scaler_outwidth = a->scaler.outwidth;
+    fmt.scaler_outheight = a->scaler.outheight;
+#if defined(PLATFORM_T23)
+    /* the frame crop stays as it was enabled (it is behind nrVBs, not stored
+     * here); the vendor sends zeros and so switches it off in the driver */
+    fmt.fcrop_enable = o->fcrop.enable;
+    fmt.fcrop_x = o->fcrop.left;
+    fmt.fcrop_y = o->fcrop.top;
+    fmt.fcrop_width = o->fcrop.width;
+    fmt.fcrop_height = o->fcrop.height;
+#endif
+    /* the vendor stores picWidth..nrVBs before the update ioctl; RAW: the
+     * driver's width / height / format from GET_FMT (its failure stores
+     * nothing, fs_update_format -2) */
+    if (from_driver) {
+        rc = fs_update_format(ctx->fd, &fmt, 1);
+        if (rc == -2)
+            return -1;
+    }
+    memcpy(&n, o, sizeof(n));
+    memcpy(&n, a, stored);
+    if (from_driver) {
+        n.picWidth = fmt.width;
+        n.picHeight = fmt.height;
+        n.pixFmt = (IMPPixelFormat)fmt.pixelformat;
+    }
+    cb = fs_channel_base(chnNum);
+    if (cb != NULL)
+        memcpy(cb + 0x20, &n, sizeof(n));
+    memcpy(&ctx->attr, &n, sizeof(n));
+    if (!from_driver)
+        rc = fs_update_format(ctx->fd, &fmt, 0);
+    if (rc != 0) {
+        imp_log_fun(6, IMP_Log_Get_Option(), 2, "Framesource",
+            "/home/user/git/proj/sdk-lv3/src/imp/framesource/framesource_tseries.c",
+            0x54f, tag, "chn%d: update crop/scaler failed\n", chnNum);
+        return -1;
+    }
+    return 0;
+}
+#endif
+
 int IMP_FrameSource_SetChnAttr(int chnNum, IMPFSChnAttr *chn_attr)
 {
     const char *tag = "IMP_FrameSource_SetChnAttr";
@@ -1775,6 +1918,10 @@ int IMP_FrameSource_SetChnAttr(int chnNum, IMPFSChnAttr *chn_attr)
         return -1;
     }
 
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+    if (fs_check_attr(chnNum, chn_attr, tag) != 0)
+        return -1;
+#endif
     if (chnNum == 0 && chn_attr->type != FS_PHY_CHANNEL) {
         imp_log_fun(6, IMP_Log_Get_Option(), 2, "Framesource",
             "/home/user/git/proj/sdk-lv3/src/imp/framesource/framesource_tseries.c",
@@ -1794,6 +1941,14 @@ int IMP_FrameSource_SetChnAttr(int chnNum, IMPFSChnAttr *chn_attr)
     }
 
     FS_LOCK();
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+    if (chn_attr->type == FS_PHY_CHANNEL && fs_chan_get_state(chnNum) == 2) {
+        int ret = fs_set_attr_running(chnNum, chn_attr);
+
+        FS_UNLOCK();
+        return ret;
+    }
+#endif
     memcpy(fs_channel_base(chnNum) + 0x20, chn_attr, sizeof(IMPFSChnAttr));
     memcpy(&g_fs_ctx[chnNum].attr, chn_attr, sizeof(IMPFSChnAttr));
     FS_UNLOCK();
@@ -2058,6 +2213,10 @@ int IMP_FrameSource_CreateChn(int chnNum, IMPFSChnAttr *chn_attr)
             "chnNum=%d, chnAttr->picWidth should be align to 16\n", chnNum);
         return -1;
     }
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+    if (fs_check_attr(chnNum, chn_attr, tag) != 0)
+        return -1;
+#endif
     if (chnNum == 0 && chn_attr->type != FS_PHY_CHANNEL) {
         imp_log_fun(6, IMP_Log_Get_Option(), 2, "Framesource",
             "/home/user/git/proj/sdk-lv3/src/imp/framesource/framesource_tseries.c",
