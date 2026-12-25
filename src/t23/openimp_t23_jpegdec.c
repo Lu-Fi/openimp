@@ -377,6 +377,9 @@ int t23_jpeg_decode(const uint8_t *jpeg, size_t len, int pixfmt,
                 if (comp[i].v > vmax)
                     vmax = comp[i].v;
             }
+            /* the luma copy reads w x h from comp[0]: refuse a first component sub-sampled against a later one (#2326) */
+            if (comp[0].h != hmax || comp[0].v != vmax)
+                goto out;
             for (int i = 0; i < ncomp; i++) {
                 uint32_t mcux = (w + 8u * (uint32_t)hmax - 1) / (8u * (uint32_t)hmax);
                 uint32_t mcuy = (h + 8u * (uint32_t)vmax - 1) / (8u * (uint32_t)vmax);
