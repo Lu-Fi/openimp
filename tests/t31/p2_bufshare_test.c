@@ -526,8 +526,19 @@ int main(void)
           p2_channels[0].entropy_mode == IMP_ENC_ENTROPY_MODE_CAVLC,
           "entropy mode refused on a created channel");
     CHECK(IMP_Encoder_DestroyChn(0) == 0, "video DestroyChn (entropy)");
+    /* E1b-36: DestroyChn clears the stored mode (vendor memset of the
+     * record, 0x69d4): the next CreateChn runs the profile default */
+    CHECK(!p2_channels[0].entropy_mode_set, "DestroyChn clears the entropy mode");
+    stub_entropy_calls = 0;
+    CHECK(IMP_Encoder_CreateChn(0, &video) == 0 && stub_entropy_calls == 0,
+          "CreateChn after DestroyChn keeps the profile default");
+    CHECK(IMP_Encoder_DestroyChn(0) == 0, "video DestroyChn (entropy 2)");
     CHECK(IMP_Encoder_SetChnEntropyMode(0, IMP_ENC_ENTROPY_MODE_CABAC) == 0,
           "entropy mode stored again after DestroyChn");
+    CHECK(IMP_Encoder_CreateChn(0, &video) == 0 && stub_entropy_calls == 1 &&
+          stub_entropy_mode == IMP_ENC_ENTROPY_MODE_CABAC,
+          "new stored mode applied once");
+    CHECK(IMP_Encoder_DestroyChn(0) == 0, "video DestroyChn (entropy 3)");
 
     if (failures) {
         fprintf(stderr, "p2_bufshare_test: %d FAILED\n", failures);
