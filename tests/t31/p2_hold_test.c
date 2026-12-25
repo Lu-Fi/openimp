@@ -489,6 +489,31 @@ int main(void)
         }
         down();
     }
+    {
+        /* #2357 (review E1b-44): vendor 1.1.6 DestroyChn stops and unregisters a
+         * running channel itself (0x6a2c StopRecvPic, 0x6a0c UnRegisterChn), returns 0 */
+        IMPEncoderStream st;
+        IMPCell fs = { DEV_ID_FS, 0, 0 }, enc = { DEV_ID_ENC, 0, 0 };
+        int r = up(0), d;
+
+        CHECK(r == 0, "#2357 up %d", r);
+        CHECK(fetch(&st) == 0 && IMP_Encoder_ReleaseStream(0, &st) == 0, "#2357 a picture first");
+        d = IMP_Encoder_DestroyChn(0);
+        CHECK(d == 0, "#2357 DestroyChn of a running registered channel 0x%08x, vendor 0", (unsigned int)d);
+        CHECK(!p2_channels[0].created && !p2_channels[0].registered && !p2_channels[0].receiving,
+              "#2357 channel kept: created %d registered %d receiving %d", p2_channels[0].created,
+              p2_channels[0].registered, p2_channels[0].receiving);
+        if (d != 0) {
+            IMP_Encoder_StopRecvPic(0);
+            IMP_Encoder_UnRegisterChn(0);
+            IMP_Encoder_DestroyChn(0);
+        }
+        IMP_System_UnBind(&fs, &enc);
+        CHECK(IMP_Encoder_DestroyGroup(0) == 0, "#2357 destroy group");
+        r = up(0);
+        CHECK(r == 0, "#2357 create again after DestroyChn: %d", r);
+        down();
+    }
     if (failures) {
         fprintf(stderr, "p2_hold_test: %d failure(s)\n", failures);
         return 1;
