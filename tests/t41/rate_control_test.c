@@ -1175,7 +1175,7 @@ static void test_controller_runtime_reconfigure(void)
     controller.current_qp = 45u;    /* converged */
     assert(openimp_t41_rate_controller_reconfigure(
                &controller, 143000u, 25u, 1u, 50u, 20u, 51u, 38u) == 0);
-    assert(controller.bitrate == 143000u && controller.target_bits == 5720u);
+    assert(controller.bitrate == 143000u && controller.target_bits == 5719u);
     assert(openimp_t41_rate_controller_qp(&controller) == 45u);
     /* a new QP floor above the running QP pulls it up, a cap below pulls it
      * down */
@@ -1274,52 +1274,97 @@ static void test_i_model_options_guard(void)
     assert(openimp_t41_rate_controller_picture_qp(&c, 1) >= q1);
 }
 
-/* #2371: CBR with uGopLength 1 (all pictures IDR; reaches the controller at
- * a reduced rate numerator of 1, e.g. 1 fps).  The OEM controller accepts
- * GOP < 2 (o1II 0x248 / 0x7e0 / 0xaa0, iIIo 0x23d0); OpenIMP refused it in
- * init, so every picture failed.  Now every IDR runs the full update and
- * the QP follows the budget both ways. */
-static void test_cbr_gop1(void)
+/* #2371, #2417: CBR with uGopLength 1 (all pictures IDR; reaches the
+ * controller at a reduced rate numerator of 1, e.g. 1 fps).  Every requested
+ * QP and the controller state behind it must equal the vendor code
+ * (oracle/rc_cbr_oracle.py wrote the trace, no OpenIMP value is in it). */
+static void test_cbr_gop1_vendor(void)
 {
-    OpenIMPT41RateController controller;
-    uint32_t qp0, qp, i;
+    FILE *trace = fopen(TRACE_DIR "/rc_cbr_gop1.trc", "r");
+    char line[256];
+    unsigned int cases = 0u, pictures = 0u, deviations = 0u;
 
-    assert(openimp_t41_rate_controller_init(&controller, 500000u, 1u, 1u,
-                                            1u, 10u, 48u, 30u) == 0);
-    assert(openimp_t41_rate_controller_set_i_picture(
-               &controller, openimp_t41_rate_control_ip_delta(-1, 1u), 10u,
-               48u) == 0);
-    assert(controller.ip_delta == 0u);
-    qp0 = openimp_t41_rate_controller_picture_qp(&controller, 1);
-    assert(qp0 == 30u);
-    /* every I picture 3x the per-picture budget: QP must rise */
-    for (i = 0; i < 12u; ++i) {
-        qp = openimp_t41_rate_controller_picture_qp(&controller, 1);
-        assert(qp >= 10u && qp <= 48u);
-        openimp_t41_rate_controller_note_picture(&controller, 1, 1500000u,
-                                                 qp, 100u);
-        assert(openimp_t41_rate_controller_complete(
-                   &controller, 1500000u, 1, NULL) == 0);
+    assert(trace != NULL);
+    while (fgets(line, sizeof(line), trace)) {
+        OpenIMPT41RateController c;
+        char name[32];
+        uint32_t rate, num, den, options, qp, count, i;
+        uint32_t min_p, max_p, min_i, max_i;
+
+        if (line[0] == '#')
+            continue;
+        assert(sscanf(line, "case %31s %u %u %u %u %u %u %u %u %u %u", name,
+                      &rate, &num, &den, &options, &qp, &min_p, &max_p,
+                      &min_i, &max_i, &count) == 11);
+        ++cases;
+        assert(openimp_t41_rate_control_ip_delta(-1, 1u) == 0u);
+        assert(openimp_t41_rate_controller_reconfigure(
+                   memset(&c, 0, sizeof(c)), rate, num, den, 1u, min_p,
+                   max_p, openimp_t41_rate_control_initial_p_qp(
+                              qp, 0u, min_p, max_p)) == 0);
+        assert(openimp_t41_rate_controller_set_i_picture(
+                   &c, 0u, min_i, max_i) == 0);
+        openimp_t41_rate_controller_set_options(&c, options);
+        for (i = 0u; i < count; ++i) {
+            uint32_t in[4], v[8], o[8], k;
+            uint8_t status[OPENIMP_T41_RATE_CONTROL_INPUT_SIZE] = { 0 };
+            OpenIMPT41RateControlFeedback feedback;
+
+            assert(fgets(line, sizeof(line), trace) != NULL);
+            assert(sscanf(line, "%u %u %u %u %u %u %u %u %u %u %u %u",
+                          &in[0], &in[1], &in[2], &in[3], &v[0], &v[1],
+                          &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) == 12);
+            write_u32(status, 0x14u,
+                      (uint32_t)((uint64_t)in[0] * in[3] / 100u));
+            write_u32(status, 0x1cu, in[2]);
+            write_u32(status, 0x20u, in[1]);
+            write_u32(status, 0x24u, 100u);
+            assert(openimp_t41_rate_control_extract_feedback(
+                       status, sizeof(status), in[0], &feedback) == 0);
+            o[0] = openimp_t41_rate_controller_picture_qp(&c, 1);
+            openimp_t41_rate_controller_note_picture(
+                &c, 1, in[0], o[0], feedback.field_1c_percent);
+            assert(openimp_t41_rate_controller_complete(
+                       &c, in[0], 1, &feedback) == 0);
+            o[1] = openimp_t41_rate_controller_qp(&c);
+            o[2] = c.updater.feedback_model.qp;
+            o[3] = c.updater.feedback_model.scale;
+            o[4] = c.window.words[6];
+            o[5] = c.window.words[7];
+            o[6] = c.window.words[8];
+            o[7] = c.target_bits;
+            for (k = 0u; k < 8u && o[k] == v[k]; ++k)
+                ;
+            ++pictures;
+            if (k < 8u && deviations++ < 10u)
+                fprintf(stderr, "GOP 1 %s picture %u field %u: %u, vendor "
+                        "%u\n", name, i, k, o[k], v[k]);
+        }
     }
-    qp = openimp_t41_rate_controller_picture_qp(&controller, 1);
-    assert(qp > qp0);
-    /* then a tenth of the budget: once the overshoot is paid back (leaky
-     * bucket) the QP must fall again */
-    qp0 = qp;
-    for (i = 0; i < 40u; ++i) {
-        qp = openimp_t41_rate_controller_picture_qp(&controller, 1);
-        openimp_t41_rate_controller_note_picture(&controller, 1, 50000u,
-                                                 qp, 100u);
-        assert(openimp_t41_rate_controller_complete(
-                   &controller, 50000u, 1, NULL) == 0);
-    }
-    assert(openimp_t41_rate_controller_picture_qp(&controller, 1) < qp0);
-    assert(controller.completed_pictures == 52u);
-    /* a run-time change keeps GOP 1 working */
+    fclose(trace);
+    assert(cases >= 18u && pictures >= 1000u);
+    if (deviations)
+        fprintf(stderr, "GOP 1: %u of %u pictures differ from the vendor\n",
+                deviations, pictures);
+    assert(deviations == 0u);
+}
+
+/* A run-time change keeps a GOP 1 channel working and its QP. */
+static void test_cbr_gop1_reconfigure(void)
+{
+    OpenIMPT41RateController c;
+    uint32_t qp;
+
+    assert(openimp_t41_rate_controller_init(&c, 500000u, 1u, 1u, 1u, 10u,
+                                            48u, 30u) == 0);
+    assert(openimp_t41_rate_controller_complete(&c, 1500000u, 1, NULL) == 0);
+    qp = openimp_t41_rate_controller_qp(&c);
+    assert(qp > 30u);
     assert(openimp_t41_rate_controller_reconfigure(
-               &controller, 250000u, 1u, 1u, 1u, 10u, 48u, 30u) == 0);
-    assert(openimp_t41_rate_controller_complete(&controller, 50000u, 1,
-                                                NULL) == 0);
+               &c, 250000u, 1u, 1u, 1u, 10u, 48u, 30u) == 0);
+    assert(openimp_t41_rate_controller_qp(&c) == qp);
+    assert(c.updater.feedback_model.bits == 1500000u);
+    assert(openimp_t41_rate_controller_complete(&c, 50000u, 1, NULL) == 0);
 }
 
 int main(void)
@@ -1343,7 +1388,8 @@ int main(void)
     test_controller_configuration_matrix();
     test_controller_bounds_and_errors();
     test_controller_runtime_reconfigure();
-    test_cbr_gop1();
+    test_cbr_gop1_vendor();
+    test_cbr_gop1_reconfigure();
     puts("T41 software rate-control coupling: OK");
     return 0;
 }

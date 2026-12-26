@@ -4629,12 +4629,16 @@ static int avpu_t41_prepare_picture(ALAvpuContext *ctx, int is_idr)
                 initial_i_qp = i_min_qp;
             if (initial_i_qp > i_max_qp)
                 initial_i_qp = i_max_qp;
+            int first = !controller->initialized;
+
             if (openimp_t41_rate_controller_reconfigure(
                     controller, bitrate, fps_num, fps_den, gop_length,
                     min_qp, max_qp,
                     openimp_t41_rate_control_initial_p_qp(
                         initial_i_qp, ip_delta, min_qp, max_qp)) != 0)
                 return -1;
+            if (first)
+                controller->initial_i_qp = initial_i_qp;
             LOG_CODEC("AVPU: T41 rate controller initialized bitrate=%u fps=%u/%u gop=%u qp=%u bounds=%u/%u ipd=%u",
                       bitrate, fps_num, fps_den, gop_length,
                       controller->current_qp, min_qp, max_qp, ip_delta);
