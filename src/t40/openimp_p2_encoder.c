@@ -7071,6 +7071,16 @@ int IMP_Encoder_PollingModuleStream(uint32_t *channel_bitmap,
     return ready ? 0 : -1;
 }
 
+/* block != 0 waits without a limit in every vendor library (sem_wait: T31
+ * 1.1.6 0x85da4, T40 1.3.1 0x6a760, T41 1.2.6 0x3a9bc); StopRecvPic,
+ * UnRegisterChn and DestroyChn end the wait (#2356).  T10 to T30: 1 s until
+ * their PollingStream(chn, 0) waits too (#2482). */
+#if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+#define P2_BLOCK_WAIT_MS 0u
+#else
+#define P2_BLOCK_WAIT_MS 1000u
+#endif
+
 int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
 {
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
@@ -7113,12 +7123,12 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
         pthread_mutex_lock(&ch->lock);
         out = ch->raw_stream && ch->raw_stream_out && p2_hold_queue(ch);
         pthread_mutex_unlock(&ch->lock);
-        if (out && (!block || IMP_Encoder_PollingStream(channel, 1000) != 0))
+        if (out && (!block || IMP_Encoder_PollingStream(channel, P2_BLOCK_WAIT_MS) != 0))
             return -1;
     }
 #endif
     if (!ch->raw_stream && block) {
-        int ret = IMP_Encoder_PollingStream(channel, 1000);
+        int ret = IMP_Encoder_PollingStream(channel, P2_BLOCK_WAIT_MS);
 
         if (ret != 0)
             return ret < 0 ? ret : -1;

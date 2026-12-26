@@ -487,6 +487,38 @@ static void teardown_race(int which)
     IMP_Encoder_DestroyGroup(0);
 }
 
+static void *block_thread(void *arg)
+{
+    poll0_ret = IMP_Encoder_GetStream(0, arg, 1);
+    __atomic_store_n(&poll0_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+/* E1b-09: GetStream(block 1) waits longer than 1 s and gets the next
+ * picture; StopRecvPic ends the wait */
+static void block_check(void)
+{
+    IMPEncoderStream s[2], got;
+    pthread_t t;
+    int stop;
+
+    CHECK(up(2) == 0 && fetch(&s[0]) == 0 && fetch(&s[1]) == 0, "block up");
+    for (stop = 0; stop < 2; stop++) {
+        poll0_done = 0;
+        if (pthread_create(&t, NULL, block_thread, &got) != 0)
+            return;
+        usleep(stop ? 200000 : 1300000);
+        CHECK(!__atomic_load_n(&poll0_done, __ATOMIC_ACQUIRE), "GetStream(block) gave up (0x%08x)",
+              (unsigned int)poll0_ret);
+        CHECK((stop ? IMP_Encoder_StopRecvPic(0) : IMP_Encoder_ReleaseStream(0, &s[0])) == 0, "block end %d", stop);
+        pthread_join(t, NULL);
+        CHECK((poll0_ret == 0) == !stop, "GetStream(block) %d: 0x%08x", stop, (unsigned int)poll0_ret);
+    }
+    IMP_Encoder_ReleaseStream(0, &s[1]);
+    IMP_Encoder_ReleaseStream(0, &got);
+    down();
+}
+
 static void *slow_poll(void *arg)
 {
     (void)arg;
@@ -524,6 +556,7 @@ int main(void)
     for (n = 0; n < 3; n++)
         teardown_race(n);
     slow_stop();
+    block_check();
     for (n = 0; n <= 3; n++) {
         IMPEncoderStream s[8];
         uint8_t first[8];
