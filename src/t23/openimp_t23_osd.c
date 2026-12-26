@@ -144,6 +144,7 @@ struct t23_osd_region {
     struct osd_contents own[2];
     IMPOSDGrpRgnAttr grp[T23_OSD_GROUPS];
     uint32_t registered;            /* bit per group */
+    unsigned int seq[T23_OSD_GROUPS];   /* order of registration */
     struct t23_osd_bitmap bitmap[2];
     int last;                       /* bitmap[] written last, -1 none */
     uint32_t mask_out;              /* bit per group: osd_mask_note() reported */
@@ -180,6 +181,7 @@ static struct t23_osd_group osd_groups[T23_OSD_GROUPS];
 static struct t23_osd_region *osd_regions[T23_OSD_REGIONS];
 static int osd_region_top;          /* highest handle used so far + 1 */
 static unsigned int osd_region_gen;
+static unsigned int osd_reg_seq;        /* registrations so far */
 static int osd_pool_size;
 static pthread_mutex_t osd_ipu_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct t23_osd_ipu osd_ipu = T23_OSD_IPU_INIT;   /* under osd_ipu_lock */
@@ -192,6 +194,7 @@ struct osd_snap {
     struct t23_osd_region *r;       /* stays: jobs is counted */
     struct osd_contents *c;
     IMPOSDGrpRgnAttr g;
+    unsigned int seq;
     int mask_out;
     struct t23_osd_box box;         /* IPU regions: where it is drawn */
     int order, cpu_cover;           /* [k]: index of the k-th one */
@@ -706,8 +709,10 @@ static void osd_snap_free(struct osd_snap *snap, const struct osd_snap *few)
         free(snap);
 }
 
-/* Copy the shown regions of the group, all at one moment, in handle order and
- * keep what they point to.  Returns their number; 0 = nothing to draw, no job. */
+/* Copy the shown regions of the group, all at one moment, in the order of
+ * their registration (vendor: RegisterRgn appends to the list of the group,
+ * SetGrpRgnAttr sorts it by layer; regions of one layer are drawn in that
+ * order, #2489) and keep what they point to.  Returns their number; 0 = nothing to draw, no job. */
 static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, struct osd_snap **out)
 {
     struct osd_snap *snap = few;
@@ -750,11 +755,16 @@ static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, s
     }
     for (i = 0, n = 0; i < osd_region_top; i++) {
         struct t23_osd_region *r = osd_regions[i];
-        struct osd_snap *s = &snap[n];
+        struct osd_snap *s;
+        int j;
 
         if (!osd_rgn_shown(r, group))
             continue;
+        for (j = n; j > 0 && (int)(snap[j - 1].seq - r->seq[group]) > 0; j--)
+            snap[j] = snap[j - 1];
+        s = &snap[j];
         n++;
+        s->seq = r->seq[group];
         s->handle = i;
         s->group = group;
         s->gen = r->gen;
@@ -1857,6 +1867,10 @@ static int osd_t32_sink(void *ctx, int fs_chn, IMPFrameInfo *frame)
 }
 #endif
 
+/* Vendor (T23 1.3.0 0xab838, T32 2.2.0 0x17a108, T33 2.0.2.1 0x1714b8, T40
+ * 1.3.1 0xbaba4, T41 1.2.6 0xb2870): the regions registered in the group
+ * stay, also over DestroyGroup (#2489).  It sets their stored layer to 0 but
+ * leaves the list in its order; here the layer is the order, so it stays. */
 int IMP_OSD_CreateGroup(int group)
 {
     if (!valid_group(group))
@@ -1900,12 +1914,13 @@ int IMP_OSD_DestroyGroup(int group)
         pthread_mutex_unlock(&osd_lock);
         return T23_OSD_ERR_UNEXIST;
     }
-    /* like the OEM, regions still registered are dropped from the group */
-    for (i = 0; i < osd_region_top; i++) {
-        if (osd_regions[i])
-            osd_regions[i]->registered &= ~(1u << group);
-    }
-    memset(&osd_groups[group], 0, sizeof(osd_groups[group]));
+    /* vendor (T23 1.3.0 0xabb00, T32 0x17a3d4, T33 0x171784, T40 0xbadac,
+     * T41 0xb2b14): only the created word; registrations and the started
+     * flag stay for the next CreateGroup (#2489) */
+    osd_groups[group].created = 0;
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T32)
+    osd_groups[group].callback = NULL;
+#endif
 #if defined(PLATFORM_T41)
     /* GetRegionLuma must not read the frame of a group that is gone (O-19) */
     memset(&osd_luma[group ? 1 : 0], 0, sizeof(osd_luma[0]));
@@ -2114,8 +2129,18 @@ int IMP_OSD_RegisterRgn(IMPRgnHandle handle, int group,
 
     pthread_mutex_lock(&osd_lock);
     ret = check_region_group(handle, group, &r, 0);
+    /* in the group already: refused, the attribute stays (vendor: T23 1.3.0
+     * 0xaca78, T32 0x17b3f0, T33 0x1727a0, T41 0xb39a0; T40 0xbbadc -1) */
+    if (ret == 0 && (r->registered & (1u << group)))
+#if defined(PLATFORM_T40)
+        ret = -1;
+#else
+        ret = T23_OSD_ERR_NOT_CONFIG;
+#endif
     if (ret == 0) {
         r->registered |= 1u << group;
+        r->seq[group] = ++osd_reg_seq;
+        r->mask_out &= ~(1u << group);
         if (attr)
             r->grp[group] = *attr;
         else

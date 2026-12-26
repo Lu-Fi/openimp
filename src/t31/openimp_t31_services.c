@@ -92,6 +92,7 @@ struct t31_osd_region {
     int busy;                   /* an API call prepares new contents */
     unsigned int gen;           /* changes with the attribute */
     unsigned int groups;        /* bit per group it is registered in (#2467) */
+    unsigned int seq[T31_OSD_GROUPS];   /* order of registration (#2489) */
     IMPOSDRgnAttr attr;
     IMPOSDGrpRgnAttr group_attr[T31_OSD_GROUPS];
     /* PIC bitmaps live in rmem, written back once per update: the IPU reads
@@ -123,6 +124,7 @@ static struct t31_osd_group osd_groups[T31_OSD_GROUPS];
 static struct t31_osd_region osd_regions[T31_OSD_REGIONS];
 static int osd_region_top;      /* highest handle used so far + 1 */
 static unsigned int osd_region_gen;
+static unsigned int osd_reg_seq;        /* registrations so far */
 static int osd_pool_size;
 
 /* A picture being drawn; two threads never draw into the same one. */
@@ -138,6 +140,7 @@ struct osd_snap {
     unsigned int gen;
     IMPOSDRgnAttr attr;
     IMPOSDGrpRgnAttr group_attr;
+    unsigned int seq;
     uint32_t cover_word;
     int cover_out;
     int active;                 /* pinned bitmap[], -1 = none */
@@ -622,8 +625,10 @@ static void osd_snap_free(struct osd_snap *snap, const struct osd_snap *few)
         free(snap);
 }
 
-/* Copy the shown regions of the group, all at one moment, in handle order and
- * keep what they point to.  Returns their number; 0 = nothing to draw, no job. */
+/* Copy the shown regions of the group, all at one moment, in the order of
+ * their registration (vendor: RegisterRgn appends to the list of the group,
+ * SetGrpRgnAttr sorts it by layer; regions of one layer are drawn in that
+ * order, #2489) and keep what they point to.  Returns their number; 0 = nothing to draw, no job. */
 static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, struct osd_snap **out)
 {
     struct osd_snap *snap = few;
@@ -666,11 +671,16 @@ static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, s
     }
     for (i = 0, n = 0; i < osd_region_top; i++) {
         struct t31_osd_region *r = &osd_regions[i];
-        struct osd_snap *c = &snap[n];
+        struct osd_snap *c;
+        int j;
 
         if (!osd_rgn_shown(r, group))
             continue;
+        for (j = n; j > 0 && (int)(snap[j - 1].seq - r->seq[group]) > 0; j--)
+            snap[j] = snap[j - 1];
+        c = &snap[j];
         n++;
+        c->seq = r->seq[group];
         c->handle = i;
         c->group = group;
         c->gen = r->gen;
@@ -1406,6 +1416,7 @@ int IMP_OSD_RegisterRgn(IMPRgnHandle handle, int group,
         return t31_fail(r ? EBUSY : ENOENT);
     }
     r->groups |= 1u << group;
+    r->seq[group] = ++osd_reg_seq;
     r->cover_out &= ~(1u << group);
     if (attr)
         r->group_attr[group] = *attr;

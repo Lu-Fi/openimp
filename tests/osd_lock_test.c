@@ -3,6 +3,7 @@
  * IPU, its job stands in a cache flush).
  *   api      512 handles and the vendor's return codes
  *   groups   a region in several groups, each with its own attribute (#2467)
+ *   order    regions of one layer are drawn in the order of registration (#2489)
  *   parked   an IPU job of group 0 stands in the ioctl: OSD calls and the
  *            picture of group 1 do not wait for a lock (event based)
  *   pinned   the second bitmap update during one job waits for that job
@@ -463,8 +464,10 @@ static void test_groups(void)
     CHECK(!pixel(2, 0, 0) && pixel(2, 5, 0));
     CHECK(pixel(0, 5, 0) == pixel(2, 5, 0) && pixel(1, 5, 0) != pixel(0, 5, 0));
     CHECK(pixel(1, 5, 0) == pixel(1, 0, 0) && pixel(3, 5, 0) == pixel(1, 0, 0));
-#if !defined(OSD_T23)
     /* a second registration fails and changes nothing */
+#if defined(OSD_T23) && !defined(PLATFORM_T40)
+    CHECK(IMP_OSD_RegisterRgn(h, 1, &g) == (int)0x80020020 && IMP_OSD_RegisterRgn(h, 1, NULL) == (int)0x80020020);
+#else
     CHECK(IMP_OSD_RegisterRgn(h, 1, &g) == -1 && IMP_OSD_RegisterRgn(h, 1, NULL) == -1);
 #endif
     CHECK(IMP_OSD_GetGrpRgnAttr(h, 1, &o) == 0 && o.layer == 5 && o.show);
@@ -495,11 +498,43 @@ static void test_groups(void)
     CHECK(IMP_OSD_DestroyGroup(0) == 0 && IMP_OSD_DestroyGroup(1) == 0 && IMP_OSD_DestroyGroup(2) == 0);
 #if !defined(OSD_T23)
     CHECK(IMP_OSD_DestroyRgn(k) == 0);
-    CHECK(IMP_OSD_CreateGroup(0) == 0 && pixel(0, 5, 0) && IMP_OSD_DestroyGroup(0) == 0);
 #endif
+    /* the registration comes back with the group */
+    CHECK(!pixel(0, 5, 0) && IMP_OSD_CreateGroup(0) == 0 && pixel(0, 5, 0) && IMP_OSD_DestroyGroup(0) == 0);
     CHECK(pixel(3, 5, 0) && !pixel(0, 5, 0));
     CHECK(IMP_OSD_DestroyGroup(3) == 0);
     CHECK(IMP_OSD_DestroyRgn(k) == 0 && IMP_OSD_GetRgnAttr(k, &a) < 0 && !fd_open);
+    osd_exit();
+}
+
+/* #2489: one layer: the region registered last is on top, whatever its handle */
+static void test_order(void)
+{
+    IMPOSDRgnAttr a = cover(0, 0), b = cover(4, 0);
+    IMPOSDGrpRgnAttr g;
+    int h, k, only_h, only_k, i;
+
+    memset(&g, 0, sizeof(g));
+    g.show = 1;
+    b.data.coverData.color = 0xff404040u;
+    h = IMP_OSD_CreateRgn(&a);
+    k = IMP_OSD_CreateRgn(&b);
+    for (i = 0; i < 2; i++)
+        CHECK(IMP_OSD_CreateGroup(i) == 0 && IMP_OSD_Start(i) == 0);
+    CHECK(IMP_OSD_RegisterRgn(h, 0, &g) == 0);
+    only_h = pixel(0, 5, 0);
+    CHECK(IMP_OSD_RegisterRgn(k, 0, &g) == 0);
+    only_k = pixel(0, 5, 0);
+    CHECK(only_h && only_k && only_h != only_k);
+    CHECK(IMP_OSD_RegisterRgn(k, 1, &g) == 0 && IMP_OSD_RegisterRgn(h, 1, &g) == 0);
+    CHECK(pixel(1, 5, 0) == only_h);
+    CHECK(IMP_OSD_UnRegisterRgn(h, 0) == 0 && IMP_OSD_RegisterRgn(h, 0, &g) == 0);
+    CHECK(pixel(0, 5, 0) == only_h);
+    g.layer = 1;
+    CHECK(IMP_OSD_SetGrpRgnAttr(k, 0, &g) == 0 && pixel(0, 5, 0) == only_k);
+    for (i = 0; i < 2; i++)
+        CHECK(IMP_OSD_UnRegisterRgn(h, i) == 0 && IMP_OSD_UnRegisterRgn(k, i) == 0 && IMP_OSD_DestroyGroup(i) == 0);
+    CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_DestroyRgn(k) == 0);
     osd_exit();
 }
 
@@ -931,6 +966,8 @@ int main(int argc, char **argv)
         test_api();
     if (!*only || !strcmp(only, "groups"))
         test_groups();
+    if (!*only || !strcmp(only, "order"))
+        test_order();
     if (!*only || !strcmp(only, "parked"))
         test_parked();
     if ((!*only || !strcmp(only, "pinned")) && !NO_IPU)     /* T33 copies no picture */
