@@ -685,3 +685,22 @@ clean: clean-poll-nolimit
 .PHONY: clean-poll-nolimit
 clean-poll-nolimit:
 	$(RM) $(POLL0_TESTS)
+
+# #2527: GetFd / Query in a second thread during StopRecvPic .. DestroyChn
+GETFD_TESTS := getfd_restart_test_t20 getfd_restart_test_t21 getfd_restart_test_t23 getfd_restart_test_t30
+getfd_restart_test_t20: GETFD_DEFS := -DPLATFORM_T20 -DPLATFORM_T21 $(ROOT)/src/demask/demask.c
+getfd_restart_test_t21: GETFD_DEFS := -DPLATFORM_T21
+getfd_restart_test_t23: GETFD_DEFS := -DPLATFORM_T23 -Wno-unused-function
+getfd_restart_test_t30: GETFD_DEFS := -DPLATFORM_T30
+$(GETFD_TESTS): getfd_restart_test.c p2_gap_stubs.c $(ROOT)/src/t40/openimp_p2_encoder.c $(ROOT)/src/demask/demask.c
+	$(CC) $(CFLAGS) $(P2_GAP_FLAGS) $(GETFD_DEFS) \
+		'-DGETFD_STUBS="../../src/t40/openimp_p2_encoder.c"' -o $@ getfd_restart_test.c \
+		p2_gap_stubs.c $(ROOT)/src/openimp_profile.c $(ROOT)/src/core/imp_log_emit.c -pthread
+.PHONY: getfd-restart
+getfd-restart: $(GETFD_TESTS)
+	for t in $(GETFD_TESTS); do ./$$t || exit 1; done
+check-main: getfd-restart
+clean: clean-getfd-restart
+.PHONY: clean-getfd-restart
+clean-getfd-restart:
+	$(RM) $(GETFD_TESTS)
