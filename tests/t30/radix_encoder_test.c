@@ -75,13 +75,14 @@ int DMA_RmemFlushCache(void *virt_addr, uint32_t size, int dir)
     return 0;
 }
 
-static int open_fds, chan_requests, chan_releases, request_fail;
+static int open_fds, opens, chan_requests, chan_releases, request_fail;
 
 int __real_open(const char *path, int flags, ...);
 int __wrap_open(const char *path, int flags, ...)
 {
     if (!strcmp(path, "/dev/soc_vpu")) {
         open_fds++;
+        opens++;
         return FAKE_FD;
     }
     return __real_open(path, flags, 0);
@@ -330,6 +331,18 @@ int main(void)
     }
     assert(idrs == 3u && runs >= 25u && reg_reads >= 25u * 19u);
 
+    /* E2-06: short frames are refused and are no encoder failures */
+    {
+        uint32_t size = frame.size, before = runs;
+        HWStreamBuffer *s = NULL;
+
+        frame.size = 640u * 360u;
+        for (f = 0; f < 3u; f++)
+            assert(OpenIMP_T30_RadixEncode(e, &frame, &s) == -1 && !s);
+        frame.size = size;
+        assert(OpenIMP_T30_RadixFailures(e) == 0u && runs == before);
+    }
+
     /* run-time changes (I265eReconfig): a new bit rate waits for the next
      * IDR (picture 30) and then gives new parameter sets (level from the
      * bit rate); a new frame rate requests an IDR at once */
@@ -553,7 +566,8 @@ int main(void)
     }
     OpenIMP_T30_RadixDestroy(e);
     assert(live_buffers == 0u);
-    assert(open_fds == 0 && chan_requests == chan_releases);
+    /* E2-04: the descriptor stays open, one for all encoders */
+    assert(open_fds == 1 && chan_requests == chan_releases);
 
     /* lifetime: channel restarts (create / encode / destroy) with other
      * sizes and RC modes, a change pending at destroy, a failed channel
@@ -576,7 +590,7 @@ int main(void)
             request_fail = cyc % 13u == 7u;
             if (request_fail) {
                 assert(OpenIMP_T30_RadixCreate(&e, &cp) != 0);
-                assert(live_buffers == 0u && open_fds == 0);
+                assert(live_buffers == 0u && open_fds == 1);
                 continue;
             }
             assert(OpenIMP_T30_RadixCreate(&e, &cp) == 0);
@@ -592,7 +606,7 @@ int main(void)
                 free(s);
             }
             OpenIMP_T30_RadixDestroy(e);
-            assert(live_buffers == 0u && open_fds == 0 && chan_requests == chan_releases);
+            assert(live_buffers == 0u && open_fds == 1 && chan_requests == chan_releases);
         }
         request_fail = 0;
         assert(mallinfo2().uordblks == heap0);
