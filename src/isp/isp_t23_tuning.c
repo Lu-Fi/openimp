@@ -1556,9 +1556,12 @@ void openimp_t23_isp_tuning_enabled(void)
     ISPDevice *isp = gISP;
     char path[96];
     FILE *fp;
-    uint32_t *c = t23_movestate.cfg;
+    uint32_t c[14] = { 0 };
 
+    pthread_mutex_lock(&t23_running_mutex);
     memset(&t23_movestate, 0, sizeof(t23_movestate));
+    t23_movestate.mode = -1;            /* nothing captured yet */
+    pthread_mutex_unlock(&t23_running_mutex);
     if (isp == NULL)
         return;
     /* IMPSensorInfo.name, char[32], first in the copied sensor info */
@@ -1573,6 +1576,9 @@ void openimp_t23_isp_tuning_enabled(void)
                &c[8], &c[9], &c[10], &c[11], &c[12], &c[13]) != 14)
         T23_LOG_ERR(__func__, "%s: short move configuration\n", path);
     fclose(fp);
+    pthread_mutex_lock(&t23_running_mutex);
+    memcpy(t23_movestate.cfg, c, sizeof(t23_movestate.cfg));
+    pthread_mutex_unlock(&t23_running_mutex);
 }
 
 /*
@@ -1604,6 +1610,7 @@ int IMP_ISP_MultiCamera_Tuning_EnableMovestate(int num)
     memset(t23_movestate.ae, 0, sizeof(t23_movestate.ae));
     word = (uint32_t)(uintptr_t)t23_movestate.ae;
     if (t23_xfer(isp, num, 1, T23_CID_MOVESTATE, &word) != 0) {
+        t23_movestate.mode = -1;
         T23_LOG_ERR(__func__, "%s(%d)\n", __func__, __LINE__);
         goto out;
     }
@@ -1650,7 +1657,8 @@ out:
 }
 
 /* DisableMovestate restores the captured AE block if the running mode is
- * still the one it was captured in, then requests an IDR on channel 0. */
+ * still the one it was captured in, then requests an IDR on channel 0.
+ * Without a captured block nothing is sent (the vendor sends zeros). */
 int IMP_ISP_MultiCamera_Tuning_DisableMovestate(int num)
 {
     ISPDevice *isp;
