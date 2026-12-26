@@ -40,6 +40,8 @@ typedef struct {
     uint32_t height;
     uint32_t frames;
     uint32_t recoveries;
+    uint32_t good_frames; /* good pictures since the last restart */
+    uint32_t restarts;    /* all restarts, never cleared by the refill */
     int socket_fd;
     int shared_fd;
     pid_t worker_pid;
