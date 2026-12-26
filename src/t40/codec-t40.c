@@ -841,15 +841,19 @@ static int avpu_read_reg_quiet(int fd, unsigned int off, unsigned int *out)
  * their id for the next coherent allocation that fits, so a channel
  * restart reuses its old buffers instead of allocating new ones each
  * time. Entries of an older generation were freed by the kernel and are
- * dropped. */
-#define AVPU_COH_FREE_MAX 48
-static struct {
+ * dropped. The table grows on demand: a buffer that is not listed can never
+ * be used again, and the driver cannot free a single one (#2413). A buffer
+ * keeps its old content, as one from rmem does. */
+#define AVPU_COH_FREE_STEP 48u
+struct avpu_coh_entry {
     unsigned int gen;
     int off;
     uint32_t phys;
     size_t cap;
-} g_avpu_coh_free[AVPU_COH_FREE_MAX];
+};
+static struct avpu_coh_entry *g_avpu_coh_free;
 static unsigned int g_avpu_coh_free_n;
+static unsigned int g_avpu_coh_free_max;
 static pthread_mutex_t g_avpu_coh_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void avpu_coh_put(unsigned int gen, int off, uint32_t phys, size_t cap)
@@ -857,7 +861,20 @@ static void avpu_coh_put(unsigned int gen, int off, uint32_t phys, size_t cap)
     if (!gen || !cap)
         return;
     pthread_mutex_lock(&g_avpu_coh_lock);
-    if (g_avpu_coh_free_n < AVPU_COH_FREE_MAX) {
+    if (g_avpu_coh_free_n == g_avpu_coh_free_max) {
+        unsigned int max = g_avpu_coh_free_max + AVPU_COH_FREE_STEP;
+        struct avpu_coh_entry *grown =
+            realloc(g_avpu_coh_free, max * sizeof(*grown));
+
+        if (grown) {
+            g_avpu_coh_free = grown;
+            g_avpu_coh_free_max = max;
+        } else {
+            IMP_LOG_ERR("Codec", "AVPU: no memory to keep the %zu byte buffer 0x%08x, lost until /dev/avpu closes\n",
+                        cap, phys);
+        }
+    }
+    if (g_avpu_coh_free_n < g_avpu_coh_free_max) {
         g_avpu_coh_free[g_avpu_coh_free_n].gen = gen;
         g_avpu_coh_free[g_avpu_coh_free_n].off = off;
         g_avpu_coh_free[g_avpu_coh_free_n].phys = phys;
@@ -874,6 +891,8 @@ static int avpu_coh_take(int fd, unsigned int gen, size_t size,
     unsigned int i, n, best;
     int ret = -1;
 
+    if (!gen)       /* not a pool descriptor: the kept buffers are not its */
+        return -1;
     pthread_mutex_lock(&g_avpu_coh_lock);
     for (i = n = 0; i < g_avpu_coh_free_n; i++)    /* drop older opens */
         if (g_avpu_coh_free[i].gen == gen)
