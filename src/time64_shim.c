@@ -21,6 +21,7 @@
  */
 
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <time.h>
 #include <sys/select.h>
 #include <semaphore.h>
@@ -137,13 +138,31 @@ int __pthread_cond_timedwait_time64(void *cond, void *mutex,
  * using sem_trywait + short sleeps. Not fast, but libimp uses it only
  * on IVS / encoder / fifo timeout paths which already expect ~ms-level
  * latency. The alternative would be reimplementing it against the
- * futex_time64 syscall, which isn't available on kernel 3.10 either. */
+ * futex_time64 syscall, which isn't available on kernel 3.10 either.
+ * The symbol is visible, so on a libc that has its own the poll would run for
+ * every sem_timedwait of the process: that one is looked up first (#2341). */
+static int (*time64_libc_sem_timedwait(void))(sem_t *, const struct timespec *)
+{
+	static void *fn;
+	static int looked;
+
+	if (!__atomic_load_n(&looked, __ATOMIC_ACQUIRE)) {
+		__atomic_store_n(&fn, dlsym(RTLD_NEXT, "__sem_timedwait_time64"), __ATOMIC_RELAXED);
+		__atomic_store_n(&looked, 1, __ATOMIC_RELEASE);
+	}
+	return (int (*)(sem_t *, const struct timespec *))fn;
+}
+
 int __sem_timedwait_time64(sem_t *sem, const struct timespec *abs_timeout)
 {
 	/* Convert absolute timeout to a monotonic deadline we can compare.
 	 * musl's sem_timedwait takes a CLOCK_REALTIME absolute deadline,
 	 * so we use the same clock here. */
 	struct ts32 now32;
+	int (*libc_fn)(sem_t *, const struct timespec *) = time64_libc_sem_timedwait();
+
+	if (libc_fn)
+		return libc_fn(sem, abs_timeout);
 
 	for (;;) {
 		if (sem_trywait(sem) == 0)
