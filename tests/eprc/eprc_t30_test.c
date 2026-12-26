@@ -156,6 +156,133 @@ static const Gop1Ctl g1_ctl[2] = {
     { "T30 H.265", 1, g1_open, g1_start, g1_end, g1_close },
 };
 
+/* A nearly empty 1080p25 scene, CBR H.265 (#2446): the picture size hardly
+ * depends on the QP.  The same model as eprc_t30_oracle.py --h265-idle. */
+static uint32_t idle_picture(int idr, int qp, double pbpp, double ibpp, double floor_bits,
+                             uint32_t regs[EPRC30_STAT_REGS])
+{
+    const double px = 1920.0 * 1080.0;
+
+    memset(regs, 0, EPRC30_STAT_REGS * sizeof(regs[0]));
+    regs[1] = (uint32_t)(px * pbpp * 4.0);
+    regs[2] = (uint32_t)(px * pbpp);
+    regs[6] = (uint32_t)(px * (pbpp * 4.0 + 0.05));
+    regs[15] = (uint32_t)(px * (pbpp * 4.0 + 0.05) * 256.0 * pow(2.0, (qp - 26) / 12.0) / 64.0);
+    return (uint32_t)((idr ? ibpp : pbpp) * px * pow(2.0, (26 - qp) / 6.0) +
+                      floor_bits * (idr ? 2 : 1)) / 8u;
+}
+
+static int idle_open(uint32_t kbps, uint32_t gop, uint32_t guard)
+{
+    EprcParams p;
+
+    memset(&p, 0, sizeof(p));
+    p.codec = 1;
+    p.width = 1920;
+    p.height = 1080;
+    p.rc_mode = EPRC_MODE_CBR;
+    p.gop = gop;
+    p.fps_num = 25;
+    p.fps_den = 1;
+    p.min_qp = 15;
+    p.max_qp = 45;
+    p.bitrate = p.max_bitrate = kbps;
+    p.frm_qp_step = 3;
+    p.gop_qp_step = 15;
+    p.static_time = 2;
+    p.change_pos = 80;
+    p.quality = 4;
+    p.cqp = p.init_qp = 35;
+    p.fluct_lvl = 2;
+    p.ip_ratio = 1.399999976158142;
+    p.idle_guard = guard;
+    return g1_open(&p);
+}
+
+static int idle_vectors(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    char line[512], *s;
+    uint32_t regs[EPRC30_STAT_REGS], gop = 0;
+    long checked = 0, failed = 0;
+    int i = 0, n;
+
+    if (!f)
+        return 2;
+    while (fgets(line, sizeof(line), f)) {
+        if (line[0] == 'I') {
+            uint32_t kbps = (uint32_t)strtoul(line + 1, &s, 10);
+
+            if (gop)
+                g1_close();
+            gop = (uint32_t)strtoul(s, &s, 10);
+            if (!gop || idle_open(kbps, gop, 0) != 0)
+                return 2;
+            i = 0;
+        } else if (line[0] == 'Q' && gop) {
+            for (s = line + 1; sscanf(s, "%d", &n) == 1; i++) {
+                int idr = i % (int)gop == 0, qp;
+
+                (void)strtol(s, &s, 10);
+                qp = g1_start(idr ? 0 : 1);
+                if (qp != n && failed++ < 10)
+                    fprintf(stderr, "%s: GOP %u picture %d: QP %d, OEM %d\n", path, gop, i, qp, n);
+                checked++;
+                EPRC30_FrameEnd(&g1_rc, idle_picture(idr, qp, 0.000002, 0.0004, 800.0, regs),
+                                regs, 0, &g1_pic, 1);
+            }
+        }
+    }
+    if (gop)
+        g1_close();
+    fclose(f);
+    printf("%s: %ld pictures checked against the OEM controller, %ld differ\n", path, checked, failed);
+    return failed != 0 || !checked;
+}
+
+/* with idle_guard the P QP stays put in the empty scene, and a normal scene
+ * after it gets its rate as without the guard */
+static int idle_check(void)
+{
+    static const uint32_t rate[2] = { 2000, 500 };
+    uint32_t regs[EPRC30_STAT_REGS];
+    int bad = 0, g, k, i;
+
+    for (k = 0; k < 2; k++) {
+        double bits[2] = { 0, 0 };
+
+        for (g = 0; g < 2; g++) {
+            int lo = 99, hi = 0;
+
+            if (idle_open(rate[k], 50, (uint32_t)g) != 0)
+                return 1;
+            for (i = 0; i < 6000; i++) {
+                int idr = i % 50 == 0, qp = g1_start(idr ? 0 : 1);
+                int busy = i >= 3000;
+                uint32_t bytes = idle_picture(idr, qp, busy ? 0.06 : 0.000002,
+                                              busy ? 0.35 : 0.0004, busy ? 3000.0 : 800.0, regs);
+
+                while (EPRC30_FrameEnd(&g1_rc, bytes, regs, 0, &g1_pic, 1) == 1)
+                    bytes /= 2;
+                if (!busy && !idr && i >= 300) {
+                    lo = qp < lo ? qp : lo;
+                    hi = qp > hi ? qp : hi;
+                }
+                if (i >= 3500)
+                    bits[g] += bytes * 8.0;
+            }
+            g1_close();
+            printf("T30 H.265 empty scene, %u kbit/s, guard %d: P QP %d..%d, then %.0f kbit/s\n",
+                   rate[k], g, lo, hi, bits[g] / 100.0 / 1000.0);
+            if (g && hi - lo > 3)
+                bad++;
+        }
+        if (bits[1] > 1.02 * bits[0] || bits[1] < 0.98 * bits[0])
+            bad++;
+    }
+    return bad;
+}
+
 int main(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "eprc_t30_vectors.txt";
@@ -178,6 +305,10 @@ int main(int argc, char **argv)
     if (!f) {
         perror(path);
         return 2;
+    }
+    if (strstr(path, "_idle_")) {
+        fclose(f);
+        return idle_vectors(path) || idle_check();
     }
     memset(&rc, 0, sizeof(rc));
     while (fgets(line, sizeof(line), f)) {

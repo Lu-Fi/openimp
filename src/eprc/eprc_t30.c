@@ -711,12 +711,29 @@ static int e30_video_cfg(Eprc30 *rc)
     return 0;
 }
 
+/* OpenIMP extra (EprcParams.idle_guard, 0 = OEM): in a nearly empty scene the
+ * picture size does not depend on the QP, the CBR lambda model gets noise and
+ * the QP wanders over the whole range (vendor 1.0.5 the same, #2446) */
+static void e30_idle_init(Eprc30 *rc, const EprcParams *p)
+{
+    float pics = (float)p->fps_num / (float)p->fps_den;
+
+    rc->idle_goal = p->idle_guard && p->codec && p->rc_mode == EPRC_MODE_CBR ?
+                    (float)p->bitrate * 1000.0f / pics : 0.0f;
+    rc->idle_mean = rc->idle_goal;      /* as a channel that uses its rate */
+    rc->idle_n = pics * (float)(p->static_time ? p->static_time : 1u);
+    if (rc->idle_n < (float)p->gop)
+        rc->idle_n = (float)p->gop;
+    rc->idle_qp[0] = rc->idle_qp[1] = -1;
+}
+
 int EPRC30_Init(Eprc30 *rc, const EprcParams *params, uint8_t *slice)
 {
     memset(rc, 0, sizeof(*rc));
     if (!params->gop || !params->fps_num || !params->fps_den)
         return -1;
     eprc_gop1_init(&rc->gop1, params);
+    e30_idle_init(rc, params);
     if (params->codec)
         e30_setup_e_h265(rc->e, params);
     else
@@ -737,6 +754,7 @@ int EPRC30_Reinit(Eprc30 *rc, const EprcParams *params)
         EU16(rc->e, 2) != (uint16_t)params->height)
         return -1;
     eprc_gop1_init(&rc->gop1, params);
+    e30_idle_init(rc, params);
     if (params->codec)
         e30_setup_e_h265(rc->e, params);
     else
@@ -2009,6 +2027,11 @@ minmax:
     /* OpenIMP extra (gop1_rc, 0 = OEM) */
     S8(80) = (uint8_t)eprc_gop1_start(&rc->gop1, S32(40) == 2, SS8(80),
                                       AS8(65) > AS8(64) ? AS8(65) : AS8(64), AS8(63));
+    /* OpenIMP extra (idle_guard, 0 = OEM) */
+    if (rc->idle_goal > 0.0f && rc->idle_qp[S32(40) != 2] >= 0 &&
+        rc->idle_mean < 0.5f * rc->idle_goal && (float)rc->idle_last < rc->idle_goal &&
+        SS8(80) > rc->idle_qp[S32(40) != 2])
+        S8(80) = (uint8_t)rc->idle_qp[S32(40) != 2];
 store_pos:
     EI32(e, 540) = S32(52);
     EU8(e, 552) = S8(80);
@@ -2712,6 +2735,11 @@ int EPRC30_FrameEnd(Eprc30 *rc, uint32_t bytes,
     }
     eprc_gop1_end(&rc->gop1, EI32(e, 544) == 2, EU8(e, 552), bytes << 3,
                   EU32(e, 100));
+    if (rc->idle_goal > 0.0f) {
+        rc->idle_last = bytes << 3;
+        rc->idle_mean += ((float)rc->idle_last - rc->idle_mean) / rc->idle_n;
+        rc->idle_qp[EI32(e, 544) != 2] = (int8_t)EU8(e, 552);
+    }
     if (EU32(e, 12) == 1) {
         /* I265eRatectrl::rcEnd (0x6e9bc): the 19 Radix registers in the
          * order of the io list (E+0x8c's frame +0xd44) */

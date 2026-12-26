@@ -519,6 +519,12 @@ per picture, 6322 decisions).  Not ported: the A+152 variants the T30
 i265e does not set (QP map 1 / 3, SAS 1 / 2) and the ROI / I-picture
 offsets (E+148 / 149, always 0).
 
+- **H.265 CBR in a nearly empty scene** (#2446): the vendor QP wanders over
+  most of its range because the picture size does not depend on it;
+  `EprcParams.idle_guard` (OpenIMP extra, on in the Radix encoder) keeps the
+  QP from rising while less than half of the bit rate is used
+  (docs/OPENIMP_BEYOND_VENDOR.md 6.x (#2446)).
+
 ## In the native T21/T23 encoder (M4, M5)
 
 `src/t30/t30_helix_encoder.c` (T21 and T23): `helix_eprc_start` (create,

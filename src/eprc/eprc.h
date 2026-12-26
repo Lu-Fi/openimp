@@ -68,6 +68,9 @@ typedef struct {
      * follows the bit rate (eprc_gop1.h, #2445; the OEM keeps it constant).
      * No effect with any other GOP or with FIXQP. */
     uint32_t gop1_rc;
+    /* OpenIMP extra, not OEM (0 = OEM), T30 H.265 CBR (#2446): while the
+     * channel uses less than half of its bit rate the QP does not rise. */
+    uint32_t idle_guard;
     /* T30 (eprc_t30.c) H.265: codec 1 selects the H.265 branches, set up as
      * the OEM I265eRatectrl::rcInit does; fluct_lvl = i265e +0xac (CBR
      * fluctuation level), ip_ratio = i265e +0x60 (FIXQP I-QP offset,
@@ -225,6 +228,12 @@ typedef struct Eprc30 {
     int32_t bu_tgt[128];        /* H.264 basic-unit bit targets of the last
                                  * picture (h264_get_mb_qp's local array) */
     EprcGop1 gop1;              /* OpenIMP extra (EprcParams.gop1_rc) */
+    /* OpenIMP extra (EprcParams.idle_guard): bits per picture of the rate
+     * (0: off), the running mean over idle_n pictures, the last size and
+     * the last QP of the IDR (0) and P (1) pictures (-1: none) */
+    float idle_goal, idle_mean, idle_n;
+    uint32_t idle_last;
+    int8_t idle_qp[2];
 } Eprc30;
 
 /* The 25 Helix registers the OEM T30 encoder reads after each picture

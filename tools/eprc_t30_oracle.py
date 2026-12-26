@@ -30,6 +30,7 @@ picture-size and statistics models are those of tools/eprc_oracle.py.
         line of the QP the OEM controller picks; a picture of 'I'/'P' type only sets nothing, the IDR
         positions are those of the controller (picture count % GOP), Lu-Fi/openimp issue "T30 VBR")
     tools/eprc_t30_oracle.py LIB --h265 [--random SEED N [FRAMES]]  (H.265, I265eRatectrl)
+    tools/eprc_t30_oracle.py LIB --h265-idle [FRAMES]  (H.265 CBR in a nearly empty scene, #2446)
     tools/eprc_t30_oracle.py LIB --h265-reconf [SEED N]  (H.265 run-time change: I265e::reset)
     tools/eprc_t30_oracle.py LIB --h264-reconf [SEED N]  (H.264 run-time change:
         i264e_idr_reconfig, Lu-Fi/openimp#366)
@@ -528,6 +529,9 @@ def main():
     if '--h265-reconf' in args:
         args.remove('--h265-reconf')
         return main_h265_reconf(lib, args)
+    if '--h265-idle' in args:
+        args.remove('--h265-idle')
+        return main_h265_idle(lib, args)
     if '--h265' in args:
         args.remove('--h265')
         return main_h265(lib, args)
@@ -764,6 +768,37 @@ def main_h265(lib, args):
             mi = L.rd(s.MI, L.r32(s.E + 0x90))
             print('G', int(idr), '%08x' % zlib.crc32(bytes(blk)), '%08x' % zlib.crc32(mi),
                   ' '.join(str(v) for v in out))
+
+
+# CBR channels for --h265-idle: bit rate, GOP
+IDLE_265 = [(2000, 50), (500, 25), (128, 250)]
+
+
+def main_h265_idle(lib, args):
+    """A nearly empty 1080p25 scene (#2446): the picture size hardly depends
+    on the QP.  'I kbps gop' and the QP of each picture ('Q' lines); the size
+    and statistics model is idle_model() of the test."""
+    frames = int(args[0]) if args else 200
+    px = 1920 * 1080
+    for br, gop in IDLE_265:
+        s = SimT30H265(lib, mode=1, w=1920, h=1080, gop=gop, fps=(25, 1), minqp=15, maxqp=45,
+                       bitrate=br, frm_step=3, gop_step=15, bias=0, static_time=2,
+                       change_pos=80, quality=4, qp=35, fluct=2)
+        qps = []
+        for f in range(frames):
+            idr = f % gop == 0
+            qp = s.start(idr)
+            qps.append(qp)
+            size = int(((0.0004 if idr else 0.000002) * px * 2 ** ((26 - qp) / 6.0)) +
+                       (1600 if idr else 800)) // 8
+            regs = [0] * 19
+            regs[1], regs[2], regs[6] = 16, 4, 103696
+            regs[15] = int(px * 0.050008 * 256 * 2 ** ((qp - 26) / 12.0) / 64)
+            if s.end(size, regs) == 1:
+                raise RuntimeError('unexpected re-encode')
+        print('I', br, gop)
+        for i in range(0, frames, 25):
+            print('Q', ' '.join(str(q) for q in qps[i:i + 25]), flush=True)
 
 
 def main_h265_reconf(lib, args):
