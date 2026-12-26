@@ -1401,6 +1401,32 @@ static void fs_release_bufs_locked(struct t32_fs_chn *c)
     c->nbufs = 0;
 }
 
+/* the picture the ISP writes for this channel, before any rotation in the
+ * library: the frame of the ISP mask coordinates (src/isp/openimp_isp_mask.h) */
+int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h);
+int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
+{
+    const struct t32_fs_chn *c = fs_get(chn);
+    const IMPFSChnAttr *a;
+
+    if (!c)
+        return -1;
+    pthread_mutex_lock(&fs_lock);
+    if (!c->created) {
+        pthread_mutex_unlock(&fs_lock);
+        return -1;
+    }
+    a = c->enabled ? &c->attr_run : &c->attr;
+    *w = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outwidth > 0 ? a->scaler.outwidth
+                    : a->crop.enable && a->crop.width > 0 ? a->crop.width : a->picWidth);
+    *h = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outheight > 0 ? a->scaler.outheight
+                    : a->crop.enable && a->crop.height > 0 ? a->crop.height : a->picHeight);
+    pthread_mutex_unlock(&fs_lock);
+    return 0;
+}
+
+extern void OpenIMP_ISP_MaskChannelOn(int chn) __attribute__((weak));
+
 int IMP_FrameSource_EnableChn(int chnNum)
 {
     struct t32_fs_chn *c = fs_get(chnNum);
@@ -1412,6 +1438,9 @@ int IMP_FrameSource_EnableChn(int chnNum)
 
     if (!c)
         return -1;
+    /* ISP masks set before the picture size was known, or for another size (#2453) */
+    if (OpenIMP_ISP_MaskChannelOn)
+        OpenIMP_ISP_MaskChannelOn(chnNum);
     pthread_mutex_lock(&fs_lock);
     if (!c->created) {
         pthread_mutex_unlock(&fs_lock);

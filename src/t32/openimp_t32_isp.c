@@ -252,6 +252,8 @@ static int t32_version_ok(const T32IocDriverVersion *v)
     return 1;
 }
 
+extern void OpenIMP_ISP_MaskReset(void) __attribute__((weak));    /* openimp_isp_mask.h */
+
 int IMP_ISP_Open(void)
 {
     /* the vendor tx-isp-t32.ko copies 96 bytes (its driver_version buffer),
@@ -268,6 +270,8 @@ int IMP_ISP_Open(void)
         pthread_mutex_unlock(&t32.lock);
         return 0;
     }
+    if (OpenIMP_ISP_MaskReset)
+        OpenIMP_ISP_MaskReset();
     fd = open("/dev/tx-isp", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         IMP_LOG_ERR(TAG, "open /dev/tx-isp: %s", strerror(errno));

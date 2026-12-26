@@ -844,10 +844,52 @@ _Static_assert(offsetof(IMPISP_MASK_BLOCK_PAR, mask_type) == 12, "type at 12");
 _Static_assert(offsetof(IMPISP_MASK_BLOCK_PAR, mask_value) == 16, "colour at 16");
 static unsigned char p3_mask_cache[4][P3_MASK_SIZE];
 
+/* the part outside the picture is cut off before the driver sees it (#2453);
+ * only input 0, whose channels are the FrameSource channels 0..2 */
+#include "../isp/openimp_isp_mask.h"
+static unsigned char p3_mask_sent[P3_MASK_SIZE];
+static int p3_mask_set;
+
+/* called with isp_mask_lock held */
+static int p3_mask_send(IMPVI_NUM num, unsigned char *raw, int changed_only)
+{
+    unsigned char out[P3_MASK_SIZE];
+    int b;
+
+    memcpy(out, raw, sizeof(out));
+    for (b = 0; b < 12 && num == IMPVI_MAIN; b++)
+        isp_mask_clip_block(b / 4, b % 4, out + b * P3_MASK_BLOCK, out + b * P3_MASK_BLOCK + 2);
+    if (changed_only && memcmp(out, p3_mask_sent, sizeof(out)) == 0)
+        return 0;
+    if (p3_tuning_pointer(num, 0, TISP_CID_MASK, memcmp(out, raw, sizeof(out)) ? out : raw) != 0)
+        return -6;
+    if (num == IMPVI_MAIN) {
+        memcpy(p3_mask_sent, out, sizeof(out));
+        p3_mask_set = 1;
+    }
+    return 0;
+}
+
+void OpenIMP_ISP_MaskChannelOn(int chn)
+{
+    pthread_mutex_lock(&isp_mask_lock);
+    if (chn >= 0 && chn < 3 && p3_mask_set && p3_mask_send(IMPVI_MAIN, p3_mask_cache[0], 1) != 0)
+        IMP_LOG(LOG_ERR, "IMP-ISP", "ISP masks refused by the driver for the size of channel %d", chn);
+    pthread_mutex_unlock(&isp_mask_lock);
+}
+
+void OpenIMP_ISP_MaskReset(void)
+{
+    pthread_mutex_lock(&isp_mask_lock);
+    p3_mask_set = 0;
+    pthread_mutex_unlock(&isp_mask_lock);
+}
+
 int32_t IMP_ISP_Tuning_SetMask(IMPVI_NUM num, IMPISPMASKAttr *mask)
 {
     unsigned char *bytes = (unsigned char *)mask;
     unsigned block;
+    int rc;
 
     if ((unsigned)num >= 4U)
         return -4;
@@ -865,10 +907,11 @@ int32_t IMP_ISP_Tuning_SetMask(IMPVI_NUM num, IMPISPMASKAttr *mask)
             memcpy(b + 19, c, 3);
         }
     }
+    pthread_mutex_lock(&isp_mask_lock);
     memcpy(p3_mask_cache[num], bytes, P3_MASK_SIZE);
-    if (p3_tuning_pointer(num, 0, TISP_CID_MASK, mask) != 0)
-        return -6;
-    return 0;
+    rc = p3_mask_send(num, bytes, 0);
+    pthread_mutex_unlock(&isp_mask_lock);
+    return rc;
 }
 
 int32_t IMP_ISP_Tuning_GetMask(IMPVI_NUM num, IMPISPMASKAttr *mask)
@@ -1144,6 +1187,15 @@ int32_t IMP_ISP_Tuning_GetHVFlip(IMPVI_NUM num, IMPISPHVFLIP *flip)
 #define P3_MASK_CACHE_SLOTS 12
 static IMPISPMaskBlockAttr p3_mask_cache[IMPVI_BUTT][P3_MASK_CACHE_SLOTS];
 
+/* the part outside the picture is cut off before the driver sees it (#2453) */
+#define ISP_MASK_BLOCKS IMPVI_BUTT
+#include "../isp/openimp_isp_mask.h"
+_Static_assert(sizeof(IMPISPMaskBlockAttr) == ISP_MASK_BLK, "T41 mask block");
+static int isp_mask_ioctl(int num, void *blk)
+{
+    return p3_tuning_pointer((IMPVI_NUM)num, 0, TISP_CID_MASK_BLOCK, blk);
+}
+
 int32_t IMP_ISP_Tuning_SetMaskBlock(IMPVI_NUM num,
                                     IMPISPMaskBlockAttr *mask)
 {
@@ -1165,7 +1217,7 @@ int32_t IMP_ISP_Tuning_SetMaskBlock(IMPVI_NUM num,
     slot = (unsigned int)mask->chx * mask->pinum;
     if (slot < P3_MASK_CACHE_SLOTS)
         p3_mask_cache[num][slot] = *mask;
-    return p3_tuning_pointer(num, 0, TISP_CID_MASK_BLOCK, mask);
+    return isp_mask_block_set((int)num, mask);
 }
 
 int32_t IMP_ISP_Tuning_GetMaskBlock(IMPVI_NUM num,

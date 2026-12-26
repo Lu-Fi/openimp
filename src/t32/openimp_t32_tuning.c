@@ -656,6 +656,14 @@ static void tun_rgb_yuv(uint8_t *c)
 static uint8_t tun_mask_cache[T32_VI_MAX][T32_MASK_CACHE][24];
 static uint8_t tun_draw_cache[T32_VI_MAX][36];
 
+/* the part outside the picture is cut off before the driver sees it (#2453) */
+#define ISP_MASK_BLOCKS T32_VI_MAX
+#include "isp/openimp_isp_mask.h"
+static int isp_mask_ioctl(int num, void *blk)
+{
+    return tun.fd < 0 ? E_TUNING : tun_ptr(num, T32_SET, ID_MASK_BLOCK, blk);
+}
+
 int32_t IMP_ISP_Tuning_SetMaskBlock(IMPVI_NUM num, IMPISPMaskBlockAttr *mask)
 {
     uint8_t *b = (uint8_t *)mask;
@@ -671,7 +679,7 @@ int32_t IMP_ISP_Tuning_SetMaskBlock(IMPVI_NUM num, IMPISPMaskBlockAttr *mask)
     e = (unsigned)b[0] * b[1];
     if (e < T32_MASK_CACHE)
         memcpy(tun_mask_cache[num][e], b, 24);
-    return tun_ptr(num, T32_SET, ID_MASK_BLOCK, mask);
+    return isp_mask_block_set((int)num, mask);
 }
 
 int32_t IMP_ISP_Tuning_GetMaskBlock(IMPVI_NUM num, IMPISPMaskBlockAttr *mask)

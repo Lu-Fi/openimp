@@ -2463,6 +2463,25 @@ static int framesource_unbind(void *src_module, void *dst_module, void *output_p
 static void fs_stop_worker(int chn, FsChnCtx *ctx);
 static void fs_close_chn_fd(int chn, FsChnCtx *ctx);
 
+/* the picture the ISP writes for this channel, before any rotation in the
+ * library: the frame of the ISP mask coordinates (src/isp/openimp_isp_mask.h) */
+int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h);
+int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
+{
+    const IMPFSChnAttr *a;
+
+    if (chn < 0 || chn >= FS_MAX_CHANNELS || gFrameSource == NULL || fs_chan_get_state(chn) < 1)
+        return -1;
+    a = &g_fs_ctx[chn].attr;
+    *w = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outwidth > 0 ? a->scaler.outwidth
+                    : a->crop.enable && a->crop.width > 0 ? a->crop.width : a->picWidth);
+    *h = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outheight > 0 ? a->scaler.outheight
+                    : a->crop.enable && a->crop.height > 0 ? a->crop.height : a->picHeight);
+    return 0;
+}
+
+extern void OpenIMP_ISP_MaskChannelOn(int chn) __attribute__((weak));
+
 int IMP_FrameSource_EnableChn(int chnNum)
 {
     FsChnCtx *ctx;
@@ -2492,6 +2511,9 @@ int IMP_FrameSource_EnableChn(int chnNum)
 
     fs_bind_trace("libimp/FSB: EnableChn enter ch=%d gFrameSource=%p ra=%p\n",
                   chnNum, gFrameSource, fs_retaddr());
+    /* ISP masks set before the picture size was known, or for another size (#2453) */
+    if (OpenIMP_ISP_MaskChannelOn)
+        OpenIMP_ISP_MaskChannelOn(chnNum);
 
     FS_LOCK();
     if (fs_chan_get_state(chnNum) == 2) {

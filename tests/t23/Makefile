@@ -112,7 +112,8 @@ $(ISP_TUNING_TEST_BIN): isp_tuning_test.c \
 	$(PROJECT_DIR)/src/isp/isp_t23_tuning.c $(PROJECT_DIR)/src/isp/isp_mid_ref.c
 	mkdir -p "$(dir $@)"
 	$(CC) $(CFLAGS) -fno-pie -no-pie -I$(PROJECT_DIR)/include \
-		-I$(PROJECT_DIR)/src isp_tuning_test.c -lpthread -o "$@"
+		-I$(PROJECT_DIR)/src isp_tuning_test.c \
+		$(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread -o "$@"
 
 # The shared AENC/ADEC (src/audio) with the T23 behaviour: G.726 at
 # 32 kbit/s, wall-clock stream time stamps. Same test source as tests/t31.
@@ -355,3 +356,7 @@ check: osd-cover-t23
 # and while the IPU fails (#2452)
 $(eval $(call osd_mask_ipu,t23,-DPLATFORM_T23,t23/openimp_t23_osd.c,on))
 check: osd-mask-ipu-t23
+# ISP masks over the picture edges (#2453)
+include $(PROJECT_DIR)/tests/isp_mask_clip.mk
+$(eval $(call isp_mask_clip,t23,-DPLATFORM_T23,isp/isp_t23_tuning.c,check,repo))
+$(eval $(call isp_mask_clip,t23-attr,-DPLATFORM_T23 -DTEST_WHOLE,isp/isp_t23_tuning.c,check,repo))

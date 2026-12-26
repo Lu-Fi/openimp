@@ -169,9 +169,14 @@ static void kmsg_trace_impl(const char *fmt, ...);
         kmsg_trace_impl(__VA_ARGS__);                             \
 } while (0)
 
+extern void OpenIMP_ISP_MaskReset(void) __attribute__((weak));    /* openimp_isp_mask.h */
+
 int IMP_ISP_Open(void)
 {
     int32_t result = 0;
+
+    if (gISP == NULL && OpenIMP_ISP_MaskReset)
+        OpenIMP_ISP_MaskReset();
 
     kmsg_trace("libimp/ISP: Open entry gISP=%p\n", (void *)gISP);
 
@@ -4825,6 +4830,54 @@ int IMP_ISP_Tuning_SetScalerLv(void *scaler_level)
     return tseries_tuning_set_ptr(TISP_CID_SCALER_LV, scaler_level);
 }
 
+#if defined(PLATFORM_T31)
+#include "openimp_isp_mask.h"
+
+/* the masks as the application gave them (colours in YUV) and as sent */
+static uint8_t isp_mask_raw[ISP_MASK_ATTR_SIZE], isp_mask_sent[ISP_MASK_ATTR_SIZE];
+static int isp_mask_set;
+
+/* called with isp_mask_lock held */
+static int isp_mask_send(uint8_t *raw)
+{
+    uint8_t out[ISP_MASK_ATTR_SIZE];
+    int c, b, ret;
+
+    memcpy(out, raw, sizeof(out));
+    for (c = 0; c < 3; c++)
+        for (b = 0; b < 4; b++) {
+            uint8_t *blk = out + (c * 4 + b) * ISP_MASK_BLOCK_SIZE;
+
+            isp_mask_clip_block(c, b, blk, blk + 2);
+        }
+    if (isp_mask_set && raw == isp_mask_raw && memcmp(out, isp_mask_sent, sizeof(out)) == 0)
+        return 0;
+    ret = tseries_tuning_set_ptr(TISP_CID_MASK, memcmp(out, raw, sizeof(out)) ? out : raw);
+    if (ret == 0)
+        memcpy(isp_mask_sent, out, sizeof(out));
+    return ret;
+}
+
+void OpenIMP_ISP_MaskChannelOn(int chn)
+{
+    ISPDevice *isp;
+
+    if (chn < 0 || chn > 2 || tseries_get_isp(&isp) != 0 || isp->tuning == NULL || isp->tuning_state != 2)
+        return;
+    pthread_mutex_lock(&isp_mask_lock);
+    if (isp_mask_set && isp_mask_send(isp_mask_raw) != 0)
+        IMP_LOG(LOG_ERR, "IMP-ISP", "ISP masks refused by the driver for the size of channel %d", chn);
+    pthread_mutex_unlock(&isp_mask_lock);
+}
+
+void OpenIMP_ISP_MaskReset(void)
+{
+    pthread_mutex_lock(&isp_mask_lock);
+    isp_mask_set = 0;
+    pthread_mutex_unlock(&isp_mask_lock);
+}
+#endif
+
 int IMP_ISP_Tuning_SetMask(void *attr)
 {
 #if defined(PLATFORM_T31)
@@ -4841,7 +4894,13 @@ int IMP_ISP_Tuning_SetMask(void *attr)
         return -1;
     }
     isp_mask_attr_rgb_to_yuv(attr);
-    ret = tseries_tuning_set_ptr(TISP_CID_MASK, attr);
+    pthread_mutex_lock(&isp_mask_lock);
+    ret = isp_mask_send(attr);
+    if (ret == 0) {
+        memcpy(isp_mask_raw, attr, sizeof(isp_mask_raw));
+        isp_mask_set = 1;
+    }
+    pthread_mutex_unlock(&isp_mask_lock);
     if (ret != 0) {
         imp_log_fun(6, IMP_Log_Get_Option(), 2, "IMP-ISP",
             "/home/user/git/proj/sdk-lv3/src/imp/isp/isp_tseries.c", 0x10a9,

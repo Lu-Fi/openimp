@@ -71,6 +71,7 @@ ifneq ($(T40_HEADERS),)
 	mkdir -p "$(dir $(P3_CONTROLS_TEST_BIN))"
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 -I$(T40_HEADERS) \
 		p3_controls_test.c $(PROJECT_DIR)/src/t40/openimp_p3_controls.c \
+		$(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread \
 		-o "$(P3_CONTROLS_TEST_BIN)"
 	$(P3_CONTROLS_TEST_BIN)
 else
@@ -611,3 +612,6 @@ check: osd-cover-t40
 # and while the IPU fails (#2452)
 $(eval $(call osd_mask_ipu,t40,-DPLATFORM_T40,t23/openimp_t23_osd.c,on))
 check: osd-mask-ipu-t40
+# ISP masks over the picture edges (#2453)
+include $(PROJECT_DIR)/tests/isp_mask_clip.mk
+$(eval $(call isp_mask_clip,t40,-DPLATFORM_T40 -DP1_STUB,t40/openimp_p3_controls.c,check,$(OSD_EXIT_T40_H)))
