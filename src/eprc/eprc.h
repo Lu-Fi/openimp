@@ -107,6 +107,9 @@ typedef struct {
      * i264e_update_fenc -> rc E+1828, IMP_Encoder_Setframelossthd); 0: none
      * (the OEM's 0xff) */
     int32_t frame_qp;
+    /* T23: QP of the first IDR of the channel (IMP_Encoder_SetChnInitQP,
+     * OEM picture +428 -> rc E+1829); 0: none (the OEM starts at 36) */
+    int32_t init_qp;
 } EprcFrameIn;
 
 #define EPRC_AE_ZONES 225u
@@ -120,6 +123,20 @@ typedef struct {
     uint32_t reg[7];
 } EprcMbRc;
 
+/* T23 intra refresh (IMP_Encoder_SetGDRCfg / RequestGDR) of the picture:
+ * h264_api_enc 1.3.0 0xc48ec..0xc5600 behind SL+976. */
+typedef struct {
+    uint8_t on;                 /* the macroblock map is read by the core */
+    uint8_t refresh;            /* this picture refreshes a band: no
+                                 * vertical motion (SL+36 = 0) and the map
+                                 * below; else the map is all zero */
+    uint32_t first, end;        /* macroblocks coded intra: [first, end) */
+    uint32_t mbs;
+} EprcGdr;
+
+#define EPRC_GDR_MB_INTER 0x8000u
+#define EPRC_GDR_MB_INTRA 0x9000u
+
 /* What the picture is coded with. */
 typedef struct {
     int32_t type;               /* 2: IDR, 6: SMART GOP-start P, 0: P */
@@ -129,7 +146,11 @@ typedef struct {
     EprcMbRc mbrc;              /* from the slice block (zero without) */
     uint32_t ctrl[2];           /* 0x400c0, 0x400c4 (zero without a slice
                                  * block) */
+    EprcGdr gdr;                /* set by EPRC_FrameStart (T23) */
 } EprcPicture;
+
+/* The macroblock map (one half-word each) at 0x30050 for g. */
+void EPRC_GdrMap(const EprcGdr *g, uint16_t *map);
 
 typedef struct Eprc {
     uint8_t *e;                 /* OEM rc + 496 (e_store) */

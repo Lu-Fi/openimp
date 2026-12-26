@@ -389,6 +389,11 @@ struct T30HelixEncoder {
      * the slice QP of the last coded picture */
     int forced_idr_qp;
     int last_qp;
+    /* IMP_Encoder_SetChnInitQP / SetGDRCfg / RequestGDR: the picture words
+     * +392..+404 and +428 of the OEM; the request is for one picture */
+    int32_t init_qp;
+    uint32_t gdr_ctl[4];        /* enable, request, cycle, frames */
+    EprcGdr gdr;                /* refresh plan of the picture in hand */
 #endif
 #if defined(PLATFORM_T20)
     /* IMP_Encoder_SetChnRcTrigLevel: i264e_reconfig_rc_trig_set only stores the pair; i264e_idr_reconfig copies it into
@@ -1467,6 +1472,22 @@ static void helix_watermark(const T30HelixEncoder *encoder,
 
 #if defined(PLATFORM_T23)
 #define T23_EMC_CANARY_BYTE 0xa5u
+/* The macroblock map of a picture with intra refresh, in the 0x30050
+ * buffer (2 bytes per macroblock, both scratch layouts). */
+static void t23_gdr_map(T30HelixEncoder *encoder, const EprcGdr *g)
+{
+    uint8_t *map;
+
+    if (!g->on || !encoder->emc.virt_addr || !encoder->scratch_offset[1])
+        return;
+    map = (uint8_t *)(uintptr_t)encoder->emc.virt_addr +
+          encoder->scratch_offset[1];
+    EPRC_GdrMap(g, (uint16_t *)(void *)map);
+    if (DMA_RmemFlushCache(map, g->mbs * 2u, 1) != 0)
+        return;
+    encoder->gdr = *g;
+}
+
 /* #774 device check (vendor layout only, the default, and
  * OPENIMP_T23_EMC_CANARY=1): the stock 1.3.0 layout ends 0xa00 bytes
  * after 0x30054; fill what lies beyond it in our allocation with a pattern
@@ -1813,6 +1834,10 @@ static void t30_fill_slice(T30HelixEncoder *encoder,
         slice->ctrl[0] = encoder->eprc_ctrl[0];
         slice->ctrl[1] = encoder->eprc_ctrl[1];
         slice->mean_motion = helix_mean_motion(encoder);
+#if defined(PLATFORM_T23)
+        slice->gdr = encoder->gdr.on;
+        slice->gdr_refresh = encoder->gdr.refresh;
+#endif
     }
     if (encoder->eprc_on && encoder->mbrc_on) {
         slice->mbrc = 1;
@@ -5017,6 +5042,10 @@ t20_picture:
         /* i264e_ratecontrol_start: the forced QP of a requested IDR (E+1828) */
         if (idr && encoder->force_idr)
             in.frame_qp = encoder->forced_idr_qp;
+        in.init_qp = encoder->init_qp;
+        memcpy(in.pic, encoder->gdr_ctl, sizeof(encoder->gdr_ctl));
+        encoder->gdr_ctl[1] = 0u;
+        memset(&encoder->gdr, 0, sizeof(encoder->gdr));
 #endif
         if ((
 #if !defined(PLATFORM_T23)
@@ -5027,6 +5056,9 @@ t20_picture:
             encoder->eprc_qp = pic.qp;
             encoder->eprc_mbrc = pic.mbrc;
             memcpy(encoder->eprc_ctrl, pic.ctrl, sizeof(pic.ctrl));
+#if defined(PLATFORM_T23)
+            t23_gdr_map(encoder, &pic.gdr);
+#endif
         } else {
             IMP_LOG_WARN("Encoder", HELIX_EPRC_TAG " Helix eprc: picture "
                          "start failed, using the GOP controller");
@@ -6123,6 +6155,17 @@ int OpenIMP_T30_HelixReconfigure(T30HelixEncoder *encoder,
 uint32_t OpenIMP_T30_HelixFailures(const T30HelixEncoder *encoder)
 {
     return encoder ? encoder->failures : 0u;
+}
+#endif
+
+#if defined(PLATFORM_T23)
+void OpenIMP_T30_HelixSetFrameCtl(T30HelixEncoder *encoder, int32_t init_qp,
+                                  const uint32_t gdr[4])
+{
+    if (!encoder)
+        return;
+    encoder->init_qp = init_qp;
+    memcpy(encoder->gdr_ctl, gdr, sizeof(encoder->gdr_ctl));
 }
 #endif
 

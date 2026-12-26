@@ -35,6 +35,11 @@
 #define T23_ENC_CHANNELS 8
 
 extern T23HelixBridge *OpenIMP_T23_CodecBridge(void *codec);
+/* the native encoder's side of the same controls (codec-t40.c) */
+extern void OpenIMP_T23_CodecSetCrop(void *codec, const uint32_t crop[5]);
+extern void OpenIMP_T23_CodecSetFrameCtl(void *codec,
+                                         const T23HelixFrameCtl *ctl);
+extern int OpenIMP_T23_CodecStarted(void *codec);
 
 /* ---- per-channel state the P2 channel does not keep ------------------- */
 
@@ -332,6 +337,9 @@ static int set_crop_cb(OpenIMPT23P2View *v, void *arg)
         return -1;
     if (!is_h264(v))
         return 0;
+    /* i264e_reconfig_cut_set 0x367d4: at least one macroblock */
+    if (cfg->enable && (cfg->w < 16u || cfg->h < 16u))
+        return -1;
     value[0] = cfg->enable ? 1u : 0u;
     value[1] = cfg->x;
     value[2] = cfg->w;
@@ -340,6 +348,11 @@ static int set_crop_cb(OpenIMPT23P2View *v, void *arg)
     if (push(v->codec, v->codec_type, T23_I264E_CROP, 0, value,
              sizeof(value)) != 0)
         return -1;
+    if (params_enabled()) {
+        uint32_t crop[5] = { value[0], cfg->x, cfg->y, cfg->w, cfg->h };
+
+        OpenIMP_T23_CodecSetCrop(v->codec, crop);
+    }
     pthread_mutex_lock(&extra_lock);
     extras[c->channel].crop = *cfg;
     pthread_mutex_unlock(&extra_lock);
@@ -485,6 +498,9 @@ int IMP_Encoder_SetChnHSkipBlackEnhance(int channel, const int enable)
     return call(channel, black_enhance_cb, NULL, NULL, enable);
 }
 
+/* Vendor 1.3.0: i264e_change_ref_set (0x37040) and i264e_reconfig store the
+ * flag at parameter +0x11c, which no T23 encoder code reads: SetChangeRef
+ * returns 0 without an effect on the stream, there and here. */
 static int change_ref_cb(OpenIMPT23P2View *v, void *arg)
 {
     T23Call *c = arg;
@@ -585,6 +601,8 @@ static int send_frame_ctl(OpenIMPT23P2View *v, int channel)
     ctl = extras[channel].frame_ctl;
     extras[channel].frame_ctl.gdr_request = 0;
     pthread_mutex_unlock(&extra_lock);
+    if (is_h264(v) && params_enabled())
+        OpenIMP_T23_CodecSetFrameCtl(v->codec, &ctl);
     if (!bridge)
         return 0;
     return OpenIMP_T23_HelixSetFrameCtl(bridge, &ctl) == 0 ? 0 : -1;
@@ -599,7 +617,8 @@ static int init_qp_cb(OpenIMPT23P2View *v, void *arg)
         return -1;
     /* OEM: only before the first frame was encoded */
     bridge = h264_bridge(v->codec, v->codec_type);
-    if (bridge && bridge->worker_pid > 0)
+    if ((bridge && bridge->worker_pid > 0) ||
+        (is_h264(v) && OpenIMP_T23_CodecStarted(v->codec)))
         return -1;
     pthread_mutex_lock(&extra_lock);
     extras[c->channel].frame_ctl.init_qp = c->value;

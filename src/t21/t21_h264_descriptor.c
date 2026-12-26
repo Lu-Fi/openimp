@@ -211,7 +211,8 @@ static int t21_emit_motion_estimation(T21DescriptorWriter *writer,
     MOTION_EMIT(0x50010, 0x800a8021u);
     MOTION_EMIT(0x50040, vendor_me ? 0x871f5008u : 0x873f5008u);
     MOTION_EMIT(0x50044, 0);
-    MOTION_EMIT(0x50048, vendor_me ? 0x02000200u : 0x03fc03fcu);
+    MOTION_EMIT(0x50048, (vendor_me ? 0x02000200u : 0x03fc03fcu) &
+                         (config->gdr_refresh ? 0x0003ffffu : 0xffffffffu));
     MOTION_EMIT(0x5006c, config->reference_y);
     MOTION_EMIT(0x50070, config->reference_c);
     MOTION_EMIT(0x50110, config->ref_share ? config->ring_start_y
@@ -619,7 +620,10 @@ int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
     EMIT(0x80114, ((uint32_t)config->qp * 2u << 16) | 0x11u);
     EMIT(0x80118, 0);
     EMIT(0x8011c, 0);
-    EMIT(0x80194, 0x23000000u);
+    /* bit 29 (OEM: slice +985/+986 or +1052) is only clear in an IDR of a
+     * channel with intra refresh */
+    EMIT(0x80194, !config->gdr ? 0x23000000u
+                  : 0x83000000u | (ctrl0 & 0x8003u ? 0x20000000u : 0u));
 #if defined(T21_HELIX_T23_DELTAS)
     EMIT(0x801e0, 0x00400000u);
     EMIT(0x801e4, 0x00400000u);

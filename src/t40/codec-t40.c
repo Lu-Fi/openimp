@@ -53,6 +53,11 @@
 #include <pthread.h>
 static pthread_mutex_t codec_crop_lock = PTHREAD_MUTEX_INITIALIZER;
 #endif
+#if defined(PLATFORM_T23)
+#include <pthread.h>
+/* AL_CodecEncode.t23_crop*, t23_ctl, t23_pictures */
+static pthread_mutex_t t23_ctl_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
 
 #include "imp_log_int.h"
 #if defined(PLATFORM_T23)
@@ -9320,6 +9325,13 @@ struct AL_CodecEncode {
 #if defined(PLATFORM_T23)
     uint8_t helix_roi[8][7];       /* AL_Codec_Encode_SetRoi (codec_roi_lock) */
     T30HelixEncoder *t30_helix;    /* Native T21-family Helix encoder */
+    /* IMP_Encoder_SetChnCrop {enable, x, y, w, h} and SetChnInitQP /
+     * SetGDRCfg / RequestGDR of the native encoder: written by the API
+     * thread, read between pictures by the encoding thread */
+    int t23_crop_pending;
+    uint32_t t23_crop[5];
+    T23HelixFrameCtl t23_ctl;
+    int t23_pictures;              /* a picture was handed to the encoder */
     uint32_t t23_helix_w;          /* picture size t30_helix was made for */
     uint32_t t23_helix_h;
     int t23_bs_held;               /* OpenIMP_T23_HelixBs_Prepare called */
@@ -11457,6 +11469,35 @@ static void codec_t30_late_create_failed(AL_CodecEncode *enc, const char *what,
 #if defined(PLATFORM_T23)
 /* Fills the defaults the T23 native encoder needs and creates it for
  * width x height. */
+/* The API thread's crop, start QP and intra refresh go to the native
+ * encoder between pictures. */
+static void t23_native_controls(AL_CodecEncode *enc)
+{
+    T23HelixFrameCtl ctl;
+    uint32_t crop[5], gdr[4];
+    int pending;
+
+    pthread_mutex_lock(&t23_ctl_lock);
+    ctl = enc->t23_ctl;
+    enc->t23_ctl.gdr_request = 0;
+    pending = enc->t23_crop_pending;
+    memcpy(crop, enc->t23_crop, sizeof(crop));
+    enc->t23_crop_pending = 0;
+    enc->t23_pictures = 1;
+    pthread_mutex_unlock(&t23_ctl_lock);
+    if (pending && OpenIMP_T30_HelixSetCrop(enc->t30_helix, crop[0] != 0u,
+                                            crop[1], crop[2], crop[3],
+                                            crop[4]) != 0)
+        IMP_LOG_WARN("Encoder", "T23 channel %d: crop %u,%u %ux%u refused "
+                     "by the encoder", enc->channel_id - 1, crop[1], crop[2],
+                     crop[3], crop[4]);
+    gdr[0] = ctl.gdr_enable ? 1u : 0u;
+    gdr[1] = ctl.gdr_request ? 1u : 0u;
+    gdr[2] = (uint32_t)ctl.gdr_cycle;
+    gdr[3] = (uint32_t)ctl.gdr_frames;
+    OpenIMP_T30_HelixSetFrameCtl(enc->t30_helix, ctl.init_qp, gdr);
+}
+
 static int t23_native_create(AL_CodecEncode *enc, uint32_t width,
                              uint32_t height)
 {
@@ -11476,6 +11517,10 @@ static int t23_native_create(AL_CodecEncode *enc, uint32_t width,
     }
     enc->t23_helix_w = width;
     enc->t23_helix_h = height;
+    /* a re-created encoder starts without the crop: hand it over again */
+    pthread_mutex_lock(&t23_ctl_lock);
+    enc->t23_crop_pending = enc->t23_crop[0] != 0u;
+    pthread_mutex_unlock(&t23_ctl_lock);
     return 0;
 }
 
@@ -13534,6 +13579,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
             uint8_t roi[8][7];
 
             (void)OpenIMP_T30_HelixReconfigure(enc->t30_helix, &current);
+            t23_native_controls(enc);
             /* IMP_Encoder_SetChnROI: the table as of this picture */
             pthread_mutex_lock(&codec_roi_lock);
             memcpy(roi, enc->helix_roi, sizeof(roi));
@@ -16701,6 +16747,42 @@ T23HelixBridge *OpenIMP_T23_CodecBridge(void *codec)
     if (!OPENIMP_T23_HELIX_BRIDGE)
         return NULL;
     return codec ? &((AL_CodecEncode *)codec)->t23_helix : NULL;
+}
+
+/* Controls of the native encoder (openimp_t23_encoder.c); the worker gets
+ * its own copy over the bridge. */
+void OpenIMP_T23_CodecSetCrop(void *codec, const uint32_t crop[5])
+{
+    AL_CodecEncode *enc = (AL_CodecEncode *)codec;
+
+    pthread_mutex_lock(&t23_ctl_lock);
+    memcpy(enc->t23_crop, crop, sizeof(enc->t23_crop));
+    enc->t23_crop_pending = 1;
+    pthread_mutex_unlock(&t23_ctl_lock);
+}
+
+void OpenIMP_T23_CodecSetFrameCtl(void *codec, const T23HelixFrameCtl *ctl)
+{
+    AL_CodecEncode *enc = (AL_CodecEncode *)codec;
+    int request;
+
+    pthread_mutex_lock(&t23_ctl_lock);
+    request = enc->t23_ctl.gdr_request;     /* not taken yet: keep it */
+    enc->t23_ctl = *ctl;
+    if (request)
+        enc->t23_ctl.gdr_request = 1;
+    pthread_mutex_unlock(&t23_ctl_lock);
+}
+
+int OpenIMP_T23_CodecStarted(void *codec)
+{
+    AL_CodecEncode *enc = (AL_CodecEncode *)codec;
+    int started;
+
+    pthread_mutex_lock(&t23_ctl_lock);
+    started = enc->t23_pictures;
+    pthread_mutex_unlock(&t23_ctl_lock);
+    return started;
 }
 #endif
 

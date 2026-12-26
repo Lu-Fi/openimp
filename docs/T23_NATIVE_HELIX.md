@@ -31,6 +31,26 @@ Still on the worker in both modes: the unbound `IMP_Encoder_Yuv*` API and
 the hardware JPEG `IMP_Decoder`. JPEG snapshots, OSD, IVS and audio do not
 use the Helix core.
 
+## Crop, start QP and intra refresh (#2260)
+
+Vendor T23 1.3.0 `libimp.so` addresses; the setters hand the values to the
+encoding thread, which applies them between two pictures.
+
+| Call | Vendor | Native encoder |
+|---|---|---|
+| `SetChnCrop` | 0x52ef0 -> `i264e_reconfig_cut_set` 0x367d4 | SPS frame cropping, IDR with the next picture |
+| `SetChnInitQP` | 0x5c22c -> picture +428 -> rate control +1829 | QP of the first IDR; -1 once a picture was coded |
+| `SetGDRCfg`, `RequestGDR` | 0x580a4, 0x5847c -> picture +392..+404 | refresh bands, see below |
+| `SetChangeRef` | 0x56488 -> parameter +0x11c, no reader | returns 0, no effect (as the vendor) |
+
+Intra refresh: `JZ_VPU_RC_FRAME_START_T21` counts the pictures of a round,
+`h264_api_enc` (0xc48ec) cuts the picture into bands of whole macroblock
+rows, one per picture (the last takes the rest), at most height / 32 bands.
+It writes one half-word per macroblock to the buffer at 0x30050 (0x9000
+intra, 0x8000 inter, all 0 between two rounds) and sets 0x80194 bit 31 and
+0x400c0 bit 14; a refresh picture has no vertical motion (0x50048 bits
+31..18 = 0). `src/eprc` `EprcGdr`, `tools/eprc_gdr_oracle.py`.
+
 ## Feasibility: T23 versus T30/T21
 
 | Item | T30 | T21 | T23 | Evidence |
