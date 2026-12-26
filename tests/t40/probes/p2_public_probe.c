@@ -11,8 +11,6 @@
 
 #define PIX_FMT_NV12 10
 
-typedef struct { char type[20]; int32_t addr; int32_t i2c_adapter_id; } IMPI2CInfo;
-typedef struct { char modalias[32]; int32_t bus_num; } IMPSPIInfo;
 typedef struct {
     char name[32]; int32_t cbus_type;
     union { IMPI2CInfo i2c; IMPSPIInfo spi; };

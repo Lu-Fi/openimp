@@ -467,7 +467,7 @@ int main(void)
               v->iInitialQP == 30 && v->iMinQP == 15 && v->iMaxQP == 48 &&
               v->iIPDelta == -1 && v->iPBDelta == -1 &&
               v->eRcOptions == 1 && v->uMaxPictureSize == 6000 &&
-              v->uMaxPSNR == 0,
+              attr.rcAttr.attrRcMode.attrCappedVbr.uMaxPSNR == 0,
               "SetDefaultParam VBR max %u qp %d/%d/%d pb %d opt %u pic %u",
               v->uMaxBitRate, v->iInitialQP, v->iMinQP, v->iMaxQP,
               v->iPBDelta, v->eRcOptions, v->uMaxPictureSize);
@@ -475,7 +475,7 @@ int main(void)
                                           IMP_ENC_RC_MODE_CAPPED_VBR, 1920,
                                           1080, 25, 1, 50, 1, -1, 1000) == 0 &&
               v->uMaxBitRate == 1333 && v->iInitialQP == -1 &&
-              v->uMaxPSNR == 42 && v->uMaxPictureSize == 2000,
+              attr.rcAttr.attrRcMode.attrCappedVbr.uMaxPSNR == 42 && v->uMaxPictureSize == 2000,
               "SetDefaultParam CappedVBR max %u qp %d", v->uMaxBitRate,
               v->iInitialQP);
         CHECK(IMP_Encoder_SetDefaultParam(&attr, IMP_ENC_PROFILE_HEVC_MAIN,
@@ -585,7 +585,7 @@ int main(void)
 
         make_attr(&attr, IMP_ENC_RC_MODE_CBR);
         CHECK(IMP_Encoder_CreateChn(6, &attr) == 0, "#2358 CreateChn");
-        CHECK(IMP_Encoder_SetChnFrmRate(6, &r, NULL) == 0 && gop6() == 10,
+        CHECK(IMP_Encoder_SetChnFrmRate(6, &r) == 0 && gop6() == 10,
               "#2358 rate 25 -> 15/3: gop %d, want 10", gop6());
         CHECK(IMP_Encoder_SetChnGopLength(6, 16) == 0 && gop6() == 21,
               "#2358 GOP 16 at 15/3 after SetChnFrmRate: %d, vendor 21 (reduced 5/1)", gop6());

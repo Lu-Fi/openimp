@@ -32,15 +32,6 @@
 #include "dma_alloc.h"
 #include "../fake_rmem.h"
 
-#if defined(PLATFORM_T31)
-/* the T31 1.1.6 headers have no name for GetTimedFrame's argument */
-typedef struct {
-    uint64_t ts;
-    uint64_t minus;
-    uint64_t plus;
-} IMPFrameTimestamp;
-#endif
-
 /* ------------------------------------------------------------ helpers -- */
 
 static int failures;
@@ -831,7 +822,7 @@ static void test_enable_failures(void)
     size_t i;
 
     for (i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
-        int state = -1;
+        IMPFSChannelState state = (IMPFSChannelState)-1;
 
         CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "create");
         if (steps[i].inject == INJ_DMA)
@@ -904,7 +895,7 @@ static void test_bad_channels(void)
 static void test_stale_release(void)
 {
     IMPFSChnAttr a = attr_for(640, 360, 2);
-    void *frame = NULL;
+    IMPFrameInfo *frame = NULL;
     uint64_t deadline;
 
     CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "create");
@@ -951,7 +942,7 @@ static void qbuf_fail_case(int err, int fails, const char *what)
     fake_qbuf_requeued = 0;
     CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "%s: create", what);
     CHECK(IMP_FrameSource_EnableChn(0) == 0, "%s: enable", what);
-    CHECK(IMP_FrameSource_GetFrame(0, (void **)&fi) == 0 && fi, "%s: GetFrame", what);
+    CHECK(IMP_FrameSource_GetFrame(0, &fi) == 0 && fi, "%s: GetFrame", what);
     if (!fi)
         goto out;
     last_ts = fi->timeStamp;
@@ -969,7 +960,7 @@ static void qbuf_fail_case(int err, int fails, const char *what)
     deadline = now_ms() + 60000u;
     while (got < 12 && now_ms() < deadline) {
         fi = NULL;
-        if (IMP_FrameSource_GetFrame(0, (void **)&fi) != 0 || !fi)
+        if (IMP_FrameSource_GetFrame(0, &fi) != 0 || !fi)
             continue;
         got++;
         if (fi->timeStamp <= last_ts)
@@ -1022,7 +1013,7 @@ static void test_qbuf_fail(void)
 static void test_getframe_wait(void)
 {
     IMPFSChnAttr a = attr_for(640, 360, 2);
-    void *frame = NULL;
+    IMPFrameInfo *frame = NULL;
 
     CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "create");
     CHECK(IMP_FrameSource_EnableChn(0) == 0, "enable");
@@ -1055,7 +1046,7 @@ static void check_compact_frame(int w, int h, int expect_compact)
     CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "create");
     CHECK(IMP_FrameSource_EnableChn(0) == 0, "enable");
     dma_pattern = 0;
-    CHECK(IMP_FrameSource_GetFrame(0, (void **)&fi) == 0 && fi != NULL,
+    CHECK(IMP_FrameSource_GetFrame(0, &fi) == 0 && fi != NULL,
           "%dx%d: GetFrame", w, h);
     if (!fi || !cmp)
         goto out;
@@ -1069,7 +1060,7 @@ static void check_compact_frame(int w, int h, int expect_compact)
     CHECK(IMP_FrameSource_SetFrameDepthCopyType(0, 1) == 0, "no-copy type");
     fi = NULL;
     for (tries = 0; tries < 8; tries++) {
-        CHECK(IMP_FrameSource_GetFrame(0, (void **)&fi) == 0 && fi != NULL,
+        CHECK(IMP_FrameSource_GetFrame(0, &fi) == 0 && fi != NULL,
               "raw GetFrame");
         if (!fi || (uint32_t)fi->index == idx)
             break;
@@ -1133,7 +1124,7 @@ static void *puller(void *arg)
 {
     (void)arg;
     while (!__atomic_load_n(&puller_stop, __ATOMIC_RELAXED)) {
-        void *frame = NULL;
+        IMPFrameInfo *frame = NULL;
 
         if (IMP_FrameSource_GetFrame(0, &frame) == 0 && frame) {
             __atomic_add_fetch(&puller_frames, 1u, __ATOMIC_RELAXED);
@@ -1909,7 +1900,7 @@ static void check_ivs_after_reader(int maxdelay)
         IMPFrameInfo *fi = NULL;
         unsigned int done, seq;
 
-        CHECK(IMP_FrameSource_GetFrame(0, (void **)&fi) == 0 && fi != NULL,
+        CHECK(IMP_FrameSource_GetFrame(0, &fi) == 0 && fi != NULL,
               "ivs after reader %d: GetFrame afterwards", maxdelay);
         if (fi) {
             done = frames_done();
@@ -2042,7 +2033,7 @@ static void test_ext_channel(void)
 
     /* GetFrame: 0 at once, frame left alone (libimp: no depth list) */
     g = sentinel;
-    CHECK(IMP_FrameSource_GetFrame(3, &g) == 0 && g == sentinel,
+    CHECK(IMP_FrameSource_GetFrame(3, (IMPFrameInfo **)&g) == 0 && g == sentinel,
           "GetFrame(ext) %p", g);
 
     /* one source frame -> one scaled frame, bit-exact with libimp */
@@ -2095,7 +2086,7 @@ static void test_ext_channel(void)
     openimp_fs_ext_feed(1, rec[2]);                /* pool gone: nothing */
     CHECK(VBMGetFrame(3, &f) != 0, "frame after disable");
     g = sentinel;
-    CHECK(IMP_FrameSource_GetFrame(3, &g) != 0 || g == NULL || g == sentinel,
+    CHECK(IMP_FrameSource_GetFrame(3, (IMPFrameInfo **)&g) != 0 || g == NULL || g == sentinel,
           "GetFrame after disable");
     CHECK(IMP_FrameSource_DestroyChn(3) == 0, "destroy ext");
 
@@ -2376,7 +2367,7 @@ static void test_ext_channel(void)
     CHECK(IMP_FrameSource_EnableChn(3) == 0, "enable ext (getframe)");
     openimp_fs_ext_feed(0, rec[0]);
     f = NULL;
-    CHECK(IMP_FrameSource_GetFrame(3, &f) == 0 && f != NULL, "GetFrame(ext)");
+    CHECK(IMP_FrameSource_GetFrame(3, (IMPFrameInfo **)&f) == 0 && f != NULL, "GetFrame(ext)");
     if (f)
         CHECK(IMP_FrameSource_ReleaseFrame(3, f) == 0, "ReleaseFrame(ext)");
     CHECK(IMP_FrameSource_DisableChn(3) == 0, "disable ext (getframe)");
@@ -2436,7 +2427,7 @@ static void test_ext_channel(void)
 static void test_single_pull_capture(void)
 {
     IMPFSChnAttr a = attr_for(640, 360, 3);
-    void *frame = NULL;
+    IMPFrameInfo *frame = NULL;
     unsigned int before, waited;
     uint64_t deadline;
     int r;
@@ -2497,7 +2488,7 @@ static void check_fresh_after_pause(int vbs, int need_two)
          * descheduled this thread after the call must not age the frame (#959) */
         done = frames_done();
         t_call = now_ms();
-        r = IMP_FrameSource_GetFrame(0, (void **)&fi);
+        r = IMP_FrameSource_GetFrame(0, &fi);
         CHECK(r == 0 && fi != NULL, "fresh %d: GetFrame after %u ms", vbs, pause_ms[k]);
         if (r != 0 || !fi)
             continue;
@@ -2642,7 +2633,7 @@ static void *push_reader(void *arg)
     while (!__atomic_load_n(&push_reader_stop, __ATOMIC_RELAXED)) {
         IMPFrameInfo *fi = NULL;
 
-        if (IMP_FrameSource_GetFrame(0, (void **)&fi) == 0 && fi) {
+        if (IMP_FrameSource_GetFrame(0, &fi) == 0 && fi) {
             unsigned int seq = (unsigned int)(fi->timeStamp / 40000);
 
             if (frames_done() - seq > 3u)
@@ -2731,7 +2722,7 @@ static void *depth_reader(void *arg)
     while (!__atomic_load_n(&r->stop, __ATOMIC_RELAXED)) {
         IMPFrameInfo *fi = NULL;
 
-        if (IMP_FrameSource_GetFrame(r->chn, (void **)&fi) == 0 && fi) {
+        if (IMP_FrameSource_GetFrame(r->chn, &fi) == 0 && fi) {
             const uint8_t *p = (const uint8_t *)(uintptr_t)fi->virAddr;
 
             r->got++;
@@ -2816,14 +2807,14 @@ static void test_depth_copy(void)
         IMPFrameInfo *f1 = NULL, *f2 = NULL;
         uint64_t t;
 
-        CHECK(IMP_FrameSource_GetFrame(1, (void **)&f1) == 0 && f1, "depth copy: hold");
+        CHECK(IMP_FrameSource_GetFrame(1, &f1) == 0 && f1, "depth copy: hold");
         t = now_ms();
-        CHECK(IMP_FrameSource_GetFrame(1, (void **)&f2) == -1 && f2 == NULL,
+        CHECK(IMP_FrameSource_GetFrame(1, &f2) == -1 && f2 == NULL,
               "depth copy: second frame with depth 1");
         t = now_ms() - t;
         CHECK(t >= 1800 && t < 3000, "depth copy: wait %llu ms", (unsigned long long)t);
         CHECK(IMP_FrameSource_ReleaseFrame(1, f1) == 0, "depth copy: release");
-        CHECK(IMP_FrameSource_GetFrame(1, (void **)&f2) == 0 && f2, "depth copy: after release");
+        CHECK(IMP_FrameSource_GetFrame(1, &f2) == 0 && f2, "depth copy: after release");
         IMP_FrameSource_ReleaseFrame(1, f2);
     }
     /* no encoder pulls (push encoder, or none bound): the pool's pull-idle
@@ -2839,7 +2830,7 @@ static void test_depth_copy(void)
         for (n = 0; n < 5; n++) {
             IMPFrameInfo *f = NULL;
 
-            if (IMP_FrameSource_GetFrame(1, (void **)&f) == 0 && f) {
+            if (IMP_FrameSource_GetFrame(1, &f) == 0 && f) {
                 ok += f->timeStamp != last;
                 last = f->timeStamp;
                 IMP_FrameSource_ReleaseFrame(1, f);
@@ -2854,7 +2845,7 @@ static void test_depth_copy(void)
 
         __atomic_store_n(&fake_push_take, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&fake_push, 0, __ATOMIC_RELEASE);
-        CHECK(IMP_FrameSource_GetFrame(0, (void **)&f) == 0 && f && f->phyAddr != 0,
+        CHECK(IMP_FrameSource_GetFrame(0, &f) == 0 && f && f->phyAddr != 0,
               "depth copy: depth 0 pool frame");
         if (f)
             IMP_FrameSource_ReleaseFrame(0, f);
@@ -2903,7 +2894,7 @@ static void *dp_reader(void *arg)
     while (!__atomic_load_n(&dp_stop, __ATOMIC_RELAXED)) {
         IMPFrameInfo *fi = NULL;
 
-        if (IMP_FrameSource_GetFrame(0, (void **)&fi) == 0 && fi) {
+        if (IMP_FrameSource_GetFrame(0, &fi) == 0 && fi) {
             if (fi->phyAddr != 0 || fi->virAddr == 0 ||
                 fi->size != fi->width * fi->height * 3u / 2u)
                 __atomic_add_fetch(&dp_gf_bad, 1u, __ATOMIC_RELAXED);
@@ -2962,7 +2953,7 @@ static void test_depth_copy_pull(void)
     CHECK(IMP_FrameSource_SetFrameDepthCopyType(0, 1) == 0, "depth pull: no-copy type");
     CHECK(IMP_FrameSource_SetFrameDepth(0, 2) == 0, "depth pull: depth again");
     sleep_ms(50);
-    CHECK(IMP_FrameSource_GetFrame(0, (void **)&f) == 0 && f && f->phyAddr != 0,
+    CHECK(IMP_FrameSource_GetFrame(0, &f) == 0 && f && f->phyAddr != 0,
           "depth pull: no-copy GetFrame hands out the pool frame");
     if (f)
         IMP_FrameSource_ReleaseFrame(0, f);
@@ -3094,7 +3085,7 @@ static void test_rotate_pitch_copy(void)
     CHECK(IMP_FrameSource_SetFrameDepth(0, 1) == 0, "rot pitch: depth 1");
     for (tries = 0, ok = 0; tries < 6 && ok < 3; tries++) {
         fi = NULL;
-        if (IMP_FrameSource_GetFrame(0, (void **)&fi) != 0 || !fi)
+        if (IMP_FrameSource_GetFrame(0, &fi) != 0 || !fi)
             continue;
         CHECK(fi->width == 360 && fi->height == 640, "rot pitch: depth frame %ux%u",
               fi->width, fi->height);

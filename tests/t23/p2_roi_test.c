@@ -127,7 +127,7 @@ static void make_attr(IMPEncoderCHNAttr *attr, int denoise)
 }
 
 
-uint64_t IMP_System_GetTimeStamp(void) { return 0; }
+int64_t IMP_System_GetTimeStamp(void) { return 0; }
 int openimp_t23_osd_apply(int g, void *f) { (void)g; (void)f; return 0; }
 #define T23STUB(name) int name() { return 0; }
 T23STUB(openimp_t23_enc_push_fps)
@@ -166,10 +166,10 @@ int main(void)
     roi.bEnable = 1;
     roi.bRelatedQp = 1;
     roi.s32Qp = -4;
-    roi.rect.x = 300;                   /* p0.x */
-    roi.rect.y = 199;                   /* p0.y */
-    roi.rect.width = 40;                /* p1.x: smaller, swapped */
-    roi.rect.height = 359;              /* p1.y */
+    roi.rect.p0.x = 300;
+    roi.rect.p0.y = 199;
+    roi.rect.p1.x = 40;                 /* smaller, swapped */
+    roi.rect.p1.y = 359;
     CHECK(IMP_Encoder_SetChnROI(0, &roi) == 0 && roi_calls == 1 &&
           push_roi_calls == 1);
     CHECK(roi_entry[1][0] == 1 && roi_entry[1][1] == 1 &&
@@ -181,8 +181,8 @@ int main(void)
     roi.u32Index = 1;
     CHECK(IMP_Encoder_GetChnROI(0, &roi) == 0);
     CHECK(roi.u32Index == 1 && roi.bEnable && roi.bRelatedQp &&
-          roi.s32Qp == -4 && roi.rect.x == 32 && roi.rect.width == 288 &&
-          roi.rect.y == 192 && roi.rect.height == 352);
+          roi.s32Qp == -4 && roi.rect.p0.x == 32 && roi.rect.p1.x == 288 &&
+          roi.rect.p0.y == 192 && roi.rect.p1.y == 352);
     /* out-of-range QP: kept in the entry (clamped per picture), warned once */
     roi.s32Qp = -40;
     CHECK(IMP_Encoder_SetChnROI(0, &roi) == 0 && roi_entry[1][2] == 0xd8);

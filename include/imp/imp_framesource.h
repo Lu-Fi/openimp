@@ -18,7 +18,10 @@ extern "C" {
  */
 typedef enum {
     FS_PHY_CHANNEL = 0,     /**< Physical channel */
-    FS_EXT_CHANNEL = 1      /**< Extended channel */
+    FS_EXT_CHANNEL = 1,     /**< Extended channel */
+#if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    FS_INJ_CHANNEL,         /**< Frames injected by the caller */
+#endif
 } IMPFSChnType;
 
 /**
@@ -125,7 +128,7 @@ _Static_assert(offsetof(IMPFSChnAttr, fcrop) == 0x40,
                "T23 IMPFSChnAttr.fcrop ABI mismatch");
 _Static_assert(sizeof(IMPFSChnAttr) == 0x54,
                "T23 IMPFSChnAttr ABI mismatch");
-#elif defined(PLATFORM_T21) || defined(PLATFORM_T30)
+#elif defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T30)
 _Static_assert(sizeof(IMPFSChnAttr) == 0x3c,
                "legacy IMPFSChnAttr ABI mismatch");
 #endif
@@ -229,8 +232,8 @@ int IMP_FrameSource_GetChnFifoAttr(int chnNum, IMPFSChnFifoAttr *attr);
 int IMP_FrameSource_SetFrameDepth(int chnNum, int depth);
 
 /* Additional APIs used by some apps (vendor parity) */
-int IMP_FrameSource_GetFrame(int chnNum, void **frame);
-int IMP_FrameSource_ReleaseFrame(int chnNum, void *frame);
+int IMP_FrameSource_GetFrame(int chnNum, IMPFrameInfo **frame);
+int IMP_FrameSource_ReleaseFrame(int chnNum, IMPFrameInfo *frame);
 int IMP_FrameSource_SnapFrame(int chnNum, IMPPixelFormat fmt, int width, int height,
                               void *out_buffer, IMPFrameInfo *info);
 
@@ -270,11 +273,16 @@ int IMP_FrameSource_SetMaxDelay(int chnNum, int max_delay_ms);
 int IMP_FrameSource_GetMaxDelay(int chnNum, int *max_delay_ms);
 int IMP_FrameSource_SetPool(int chnNum, int poolId);
 int IMP_FrameSource_GetPool(int chnNum);
-int IMP_FrameSource_ChnStatQuery(int chnNum, void *stat);
+typedef enum {
+    IMP_FSCHANNEL_STATE_CLOSE,
+    IMP_FSCHANNEL_STATE_OPEN,
+    IMP_FSCHANNEL_STATE_RUN,
+} IMPFSChannelState;
+int IMP_FrameSource_ChnStatQuery(int chnNum, IMPFSChannelState *pstate);
 int IMP_FrameSource_EnableChnUndistort(int chnNum, int param);   /* T23/T31: 960x960 channels only */
 int IMP_FrameSource_DisableChnUndistort(int chnNum);
-int IMP_FrameSource_GetTimedFrame(int chnNum, void *framets, int block,
-                                   void *framedata, void *frame);
+int IMP_FrameSource_GetTimedFrame(int chnNum, IMPFrameTimestamp *framets, int block,
+                                  void *framedata, IMPFrameInfo *frame);
 int IMP_FrameSource_SetFrameOffset(int chnNum, int x, int y);
 #if defined(PLATFORM_T31)
 /* T31 1.1.5-zrt: cb(chn, frame) for every captured frame before delivery; NULL removes it */

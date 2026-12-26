@@ -121,23 +121,23 @@ int64_t OpenIMP_T32_TimeStampBase(void)
     return ts_base_us;
 }
 
-uint64_t IMP_System_GetTimeStamp(void)
+int64_t IMP_System_GetTimeStamp(void)
 {
     int64_t now;
 
     if (t32_raw_now_us(&now) != 0)
         return 0;
-    return (uint64_t)(now - ts_base_us);
+    return now - ts_base_us;
 }
 
 /* vendor: GetTimeStamp continues from the base given here (QEMU: base 5000000 -> 5000073 us later) */
-int IMP_System_RebaseTimeStamp(uint64_t basets)
+int IMP_System_RebaseTimeStamp(int64_t basets)
 {
     int64_t now;
 
     if (t32_raw_now_us(&now) != 0)
         return -1;
-    ts_base_us = now - (int64_t)basets;
+    ts_base_us = now - basets;
     return 0;
 }
 

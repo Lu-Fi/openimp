@@ -25,6 +25,12 @@ typedef struct {
     int      ret;
     uint8_t *data;
     int      datalen;
+/* T10/T20/T31 SDK: no member.  T40: not in the 1.3.1 header, but its libimp
+ * and this one fill the 24-byte record (src/t31/openimp_t31_ivs_abi.h). */
+#if (defined(PLATFORM_T21) && !defined(PLATFORM_T20)) || defined(PLATFORM_T23) || defined(PLATFORM_T30) || \
+    defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    int64_t  timeStamp;     /**< Frame time stamp */
+#endif
 } IMP_IVS_BaseMoveOutput;
 
 IMPIVSInterface *IMP_IVS_CreateBaseMoveInterface(IMP_IVS_BaseMoveParam *param);

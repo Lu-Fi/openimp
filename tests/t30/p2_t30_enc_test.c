@@ -284,7 +284,7 @@ int main(void)
     /* ---- ROI: an enabled region is stored and read back, corners / 16 x 16 ---- */
     memset(&roi, 0, sizeof(roi));
     roi.u32Index = 0; roi.bEnable = true; roi.bRelatedQp = true; roi.s32Qp = -4;
-    roi.rect.x = 64; roi.rect.y = 64; roi.rect.width = 319; roi.rect.height = 255;   /* the vendor p0/p1 corners */
+    roi.rect.p0.x = 64; roi.rect.p0.y = 64; roi.rect.p1.x = 319; roi.rect.p1.y = 255;   /* the vendor p0/p1 corners */
     CHECK(IMP_Encoder_SetChnROI(0, &roi) == 0 && roi_calls == 1);
     CHECK(roi_entry[0][0] == 1 && roi_entry[0][1] == 1 && (int8_t)roi_entry[0][2] == -4 &&
           roi_entry[0][3] == 4 && roi_entry[0][4] == 19 && roi_entry[0][5] == 4 && roi_entry[0][6] == 15);
@@ -292,8 +292,8 @@ int main(void)
     got.u32Index = 0;
     CHECK(IMP_Encoder_GetChnROI(0, &got) == 0);
     /* the camera read-back: en 1 (64,64)-(304,240) qp -4 */
-    CHECK(got.bEnable && got.bRelatedQp && got.s32Qp == -4 && got.rect.x == 64 &&
-          got.rect.y == 64 && got.rect.width == 304 && got.rect.height == 240);
+    CHECK(got.bEnable && got.bRelatedQp && got.s32Qp == -4 && got.rect.p0.x == 64 &&
+          got.rect.p0.y == 64 && got.rect.p1.x == 304 && got.rect.p1.y == 240);
     roi.bEnable = false;
     CHECK(IMP_Encoder_SetChnROI(0, &roi) == 0);
     got.u32Index = 0;
@@ -398,15 +398,15 @@ int main(void)
 
                 memset(&r, 0, sizeof(r));
                 r.u32Index = 0; r.bEnable = true; r.bRelatedQp = true; r.s32Qp = -4;
-                r.rect.x = 64; r.rect.y = 64; r.rect.width = 319; r.rect.height = 255;
+                r.rect.p0.x = 64; r.rect.p0.y = 64; r.rect.p1.x = 319; r.rect.p1.y = 255;
                 memset(&g, 0x5a, sizeof(g)); g.u32Index = 0;
                 CHECK(IMP_Encoder_SetChnROI(3, &r) == 0);
                 CHECK(IMP_Encoder_GetChnROI(3, &g) == 0 && !g.bEnable && !g.bRelatedQp && g.s32Qp == 0 &&
-                      g.rect.x == 0 && g.rect.y == 0 && g.rect.width == 0 && g.rect.height == 0);
+                      g.rect.p0.x == 0 && g.rect.p0.y == 0 && g.rect.p1.x == 0 && g.rect.p1.y == 0);
                 stub_picture();
                 memset(&g, 0x5a, sizeof(g)); g.u32Index = 0;
                 CHECK(IMP_Encoder_GetChnROI(3, &g) == 0 && g.bEnable && g.bRelatedQp && g.s32Qp == -4 &&
-                      g.rect.x == 64 && g.rect.y == 64 && g.rect.width == 304 && g.rect.height == 240);
+                      g.rect.p0.x == 64 && g.rect.p0.y == 64 && g.rect.p1.x == 304 && g.rect.p1.y == 240);
                 /* the API has no index check on H.265 Set (the encoder takes 0..15), Get takes 0..7 */
                 r.u32Index = 9;
                 CHECK(IMP_Encoder_SetChnROI(3, &r) == 0);

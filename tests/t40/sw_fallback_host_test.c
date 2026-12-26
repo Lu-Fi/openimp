@@ -24,7 +24,7 @@ void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
 
 /* T23: the header's worker stubs (OPENIMP_T23_HELIX_BRIDGE unset) make
  * OpenIMP_T23_HelixInit fail, as a worker that cannot start. */
-uint64_t IMP_System_GetTimeStamp(void)
+int64_t IMP_System_GetTimeStamp(void)
 {
     return 1;
 }

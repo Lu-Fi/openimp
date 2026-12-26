@@ -400,10 +400,10 @@ int main(void)
     roi.bEnable = 1;
     roi.bRelatedQp = 1;
     roi.s32Qp = -4;
-    roi.rect.x = 300;                   /* p0.x */
-    roi.rect.y = 199;                   /* p0.y */
-    roi.rect.width = 40;                /* p1.x: smaller, swapped */
-    roi.rect.height = 359;              /* p1.y */
+    roi.rect.p0.x = 300;                   /* p0.x */
+    roi.rect.p0.y = 199;                   /* p0.y */
+    roi.rect.p1.x = 40;                /* p1.x: smaller, swapped */
+    roi.rect.p1.y = 359;              /* p1.y */
     CHECK(IMP_Encoder_SetChnROI(0, &roi) == 0 && roi_calls == 2);
     CHECK(roi_entry[1][0] == 1 && roi_entry[1][1] == 1 &&
           roi_entry[1][2] == 0xfc && roi_entry[1][3] == 2 &&
@@ -413,8 +413,8 @@ int main(void)
     roi.u32Index = 1;
     CHECK(IMP_Encoder_GetChnROI(0, &roi) == 0);
     CHECK(roi.u32Index == 1 && roi.bEnable && roi.bRelatedQp &&
-          roi.s32Qp == -4 && roi.rect.x == 32 && roi.rect.width == 288 &&
-          roi.rect.y == 192 && roi.rect.height == 352);
+          roi.s32Qp == -4 && roi.rect.p0.x == 32 && roi.rect.p1.x == 288 &&
+          roi.rect.p0.y == 192 && roi.rect.p1.y == 352);
     roi.u32Index = 8;
     CHECK(IMP_Encoder_SetChnROI(0, &roi) == -1 && roi_calls == 2);
     CHECK(IMP_Encoder_GetChnROI(0, &roi) == -1);

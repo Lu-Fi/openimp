@@ -66,7 +66,7 @@ const char *IMP_System_GetCPUInfo(void);
  * 
  * @return Timestamp in microseconds
  */
-uint64_t IMP_System_GetTimeStamp(void);
+int64_t IMP_System_GetTimeStamp(void);
 
 /**
  * Rebase the system timestamp
@@ -77,7 +77,7 @@ uint64_t IMP_System_GetTimeStamp(void);
  * @param basets Base timestamp in microseconds
  * @return 0 on success, negative on error
  */
-int IMP_System_RebaseTimeStamp(uint64_t basets);
+int IMP_System_RebaseTimeStamp(int64_t basets);
 
 /**
  * Get source cell bound to a destination cell

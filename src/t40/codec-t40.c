@@ -10874,7 +10874,7 @@ static void codec_sync_rc_cache(AL_CodecEncode *enc)
         rc->attrRcMode.attrH264Vbr.eRcOptions = 0;
         rc->attrRcMode.attrH264Vbr.uMaxPictureSize = 0;
 #if !defined(PLATFORM_T41)
-        rc->attrRcMode.attrH264Vbr.uMaxPSNR = 0;
+        rc->attrRcMode.attrCappedVbr.uMaxPSNR = 0;
 #endif
 #else
         rc->attrRcMode.attrH264Vbr.outFrmRate = enc->fps_cache.frmRateNum;

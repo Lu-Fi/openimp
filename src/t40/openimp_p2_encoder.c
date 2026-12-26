@@ -3042,10 +3042,10 @@ static void p2_debug_roi_chroma(int channel)
             roi.bEnable = v[0] != 0;
             roi.bRelatedQp = v[1] != 0;
             roi.s32Qp = v[2];
-            roi.rect.x = v[3];
-            roi.rect.y = v[4];
-            roi.rect.width = v[5];      /* p1.x */
-            roi.rect.height = v[6];     /* p1.y */
+            roi.rect.p0.x = v[3];
+            roi.rect.p0.y = v[4];
+            roi.rect.p1.x = v[5];
+            roi.rect.p1.y = v[6];
             IMP_LOG_INFO("Encoder", "debug ROI ch%d[%u]: %s", channel,
                          roi.u32Index,
                          IMP_Encoder_SetChnROI(channel, &roi) == 0
@@ -8214,20 +8214,20 @@ int IMP_Encoder_GetMaxStreamCnt(int channel, int *count)
 
 /* T41 1.2.6 0x9a00: channel >= 8 0x80040001 (0x9a68), created 0x80040004
  * (0x9af0); size <= 0 is OpenIMP's (-1) */
-int IMP_Encoder_SetStreamBufSize(int channel, int size)
+int IMP_Encoder_SetStreamBufSize(int channel, uint32_t size)
 {
     if (!p2_valid_channel(channel))
         return P2_EC_CHN;
-    if (size <= 0)
+    if ((int)size <= 0)
         return -1;
     EncoderInit();
     if (p2_channels[channel].created)
         return P2_EC_EXIST;
-    p2_channels[channel].stream_buf_size = (uint32_t)size;
+    p2_channels[channel].stream_buf_size = size;
     return 0;
 }
 
-int IMP_Encoder_GetStreamBufSize(int channel, int *size)
+int IMP_Encoder_GetStreamBufSize(int channel, uint32_t *size)
 {
     if (!p2_valid_channel(channel))
         return P2_EC_CHN;
@@ -8235,30 +8235,18 @@ int IMP_Encoder_GetStreamBufSize(int channel, int *size)
         return -1;
 
     EncoderInit();
-    *size = (int)p2_channels[channel].stream_buf_size;
+    *size = p2_channels[channel].stream_buf_size;
     return 0;
 }
 
-/* The compatibility header carries an obsolete third frame-rate argument;
- * T40 callers pass two.  Only the second argument is read, so the function is
- * ABI-correct for the T40 two-argument call while retaining a compilable
- * prototype in this standalone unit. */
 #if defined(PLATFORM_T31)
 static void p2_t31_gop_rate(IMPEncoderFrmRate rate, int reduce,
                             uint32_t *num, uint32_t *den);
 #endif
-#if defined(PLATFORM_T23) || defined(PLATFORM_T30)
 int IMP_Encoder_SetChnFrmRate(int channel, const IMPEncoderFrmRate *rate)
-#else
-int IMP_Encoder_SetChnFrmRate(int channel, IMPEncoderFrmRate *rate,
-                              IMPEncoderFrmRate *unused)
-#endif
 {
     P2EncoderChannel *ch;
 
-#if !defined(PLATFORM_T23) && !defined(PLATFORM_T30)
-    (void)unused;
-#endif
 #if defined(PLATFORM_T41)
     if (rate && (!rate->frmRateNum || !rate->frmRateDen))
         return P2_T41_ERR_PARAM;
@@ -8352,16 +8340,8 @@ int IMP_Encoder_SetChnFrmRate(int channel, IMPEncoderFrmRate *rate,
     return 0;
 }
 
-#if defined(PLATFORM_T23) || defined(PLATFORM_T30)
 int IMP_Encoder_GetChnFrmRate(int channel, IMPEncoderFrmRate *rate)
-#else
-int IMP_Encoder_GetChnFrmRate(int channel, IMPEncoderFrmRate *rate,
-                              IMPEncoderFrmRate *unused)
-#endif
 {
-#if !defined(PLATFORM_T23) && !defined(PLATFORM_T30)
-    (void)unused;
-#endif
 #if defined(PLATFORM_T41)
     {
         int err = p2_t41_chn_check(channel);
@@ -9595,10 +9575,10 @@ static void p2_roi_stored(const IMPEncoderROICfg *config, const uint8_t entry[7]
     stored->bEnable = entry[0] != 0;
     stored->bRelatedQp = entry[1] != 0;
     stored->s32Qp = (int8_t)entry[2];
-    stored->rect.x = entry[3] * 16;
-    stored->rect.y = entry[5] * 16;
-    stored->rect.width = entry[4] * 16;     /* p1.x */
-    stored->rect.height = entry[6] * 16;    /* p1.y */
+    stored->rect.p0.x = entry[3] * 16;
+    stored->rect.p0.y = entry[5] * 16;
+    stored->rect.p1.x = entry[4] * 16;
+    stored->rect.p1.y = entry[6] * 16;
 }
 
 int IMP_Encoder_SetChnROI(int channel, const IMPEncoderROICfg *config)
@@ -9626,8 +9606,8 @@ int IMP_Encoder_SetChnROI(int channel, const IMPEncoderROICfg *config)
         if (config->u32Index >= 16u || !ch->codec)
             return -1;
         Helix_H264_RoiEntry(config->bEnable, config->bRelatedQp,
-                            config->s32Qp, config->rect.x, config->rect.y,
-                            config->rect.width, config->rect.height, entry);
+                            config->s32Qp, config->rect.p0.x, config->rect.p0.y,
+                            config->rect.p1.x, config->rect.p1.y, entry);
         pthread_mutex_lock(&ch->lock);
         int r = AL_Codec_Encode_SetRoi(ch->codec, config->u32Index, entry);
         pthread_mutex_unlock(&ch->lock);
@@ -9659,8 +9639,8 @@ int IMP_Encoder_SetChnROI(int channel, const IMPEncoderROICfg *config)
 
         p2_roi_warn_range(config);
         Helix_H264_RoiEntry(config->bEnable, config->bRelatedQp,
-                            config->s32Qp, config->rect.x, config->rect.y,
-                            config->rect.width, config->rect.height, entry);
+                            config->s32Qp, config->rect.p0.x, config->rect.p0.y,
+                            config->rect.p1.x, config->rect.p1.y, entry);
         p2_roi_stored(config, entry, &stored);
         pthread_mutex_lock(&ch->lock);
         if (AL_Codec_Encode_SetRoi(ch->codec, config->u32Index,
@@ -9693,8 +9673,8 @@ int IMP_Encoder_SetChnROI(int channel, const IMPEncoderROICfg *config)
             }
             p2_roi_warn_range(config);
             Helix_H264_RoiEntry(config->bEnable, config->bRelatedQp,
-                                config->s32Qp, config->rect.x, config->rect.y,
-                                config->rect.width, config->rect.height,
+                                config->s32Qp, config->rect.p0.x, config->rect.p0.y,
+                                config->rect.p1.x, config->rect.p1.y,
                                 entry);
             if (AL_Codec_Encode_SetRoi(ch->codec, config->u32Index,
                                        entry) != 0) {

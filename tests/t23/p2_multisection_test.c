@@ -173,7 +173,7 @@ static void make_attr(IMPEncoderCHNAttr *attr, int denoise)
 }
 
 
-uint64_t IMP_System_GetTimeStamp(void) { return 0; }
+int64_t IMP_System_GetTimeStamp(void) { return 0; }
 int openimp_t23_osd_apply(int g, void *f) { (void)g; (void)f; return 0; }
 #define T23STUB(name) int name() { return 0; }
 T23STUB(openimp_t23_enc_push_fps)

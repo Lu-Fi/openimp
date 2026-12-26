@@ -201,9 +201,9 @@ static uint8_t mb_of(int pixel)
 int openimp_t23_enc_push_roi(void *codec, int codec_type,
                              const IMPEncoderROICfg *cfg)
 {
-    /* IMPRect here is the OEM {p0.x, p0.y, p1.x, p1.y} in x/y/w/h names */
-    int x0 = cfg->rect.x, y0 = cfg->rect.y;
-    int x1 = cfg->rect.width, y1 = cfg->rect.height;
+    /* IMPRect: two corners, as in the OEM */
+    int x0 = cfg->rect.p0.x, y0 = cfg->rect.p0.y;
+    int x1 = cfg->rect.p1.x, y1 = cfg->rect.p1.y;
     uint8_t roi[12];
 
     memset(roi, 0, sizeof(roi));

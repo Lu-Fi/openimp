@@ -89,16 +89,17 @@ typedef enum {
     IMP_ENC_RC_MODE_FIXQP = 0,          /**< Fixed QP */
     IMP_ENC_RC_MODE_CBR = 1,            /**< Constant bitrate */
     IMP_ENC_RC_MODE_VBR = 2,            /**< Variable bitrate */
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30)
+#if defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30)
     IMP_ENC_RC_MODE_SMART = 3,          /**< T23 Smart rate control */
     IMP_ENC_RC_MODE_INV = 4,            /**< T23 invalid mode sentinel */
 #else
     IMP_ENC_RC_MODE_CAPPED_VBR = 4,     /**< Capped VBR */
-    IMP_ENC_RC_MODE_CAPPED_QUALITY = 8  /**< Capped quality */
+    IMP_ENC_RC_MODE_CAPPED_QUALITY = 8, /**< Capped quality */
+    IMP_ENC_RC_MODE_INVALID = 0xff      /**< Not a mode */
 #endif
 } IMPEncoderRcMode;
 
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30)
+#if defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30)
 #define ENC_RC_MODE_FIXQP IMP_ENC_RC_MODE_FIXQP
 #define ENC_RC_MODE_CBR IMP_ENC_RC_MODE_CBR
 #define ENC_RC_MODE_VBR IMP_ENC_RC_MODE_VBR
@@ -130,6 +131,19 @@ typedef struct {
     uint32_t frmRateNum;                /**< Frame rate numerator */
     uint32_t frmRateDen;                /**< Frame rate denominator */
 } IMPEncoderFrmRate;
+
+#if defined(PLATFORM_T31) || defined(PLATFORM_C100) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/* eRcOptions bits */
+enum {
+    IMP_ENC_RC_OPT_NONE = 0x00,
+    IMP_ENC_RC_SCN_CHG_RES = 0x01,
+    IMP_ENC_RC_DELAYED = 0x02,
+    IMP_ENC_RC_STATIC_SCENE = 0x04,
+    IMP_ENC_RC_ENABLE_SKIP = 0x08,
+    IMP_ENC_RC_OPT_SC_PREVENTION = 0x10,
+    IMP_ENC_RC_MAX_ENUM,
+};
+#endif
 
 #if defined(PLATFORM_T41)
 typedef uint32_t IMPEncoderRcOptions;
@@ -205,6 +219,7 @@ typedef enum {
     IMP_ENC_GOP_CTRL_MODE_DEFAULT = 0x02,
     IMP_ENC_GOP_CTRL_MODE_PYRAMIDAL = 0x04,
     IMP_ENC_GOP_CTRL_MODE_SMARTP = 0xfe,
+    IMP_ENC_GOP_CTRL_MAX_ENUM = 0xff,
 } IMPEncoderGopCtrlMode;
 
 typedef struct {
@@ -229,6 +244,8 @@ typedef struct {
 typedef enum {
     IMP_ENC_VPU_TYPE_AVPU = 1,
     IMP_ENC_VPU_TYPE_IVPU = 2,
+    IMP_ENC_TPYE_AVPU = 1,              /* vendor spelling */
+    IMP_ENC_TPYE_IVPU = 2,
 } IMPEncoderVpuType;
 
 typedef struct {
@@ -306,8 +323,8 @@ _Static_assert(offsetof(IMPEncoderChnAttr, rcAttr) == 0x34, "T41 IMPEncoderChnAt
 _Static_assert(offsetof(IMPEncoderChnAttr, gopAttr) == 0x60, "T41 IMPEncoderChnAttr.gopAttr ABI mismatch");
 _Static_assert(offsetof(IMPEncoderChnAttr, bEnableIvdc) == 0x78, "T41 IMPEncoderChnAttr.bEnableIvdc ABI mismatch");
 _Static_assert(sizeof(IMPEncoderChnAttr) == 0x7c, "T41 IMPEncoderChnAttr ABI mismatch");
-#elif defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30) || \
-    defined(PLATFORM_T32)
+#elif defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || \
+    defined(PLATFORM_T30) || defined(PLATFORM_T32)
 #if !defined(PLATFORM_T32)
 typedef struct {
     uint32_t qp;
@@ -683,7 +700,7 @@ typedef struct {
     /* T23 only: the T21 1.0.33 and T30 1.0.5 SDKs end the channel attribute
      * at rcAttr (0xa0 bytes; the OEM T30 IMP_Encoder_GetChnAttr copies
      * exactly 160 bytes), so a 0xa4-byte copy would overrun the caller. */
-#if !defined(PLATFORM_T21) && !defined(PLATFORM_T30)
+#if !defined(PLATFORM_T20) && !defined(PLATFORM_T21) && !defined(PLATFORM_T30)
     bool bEnableIvdc;
 #endif
 } IMPEncoderCHNAttr;
@@ -826,7 +843,7 @@ _Static_assert(offsetof(IMPEncoderCHNAttr, rcAttr) == 0x30,
 #if defined(PLATFORM_T20)
 _Static_assert(sizeof(IMPEncoderCHNAttr) == 172,
                "T20 IMPEncoderCHNAttr ABI mismatch");
-#elif defined(PLATFORM_T21) || defined(PLATFORM_T30)
+#elif defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T30)
 _Static_assert(sizeof(IMPEncoderCHNAttr) == 0xa0,
                "T21/T30 IMPEncoderCHNAttr ABI mismatch");
 #elif defined(PLATFORM_T32)
@@ -874,12 +891,24 @@ typedef struct {
     uint16_t _reserved0;
     IMPEncoderRcOptions eRcOptions;
     uint32_t uMaxPictureSize;
-    uint16_t uMaxPSNR;
-    uint16_t _reserved1;
 } IMPEncoderAttrVbr;
 
-typedef IMPEncoderAttrVbr IMPEncoderAttrCappedVbr;
-typedef IMPEncoderAttrVbr IMPEncoderAttrCappedQuality;
+typedef struct {
+    uint32_t uTargetBitRate;
+    uint32_t uMaxBitRate;
+    int16_t iInitialQP;
+    int16_t iMinQP;
+    int16_t iMaxQP;
+    int16_t iIPDelta;
+    int16_t iPBDelta;
+    uint16_t _reserved0;
+    IMPEncoderRcOptions eRcOptions;
+    uint32_t uMaxPictureSize;
+    uint16_t uMaxPSNR;
+    uint16_t _reserved1;
+} IMPEncoderAttrCappedVbr;
+
+typedef IMPEncoderAttrCappedVbr IMPEncoderAttrCappedQuality;
 typedef IMPEncoderAttrFixQp IMPEncoderAttrH264FixQp;
 typedef IMPEncoderAttrCbr IMPEncoderAttrH264Cbr;
 typedef IMPEncoderAttrVbr IMPEncoderAttrH264Vbr;
@@ -921,6 +950,7 @@ typedef enum {
     IMP_ENC_GOP_CTRL_MODE_DEFAULT = 0x02,
     IMP_ENC_GOP_CTRL_MODE_SMARTP = 0xfe,
     IMP_ENC_GOP_CTRL_MODE_PYRAMIDAL = 0x04,
+    IMP_ENC_GOP_CTRL_MAX_ENUM = 0xff,
 } IMPEncoderGopCtrlMode;
 
 typedef struct {
@@ -1192,8 +1222,8 @@ typedef enum {
     IMP_ENC_SLICE_MAX_ENUM,
 } IMPEncoderSliceType;
 
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30) || \
-    defined(PLATFORM_T32)
+#if defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || \
+    defined(PLATFORM_T30) || defined(PLATFORM_T32)
 typedef union {
     IMPEncoderH264NaluType h264Type;
     IMPEncoderH265NaluType h265Type;
@@ -1296,7 +1326,8 @@ typedef struct {
     uint32_t leftStreamFrames;          /**< Frames left in the stream buffer */
     uint32_t curPacks;                  /**< Packs of the current frame */
     uint32_t work_done;                 /**< 0: running, 1: not running */
-} IMPEncoderCHNStat;
+} IMPEncoderCHNStat;                    /* vendor T10..T30, T32/T33 name */
+typedef IMPEncoderCHNStat IMPEncoderChnStat;    /* vendor T31/T40/T41 name */
 
 _Static_assert(sizeof(IMPEncoderCHNStat) == 0x18,
                "IMPEncoderCHNStat ABI mismatch");
@@ -1583,7 +1614,7 @@ int IMP_Encoder_SetMaxStreamCnt(int encChn, int cnt);
  * @param size Stream buffer size
  * @return 0 on success, negative on error
  */
-int IMP_Encoder_SetStreamBufSize(int encChn, int size);
+int IMP_Encoder_SetStreamBufSize(int encChn, uint32_t size);
 
 int IMP_Encoder_PollingModuleStream(uint32_t *encChnBitmap, uint32_t timeoutMsec);
 int IMP_Encoder_SetChnResizeMode(int encChn, int en);
@@ -1592,7 +1623,7 @@ int IMP_Encoder_GetChnEvalInfo(int encChn, void *info);
 #if defined(PLATFORM_T32)
 /* T32 2.2.0 / T33 2.0.2.1 types and calls of the vendor header that the
  * library exports (#2222): same layouts and prototypes as the vendor
- * header, checked by tests/t32/enc_abi_probe.py */
+ * header, checked by tests/abi (abi_probe.py) */
 #define IMP_ENC_ROI_WIN_COUNT 16
 
 typedef struct {
@@ -1815,12 +1846,12 @@ int IMP_Encoder_GetMotionQuality(int encChn,
 #endif /* PLATFORM_T32 */
 
 /* Additional encoder functions (raptor-hal parity) */
-int IMP_Encoder_GetStreamBufSize(int encChn, int *size);
+int IMP_Encoder_GetStreamBufSize(int encChn, uint32_t *size);
 int IMP_Encoder_GetMaxStreamCnt(int encChn, int *cnt);
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30) || \
-    defined(PLATFORM_T32)
 int IMP_Encoder_SetChnFrmRate(int encChn, const IMPEncoderFrmRate *rate);
 int IMP_Encoder_GetChnFrmRate(int encChn, IMPEncoderFrmRate *rate);
+#if defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || \
+    defined(PLATFORM_T30) || defined(PLATFORM_T32)
 int IMP_Encoder_SetGOPSize(int encChn, const IMPEncoderGOPSizeCfg *gop);
 #if defined(PLATFORM_T32)
 int IMP_Encoder_GetGOPSize(int encChn, IMPEncoderGOPSizeCfg *cfg);
@@ -1858,9 +1889,6 @@ int IMP_Encoder_GetH265TransCfg(int encChn,
                                IMPEncoderH265TransCfg *config);
 int IMP_Encoder_SetQpgMode(int encChn, const IMPEncoderQpgMode *mode);
 int IMP_Encoder_GetQpgMode(int encChn, IMPEncoderQpgMode *mode);
-#else
-int IMP_Encoder_SetChnFrmRate(int encChn, IMPEncoderFrmRate *in, IMPEncoderFrmRate *out);
-int IMP_Encoder_GetChnFrmRate(int encChn, IMPEncoderFrmRate *in, IMPEncoderFrmRate *out);
 #endif
 int IMP_Encoder_SetChnRcAttr(int encChn, void *rcAttr);
 int IMP_Encoder_GetChnRcAttr(int encChn, void *rcAttr);
@@ -1885,8 +1913,8 @@ int IMP_Encoder_SetJpegQp(int encChn, int jpegQp);
 int IMP_Encoder_GetJpegQp(int encChn, int *jpegQp);
 int IMP_Encoder_SetJpegBsSize(uint32_t jpegBsSize);
 #endif
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30) || \
-    defined(PLATFORM_T32)
+#if defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || \
+    defined(PLATFORM_T30) || defined(PLATFORM_T32)
 int IMP_Encoder_GetChnEncType(int encChn, IMPPayloadType *encType);
 #else
 int IMP_Encoder_GetChnEncType(int encChn, IMPEncoderEncType *encType);
@@ -2021,7 +2049,7 @@ int IMP_Encoder_SetChnH264Demask(int encChn, const IMPEncoderAttrDemask *attr);
 int IMP_Encoder_GetChnH264Demask(int encChn, IMPEncoderAttrDemask *attr);
 #endif
 
-#if (defined(PLATFORM_T21) || defined(PLATFORM_T30)) && !defined(PLATFORM_T23)
+#if (defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T30)) && !defined(PLATFORM_T23)
 /* T20 3.12.0 / T21 1.0.33 / T30 1.0.5: run-time HSkip attribute (T21: IDR period maxSameSceneCnt) */
 int IMP_Encoder_SetChnHSkip(int encChn, const IMPEncoderAttrHSkip *attr);
 int IMP_Encoder_GetChnHSkip(int encChn, IMPEncoderAttrHSkip *attr);
