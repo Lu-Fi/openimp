@@ -187,8 +187,8 @@ struct t32_fs_cached {
     int valid;
 };
 
-/* src: a FrameSource channel, or an OSD group that passes the frames on
- * (FS -> OSD -> encoder, #297) */
+/* src: a FrameSource channel, or an OSD / IVS / encoder group that passes the frames on
+ * (FS -> OSD -> encoder, #297; FS -> IVS -> encoder, #2328) */
 struct t32_fs_bind {
     int used;
     IMPCell src;
@@ -2338,8 +2338,6 @@ int OpenIMP_FrameSource_SrcRate(int fs_chn_num, uint32_t *num, uint32_t *den)
 }
 
 /* ---- System bind ---------------------------------------------------------- */
-#define T32_OSD_GROUPS 12               /* vendor 2.2.0 osd.c: group < 12 */
-
 static int same_cell(const IMPCell *a, const IMPCell *b)
 {
     return a->deviceID == b->deviceID && a->groupID == b->groupID;
@@ -2372,22 +2370,50 @@ int OpenIMP_T32_FsSourceOf(int devID, int grpID)
     return -1;
 }
 
+/* fs_lock held: a created FrameSource channel or a group with a sink */
+static int bind_module_exists(const IMPCell *c)
+{
+    int i;
+
+    if (c->deviceID == DEV_ID_FS)
+        return c->groupID >= 0 &&
+               ((c->groupID < T32_FS_CHANNELS && fs_chn[c->groupID].created) ||
+                inj_state_locked(c->groupID));
+    for (i = 0; i < T32_FS_MAX_SINKS; i++)
+        if (fs_sink[i].used && fs_sink[i].dev == (int)c->deviceID && fs_sink[i].grp == (int)c->groupID)
+            return 1;
+    return 0;
+}
+
+/* outputs of a module, all with the same frame: vendor CreateChn / CreateGroup store the count at group +12
+ * (T32 2.2.0 objects: framesource_tseries.c.o 0x71f8 and osd.c.o 0x3cdc 3, ivs.c.o 0xd08 and imp_encoder.c.o 0xa5d0 1;
+ * T33 2.0.2.1: 0x71d8 3, 0xd08 and 0xcafc 1) */
+static int bind_outputs(const IMPCell *c)
+{
+    return c->deviceID == DEV_ID_FS || c->deviceID == DEV_ID_OSD ? 3 : 1;
+}
+
+/* vendor system_bind (T32 2.2.0 sys_core.c.o 0x774): -1 without the source (0x7a0) or destination module (0x7b0) and
+ * for an output the source does not have (0x854); every module may be a source, its thread hands the frame on
+ * (module.c.o notify_observers 0x184) (#2328) */
 int IMP_System_Bind(IMPCell *srcCell, IMPCell *dstCell)
 {
     int i, freei = -1, sink = 0;
 
     if (!srcCell || !dstCell)
         return -1;
-    if (srcCell->outputID != 0 || srcCell->groupID < 0 ||
-        !((srcCell->deviceID == DEV_ID_FS && srcCell->groupID < 12 /* + ExternInject */) ||
-          (srcCell->deviceID == DEV_ID_OSD && srcCell->groupID < T32_OSD_GROUPS)) ||
-        same_cell(srcCell, dstCell)) {
-        IMP_LOG_ERR(TAG, "Bind: source %d-%d-%d not supported (FrameSource channels, OSD groups)",
-                    srcCell->deviceID, srcCell->groupID, srcCell->outputID);
+    if (srcCell->outputID < 0 || srcCell->outputID >= bind_outputs(srcCell) || same_cell(srcCell, dstCell)) {
+        IMP_LOG_ERR(TAG, "Bind: source %d-%d has no output %d for %d-%d", srcCell->deviceID, srcCell->groupID,
+                    srcCell->outputID, dstCell->deviceID, dstCell->groupID);
         return -1;
     }
     pthread_once(&fs_once, fs_init_once);
     pthread_mutex_lock(&fs_lock);
+    if (!bind_module_exists(srcCell)) {
+        pthread_mutex_unlock(&fs_lock);
+        IMP_LOG_ERR(TAG, "Bind: source %d-%d is not created", srcCell->deviceID, srcCell->groupID);
+        return -1;
+    }
     for (i = 0; i < T32_FS_MAX_SINKS; i++)
         if (fs_sink[i].used && fs_sink[i].dev == (int)dstCell->deviceID &&
             fs_sink[i].grp == (int)dstCell->groupID)
@@ -2412,21 +2438,6 @@ int IMP_System_Bind(IMPCell *srcCell, IMPCell *dstCell)
     fs_bind[freei].src = *srcCell;
     fs_bind[freei].dst = *dstCell;
     pthread_mutex_unlock(&fs_lock);
-    return 0;
-}
-
-/* fs_lock held: a created FrameSource channel or a group with a sink */
-static int bind_module_exists(const IMPCell *c)
-{
-    int i;
-
-    if (c->deviceID == DEV_ID_FS)
-        return c->groupID >= 0 &&
-               ((c->groupID < T32_FS_CHANNELS && fs_chn[c->groupID].created) ||
-                inj_state_locked(c->groupID));
-    for (i = 0; i < T32_FS_MAX_SINKS; i++)
-        if (fs_sink[i].used && fs_sink[i].dev == (int)c->deviceID && fs_sink[i].grp == (int)c->groupID)
-            return 1;
     return 0;
 }
 

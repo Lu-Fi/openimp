@@ -1179,3 +1179,6 @@ The checks are vendor-equal (missing source, missing destination, output not bel
 - A negative `outputID` is refused. Vendor (T31 1.1.6 `system_bind` 0x1c0f0, signed `slt`) accepts it and hands out a slot in front of the output table.
 - `UnBind` of a bound pair whose module was destroyed takes the bind out and answers 0. Vendor answers -1; there the observer goes with the module.
 - A second source for one destination is stored and answers 0 as the vendor does, but the consumer and `GetBindbyDest` keep the first source until it is unbound. In the vendor library (`add_observer`, T31 0x1a920) `GetBindbyDest` names the last one and both sources feed the destination.
+
+### 6.x (#2328) T32 / T33: a bind to FrameSource or OSD output 1 / 2 gets frames on its own (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- The vendor modules fill as many outputs as they have receivers, from output 0 on (T32 2.2.0 `on_framesource_group_data_update` 0x2b6c, `osd_update` 0x2d58), so a single receiver on output 1 never gets a picture although `IMP_System_Bind` answered 0. In OpenIMP every bound receiver gets every frame, on any output. A second source for the same destination is still refused with -1.

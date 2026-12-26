@@ -79,7 +79,7 @@ static int inj_state_locked(int chn)
     return chn >= 0 && chn < T32_INJ_CHANNELS ? fs_inj[chn].state : 0;
 }
 
-/* the sinks reached from FrameSource channel chn (also behind OSD groups) */
+/* the sinks reached from FrameSource channel chn (also behind other groups: OSD, IVS, encoder) */
 static int fs_collect_sinks_locked(int chn, int direct, OpenIMP_T32_FrameSink *fn, void **ctx,
                                    int max)
 {
@@ -102,7 +102,7 @@ static int fs_collect_sinks_locked(int chn, int direct, OpenIMP_T32_FrameSink *f
                     n++;
                     break;
                 }
-            if (fs_bind[i].dst.deviceID == DEV_ID_OSD && nfrom <= T32_FS_MAX_BINDS)
+            if (nfrom <= T32_FS_MAX_BINDS)
                 from[nfrom++] = fs_bind[i].dst;
         }
     return n;
