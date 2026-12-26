@@ -83,6 +83,9 @@ typedef struct {
     uint32_t ctrl[2];
     uint32_t mbrc_qp_flags;
     uint32_t mbrc_regs[7];
+    /* 0x5007c of a P picture: T21_H264_MeanMotion() of the last coded
+     * picture, 0 without statistics (#2438) */
+    uint32_t mean_motion;
     /* ROI regions (H264E_T21_SliceInit, slice +752, the same encoding as
      * T30H264SliceConfig.roi) into 0x40044..0x40068; all zero: none.  The
      * T21 1.0.33 libimp fills them only from its eprc QP-map modes, never
@@ -107,6 +110,11 @@ uint32_t T23_HelixScratchLayoutStock(uint32_t mb_width, uint32_t mb_height,
 /* The T21 layout: the stock library's 1 MiB EMC buffer, per macroblock. */
 uint32_t T21_HelixScratchLayout(uint32_t mb_width, uint32_t mb_height,
                                 uint32_t offsets[4]);
+
+/* The word the vendor derives from the motion statistics of a coded picture
+ * (0x500f0, 0x500e8, 0x500ec) for the next P picture, with the sums taken
+ * as signed (#2438). */
+uint32_t T21_H264_MeanMotion(uint32_t counts, uint32_t sum0, uint32_t sum1);
 
 int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
                              size_t *pair_count);
