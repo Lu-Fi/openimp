@@ -18,11 +18,20 @@
 
 #define S_CTRL 0xc008561cu
 #define G_CTRL 0xc008561bu
+#if defined(PLATFORM_T23)
+#define TUNING 0xc01056c6u
+#else
 #define TUNING 0xc00c56c6u
+#endif
 
 extern int IMP_ISP_WDR_ENABLE(int mode);
 extern int IMP_ISP_WDR_ENABLE_Get(int *mode);
+extern int IMP_ISP_Tuning_EnableMovestate(void);
+extern int IMP_ISP_Tuning_DisableMovestate(void);
+int IMP_Encoder_RequestIDR(int chn) { (void)chn; return 0; }
+#if !defined(PLATFORM_T23)
 extern int IMP_ISP_Tuning_SetISPProcess(void *mode);
+#endif
 extern int IMP_ISP_Tuning_SetFWFreeze(int enable);
 extern int IMP_ISP_Tuning_SetAFThreshold(uint32_t threshold);
 #define ARG1 ((void *)(intptr_t)1)
@@ -297,6 +306,21 @@ static void test_values(void)
 #endif
 }
 
+/* I-36 / I-41: DisableMovestate without a captured block sends no block (vendor: zeros with the enable bytes) */
+static void test_movestate(void)
+{
+    CHECK(IMP_ISP_EnableTuning() == 0);
+    last_ctl[0] = last_ctl[1] = 0;
+    CHECK(IMP_ISP_Tuning_DisableMovestate() == 0);
+    CHECK(last_ctl[0] == 1);                    /* only the read of the running mode */
+    CHECK(IMP_ISP_Tuning_EnableMovestate() == 0);
+    CHECK(last_ctl[0] == 0 && last_ctl[1] == 0x800002c);
+    last_ctl[1] = 0;
+    CHECK(IMP_ISP_Tuning_DisableMovestate() == 0);
+    CHECK(last_ctl[0] == 0 && last_ctl[1] == 0x800002c);
+    CHECK(IMP_ISP_DisableTuning() == 0);
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -311,6 +335,7 @@ int main(void)
     test_state();
     test_unsupported();
     test_values();
+    test_movestate();
     if (failures)
         return 1;
     puts("isp_state_test: ok");
