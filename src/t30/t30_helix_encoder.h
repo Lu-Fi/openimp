@@ -46,6 +46,13 @@ int OpenIMP_T30_HelixSetCrop(T30HelixEncoder *encoder, int enable,
 int OpenIMP_T30_HelixGetCrop(const T30HelixEncoder *encoder, int *enable,
                              uint32_t *x, uint32_t *y, uint32_t *w,
                              uint32_t *h);
+#if defined(PLATFORM_T23)
+/* First IDR QP (0: none) and intra refresh {enable, request, cycle, frames}
+ * from the next picture on; the request is for that picture only.  Call on
+ * the encoding thread before a picture. */
+void OpenIMP_T30_HelixSetFrameCtl(T30HelixEncoder *encoder, int32_t init_qp,
+                                  const uint32_t gdr[4]);
+#endif
 /* Adopt the codec's current rate-control fields (fps, GOP, RC mode,
  * bitrate, QP and its bounds).  Call on the encoding thread before a
  * picture; zero or out-of-range fields keep their current value. */

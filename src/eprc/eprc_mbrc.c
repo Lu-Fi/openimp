@@ -251,7 +251,11 @@ void EPRC_PictureCtrl(const uint8_t *A, const uint8_t *S, const uint8_t *E,
     /* T23 after h264_get_mb_qp: the region input (E+1800/E+1804) or a
      * region count (S+264) */
     if (!t21 && (EI32(E, 1800) == 1 || EI32(E, 1804) == 1 || EI32(S, 264) != 0))
+    {
         EU8(SL, 976) = 1;
+        EU8(SL, 984) = 0;                            /* 0xc48dc */
+        EU8(SL, 985) = 0;
+    }
 }
 
 /* H264E_T21_SliceInit (T23 and T21 alike): 0x400c0 and 0x400c4. */

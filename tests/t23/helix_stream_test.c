@@ -408,6 +408,10 @@ static void check_addresses(const uint32_t *list, size_t pairs, int p)
     }
 }
 
+/* intra refresh as the core sees it (#2260) */
+static struct { uint32_t r80194, r50048, r400c0; uint16_t map[920]; }
+    gdr_seen;
+
 static uint32_t encode_picture(const uint32_t *list, size_t pairs, int p,
                                uint8_t *out, uint32_t capacity)
 {
@@ -422,6 +426,12 @@ static uint32_t encode_picture(const uint32_t *list, size_t pairs, int p,
     const uint8_t *chroma = virt_of(reg_value(list, pairs, 0x40014));
     h264_cabac_t contexts;
     Cabac c;
+
+    gdr_seen.r80194 = reg_value(list, pairs, 0x80194);
+    gdr_seen.r400c0 = reg_value(list, pairs, 0x400c0);
+    gdr_seen.r50048 = p ? reg_value(list, pairs, 0x50048) : 0u;
+    memcpy(gdr_seen.map, virt_of(reg_value(list, pairs, 0x30050)),
+           sizeof(gdr_seen.map));
     uint32_t x, y, i, j;
 
     assert(mbw == MBW && mbh == MBH && stride == WIDTH);
@@ -1323,6 +1333,49 @@ static void forced_idr_qp_test(void)
     printf("frameloss: forced IDR QP with the GOP and the OEM controller\n");
 }
 
+/* SetChnInitQP, SetGDRCfg, RequestGDR on the native encoder: the QP of the
+ * first IDR, then the refresh bands in the command list and the map */
+static void frame_ctl_test(void)
+{
+    HWEncoderParams params;
+    T30HelixEncoder *encoder = NULL;
+    uint8_t *mem = rmem + RMEM_SIZE - FRAME_BYTES - 4096u;
+    uint32_t gdr[4] = { 0, 1, 0, 3 }, n, i, plain;
+    int idr;
+
+    rc_params(&params, HW_RC_MODE_CBR);
+    params.gop_length = 50;
+    assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+    gdr[1] = 0;
+    OpenIMP_T30_HelixSetFrameCtl(encoder, 27, gdr);
+    qp_log_n = 0;
+    (void)rc_frame(encoder, mem, 0, &idr);
+    assert(idr && qp_log[0] == 27u);
+    (void)rc_frame(encoder, mem, 1, &idr);
+    assert(!idr && gdr_seen.r80194 == 0x23000000u &&
+           !(gdr_seen.r400c0 & 0x4000u) && gdr_seen.r50048 >> 18);
+    plain = gdr_seen.r50048;
+    gdr[1] = 1;
+    OpenIMP_T30_HelixSetFrameCtl(encoder, 27, gdr);
+    for (n = 0; n < 3u; n++) {          /* 23 rows: bands of 7, 7, 9 */
+        uint32_t first = n * 7u * 40u, end = n == 2u ? 920u : first + 280u;
+
+        (void)rc_frame(encoder, mem, 2u + n, &idr);
+        assert(!idr && gdr_seen.r80194 >> 31 &&
+               (gdr_seen.r400c0 & 0x4001u) == 0x4000u &&
+               gdr_seen.r50048 == (plain & 0x3ffffu));
+        for (i = 0; i < 920u; i++)
+            assert(gdr_seen.map[i] ==
+                   (i >= first && i < end ? 0x9000u : 0x8000u));
+    }
+    for (n = 5; n < 8u; n++)            /* the request was for one round */
+        (void)rc_frame(encoder, mem, n, &idr);
+    assert(!idr && gdr_seen.r80194 == 0x23000000u &&
+           gdr_seen.r50048 == plain && gdr_seen.r400c0 & 1u);
+    OpenIMP_T30_HelixDestroy(encoder);
+    printf("start QP and intra refresh of the native encoder: ok\n");
+}
+
 static int rc_test(void)
 {
     HWEncoderParams params;
@@ -1431,6 +1484,7 @@ static int rc_test(void)
     overflow_test();
     fisheye_test();
     forced_idr_qp_test();
+    frame_ctl_test();
     return 0;
 }
 

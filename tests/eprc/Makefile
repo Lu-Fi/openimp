@@ -4,10 +4,12 @@ PROJECT_DIR := ../..
 BUILD := $(PROJECT_DIR)/build/tests
 EPRC_TEST := $(BUILD)/eprc-test
 EPRC30_TEST := $(BUILD)/eprc-t30-test
+EPRC_GDR_TEST := $(BUILD)/eprc-gdr-test
 
 .PHONY: check clean
 
-check: $(EPRC_TEST) $(EPRC30_TEST)
+check: $(EPRC_TEST) $(EPRC30_TEST) $(EPRC_GDR_TEST)
+	$(EPRC_GDR_TEST) eprc_gdr_vectors.txt
 	$(EPRC_TEST) eprc_vectors.txt
 	$(EPRC_TEST) eprc_t21_vectors.txt t21
 	$(EPRC_TEST) eprc_ext_vectors.txt
@@ -43,6 +45,13 @@ $(EPRC_TEST): eprc_test.c $(PROJECT_DIR)/src/eprc/eprc.c $(PROJECT_DIR)/src/eprc
 		$(PROJECT_DIR)/src/eprc/eprc.c $(PROJECT_DIR)/src/eprc/eprc_t21.c \
 		$(PROJECT_DIR)/src/eprc/eprc_mbrc.c -lm
 
+$(EPRC_GDR_TEST): eprc_gdr_test.c $(PROJECT_DIR)/src/eprc/eprc.c \
+		$(PROJECT_DIR)/src/eprc/eprc_mbrc.c $(PROJECT_DIR)/src/eprc/eprc.h \
+		$(PROJECT_DIR)/src/eprc/eprc_internal.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -I$(PROJECT_DIR)/src -o $@ eprc_gdr_test.c \
+		$(PROJECT_DIR)/src/eprc/eprc.c $(PROJECT_DIR)/src/eprc/eprc_mbrc.c -lm
+
 $(EPRC30_TEST): eprc_t30_test.c $(PROJECT_DIR)/src/eprc/eprc_t30.c \
 		$(PROJECT_DIR)/src/eprc/eprc.h $(PROJECT_DIR)/src/eprc/eprc_internal.h \
 		$(PROJECT_DIR)/src/eprc/eprc_gop1.h gop1_check.h
@@ -51,4 +60,4 @@ $(EPRC30_TEST): eprc_t30_test.c $(PROJECT_DIR)/src/eprc/eprc_t30.c \
 		$(PROJECT_DIR)/src/eprc/eprc_t30.c -lm
 
 clean:
-	$(RM) $(EPRC_TEST) $(EPRC30_TEST)
+	$(RM) $(EPRC_TEST) $(EPRC30_TEST) $(EPRC_GDR_TEST)

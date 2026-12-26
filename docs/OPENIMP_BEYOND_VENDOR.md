@@ -1162,3 +1162,7 @@ The vendor asks for an IDR and then drops the queued streams. When the encoder c
 
 ### 6.x (#2495) T31 / T40 / T41: `frameEnd` is set on the last pack of a picture (2026-12-26; standing beyond-vendor OK 2026-12-22)
 The vendor library reports 0 in every pack (T31 1.1.6 and T41 1.2.6 read on cameras, H.264, H.265 and JPEG): the end flag is on an empty section that `update_one_frmstrm` skips. OpenIMP sets it on the last pack, so an application that waits for the end of a picture gets it. `streamSize` is the length of the picture; the vendor gives the size of the stream buffer. The packs lie one after the other from offset 0, so both mean the same for a reader that handles a wrap.
+
+### 6.x (#2260) T23: `SetChnCrop` counts at once, intra refresh can be switched off (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- `IMP_Encoder_SetChnCrop` asks for an IDR, so the new rectangle is in the next picture (as OpenIMP does on T10 to T30). Vendor T23 1.3.0 waits for the next IDR of the GOP (`i264e_idr_reconfig` 0x36004).
+- `IMP_Encoder_SetGDRCfg` with `enable` 0 ends the intra refresh. Vendor 0x580a4 ignores it: a channel with intra refresh keeps it until DestroyChn.

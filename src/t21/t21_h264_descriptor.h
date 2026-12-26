@@ -84,6 +84,11 @@ typedef struct {
      * ctrl_set, else the OEM values for the picture type and width */
     uint8_t ctrl_set;
     uint32_t ctrl[2];
+    /* T23 intra refresh (EprcGdr): gdr 1 = the core reads the macroblock
+     * map at 0x30050 (0x80194 bit 31), gdr_refresh 1 = no vertical motion
+     * in this picture (0x50048 bits 31..18) */
+    uint8_t gdr;
+    uint8_t gdr_refresh;
     uint32_t mbrc_qp_flags;
     uint32_t mbrc_regs[7];
     /* 0x5007c of a P picture: T21_H264_MeanMotion() of the last coded

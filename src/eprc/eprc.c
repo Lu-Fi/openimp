@@ -1136,6 +1136,55 @@ static void eprc_ae_zones(Eprc *rc)
     memcpy(buf + 912, buf, 912);
 }
 
+/* The refresh band of the picture (h264_api_enc 0xc48ec..0xc49e0): the
+ * picture is cut into m bands of whole macroblock rows, one per picture,
+ * the last band takes the rest. */
+static void eprc_gdr_plan(const uint8_t *A, const uint8_t *S,
+                          const uint8_t *E, EprcGdr *g)
+{
+    int32_t cycle = S32(256), frames = S32(260), left = S32(264);
+    int32_t period, rem, m, h = A32(36), lim;
+    uint32_t band, mbw, mbh;
+
+    memset(g, 0, sizeof(*g));
+    if (EI32(E, 1800) != 1 && EI32(E, 1804) != 1 && left == 0)
+        return;
+    g->on = 1;
+    mbw = ((uint32_t)A32(32) + 15u) >> 4;
+    mbh = ((uint32_t)h + 15u) >> 4;
+    g->mbs = mbw * mbh;
+    if (cycle <= frames)
+        cycle = frames + 1;
+    lim = left > 0 ? S32(268) : frames < 2 ? 2 : frames;
+    period = EI32(E, 1808);
+    if (period < 3 || period >= 65536)
+        period = 120;
+    if (S32(28) != 0)
+        return;
+    rem = S32(272) % period;
+    m = (h < 0 ? h + 31 : h) >> 5;
+    if (cycle < m)
+        m = cycle;
+    if (lim < m)
+        m = lim;
+    if (rem < 1 || m < rem || (S32(48) < period && left < 1))
+        return;
+    band = mbh / (uint32_t)m * mbw;
+    g->refresh = 1;
+    g->first = (uint32_t)(rem - 1) * band;
+    g->end = rem == m ? g->mbs : g->first + band;
+}
+
+void EPRC_GdrMap(const EprcGdr *g, uint16_t *map)
+{
+    uint32_t i;
+
+    for (i = 0; i < g->mbs; i++)
+        map[i] = !g->refresh ? 0u
+                 : i >= g->first && i < g->end ? EPRC_GDR_MB_INTRA
+                                               : EPRC_GDR_MB_INTER;
+}
+
 /* JZ_VPU_RC_FRAME_START_T21 (0xc815c) without the region input. */
 static int eprc_frame_start(Eprc *rc, EprcPicture *pic)
 {
@@ -1595,6 +1644,8 @@ fields:                                              /* 0xc8414 */
     if (SL)
         EU32(SL, 980) = EU32(E, 1648);
     EPRC_PictureCtrl(rc->p, S, E, SL, 0);  /* h264_api_enc */
+    if (pic)
+        eprc_gdr_plan(A, S, E, &pic->gdr);
     EPRC_MbQp(rc->p, S, SL, 0);
     eprc_picture_fields(rc, pic);
     EI32(E, 1588) = S32(44);
@@ -1620,7 +1671,8 @@ int EPRC_FrameStart(Eprc *rc, const EprcFrameIn *in, EprcPicture *pic)
     EU32(E, 1580) = 0;
     EU32(E, 1584) = 0;
     EU32(E, 668) = 0;
-    EU8(E, 1829) = 0;
+    EU8(E, 1829) = (uint8_t)(in->init_qp > 0 && in->init_qp <= 51
+                                 ? in->init_qp : 0);
     EI8(E, 1828) = -1;
     if (in->frame_qp > 0)       /* i264e_update_fenc: at most 51 */
         EI8(E, 1828) = (int8_t)(in->frame_qp > 51 ? 51 : in->frame_qp);
