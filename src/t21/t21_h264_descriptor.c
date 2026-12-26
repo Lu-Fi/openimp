@@ -658,16 +658,12 @@ int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
     }
     EMIT(0x90004, 2);
 
-#if defined(T21_HELIX_T23_DELTAS)
-    /* bit 18: picture width <= 528 (SliceInit 0x27a8c, #2429) */
+    /* bit 18: picture width <= 528 (SliceInit T23 1.3.0 0x27a8c, T21 1.0.33
+     * 0x1f638..0x1f670; #2429, #2437); bit 19 is a T23 mode */
     EMIT(0x30000, (config->bsf_stop ? (1u << 19) : 0u) |
                   (config->width <= 528u ? (1u << 18) : 0u) |
                   ((uint32_t)config->last_mby << 8) |
                   ((uint32_t)config->mb_width - 1u));
-#else
-    EMIT(0x30000, ((uint32_t)config->last_mby << 8) |
-                  ((uint32_t)config->mb_width - 1u));
-#endif
     EMIT(0x30004, config->bitstream & ~0x7fu);
     /* offset[1] is set by every computed layout (offset[0] may be 0: the
      * T23 1.3.0 layout puts 0x3004c at the scratch base) */
