@@ -352,6 +352,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
 
+## 2026-12-26: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-25: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
