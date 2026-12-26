@@ -603,7 +603,7 @@ uintptr_t IMP_PoolAlloc(int pool_id, void *info_or_size, intptr_t size,
     IMPDMABufferInfo info;
     int result;
 
-#if defined(PLATFORM_T41)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
     /* an existing pool (IMP_System_MemPoolRequest): the buffer comes from
      * it, as in the vendor library; an unknown id keeps the arena */
     if (IMP_MemPool_GetById(pool_id)) {
@@ -630,8 +630,8 @@ uintptr_t IMP_PoolAlloc(int pool_id, void *info_or_size, intptr_t size,
     return (uintptr_t)result;
 }
 
-#if defined(PLATFORM_T41)
-/* Media memory pools (vendor T41 1.2.5/1.2.6 Jz_mempool: IMP_System_MemPoolRequest
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/* Media memory pools (vendor T40 1.3.1, T41 1.2.5/1.2.6 Jz_mempool: IMP_System_MemPoolRequest
  * -> IMP_MemPool_InitPool carves one contiguous block out of rmem;
  * IMP_PoolAlloc places buffers inside it; IMP_FrameSource_SetPool binds a
  * channel's capture buffers to it).  A pool is one allocation of the arena
@@ -881,7 +881,7 @@ int IMP_Free(uintptr_t address)
         return -1;
     }
 
-#if defined(PLATFORM_T41)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
     if (p2_pool_free_locked(offset, &result)) {
         p2_unlock();
         return result;

@@ -50,6 +50,9 @@ int test_ioctl(int fd, unsigned long command, ...)
 int openimp_t31_ivs_source_active(int fs_chn) { (void)fs_chn; return 0; }
 void openimp_t31_ivs_capture(int fs_chn, const void *frame) { (void)fs_chn; (void)frame; }
 /* link stubs for the rest of the P1 unit, never reached here */
+void *IMP_MemPool_GetById(int id) { (void)id; return NULL; }
+int DMA_PoolAllocDescriptor(int id, IMPDMABufferInfo *i, int size, const char *tag)
+{ (void)id; (void)i; (void)size; (void)tag; return -1; }
 int DMA_AllocDescriptor(IMPDMABufferInfo *i, int size, const char *tag)
 { (void)i; (void)size; (void)tag; abort(); }
 int OpenIMP_P2_DMAState(uint32_t *a, uint32_t *b) { (void)a; (void)b; abort(); }

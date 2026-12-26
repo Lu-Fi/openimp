@@ -342,7 +342,6 @@ static inline void p1_mark_queued(struct openimp_fs_buffer *b)
 
 struct openimp_fs_channel {
     int fd;
-    int pool_id;
     uint32_t created;
     uint32_t enabled;
     uint32_t depth;
@@ -436,7 +435,6 @@ static void prepare_p1(void)
     p1.i2d_fd = -1;
     for (i = 0; i < OPENIMP_FS_CHANNELS; i++) {
         p1.channels[i].fd = -1;
-        p1.channels[i].pool_id = -1;
     }
 }
 
@@ -489,12 +487,17 @@ static int dma_alloc(uint32_t size, const char *tag, uint32_t *physical,
     return 0;
 }
 
-#if defined(PLATFORM_T41)
 /* FrameSource pool table, see IMP_FrameSource_SetPool */
 #define P1_POOL_CHANNELS 33
+#if defined(PLATFORM_T40)       /* vendor 1.3.1: -1 for every fault (SetPool 0x99be8, GetPool 0x99de0) */
+#define P1_ERR_PARAM    (-1)
+#define P1_ERR_BOUND    (-1)
+#define P1_ERR_NOPOOL   (-1)
+#else
 #define P1_ERR_PARAM    ((int)0x80010001)
 #define P1_ERR_BOUND    ((int)0x80010020)
 #define P1_ERR_NOPOOL   ((int)0x80010040)
+#endif
 static int p1_pool_of[P1_POOL_CHANNELS];
 static int p1_pool_table_ready;
 
@@ -509,14 +512,12 @@ static void p1_pool_table_prepare(void)
     p1_pool_table_ready = 1;
 }
 
-#endif
-
-/* Capture buffer of a channel: from the channel's pool when one is bound
- * (T41 IMP_FrameSource_SetPool), else from the arena as before. */
+/* Capture or I2D output buffer of a channel: from the channel's pool when one
+ * is bound (IMP_FrameSource_SetPool; vendor VBMCreatePool and
+ * VBMCreateI2dPool, T40 1.3.1 and T41 1.2.5), else from the arena. */
 static int p1_capture_alloc(int channel, uint32_t size, const char *tag,
                             uint32_t *physical, void **virtual_address)
 {
-#if defined(PLATFORM_T41)
     IMPDMABufferInfo allocation;
     int pool_id;
 
@@ -533,9 +534,6 @@ static int p1_capture_alloc(int channel, uint32_t size, const char *tag,
         (void)DMA_RmemFlushCache(*virtual_address, size, 1 /* WBACK, #1029 */);
         return 0;
     }
-#else
-    (void)channel;
-#endif
     return dma_alloc(size, tag, physical, virtual_address);
 }
 
@@ -1435,8 +1433,8 @@ static int p1_i2d_arm(struct openimp_fs_channel *chn, int channel,
     for (i = 0; i < chn->buffer_count; i++) {
         struct openimp_fs_buffer *buffer = &chn->buffers[i];
 
-        if (dma_alloc(chn->i2d_geom.dst_size, tag, &buffer->i2d_physical,
-                      &buffer->i2d_virtual) < 0) {
+        if (p1_capture_alloc(channel, chn->i2d_geom.dst_size, tag,
+                             &buffer->i2d_physical, &buffer->i2d_virtual) < 0) {
             syslog(LOG_ERR, "openimp-p1: chn%d I2D buffer %u size %u: no "
                    "memory", channel, i, chn->i2d_geom.dst_size);
             return -1;
@@ -1544,7 +1542,6 @@ int IMP_FrameSource_CreateChn(int channel, IMPFSChnAttr *attr)
 {
     char path[20];
     struct openimp_fs_channel *chn;
-    int pool_id;
     int fd;
 
     if (channel < 0 || channel >= OPENIMP_FS_CHANNELS || !attr)
@@ -1570,10 +1567,8 @@ int IMP_FrameSource_CreateChn(int channel, IMPFSChnAttr *attr)
         unlock_p1();
         return -1;
     }
-    pool_id = chn->pool_id;
     memset(chn, 0, sizeof(*chn));
     chn->fd = fd;
-    chn->pool_id = pool_id;
     chn->created = 1;
     chn->attr = *attr;
     unlock_p1();
@@ -1647,14 +1642,14 @@ int IMP_FrameSource_GetFrameDepth(int channel, int *depth)
     return 0;
 }
 
-#if defined(PLATFORM_T41)
 /* IMP_FrameSource_SetPool / GetPool as the vendor T41 1.2.5 / 1.2.6
  * framesource_tseries.c: a table of pool ids for channels 0..32 (the vendor
  * checks chn < 33), independent of CreateChn / DestroyChn, so a pool may be
  * bound before the channel exists.  SetPool: chn >= 33 -> 0x80010001, the
  * pool must exist (IMP_MemPool_GetById, IMP_System_MemPoolRequest) else
  * 0x80010040, a channel that already has a pool -> 0x80010020.  GetPool:
- * the pool id, chn >= 33 -> 0x80010001, none bound -> 0x80010020.  The
+ * the pool id, chn >= 33 -> 0x80010001, none bound -> 0x80010020.  T40 1.3.1:
+ * the same rules, every fault -1.  The
  * capture buffers of a bound channel come from the pool at the next
  * EnableChn (p1_capture_alloc); unbound channels keep the arena (default
  * path unchanged).  Beyond vendor: IMP_System_MemPoolFree releases an idle
@@ -1707,35 +1702,6 @@ void OpenIMP_P1_PoolReleased(int pool_id)
             p1_pool_of[i] = -1;
     unlock_p1();
 }
-#else
-int IMP_FrameSource_SetPool(int channel, int pool_id)
-{
-    if (channel < 0 || channel >= OPENIMP_FS_CHANNELS || pool_id < 0)
-        return -1;
-    lock_p1();
-    prepare_p1();
-    if (!p1.channels[channel].created || p1.channels[channel].enabled) {
-        unlock_p1();
-        return -1;
-    }
-    p1.channels[channel].pool_id = pool_id;
-    unlock_p1();
-    return 0;
-}
-
-int IMP_FrameSource_GetPool(int channel)
-{
-    int pool_id;
-
-    if (channel < 0 || channel >= OPENIMP_FS_CHANNELS)
-        return -1;
-    lock_p1();
-    prepare_p1();
-    pool_id = p1.channels[channel].pool_id;
-    unlock_p1();
-    return pool_id;
-}
-#endif
 
 int IMP_FrameSource_SetChnFifoAttr(int channel, IMPFSChnFifoAttr *attr)
 {
@@ -3649,7 +3615,6 @@ int IMP_FrameSource_DestroyChn(int channel)
         close(chn->fd);
     memset(chn, 0, sizeof(*chn));
     chn->fd = -1;
-    chn->pool_id = -1;
 #if defined(PLATFORM_T41)
     if (channel == 0)
         p1_ivdc_ring_free();

@@ -252,20 +252,20 @@ functions:
     summary: Binds a channel to a memory pool (created with `IMP_System_MemPoolRequest`) so its capture buffers come from
       that pool, or reads the binding back.
     params:
-      chnNum: 'Channel number (T41: 0 to 32; the channel does not have to exist yet).'
+      chnNum: 'Channel number (T40, T41: 0 to 32; the channel does not have to exist yet).'
       poolId: Id of the pool. Set it before `EnableChn`.
-    returns: 'T41, as the vendor library: the setter returns 0x80010001 for a channel number of 33 or more, 0x80010040 if
+    returns: 'T40, as the vendor library 1.3.1: -1 for every fault, also from the getter when none is bound. T41, as the vendor library: the setter returns 0x80010001 for a channel number of 33 or more, 0x80010040 if
       the pool does not exist and 0x80010020 if the channel is already bound; the getter returns the pool id, 0x80010001 for
       a channel of 33 or more and 0x80010020 when none is bound. T31: the getter returns the pool id or -1 if none was set
       or the channel is invalid; the setter returns 0, or -1 for an invalid channel, a negative id or a pool already set.'
     notes: 'Checked on a T41 camera: three enable/disable cycles with channel 1 frames inside a 2 MB pool, memory use identical
       before and after, and a 64 KB pool refused.'
-    diff: 'T41 pools are real: the pool is a contiguous block of media memory, the capture buffers of a bound channel are
+    diff: 'T40 and T41 pools are real: the pool is a contiguous block of media memory, the capture and I2D buffers of a bound channel are
       taken from it at the next `EnableChn`, and an `EnableChn` with a pool that is too small fails cleanly. Unbound channels
       keep using the common arena. Beyond the vendor, `IMP_System_MemPoolFree` releases an idle pool and unbinds the channels
       that used it. On the other SoCs (T31 and T23) a pool is a name only: `SetPool` records the id, reserves nothing and
       does not change where the buffers come from.'
-    soc: T23, T31, T41
+    soc: T23, T31, T40, T41
   FrameSource_ClearPoolId:
     group: mem
     summary: "Forgets the pool ids that were set, so the buffers come from the default memory again. Takes no channel argument."

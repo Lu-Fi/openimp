@@ -16,6 +16,9 @@ volatile uint32_t openimp_video_drop_frames;
 int openimp_video_drop_set(void (*cb)(void)) { (void)cb; return 0; }
 int openimp_log_level;
 int OpenIMP_P2_DMAState(uint32_t *b, uint32_t *u) { (void)b; (void)u; return 0; }
+void *IMP_MemPool_GetById(int id) { (void)id; return NULL; }
+int DMA_PoolAllocDescriptor(int id, IMPDMABufferInfo *i, int size, const char *tag)
+{ (void)id; (void)i; (void)size; (void)tag; return -1; }
 int DMA_AllocDescriptor(IMPDMABufferInfo *i, int sz, const char *t) { (void)i; (void)sz; (void)t; return -1; }
 int DMA_AllocDescriptorTop(IMPDMABufferInfo *i, int sz, const char *t) { (void)i; (void)sz; (void)t; return -1; }
 int DMA_FreePhys(uint32_t p) { (void)p; return 0; }
@@ -55,7 +58,7 @@ int main(void)
     prepare_p1();
     chn = &p1.channels[1];
     memset(chn, 0, sizeof(*chn));
-    chn->fd = 42; chn->created = 1; chn->pool_id = -1; chn->enabled = 1;
+    chn->fd = 42; chn->created = 1; chn->enabled = 1;
     chn->attr.picWidth = 8; chn->attr.picHeight = 8;
     for (i = 0; i < 4; i++) {
         pic[i] = calloc(1, 96);
