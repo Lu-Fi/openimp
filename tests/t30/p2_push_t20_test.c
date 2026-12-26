@@ -95,7 +95,6 @@ int AL_Codec_Encode_SetJpegQl(void *c, int a, const uint8_t *b)
 { (void)c; jql_calls++; jql_en = a; if (b) memcpy(jql_tab, b, sizeof(jql_tab)); return 0; }
 #define STUB0(name) int name(void *codec) { (void)codec; return 0; }
 #define STUB1(name, t) int name(void *codec, t a) { (void)codec; (void)a; return 0; }
-STUB0(AL_Codec_Encode_RequestIDR)
 STUB1(AL_Codec_Encode_SetEntropyMode, int)
 STUB1(AL_Codec_Encode_SetGopLength, int)
 int AL_Codec_Encode_GetGopLength(void *codec, uint32_t *gop) { (void)codec; (void)gop; return -1; }
@@ -383,6 +382,9 @@ int AL_Codec_Encode_Create(void **codec, void *params)
 }
 int AL_Codec_Encode_Destroy(void *codec) { free(codec); return 0; }
 
+static int idr_requests[2];     /* #2499 */
+int AL_Codec_Encode_RequestIDR(void *codec)
+{ __sync_add_and_fetch(&idr_requests[((FakeCodec *)codec)->id & 1], 1); return 0; }
 int AL_Codec_Encode_Process(void *codec, void *f, void *u)
 {
     FakeCodec *c = codec;
@@ -745,7 +747,10 @@ static void test_stop_waits_for_release(void)
     pthread_mutex_lock(&vq);
     rel_sleep_us = 0;
     pthread_mutex_unlock(&vq);
+    /* #2499: vendor T20 3.12.0 0x46500: the first picture after a start is an IDR */
+    idr_requests[0] = 0;
     CHECK(IMP_Encoder_StartRecvPic(0) == 0);
+    CHECK(idr_requests[0] == 1);
     drain_streams(0);
     base = count_of(&proc_count[0]);
     usleep(INTERVAL_US);

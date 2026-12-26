@@ -120,7 +120,8 @@ int AL_Codec_Encode_SetJpegQl(void *c, int a, const uint8_t *b)
 { (void)c; jql_calls++; jql_en = a; if (b) memcpy(jql_tab, b, sizeof(jql_tab)); return 0; }
 #define STUB0(name) int name(void *codec) { (void)codec; return 0; }
 #define STUB1(name, t) int name(void *codec, t a) { (void)codec; (void)a; return 0; }
-STUB0(AL_Codec_Encode_RequestIDR)
+static int idr_requests;       /* #2499 */
+int AL_Codec_Encode_RequestIDR(void *c) { (void)c; idr_requests++; return 0; }
 STUB1(AL_Codec_Encode_SetEntropyMode, int)
 STUB1(AL_Codec_Encode_SetGopLength, int)
 int AL_Codec_Encode_GetGopLength(void *c, uint32_t *g) { (void)c; (void)g; return -1; }
@@ -487,6 +488,10 @@ int main(void)
             CHECK(IMP_Encoder_SetPadFrameAttr(0, 0, NULL) == 0);
             /* disabled: refused and released */
             CHECK(IMP_Encoder_PadFrame(0, &pf, NULL, pad_release) == -1 && pad_released == 5);
+            CHECK(IMP_Encoder_StopRecvPic(0) == 0);
+            /* #2499: the first picture after a start is an IDR (vendor T30 1.0.5 0xaf424) */
+            idr_requests = 0;
+            CHECK(IMP_Encoder_StartRecvPic(0) == 0 && idr_requests == 1);
             CHECK(IMP_Encoder_StopRecvPic(0) == 0);
         } else {
             CHECK(!"RegisterChn/StartRecvPic");

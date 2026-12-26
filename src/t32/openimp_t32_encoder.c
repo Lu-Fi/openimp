@@ -2646,15 +2646,20 @@ static void chn_notify_drop_locked(struct t32_enc_chn *e, int n)
  */
 static void chn_stop_locked(struct t32_enc_chn *e)
 {
-    int was = e->recv;
+    int was = e->recv, n;
 
     e->recv = 0;
     e->stop_gen++;                      /* #2267: PollingStream(chn, 0) / GetStream(block) waiters return */
     pthread_cond_broadcast(&e->done);
     while (e->pending || e->busy)
         pthread_cond_wait(&e->done, &enc_lock);
-    if (was)
-        chn_notify_drop_locked(e, t32_encq_stop(&e->q));
+    if (was) {
+        n = t32_encq_stop(&e->q);
+        chn_notify_drop_locked(e, n);
+        if (n && e->h264)
+            IMP_LOG_INFO(TAG, "chn %d: stop dropped %d unread picture(s); the next start begins with an IDR",
+                         (int)(e - enc_chn), n);
+    }
     if (was && OpenIMP_T32_IvdcMode())
         OpenIMP_T32_IvdcEncStop(chn_ivdc_codec(e), e->ivdc);
     if (was)
@@ -3214,8 +3219,13 @@ int IMP_Encoder_StartRecvPic(int encChn)
             if (e->ivdc)
                 IMP_LOG_INFO(TAG, "chn %d: pictures over IVDC (direct mode)", encChn);
         }
-        if (!e->recv)
+        if (!e->recv) {
             e->rate_due = 1;            /* the first frame after a start is coded at once */
+            /* #2499: and is an IDR: the stop dropped the streams nobody took.  The vendor sets the word of
+             * RequestIDR (+332) with the receive word (+328): T32 2.2.0 0xddd70, T33 2.0.2.1 0xe4aec */
+            if (e->h264)
+                e->avc.idr_req = 1;
+        }
         e->recv = 1;
         e->rate_acc = 0;
         e->src_fs = -1;
@@ -3363,8 +3373,12 @@ int IMP_Encoder_FlushStream(int encChn)
 
     pthread_mutex_lock(&enc_lock);
     rc = chn_ref_locked(encChn, &e);
-    if (!rc)
+    if (!rc) {
+        /* #2499: vendor calls RequestIDR before the drain (T32 2.2.0 0xe0594, T33 2.0.2.1 0xe7738) */
+        if (e->h264)
+            e->avc.idr_req = 1;
         chn_notify_drop_locked(e, t32_encq_drop_ready(&e->q));
+    }
     pthread_mutex_unlock(&enc_lock);
     return rc;
 }
