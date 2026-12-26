@@ -379,7 +379,10 @@ int SU_Key_CloseEvent(int fd)
 
 int SU_Key_ReadEvent(int fd, int *keyCode, int *event)
 {
-    struct { struct timeval tv; uint16_t type, code; int32_t value; } ev;      /* struct input_event, 16 bytes on MIPS32 */
+    /* the kernel's struct input_event of a 32-bit SoC: 16 bytes (vendor T40
+     * 1.3.1 key.c.o +0x34 reads 16), whatever time_t the libc has */
+    struct { uint32_t sec, usec; uint16_t type, code; int32_t value; } ev;
+    _Static_assert(sizeof(ev) == 16, "struct input_event");
 
     if (!keyCode || !event)
         return -1;

@@ -1,6 +1,4 @@
-/* Host test: imp_log_fun/IMP_Log_Get_Option/IMP_Log_Set_Option. Build: see
- * Makefile-free one-liner
- *   cc -I src tests/core/imp_log_test.c src/core/imp_log.c -o /tmp/imp_log_test */
+/* Host test: imp_log_fun/IMP_Log_Get_Option/IMP_Log_Set_Option. See tests/core/imp_log.mk. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

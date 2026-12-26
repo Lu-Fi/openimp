@@ -1,5 +1,6 @@
 #include "openimp_profile.h"
 
+#include <pthread.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,21 +69,18 @@ static uint64_t profile_counters[OPENIMP_PROFILE_COUNTER_COUNT];
 static uint64_t profile_completed_frames;
 static unsigned int profile_report_interval =
     OPENIMP_PROFILE_DEFAULT_INTERVAL;
-static volatile int profile_lock;
+/* a mutex: on one CPU a spinning waiter keeps the holder from running */
+static pthread_mutex_t profile_lock = PTHREAD_MUTEX_INITIALIZER;
 static volatile int profile_mode = -1;
 
 static void profile_take_lock(void)
 {
-    while (__sync_lock_test_and_set(&profile_lock, 1)) {
-        while (profile_lock)
-            ;
-    }
+    pthread_mutex_lock(&profile_lock);
 }
 
 static void profile_drop_lock(void)
 {
-    __sync_synchronize();
-    profile_lock = 0;
+    pthread_mutex_unlock(&profile_lock);
 }
 
 static uint64_t profile_clock_ns(clockid_t clock_id)

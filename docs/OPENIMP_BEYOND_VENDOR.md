@@ -1020,3 +1020,8 @@ What (`src/isp/openimp_isp_mask.h`): the window of an ISP mask block is cut to t
 - `IMP_ISP_Tuning_GetMask` / `GetMaskBlock` return the cut window.
 - Second sensor: cut on T23 (FrameSource channel 3 * input + channel); on T32, T33, T40 and T41 only input 0.
 Not measured on T32, T33, T40, T41. Test: `isp-mask-clip-*`.
+
+### 6.x (#2345) T23 `IMP_System_MemPoolRequest` records the pool and accepts a second request (T23, 2026-12-26, review S-19 / S3-02; standing beyond-vendor OK 2026-12-22)
+What (`src/t23/openimp_t23_misc.c`): the request is checked and recorded, no rmem is reserved, because OpenIMP channels take their buffers from the one rmem arena whatever pool they are bound to. The same id may be requested again (the new size counts); an id outside 0..31 returns -1.
+Vendor (1.3.0 `IMP_System_MemPoolRequest` 0x1c46c -> `IMP_MemPool_InitPool` -> `request_mempool` 0x174ec): reserves the block, fails for an id that is in use (0x17530) and uses the id as a table index without a check. T23 has no public release, so a program that sets its pools up again in the same process fails there.
+Why: a block nobody draws from would only shrink the arena; a repeated request does no harm. No test on a camera yet.
