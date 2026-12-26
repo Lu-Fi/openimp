@@ -644,6 +644,7 @@ uint32_t HelixJpeg_McuWorstBytes(void)
 /* Consecutive hardware failures after which the hardware path is given up
  * (only with the software encoder to fall back to). */
 #define HELIX_JPEG_MAX_FAILURES 3u
+#define HELIX_JPEG_RETRY_MS     1000u   /* a VPU that could not be opened */
 
 typedef struct {
     uint32_t clist;
@@ -722,6 +723,8 @@ _Static_assert(sizeof(HelixJpegChannel) == 56, "soc_vpu channel ABI");
 static struct {
     pthread_mutex_t lock;
     int state;                 /* 0 idle, 1 ready, -1 off */
+    uint32_t retry_ms;         /* state -1: open again from then on, 0 never */
+    uint32_t open_errors;
     int fd;
     HelixJpegChannel channel;
     IMPDMABufferInfo job;      /* command list + bitstream, per job */
@@ -835,9 +838,39 @@ static uint32_t helix_env_uint(const char *name, uint32_t fallback,
                                                   : fallback;
 }
 
+static uint32_t helix_now_ms(void)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint32_t)((uint64_t)now.tv_sec * 1000u + (uint32_t)now.tv_nsec / 1000000u);
+}
+
+/* E2-07: the VPU could not be had now (all channel nodes busy, no memory):
+ * try again in a second instead of staying off until System_Exit. */
+static void helix_open_later(const char *what)
+{
+    int err = errno;
+
+    if (helix_jpeg.open_errors++ == 0u)
+        IMP_LOG_ERR("Encoder", "Helix JPEG: %s: %s, trying again every second",
+                    what, strerror(err));
+    __atomic_store_n(&helix_jpeg.retry_ms, (helix_now_ms() + HELIX_JPEG_RETRY_MS) | 1u,
+                     __ATOMIC_RELAXED);
+}
+
+static int helix_retry_due(void)
+{
+    uint32_t at = __atomic_load_n(&helix_jpeg.retry_ms, __ATOMIC_RELAXED);
+
+    return at && (int32_t)(helix_now_ms() - at) >= 0;
+}
+
 static int helix_jpeg_open_locked(void)
 {
     uint32_t mdelay;
+
+    __atomic_store_n(&helix_jpeg.retry_ms, 0u, __ATOMIC_RELAXED);
 
 #if OPENIMP_SW_JPEG
     if (getenv("OPENIMP_HELIX_HW_JPEG") &&
@@ -901,8 +934,11 @@ static int helix_jpeg_open_locked(void)
     if (helix_jpeg.fd < 0)
         helix_jpeg.fd = open("/dev/soc_vpu", O_RDWR | O_CLOEXEC);
     if (helix_jpeg.fd < 0) {
-        IMP_LOG_ERR("Encoder", "Helix JPEG: cannot open /dev/soc_vpu: %s",
-                    strerror(errno));
+        if (errno != ENOENT && errno != ENODEV && errno != ENXIO)
+            helix_open_later("cannot open /dev/soc_vpu");
+        else
+            IMP_LOG_ERR("Encoder", "Helix JPEG: cannot open /dev/soc_vpu: %s",
+                        strerror(errno));
         return -1;
     }
     memset(&helix_jpeg.channel, 0, sizeof(helix_jpeg.channel));
@@ -910,8 +946,7 @@ static int helix_jpeg_open_locked(void)
     helix_jpeg.channel.codecdir = HELIX_CODEC_JPEG_ENC;
     helix_jpeg.channel.thread_id = -1;
     if (ioctl(helix_jpeg.fd, HELIX_CHANNEL_REQUEST, &helix_jpeg.channel) != 0) {
-        IMP_LOG_ERR("Encoder", "Helix JPEG: channel request failed: %s",
-                    strerror(errno));
+        helix_open_later("channel request failed");
         memset(&helix_jpeg.channel, 0, sizeof(helix_jpeg.channel));
         return -1;
     }
@@ -919,6 +954,7 @@ static int helix_jpeg_open_locked(void)
                  "timeout=%ums max_bs=%d rmem_reserve=%uK stats=%d",
                  helix_jpeg.channel.channel_id, mdelay, helix_jpeg.max_bs,
                  helix_jpeg.rmem_reserve >> 10, helix_jpeg.stats);
+    helix_jpeg.open_errors = 0;
     return 0;
 }
 
@@ -953,7 +989,7 @@ int OpenIMP_HelixJpeg_Available(void)
         return 0;
 #endif
     pthread_mutex_lock(&helix_jpeg.lock);
-    if (helix_jpeg.state == 0)
+    if (helix_jpeg.state == 0 || (helix_jpeg.state < 0 && helix_retry_due()))
         __atomic_store_n(&helix_jpeg.state,
                          helix_jpeg_open_locked() == 0 ? 1 : -1,
                          __ATOMIC_RELEASE);
@@ -980,7 +1016,7 @@ int OpenIMP_HelixJpeg_AvailableNoWait(void)
         return 0;
 #endif
     state = __atomic_load_n(&helix_jpeg.state, __ATOMIC_ACQUIRE);
-    if (state)
+    if (state > 0 || (state < 0 && !helix_retry_due()))
         return state > 0;
     return OpenIMP_HelixJpeg_Available();
 }
@@ -1033,6 +1069,8 @@ void OpenIMP_HelixJpeg_Shutdown(void)
     helix_dma_release(&helix_jpeg.source);
     helix_dma_release(&helix_jpeg.probe);
     __atomic_store_n(&helix_jpeg.state, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&helix_jpeg.retry_ms, 0u, __ATOMIC_RELAXED);
+    helix_jpeg.open_errors = 0;
     helix_jpeg.failures = 0;
 }
 
