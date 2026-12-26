@@ -128,7 +128,7 @@ osd-exit-cycle:
 # opt-out they pass
 .PHONY: vendor-hdr-guard
 vendor-hdr-guard:
-	@for t in p3-controls isp-osd osd-exit-cycle isp-mask-clip-t40 isp-mask-wire-t40; do \
+	@for t in p3-controls isp-osd osd-exit-cycle isp-mask-clip-t40 isp-mask-wire-t40 mask-gap; do \
 		if $(MAKE) --no-print-directory $$t OSD_EXIT_T40_H= OSD_EXIT_T41_H= \
 			T40_VENDOR_HEADERS_OPTIONAL= >/dev/null 2>&1; then \
 			echo "FAIL: make $$t passes without vendor headers (#2225)"; exit 1; fi; \
@@ -621,3 +621,18 @@ ENC_POOL_SOC := t40
 ENC_POOL_DEFS := -DPLATFORM_T40
 include $(PROJECT_DIR)/tests/enc_pool.mk
 check: enc-pool
+# no frame without the ISP masks reaches a reader (#2465); 32-bit frame addresses: -no-pie, checked by the test
+.PHONY: mask-gap
+check: mask-gap
+ifeq ($(OSD_EXIT_T40_H),)
+mask-gap:
+	$(call t40_vendor_hdr_missing,t40 mask gap,T40_HEADERS,T40 1.3.1)
+else
+mask-gap:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	$(CC) -std=gnu99 -D_GNU_SOURCE -O2 -DPLATFORM_T40 '-D_Static_assert(c,m)=' -w -fno-pie -no-pie \
+		-I$(OSD_EXIT_T40_H) -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/src/isp \
+		mask_gap_test.c $(PROJECT_DIR)/src/t40/openimp_p3_controls.c $(PROJECT_DIR)/src/openimp_profile.c \
+		-pthread -lm -Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-mask-gap-test
+	$(PROJECT_DIR)/build/tests/t40-mask-gap-test
+endif

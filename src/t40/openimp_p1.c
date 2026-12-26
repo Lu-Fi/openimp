@@ -40,6 +40,7 @@
 #if defined(P1_CAPTURE_FEEDER)
 #include "t40/t41_snap.h"
 #include "t40/p1_i2d.h"
+#include "t40/openimp_t40_mask_hold.h"
 #include "openimp_testpattern_rt.h"
 #endif
 #include "openimp_fb_logic.h"
@@ -591,6 +592,84 @@ static int free_capture_buffers(struct openimp_fs_channel *chn)
     return 0;
 }
 
+#if defined(PLATFORM_T40)
+/* #2465: openimp_t40_mask_hold.h.  The lock is a leaf: taken with or without the P1 lock. */
+static pthread_mutex_t p1_hold_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct t40_mask_hold p1_hold[OPENIMP_FS_CHANNELS];
+static unsigned int p1_hold_masked;     /* channels with a mask */
+static unsigned int p1_hold_started;    /* channels started since the sensor start */
+
+static int64_t p1_hold_now(void)
+{
+    struct timespec raw;
+
+    clock_gettime(CLOCK_MONOTONIC_RAW, &raw);
+    return (int64_t)raw.tv_sec * 1000000 + raw.tv_nsec / 1000;
+}
+
+void OpenIMP_P1_MaskHoldBegin(void)
+{
+    int64_t now = p1_hold_now();
+    int i;
+
+    pthread_mutex_lock(&p1_hold_lock);
+    for (i = 0; i < OPENIMP_FS_CHANNELS; i++)
+        t40_mask_hold_begin(&p1_hold[i], now);
+    pthread_mutex_unlock(&p1_hold_lock);
+}
+
+void OpenIMP_P1_MaskHoldEnd(int starting)
+{
+    int64_t now = p1_hold_now();
+    int i;
+
+    pthread_mutex_lock(&p1_hold_lock);
+    for (i = 0; i < OPENIMP_FS_CHANNELS; i++) {
+        int first = i == starting && !(p1_hold_started & (1u << i));
+
+        t40_mask_hold_end(&p1_hold[i], now, first ? T40_MASK_HOLD_FIRST : T40_MASK_HOLD_CALL);
+    }
+    if (starting >= 0)
+        p1_hold_started |= 1u << starting;
+    pthread_mutex_unlock(&p1_hold_lock);
+}
+
+void OpenIMP_P1_MaskHoldChannels(unsigned int channels)
+{
+    pthread_mutex_lock(&p1_hold_lock);
+    p1_hold_masked = channels;
+    pthread_mutex_unlock(&p1_hold_lock);
+}
+
+static void p1_hold_sensor_start(void)
+{
+    pthread_mutex_lock(&p1_hold_lock);
+    p1_hold_started = 0;
+    pthread_mutex_unlock(&p1_hold_lock);
+}
+
+/* done stamp of the driver (0: a ko without the stamp, #886) */
+static int p1_hold_drop(int channel, uint32_t sec, uint32_t usec)
+{
+    int64_t done = (sec || usec) ? (int64_t)sec * 1000000 + usec : p1_hold_now();
+    int drop;
+
+    pthread_mutex_lock(&p1_hold_lock);
+    drop = t40_mask_hold_drop(&p1_hold[channel], done, (p1_hold_masked >> channel) & 1u);
+    pthread_mutex_unlock(&p1_hold_lock);
+    return drop;
+}
+
+extern void OpenIMP_ISP_MaskRefresh(void) __attribute__((weak));       /* openimp_p3_controls.c */
+/* a channel started or stopped: the masks once more, behind the driver's writes */
+static void p1_hold_channel_end(int starting)
+{
+    if (OpenIMP_ISP_MaskRefresh)
+        OpenIMP_ISP_MaskRefresh();
+    OpenIMP_P1_MaskHoldEnd(starting);
+}
+#endif
+
 /* Only release physical storage after the driver acknowledges queue removal. */
 static int release_capture_queue(struct openimp_fs_channel *chn)
 {
@@ -880,6 +959,10 @@ int IMP_ISP_EnableSensor(IMPVI_NUM num, IMPSensorInfo *info)
         result = record_ioctl(p1.isp_fd, TISP_VIDIOC_ENABLE_SENSOR, &input);
     if (result == 0)
         p1.sensor_enabled = 1;
+#if defined(PLATFORM_T40)
+    if (result == 0)
+        p1_hold_sensor_start();
+#endif
     unlock_p1();
     if (result == 0 && OpenIMP_ISP_MaskSensorOn)
         OpenIMP_ISP_MaskSensorOn((int)num, 1);  /* the masks of the application (#2456) */
@@ -2624,6 +2707,9 @@ int IMP_FrameSource_EnableChn(int channel)
         return -1;
     }
     fill_frame_format(&format, &chn->attr);
+#if defined(PLATFORM_T40)
+    OpenIMP_P1_MaskHoldBegin();         /* SET_FMT and STREAMON (#2465) */
+#endif
     trace_p1("P1_INNER SET_FMT_BEGIN\n");
     if (record_ioctl(chn->fd, TISP_VIDIOC_SET_FRAME_FORMAT, &format) < 0)
         goto done;
@@ -2728,6 +2814,9 @@ done:
     if (result && chn->buffer_count)
         release_capture_queue(chn);
     unlock_p1();
+#if defined(PLATFORM_T40)
+    p1_hold_channel_end(result ? -1 : channel);
+#endif
     if (!result)
         fs_delay_set_on(channel, 1);
 #if defined(P1_CAPTURE_FEEDER)
@@ -3065,6 +3154,16 @@ again:
                 goto again;
             }
         }
+    }
+    /* #2465: a frame without the ISP masks of the channel: no reader gets it */
+    if (p1_hold_drop(channel, words[5], words[6])) {
+        uint32_t qwords[TISP_BUFFER_WORDS];
+
+        fill_qbuf(qwords, index, p1_qbuf_phys(buffer), buffer->size);
+        if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, qwords) >= 0)
+            p1_mark_queued(buffer);
+        unlock_p1();
+        goto again;
     }
     if (!p1_in_ivs_feeder) {
         struct timespec rawt;
@@ -3498,6 +3597,9 @@ int IMP_FrameSource_DisableChn(int channel)
     struct openimp_fs_channel *chn;
     uint32_t type;
     int result = 0;
+#if defined(PLATFORM_T40)
+    int held = 0;
+#endif
 
     if (channel < 0 || channel >= OPENIMP_FS_CHANNELS)
         return -1;
@@ -3528,9 +3630,16 @@ int IMP_FrameSource_DisableChn(int channel)
     }
     if (chn->enabled) {
         type = TISP_BUF_TYPE_VIDEO_CAPTURE;
+#if defined(PLATFORM_T40)
+        OpenIMP_P1_MaskHoldBegin();     /* the other channels (#2465) */
+        held = 1;
+#endif
         result = record_ioctl(chn->fd, TISP_VIDIOC_STREAMOFF, &type);
         if (result < 0) {
             unlock_p1();
+#if defined(PLATFORM_T40)
+            OpenIMP_P1_MaskHoldEnd(-1);
+#endif
             return result;
         }
     }
@@ -3541,6 +3650,10 @@ int IMP_FrameSource_DisableChn(int channel)
     p1_fb_free_locked(channel);
     result = release_capture_queue(chn);
     unlock_p1();
+#if defined(PLATFORM_T40)
+    if (held)
+        p1_hold_channel_end(-1);
+#endif
     fs_delay_free(channel);
     return result;
 }

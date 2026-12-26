@@ -1043,4 +1043,19 @@ What (`src/isp/openimp_isp_mask.h`): a mask the application set stays until the 
 
 - **T23 first frames:** the driver writes a mask at the end of a frame, so the library keeps the first two frames of a channel with masks back (no encoder, IVS or GetFrame reader sees them; the stream starts 80 ms later at 25 fps). Not in direct (IVDC) mode, where the frame is never in memory. Driver side: #2460.
 - A mask changed while the stream runs takes effect one or two frames later, as before.
-T40 and T41: not measured. Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
+T40: 6.x (#2465). T41: clean, but no picture after a sensor restart (#2469). Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
+
+### 6.x (#2465) T40: frames without the ISP masks are held back (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`src/t40/openimp_t40_mask_hold.h`, `openimp_p1.c`): the open driver writes 0 to the mask enable word 0x16014 in the running frame when it reprograms the MSCA: mirror / flip, AutoZoom, start and stop of any channel (#2468). The rest of that frame has no masks, on every running channel. The library marks the time of such a call; a frame that was in flight then goes back to the driver in GetFrame's DQBUF loop, the one place where the encoder, IVS, snapshots and the application get frames. After the call the masks are sent once more. The vendor library has nothing like it; the vendor driver does not need it.
+
+| step, 4 mask blocks, every frame checked (T40XP, 3840x2160, 25 fps) | without a mask before | now | frames the user misses |
+|---|---|---|---|
+| first start of a channel after the sensor start | 1 or 2, or **every frame of the stream** (10 of 10 cold starts of one client) | 0 (32 cold starts) | 3 |
+| mirror / flip, AutoZoom, start or stop of another channel | 1 per call (57 of 60 calls) | 0 | 1; 2 if the call ends within 3 ms before a frame end |
+| channel restart, day / night, tuning restart, sensor restart | 0 | 0 | 1 after a channel start, else none |
+
+- A frame that was complete before the call is delivered. Channels without an enabled mask, and everything while no mask is set, lose no frame.
+- An application that calls AutoZoom or SetHVFLIP for every frame while masks are set gets no picture until it stops: each of these frames is spoiled.
+- `SetMask` itself is not covered: a new or moved mask takes effect one or two frames after the call, as before.
+- Masks that were all removed came back at a channel or sensor restart (driver side #2471); the repeated send keeps them away too. One of several masks that is removed is still a driver matter (#2471).
+- Can go when the driver is fixed (#2468). Test: `tests/t40/mask_gap_test.c`.

@@ -849,6 +849,12 @@ static unsigned char p3_mask_cache[4][P3_MASK_SIZE];
 #include "../isp/openimp_isp_mask.h"
 static unsigned char p3_mask_sent[P3_MASK_SIZE];
 static int p3_mask_set[4], p3_mask_stale[4];    /* stale: the driver may not have them (#2456) */
+/* frames without the masks are held back (#2465); weak: host tests link this file alone */
+#include "openimp_t40_mask_hold.h"
+#pragma weak OpenIMP_P1_MaskHoldBegin
+#pragma weak OpenIMP_P1_MaskHoldEnd
+#pragma weak OpenIMP_P1_MaskHoldChannels
+static unsigned int p3_mask_channels;           /* channels with an enabled mask */
 
 /* called with isp_mask_lock held */
 static int p3_mask_send(IMPVI_NUM num, unsigned char *raw, int changed_only)
@@ -863,8 +869,14 @@ static int p3_mask_send(IMPVI_NUM num, unsigned char *raw, int changed_only)
         return 0;
     if (p3_tuning_pointer(num, 0, TISP_CID_MASK, memcmp(out, raw, sizeof(out)) ? out : raw) != 0)
         return -6;
-    if (num == IMPVI_MAIN)
+    if (num == IMPVI_MAIN) {
         memcpy(p3_mask_sent, out, sizeof(out));
+        p3_mask_channels = 0;
+        for (b = 0; b < 12; b++)
+            p3_mask_channels |= (unsigned int)(out[b * P3_MASK_BLOCK] == 1) << (b / 4);
+        if (OpenIMP_P1_MaskHoldChannels)
+            OpenIMP_P1_MaskHoldChannels(p3_mask_channels);
+    }
     p3_mask_set[num] = 1;
     p3_mask_stale[num] = 0;
     return 0;
@@ -879,9 +891,38 @@ void OpenIMP_ISP_MaskChannelOn(int chn)
     pthread_mutex_unlock(&isp_mask_lock);
 }
 
+/* The driver has reprogrammed the MSCA (#2465): the mask enable word is then 0
+ * or the channel bits, so the masks go out once more after it; removed ones
+ * too, they would come back (#2471). */
+void OpenIMP_ISP_MaskRefresh(void);
+void OpenIMP_ISP_MaskRefresh(void)
+{
+    pthread_mutex_lock(&isp_mask_lock);
+    if (p3_mask_set[0])
+        (void)p3_mask_send(IMPVI_MAIN, p3_mask_cache[0], 0);
+    pthread_mutex_unlock(&isp_mask_lock);
+}
+
+/* a mirror / flip or AutoZoom request: the frame it hits loses its masks */
+static int p3_msca_set(IMPVI_NUM num, uint32_t id, void *attr)
+{
+    int rc;
+
+    if (OpenIMP_P1_MaskHoldBegin)
+        OpenIMP_P1_MaskHoldBegin();
+    rc = p3_tuning_pointer(num, 0, id, attr);
+    OpenIMP_ISP_MaskRefresh();
+    if (OpenIMP_P1_MaskHoldEnd)
+        OpenIMP_P1_MaskHoldEnd(-1);
+    return rc;
+}
+
 void OpenIMP_ISP_MaskReset(void)
 {
     pthread_mutex_lock(&isp_mask_lock);
+    p3_mask_channels = 0;
+    if (OpenIMP_P1_MaskHoldChannels)
+        OpenIMP_P1_MaskHoldChannels(0);
     memset(p3_mask_set, 0, sizeof(p3_mask_set));
     memset(p3_mask_stale, 0, sizeof(p3_mask_stale));
     pthread_mutex_unlock(&isp_mask_lock);
@@ -1169,7 +1210,7 @@ int32_t IMP_ISP_Tuning_SetHVFLIP(IMPVI_NUM num, IMPISPHVFLIP *flip)
         return -5;
     if ((uint32_t)*flip >= (uint32_t)IMPISP_FLIP_MODE_BUTT)
         return -4;
-    if (p3_tuning_pointer(num, 0, TISP_CID_HVFLIP, flip) != 0)
+    if (p3_msca_set(num, TISP_CID_HVFLIP, flip) != 0)
         return -6;
     p3_flip_cache[num] = *flip;
     return 0;
@@ -1577,7 +1618,14 @@ int32_t IMP_ISP_Tuning_GetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
 P3_T40_POINTER_PAIR(AeScenceAttr, IMPISPAEScenceAttr, TISP_CID_AE_SCENCE)
 P3_T40_POINTER_PAIR(Module_Ratio, IMPISPModuleRatioAttr, TISP_CID_MODULE_RATIO)
 P3_T40_POINTER_PAIR(ModuleControl, IMPISPModuleCtl, TISP_CID_MODULE_CONTROL)
-P3_T40_POINTER_PAIR(AutoZoom, IMPISPAutoZoom, TISP_CID_AUTOZOOM)
+int32_t IMP_ISP_Tuning_SetAutoZoom(IMPVI_NUM num, IMPISPAutoZoom *attr)
+{
+    return p3_msca_set(num, TISP_CID_AUTOZOOM, attr);
+}
+int32_t IMP_ISP_Tuning_GetAutoZoom(IMPVI_NUM num, IMPISPAutoZoom *attr)
+{
+    return p3_tuning_pointer(num, 1, TISP_CID_AUTOZOOM, attr);
+}
 P3_T40_POINTER_PAIR(WdrOutputMode, IMPISPWdrOutputMode,
                     TISP_CID_WDR_OUTPUT_MODE)
 
