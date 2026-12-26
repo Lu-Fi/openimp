@@ -610,3 +610,8 @@ $(ISP_MASK_CROP_BIN): isp_mask_crop_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c 
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/src/isp \
 		isp_mask_crop_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c -pthread -lm \
 		-Wl,--wrap=open,--wrap=ioctl -Wl,--unresolved-symbols=ignore-all -o "$@"
+
+# #2495: GetStream packs per section
+PACK_SECTIONS_SOC := T31
+include ../t40/pack_sections.mk
+check: pack-sections

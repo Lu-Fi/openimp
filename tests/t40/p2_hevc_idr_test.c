@@ -28,11 +28,12 @@ static void check(P2EncoderChannel *ch, P2HWStream *raw, uint8_t *bytes,
     raw->frame_type = frame_type;
     ch->raw_stream = raw;
     assert(IMP_Encoder_GetStream(0, &stream, 0) == 0);
-    assert(stream.packCount == 1);
-    assert(stream.pack[0].sliceType ==
+    /* one pack per section since #2495; the slice is the last one */
+    const IMPEncoderPack *last = &stream.pack[stream.packCount - 1u];
+    assert(last->sliceType ==
            (want_idr ? IMP_ENC_SLICE_I : IMP_ENC_SLICE_P));
     if (ch->codec_type == IMP_ENC_TYPE_HEVC)
-        assert(stream.pack[0].nalType.h265NalType ==
+        assert(last->nalType.h265NalType ==
                (want_idr ? IMP_H265_NAL_SLICE_IDR_W_RADL
                          : IMP_H265_NAL_SLICE_TRAIL_R));
 }

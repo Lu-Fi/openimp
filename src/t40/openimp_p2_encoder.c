@@ -403,6 +403,9 @@ typedef struct {
     IMPEncoderRoiAttr roi_attr;     /* IMP_Encoder_SetChnRoiAttr */
 #endif
     IMPEncoderPack packs[P2_MAX_PUBLIC_PACKS];
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
+    uint32_t pack_n;            /* packs of the last stream GetStream handed out */
+#endif
 #if defined(PLATFORM_T23)
     /* IMP_Encoder_SetMultiSectionMode 2 (t23/t23_multisection.h): window
      * bytes latched at CreateChn (0 = off), the section of ms_raw that
@@ -620,15 +623,17 @@ static uint32_t p2_fill_t31_packs(P2EncoderChannel *channel,
         channel->packs[0].length = raw->length;
         channel->packs[0].timestamp = timestamp;
         channel->packs[0].frameEnd = true;
-        channel->packs[0].sliceType = is_idr
-            ? IMP_ENC_SLICE_I : IMP_ENC_SLICE_P;
+        /* JPEG: both types -1 in the vendor library (1.1.6 on a camera, #2495) */
+        channel->packs[0].sliceType =
+            channel->codec_type == IMP_ENC_TYPE_JPEG ? (IMPEncoderSliceType)-1
+            : is_idr ? IMP_ENC_SLICE_I : IMP_ENC_SLICE_P;
         if (channel->codec_type == IMP_ENC_TYPE_HEVC)
             channel->packs[0].nalType.h265NalType = is_idr
                 ? IMP_H265_NAL_SLICE_IDR_W_RADL : IMP_H265_NAL_SLICE_TRAIL_R;
         else
             channel->packs[0].nalType.h264NalType =
                 channel->codec_type == IMP_ENC_TYPE_JPEG
-                    ? IMP_H264_NAL_UNKNOWN
+                    ? (IMPEncoderH264NaluType)-1
                     : (is_idr ? IMP_H264_NAL_SLICE_IDR : IMP_H264_NAL_SLICE);
         return 1;
     }
@@ -637,8 +642,12 @@ static uint32_t p2_fill_t31_packs(P2EncoderChannel *channel,
         channel->packs[index].offset = nals[index].offset;
         channel->packs[index].length = nals[index].length;
         channel->packs[index].timestamp = timestamp;
-        channel->packs[index].sliceType = is_idr
-            ? IMP_ENC_SLICE_I : IMP_ENC_SLICE_P;
+        /* -1 for the parameter sets as vendor 1.1.6 (#2495) */
+        channel->packs[index].sliceType =
+            (channel->codec_type == IMP_ENC_TYPE_HEVC
+                ? nals[index].nal_type >= 32 : nals[index].nal_type > 5)
+            ? (IMPEncoderSliceType)-1
+            : is_idr ? IMP_ENC_SLICE_I : IMP_ENC_SLICE_P;
         if (channel->codec_type == IMP_ENC_TYPE_HEVC)
             channel->packs[index].nalType.h265NalType =
                 (IMPEncoderH265NaluType)nals[index].nal_type;
@@ -3974,6 +3983,9 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     ch->gop_restart = 0;
     ch->dn_is_day = 0;
 #endif
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
+    ch->pack_n = 0;
+#endif
 #if defined(PLATFORM_T31)
     memset(ch->eval_info, 0, sizeof(ch->eval_info));
 #endif
@@ -7082,6 +7094,82 @@ int IMP_Encoder_PollingModuleStream(uint32_t *channel_bitmap,
     return ready ? 0 : -1;
 }
 
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
+/* Length of the Annex-B start code at offset at (0: none, or no NAL behind) */
+static uint32_t p2_t4x_start_code(const uint8_t *data, uint32_t length,
+                                  uint32_t at)
+{
+    if (!data || length < 4u || at > length - 4u || data[at] || data[at + 1u])
+        return 0;
+    if (data[at + 2u] == 1u)
+        return 3;
+    return !data[at + 2u] && data[at + 3u] == 1u && at + 4u < length ? 4 : 0;
+}
+
+/* The packs of one picture: one per NAL up to the first slice, the slice with
+ * the rest of the bytes in the last one (#2495).  Vendor update_one_frmstrm
+ * (T40 1.3.1 0x6882c, loop 0x68b44; T41 1.2.5 0x34df4, loop 0x352f0) writes
+ * one pack per section of the stream metadata: offset = running sum of the
+ * lengths, capture time in every pack, the NAL type, slice type -1 for all
+ * but the slice.  Read back from vendor T41 1.2.6 on a camera: H.264 7 / 8 / 5,
+ * H.265 32 / 33 / 34 / 19, P pictures and JPEG one pack, JPEG types -1.
+ * frameEnd is 0 in every vendor pack (the flag is on an empty section it
+ * skips); here the last pack has it (BEYOND_VENDOR).
+ * packs NULL: count only.  Reads the parameter sets, not the slice data. */
+static uint32_t p2_t4x_sections(const P2EncoderChannel *ch,
+                                const P2HWStream *raw, int is_idr,
+                                IMPEncoderPack *packs)
+{
+    const uint8_t *data = (const uint8_t *)(uintptr_t)raw->virt_addr;
+    int hevc = ch->codec_type == IMP_ENC_TYPE_HEVC;
+    int jpeg = ch->codec_type == IMP_ENC_TYPE_JPEG;
+    uint32_t begin = 0, count = 0;
+
+    for (;;) {
+        uint32_t end = raw->length;
+        int slice = 1, type = jpeg ? -1
+            : hevc ? (is_idr ? IMP_H265_NAL_SLICE_IDR_W_RADL
+                             : IMP_H265_NAL_SLICE_TRAIL_R)
+                   : (is_idr ? IMP_H264_NAL_SLICE_IDR : IMP_H264_NAL_SLICE);
+        uint32_t sc = jpeg ? 0u : p2_t4x_start_code(data, raw->length, begin);
+
+        if (sc && count + 1u < P2_MAX_PUBLIC_PACKS) {
+            int nal = hevc ? (data[begin + sc] >> 1) & 0x3f
+                           : data[begin + sc] & 0x1f;
+
+            if (hevc ? nal >= 32 : nal > 5) {
+                uint32_t at = begin + sc + 1u;
+
+                while (at < raw->length &&
+                       !p2_t4x_start_code(data, raw->length, at))
+                    at++;
+                end = at;
+                slice = 0;
+                type = nal;
+            } else {
+                type = nal;
+            }
+        }
+        if (packs) {
+            IMPEncoderPack *p = &packs[count];
+
+            memset(p, 0, sizeof(*p));
+            p->offset = begin;
+            p->length = end - begin;
+            p->timestamp = (int64_t)raw->timestamp;
+            p->frameEnd = end == raw->length;
+            p->nalType.h264NalType = (IMPEncoderH264NaluType)type;
+            p->sliceType = !slice || jpeg ? (IMPEncoderSliceType)-1
+                : is_idr ? IMP_ENC_SLICE_I : IMP_ENC_SLICE_P;
+        }
+        count++;
+        begin = end;
+        if (slice || begin >= raw->length)
+            return count;
+    }
+}
+#endif
+
 /* An IDR access unit?  ch->lock held, raw still belongs to the channel. */
 static int p2_stream_is_idr(const P2EncoderChannel *ch, const P2HWStream *raw)
 {
@@ -7265,9 +7353,6 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
         return -1;
     }
 #else
-    memset(&ch->packs[0], 0, sizeof(ch->packs[0]));
-    ch->packs[0].offset = 0;
-    ch->packs[0].length = raw->length;
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40)
     /* The codec carries the FrameSource completion timestamp through its
      * owned stream. Do not manufacture a frame-rate timeline: it hides
@@ -7278,8 +7363,11 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
      * long exposure); the streamer's PTS sanitizer then re-anchored it,
      * which showed as a 1.08 s PTS jump every 2.5 s on both channels. The
      * vendor pack timestamp is the frame's capture time, as here. */
-    ch->packs[0].timestamp = (int64_t)raw->timestamp;
+    ch->pack_n = p2_t4x_sections(ch, raw, is_idr, ch->packs);
 #else
+    memset(&ch->packs[0], 0, sizeof(ch->packs[0]));
+    ch->packs[0].offset = 0;
+    ch->packs[0].length = raw->length;
     source_timestamp_us = raw->timestamp
         ? raw->timestamp : p2_monotonic_us();
     fps_num = ch->attr.rcAttr.outFrmRate.frmRateNum;
@@ -7296,18 +7384,12 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
     else
         ch->output_timestamp_us += frame_interval_us;
     ch->packs[0].timestamp = (int64_t)ch->output_timestamp_us;
-#endif
     ch->packs[0].frameEnd = true;
     ch->packs[0].sliceType = is_idr ? IMP_ENC_SLICE_I : IMP_ENC_SLICE_P;
-#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
-    if (ch->codec_type == IMP_ENC_TYPE_HEVC)
-        ch->packs[0].nalType.h265NalType = is_idr
-            ? IMP_H265_NAL_SLICE_IDR_W_RADL : IMP_H265_NAL_SLICE_TRAIL_R;
-    else
-#endif
     ch->packs[0].nalType.h264NalType = ch->codec_type == IMP_ENC_TYPE_JPEG
         ? IMP_H264_NAL_UNKNOWN
         : (is_idr ? IMP_H264_NAL_SLICE_IDR : IMP_H264_NAL_SLICE);
+#endif
 #endif
     stream->phyAddr = raw->phys_addr;
     stream->virAddr = raw->virt_addr;
@@ -7315,6 +7397,9 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
 #if defined(PLATFORM_T31)
     stream->pack = ch->cur_packs;
     stream->packCount = pack_count;
+#elif defined(PLATFORM_T41) || defined(PLATFORM_T40)
+    stream->pack = ch->packs;
+    stream->packCount = ch->pack_n;
 #else
     stream->pack = &ch->packs[0];
     stream->packCount = 1;
@@ -7606,6 +7691,25 @@ int IMP_Encoder_RequestIDR(int channel)
 #include "p2_query.h"
 #endif
 
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
+/* Query curPacks: the packs of the last coded picture, kept until the next one
+ * (vendor update_one_frmstrm: T40 1.3.1 channel +0x118, T41 1.2.5 +0x12c, #2495).
+ * ch->lock held. */
+static uint32_t p2_t4x_cur_packs(const P2EncoderChannel *ch)
+{
+    const P2HWStream *raw = NULL;
+
+#if defined(P2_PUSH)
+    if (ch->push_count)
+        raw = (const P2HWStream *)ch->push_ring[
+            (ch->push_head + ch->push_count - 1u) % P2_PUSH_RING_MAX].stream;
+#endif
+    if (!raw && !ch->raw_stream_out)
+        raw = (const P2HWStream *)ch->raw_stream;
+    return raw ? p2_t4x_sections(ch, raw, 0, NULL) : ch->pack_n;
+}
+#endif
+
 int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
 {
     P2EncoderChannel *ch;
@@ -7625,6 +7729,7 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
     openimp_t40_query_fill(stat, ch->registered, ch->raw_stream != NULL,
                            ch->raw_stream_out,
                            __atomic_load_n(&ch->encoding, __ATOMIC_ACQUIRE));
+    stat->curPacks = p2_t4x_cur_packs(ch);
     pthread_mutex_unlock(&ch->lock);
 #else
 #if defined(PLATFORM_T41)
@@ -7645,8 +7750,8 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
         if (ch->raw_stream && !ch->raw_stream_out) {
             stat->leftStreamFrames = 1u;
             stat->leftStreamBytes = ((const P2HWStream *)ch->raw_stream)->length;
-            stat->curPacks = 1u;
         }
+        stat->curPacks = p2_t4x_cur_packs(ch);
         stat->work_done = encoding ? 0u : 1u;
         pthread_mutex_unlock(&ch->lock);
     }
