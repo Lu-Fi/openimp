@@ -463,3 +463,6 @@ check-main: osd-place
 include $(PROJECT_DIR)/tests/osd_cover.mk
 $(eval $(call osd_cover,t32,t32/vendor-2.2.0-osd-edge.txt,-DPLATFORM_T32,t23/openimp_t23_osd.c))
 check-main: osd-cover-t32
+# and while the IPU fails (#2452)
+$(eval $(call osd_mask_ipu,t32,-DPLATFORM_T32,t23/openimp_t23_osd.c,on))
+check-main: osd-mask-ipu-t32

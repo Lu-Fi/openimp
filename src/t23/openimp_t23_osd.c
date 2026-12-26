@@ -28,6 +28,7 @@
 #include "t23/openimp_t23_osd.h"
 #include "t23/openimp_t23_osd_abi.h"
 #include "t23/openimp_t23_osd_pack.h"
+#include "t23/openimp_osd_cover_cpu.h"
 #include "t23/openimp_t23_osd_ipu.h"
 #include "t23/openimp_t23_osd_place.h"
 
@@ -178,7 +179,7 @@ extern int IMP_OSD_SetRgnAttr_ISP(IMPOSDRgnAttr *attr, int show);
 static void isp_region_apply(IMPOSDRgnAttr *attr, int show)
 {
     if (IMP_OSD_SetRgnAttr_ISP(attr, show) != 0 && show && attr->type == OSD_REG_ISP_COVER)
-        IMP_LOG(LOG_WARNING, "OSD", "ISP cover not drawn: refused by the ISP driver");
+        IMP_LOG(LOG_ERR, "OSD", "ISP cover not drawn: refused by the ISP driver");
 }
 
 static int t23_osd_enabled(void)
@@ -188,7 +189,7 @@ static int t23_osd_enabled(void)
 
         osd_state = v && v[0] == '0' && v[1] == '\0' ? -1 : 1;
         if (osd_state < 0)
-            IMP_LOG_INFO("OSD", "T23 OSD drawing disabled by OPENIMP_T23_OSD=0");
+            IMP_LOG(LOG_ERR, "OSD", "OPENIMP_T23_OSD=0: no OSD drawing, covers and mosaics (privacy masks) are missing");
     }
     return osd_state > 0;
 }
@@ -465,10 +466,11 @@ static void load_region(struct t23_osd_region *r)
 /*
  * A shown cover or mosaic is a privacy mask: when it is not in the picture the
  * application gets one warning per region and group (why != NULL), again after
- * it was drawn in between or its attribute was set (#2447).  Called with
- * osd_lock held.
+ * it was drawn in between or its attribute was set (#2447): LOG_WARNING
+ * outside the picture, LOG_ERR when it is in the picture and nothing could
+ * draw it (#2452).  Called with osd_lock held.
  */
-static void osd_mask_note(int handle, int group, const char *why, uint32_t w, uint32_t h)
+static void osd_mask_note(int handle, int group, int prio, const char *why, uint32_t w, uint32_t h)
 {
     static unsigned int notes;
     struct t23_osd_region *r = osd_regions[handle];
@@ -485,11 +487,11 @@ static void osd_mask_note(int handle, int group, const char *why, uint32_t w, ui
     if (notes++ >= 64u && notes % 1000u)
         return;
     if (r->attr.type == OSD_REG_MOSAIC)
-        IMP_LOG(LOG_WARNING, "OSD", "group %d region %d: mosaic (%d,%d) %dx%d not drawn, %s (frame %ux%u)", group,
+        IMP_LOG(prio, "OSD", "group %d region %d: mosaic (%d,%d) %dx%d not drawn, %s (frame %ux%u)", group,
                 handle, r->attr.mosaicAttr.x, r->attr.mosaicAttr.y, r->attr.mosaicAttr.mosaic_width,
                 r->attr.mosaicAttr.mosaic_height, why, w, h);
     else
-        IMP_LOG(LOG_WARNING, "OSD", "group %d region %d: cover (%d,%d)-(%d,%d) not drawn, %s (frame %ux%u)", group,
+        IMP_LOG(prio, "OSD", "group %d region %d: cover (%d,%d)-(%d,%d) not drawn, %s (frame %ux%u)", group,
                 handle, r->attr.rect.p0.x, r->attr.rect.p0.y, r->attr.rect.p1.x, r->attr.rect.p1.y, why, w, h);
 }
 
@@ -503,7 +505,7 @@ static void osd_mask_note_all(int group, const char *why, uint32_t w, uint32_t h
 
         if (r && (r->registered & (1u << group)) && r->grp[group].show &&
             (r->attr.type == OSD_REG_COVER || r->attr.type == OSD_REG_MOSAIC))
-            osd_mask_note(i, group, why, w, h);
+            osd_mask_note(i, group, LOG_ERR, why, w, h);
     }
 }
 
@@ -706,17 +708,17 @@ static int mosaic_region(int handle, int group, T23Frame *f, IMPOSDMosaicAttr *m
         x1 = x1 > m->frame_width ? m->frame_width : x1;
         y1 = y1 > m->frame_height ? m->frame_height : y1;
         if (x1 <= m->x || y1 <= m->y) {
-            osd_mask_note(handle, group, "outside the frame", f->w, f->h);
+            osd_mask_note(handle, group, LOG_WARNING, "outside the frame", f->w, f->h);
             return -1;
         }
         m->mosaic_width = (int)(x1 - m->x);
         m->mosaic_height = (int)(y1 - m->y);
     }
     if (mosaic(f->y, m, (int)f->pitch) != 0) {
-        osd_mask_note(handle, group, "odd or empty size", f->w, f->h);
+        osd_mask_note(handle, group, LOG_ERR, "odd or empty size", f->w, f->h);
         return -1;
     }
-    osd_mask_note(handle, group, NULL, 0, 0);
+    osd_mask_note(handle, group, 0, NULL, 0, 0);
     return 0;
 }
 
@@ -742,11 +744,10 @@ static void ipu_dev_close(int fd)
 static void ipu_log_event(int ev)
 {
     if (ev == T23_OSD_IPU_WENT_DOWN)
-        IMP_LOG(LOG_WARNING, "OSD", "T23 OSD: /dev/ipu not usable, pictures and covers "
-                     "are not drawn; retrying every %d frames", T23_OSD_IPU_RETRY_FRAMES);
+        IMP_LOG(LOG_WARNING, "OSD", "T23 OSD: /dev/ipu not usable: covers are drawn by the CPU, pictures are "
+                "missing; trying again every %d to %d frames", T23_OSD_IPU_RETRY_FRAMES, T23_OSD_IPU_RETRY_MAX);
     else if (ev == T23_OSD_IPU_CAME_BACK)
-        IMP_LOG(LOG_INFO, "OSD", "T23 OSD: /dev/ipu works again, pictures and covers "
-                     "are drawn");
+        IMP_LOG(LOG_NOTICE, "OSD", "T23 OSD: /dev/ipu works again");
 }
 
 /* O-10: retried open, see openimp_t23_osd_ipu.h */
@@ -870,10 +871,10 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
                     struct t23_osd_box c;
 
                     if (t23_osd_place_cover(&r->attr, g, (int)width, (int)height, &c) != 0) {
-                        osd_mask_note(order[i], group, "outside the frame", width, height);
+                        osd_mask_note(order[i], group, LOG_WARNING, "outside the frame", width, height);
                         continue;
                     }
-                    osd_mask_note(order[i], group, NULL, 0, 0);
+                    osd_mask_note(order[i], group, 0, NULL, 0, 0);
                     a = c.y0;
                     b = c.y1 + 1;
                 }
@@ -1023,6 +1024,32 @@ static int area_box(const struct t23_osd_region *r, const IMPOSDGrpRgnAttr *g, u
     return 0;
 }
 
+/* The IPU did not draw this cover (#2452): the CPU does.  The ISP wrote the
+ * picture, the encoder and the next IPU job read memory. */
+static void osd_cover_cpu(const struct t23_osd_region *r, const IMPOSDGrpRgnAttr *g, uint32_t virt, uint32_t pitch,
+                          uint32_t width, uint32_t height)
+{
+    uint8_t *y = (uint8_t *)(uintptr_t)virt, *uv = y + pitch * ((height + 15u) & ~15u);
+    uint32_t alpha = osd_cover_alpha(r->cover_word, g->gAlphaEn > 0, (uint32_t)g->fgAlhpa);
+    uint32_t y0, y1;
+    struct t23_osd_box b;
+
+#if defined(PLATFORM_T32)
+    /* the vendor's T32 cover job selects the global alpha, whatever gAlphaEn */
+    if (alpha < ((uint32_t)g->fgAlhpa & 0xffu))
+        alpha = (uint32_t)g->fgAlhpa & 0xffu;
+#endif
+    if (!alpha || area_box(r, g, width, height, &b) != 0)
+        return;
+    y0 = (uint32_t)b.y0;
+    y1 = (uint32_t)b.y1 + 1u;
+    DMA_RmemFlushCache(y + y0 * pitch, (y1 - y0) * pitch, 0 /* write back + invalidate */);
+    DMA_RmemFlushCache(uv + y0 / 2u * pitch, ((y1 + 1u) / 2u - y0 / 2u) * pitch, 0);
+    osd_cover_fill(y, uv, pitch, &b, r->cover_word, alpha);
+    DMA_RmemFlushCache(y + y0 * pitch, (y1 - y0) * pitch, 1 /* write back */);
+    DMA_RmemFlushCache(uv + y0 / 2u * pitch, ((y1 + 1u) / 2u - y0 / 2u) * pitch, 1);
+}
+
 #if defined(PLATFORM_T41)
 /* The T41 IPU driver cuts a region at background width - 1 / height - 1
  * (ingenic_ipu_v13.c _ipu_set_osd_chx_route) and draws 100x100 pixels when
@@ -1039,6 +1066,7 @@ static void osd_apply_draw(int group, void *frame)
     uint32_t width, height, phys, virt, bg_h, pitch, fsize;
     int order[T23_OSD_REGIONS];
     uint32_t band_y0[T23_OSD_REGIONS], band_y1[T23_OSD_REGIONS];
+    int ipu_ok;
     int known = 0;                  /* the pitch comes from FrameSource */
     int count = 0, i, cpu_cover[T23_OSD_REGIONS], cpu_covers = 0;
     T23Frame f;
@@ -1106,7 +1134,7 @@ static void osd_apply_draw(int group, void *frame)
             continue;
         if (area_box(r, &r->grp[group], width, height, &b) != 0) {
             if (r->attr.type == OSD_REG_COVER)
-                osd_mask_note(i, group, "outside the frame", width, height);
+                osd_mask_note(i, group, LOG_WARNING, "outside the frame", width, height);
             continue;
         }
         if (OSD_IPU_NO_SIZE(&b, pitch, bg_h)) {
@@ -1121,13 +1149,11 @@ static void osd_apply_draw(int group, void *frame)
         order[j] = i;
         count++;
     }
-    if (count > 0 && phys && ipu_open_locked() != 0)
-        count = 0;                  /* reported there */
+    /* no IPU or no bus address: the CPU draws the covers (#2452) */
+    ipu_ok = count > 0 && phys && ipu_open_locked() == 0;
     for (i = 0; i < count; i++)
         if (osd_regions[order[i]]->attr.type == OSD_REG_COVER)
-            osd_mask_note(order[i], group, phys ? NULL : "no bus address of the picture", width, height);
-    if (!phys)
-        count = 0;
+            osd_mask_note(order[i], group, 0, NULL, 0, 0);
 #if defined(PLATFORM_T32)
     /* vendor 2.2.0 issues one IPU job per region (channel 0 only) */
 #define T23_OSD_IPU_PER_JOB 1
@@ -1230,14 +1256,26 @@ static void osd_apply_draw(int group, void *frame)
             p.cmd |= 1u << k;
         }
         {
-            int ev, rc = ioctl(osd_ipu.fd, T23_IPU_START, &p);
+            int ev, rc = ipu_ok ? ioctl(osd_ipu.fd, T23_IPU_START, &p) : -1;
 
-            if (t23_osd_ipu_done(&osd_ipu, rc, ipu_dev_close, &ev)) {
-                ipu_log_event(ev);
-                count = i;
-                break;
+            if (rc < 0) {
+                static unsigned int fails;
+
+                if (ipu_ok && (fails++ < 8u || fails % 1000u == 0u))
+                    IMP_LOG(LOG_WARNING, "OSD", "IPU job failed (errno=%d %s, %u in total): covers drawn by the CPU",
+                            errno, strerror(errno), fails);
+                for (int k = 0; k < n; k++) {
+                    const struct t23_osd_region *r = osd_regions[order[i + k]];
+
+                    if (r->attr.type == OSD_REG_COVER)
+                        osd_cover_cpu(r, &r->grp[group], virt, pitch, width, height);
+                }
             }
-            ipu_log_event(ev);
+            if (ipu_ok) {
+                if (t23_osd_ipu_done(&osd_ipu, rc, ipu_dev_close, &ev))
+                    ipu_ok = 0;     /* the remaining covers: CPU */
+                ipu_log_event(ev);
+            }
         }
     }
     /* The IPU wrote the frame behind the CPU cache; drop stale lines of the

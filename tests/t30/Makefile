@@ -643,3 +643,8 @@ $(eval $(call osd_cover,t20,t30/vendor-t20-3.12.0-osd-edge.txt,-DPLATFORM_T20 -D
 $(eval $(call osd_cover,t21,t30/vendor-t21-1.0.33-osd-edge.txt,-DPLATFORM_T21,t31/openimp_t31_services.c))
 $(eval $(call osd_cover,t30,t30/vendor-t30-1.0.5-osd-edge.txt,-DPLATFORM_T30,t31/openimp_t31_services.c))
 check-main: osd-cover-t20 osd-cover-t21 osd-cover-t30
+# and while the IPU fails (#2452)
+$(eval $(call osd_mask_ipu,t20,-DPLATFORM_T20 -DPLATFORM_T21,t31/openimp_t31_services.c,on off))
+$(eval $(call osd_mask_ipu,t21,-DPLATFORM_T21,t31/openimp_t31_services.c,on off))
+$(eval $(call osd_mask_ipu,t30,-DPLATFORM_T30,t31/openimp_t31_services.c,on off))
+check-main: osd-mask-ipu-t20 osd-mask-ipu-t21 osd-mask-ipu-t30

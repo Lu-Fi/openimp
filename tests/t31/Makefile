@@ -575,3 +575,6 @@ $(IPU_CSC_TEST_BIN): ipu_csc_test.c ipu_csc_vectors.txt \
 include $(PROJECT_DIR)/tests/osd_cover.mk
 $(eval $(call osd_cover,t31,t31/vendor-1.1.6-osd-edge.txt,-DPLATFORM_T31,t31/openimp_t31_services.c))
 check-main: osd-cover-t31
+# and while the IPU fails (#2452)
+$(eval $(call osd_mask_ipu,t31,-DPLATFORM_T31,t31/openimp_t31_services.c,on off))
+check-main: osd-mask-ipu-t31
