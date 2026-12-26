@@ -1875,6 +1875,20 @@ int IMP_OSD_CreateGroup(int group)
     return 0;
 }
 
+/* IMP_System_Bind asks whether the group exists (core/openimp_cell.h) */
+int OpenIMP_OSD_GroupCreated(int group);
+int OpenIMP_OSD_GroupCreated(int group)
+{
+    int created;
+
+    if (!valid_group(group))
+        return 0;
+    pthread_mutex_lock(&osd_lock);
+    created = osd_groups[group].created;
+    pthread_mutex_unlock(&osd_lock);
+    return created;
+}
+
 int IMP_OSD_DestroyGroup(int group)
 {
     int i;

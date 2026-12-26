@@ -1173,3 +1173,9 @@ The vendor library reports 0 in every pack (T31 1.1.6 and T41 1.2.6 read on came
 ### 6.x (#2290) T31 / T40 / T41: coherent AVPU buffers go back to the driver (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - Only used when the reserved memory is full. The vendor library takes every encoder buffer from `IMP_Alloc`; the vendor driver has no way to free a `GET_DMA_MMAP` buffer (T40 1.3.1 / T41 1.2.5 `avpu_main.c:145-161`: release frees the list node only).
 - With a driver that has `FREE_DMA_MMAP` the buffer is freed after munmap; with any other driver it is kept and used again by the next channel.
+
+### 6.x (#2329) T10 to T31, T40, T41: `IMP_System_Bind` / `UnBind` corner cases (2026-12-26; standing beyond-vendor OK 2026-12-22)
+The checks are vendor-equal (missing source, missing destination, output not below the source's count: -1). Three details are not:
+- A negative `outputID` is refused. Vendor (T31 1.1.6 `system_bind` 0x1c0f0, signed `slt`) accepts it and hands out a slot in front of the output table.
+- `UnBind` of a bound pair whose module was destroyed takes the bind out and answers 0. Vendor answers -1; there the observer goes with the module.
+- A second source for one destination is stored and answers 0 as the vendor does, but the consumer and `GetBindbyDest` keep the first source until it is unbound. In the vendor library (`add_observer`, T31 0x1a920) `GetBindbyDest` names the last one and both sources feed the destination.

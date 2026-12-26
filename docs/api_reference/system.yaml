@@ -10,7 +10,7 @@ intro: |
   `DEV_ID_OSD`, `DEV_ID_IVS`, ...), group (or channel) and output index. `IMP_System_Bind(src, dst)` connects the output
   of `src` to the input of `dst`, for example FrameSource channel 0 to encoder group 0. OpenIMP records the bind;
   the consumer (the encoder, the IVS group) pulls frames from the source when it starts, so bind **before** the consumer
-  starts. At most 16 binds exist at a time.
+  starts, and after the channel and the groups are created. At most 16 binds exist at a time.
 
   **Extensions in this module (OpenIMP only):** `OpenIMP_*` functions that belong to FrameSource, such as the
   fallback test frame, are described on the [FrameSource page](API-FrameSource) and in
@@ -56,13 +56,13 @@ functions:
     params:
       src: Source cell.
       dst: Destination cell.
-    returns: 0 on success and when the same bind already exists; -1 for a NULL cell or when all bind slots are used.
+    returns: 0 on success and when the same bind already exists; -1 for a NULL cell, a channel or group that was not created, an output the source does not have, or when all bind slots are used.
     notes: Typical binds are FrameSource -> encoder, FrameSource -> IVS, FrameSource -> OSD -> encoder. For an OSD group in the middle use `IMP_OSD_AttachToGroup`.
     see_also: [System_UnBind, System_GetBindbyDest]
   System_UnBind:
     group: bind
     summary: Removes a bind.
-    returns: 0 on success, also when the two cells are not bound; -1 for a NULL cell or a missing encoder group (T32, T33 - any missing module). `outputID` is not compared.
+    returns: 0 on success, also when the two cells are not bound; -1 for a NULL cell, or when they are not bound and one of the modules does not exist. `outputID` is not compared.
   System_GetBindbyDest:
     group: bind
     summary: Finds the source cell that feeds a destination cell.

@@ -2172,6 +2172,14 @@ static void fs_rotate_release(int chn);
 static void fs_cpy_trim(int chnNum);    /* compact GetFrame buffers, below */
 #endif
 
+/* IMP_System_Bind asks whether the channel exists (core/openimp_cell.h) */
+int OpenIMP_FS_ChannelCreated(int channel);
+int OpenIMP_FS_ChannelCreated(int channel)
+{
+    return (unsigned int)channel < FS_MAX_CHANNELS && gFrameSource != NULL &&
+           fs_chan_get_state(channel) != 0;
+}
+
 int IMP_FrameSource_DestroyChn(int chnNum)
 {
     const char *tag = "IMP_FrameSource_DestroyChn";
