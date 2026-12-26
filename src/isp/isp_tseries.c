@@ -2442,8 +2442,8 @@ int ISP_EnsureLinkStreamOn(int32_t sensor_idx)
  * SetISPHflip (0xd7e14) / SetISPVflip (0xd822c) / SetISPHVflip (0xd8658) do
  * the same: tuning_state==2 else -1, Temper type==1 (AUTO) -> MANUAL 0x28,
  * flip ioctl, usleep(120000) (T21 inline, T30 string-pointer artefact of the
- * same 0x1d4c0), restore Temper (#948).  T30 SetISPVflip additionally skips
- * wait+restore when a library flag (+0x15cc) is set; not modelled (default 0).
+ * same 0x1d4c0), restore Temper (#948).  T30 SetISPVflip skips all of the Temper
+ * part when the "temper off" flag (+0x15cc) is set (0xc8b20, 0xc8b64); Hflip and HVflip do not.
  * T21 also calls set_framesource_changewait_cnt() (return value unused, a
  * NULL-framesource check only), not needed.
  *
@@ -2510,6 +2510,12 @@ static int tseries_flip_one(int32_t cid, IMPISPTuningOpsMode mode)
     if (!tseries_flip_tuning_ready()) {
         return -1;
     }
+#if defined(PLATFORM_T30)
+    if (tseries_t30_temper_off && cid == TISP_V4L2_CID_VFLIP) {
+        guarded = 0;
+        get_result = 0;
+    } else
+#endif
     guarded = tseries_flip_begin(&saved, &get_result);
     result = tseries_v4l2_set(cid, mode);
     if (result == 0) {
@@ -2796,7 +2802,10 @@ int IMP_ISP_Tuning_GetWDRAttr(IMPISPTuningOpsMode *pmode)
     return result;
 }
 
-/* T30 1.0.5 SetAFThreshold (0xcbb3c): stores the 16-bit threshold in the
+#endif /* PLATFORM_T30 */
+
+#if defined(PLATFORM_T20) || defined(PLATFORM_T30)
+/* T20 3.12.0 SetAFThreshold (0x60ab0) and T30 1.0.5 (0xcbb3c): stores the 16-bit threshold in the
  * vendor tuning block (+0x884) and raises a flag (+0x88c) for its AF
  * thread; -1 without tuning.  OpenIMP has no AF algorithm to feed, so the
  * value is only kept. */
@@ -2812,7 +2821,7 @@ int IMP_ISP_Tuning_SetAFThreshold(uint32_t threshold)
     tseries_af_threshold = (uint16_t)threshold;
     return 0;
 }
-#endif /* PLATFORM_T30 */
+#endif
 
 int IMP_ISP_Tuning_SetMaxAgain(uint32_t gain)
 {
@@ -3035,7 +3044,7 @@ int IMP_ISP_Tuning_SetRawDRC(IMPISPDrcAttr *attribute)
     int result = 0;
     uint32_t mode;
 
-    if (attribute == NULL) {
+    if (attribute == NULL || !tseries_flip_tuning_ready()) {
         return -1;
     }
     mode = (uint32_t)attribute->mode;
@@ -3128,7 +3137,7 @@ static int tseries_t21_temper_set(const IMPISPTemperDenoiseAttr *attribute,
     uint32_t type;
     int result;
 
-    if (attribute == NULL) {
+    if (attribute == NULL || !tseries_flip_tuning_ready()) {
         return -1;
     }
     type = (uint32_t)attribute->type;
@@ -3502,7 +3511,7 @@ int IMP_ISP_Tuning_SetRawDRC(IMPISPDrcAttr *attribute)
     int result = 0;
     uint32_t mode;
 
-    if (attribute == NULL)
+    if (attribute == NULL || !tseries_flip_tuning_ready())
         return -1;
     mode = (uint32_t)attribute->mode;
     if (mode != tseries_t30_drc.mode) {
@@ -5084,15 +5093,16 @@ int IMP_ISP_Tuning_GetMask(void *attr)
 #endif
 }
 
-#if defined(PLATFORM_T30)
-/* T30 1.0.5 SetISPProcess (0xdb8f8) / SetFWFreeze (0xdba84): the mode goes
+#if defined(PLATFORM_T30) || defined(PLATFORM_T31)
+/* T31 1.1.6 SetISPProcess (0x92a80) / SetFWFreeze (0x92c10): the same, cache at +0x14 / +0x18.
+ * T30 1.0.5 SetISPProcess (0xdb8f8) / SetFWFreeze (0xdba84): the mode goes
  * as the S_CTRL value of control 0x8000164 / 0x8000165.  The vendor keeps the
  * last accepted mode in its tuning block (+0x3c / +0x40, zero when tuning
  * starts) and answers 0 without a driver call when the mode is unchanged;
  * both need tuning running (-1 otherwise). */
-static int tseries_t30_process_cached, tseries_t30_freeze_cached;
+static int tseries_process_cached, tseries_freeze_cached;
 
-static int tseries_t30_cached_ctrl(int32_t id, int *cache, int mode)
+static int tseries_cached_ctrl(int32_t id, int *cache, int mode)
 {
     int result;
 
@@ -5114,8 +5124,8 @@ static int tseries_t30_cached_ctrl(int32_t id, int *cache, int mode)
 
 int IMP_ISP_Tuning_SetISPProcess(void *attr)
 {
-#if defined(PLATFORM_T30)
-    return tseries_t30_cached_ctrl(TISP_CID_ISP_PROCESS, &tseries_t30_process_cached,
+#if defined(PLATFORM_T30) || defined(PLATFORM_T31)
+    return tseries_cached_ctrl(TISP_CID_ISP_PROCESS, &tseries_process_cached,
                                    (int)(intptr_t)attr);
 #elif defined(PLATFORM_T21) /* T21 and T20 */
     /* T21 1.0.33 / T20 3.12.0 pass the argument as the S_CTRL value. */
@@ -5127,8 +5137,8 @@ int IMP_ISP_Tuning_SetISPProcess(void *attr)
 
 int IMP_ISP_Tuning_SetFWFreeze(int enable)
 {
-#if defined(PLATFORM_T30)
-    return tseries_t30_cached_ctrl(TISP_CID_FW_FREEZE, &tseries_t30_freeze_cached, enable);
+#if defined(PLATFORM_T30) || defined(PLATFORM_T31)
+    return tseries_cached_ctrl(TISP_CID_FW_FREEZE, &tseries_freeze_cached, enable);
 #elif defined(PLATFORM_T21) /* T21 and T20 */
     return tseries_v4l2_set(TISP_CID_FW_FREEZE, enable);
 #else
@@ -6667,9 +6677,11 @@ int IMP_ISP_EnableTuning(void)
             openimp_tp_ispmid_reset();  /* mode-5 hold of a crashed process (isp_mid_ref.c) */
     }
 #endif
+#if defined(PLATFORM_T30) || defined(PLATFORM_T31)
+    tseries_process_cached = 0;     /* the vendor tuning block starts zeroed (T31 0x8ec84) */
+    tseries_freeze_cached = 0;
+#endif
 #if defined(PLATFORM_T30)
-    tseries_t30_process_cached = 0;     /* the vendor tuning block starts zeroed */
-    tseries_t30_freeze_cached = 0;
     memset(&tseries_t30_drc, 0, sizeof(tseries_t30_drc));
     tseries_wdr_cached = 0;             /* 1.0.5 0xc80c0-0xc80e0: memset(block, 0, 68) */
 #endif
