@@ -46,8 +46,8 @@
  * (several sensors) are refused.
  * Delay FIFO, GetTimedFrame, SnapFrame, I2D attribute and pools (#445): see
  * the block before OpenIMP_FrameSource_RegisterSink.
- * Not here (later T32 issues): crop / mirror (no request seen on this ABI
- * yet), rotation (the I2D attribute is kept, not applied), joint/sub-stream
+ * Crop and front crop (#2449): see fs_window.
+ * Not here (later T32 issues): rotation (the I2D attribute is kept, not applied), joint/sub-stream
  * channels.
  */
 #include <errno.h>
@@ -1169,21 +1169,97 @@ static int inj_state_locked(int chn);
 static int inj_get_attr_locked(int chn, IMPFSChnAttr *a);
 
 /* ---- channel API ---------------------------------------------------------- */
-/* crop at 0,0 over the sensor's full size (or the picture size before the sensor is known) */
-static int fs_crop_is_full(const IMPFSChnAttr *a)
+/* window w inside iw x ih (0 = not known) */
+static int fs_window_in(const IMPFSChnCrop *w, uint32_t iw, uint32_t ih)
 {
-    uint32_t sw = (uint32_t)a->picWidth, sh = (uint32_t)a->picHeight;
+    if (w->left < 0 || w->top < 0 || w->width <= 0 || w->height <= 0 ||
+        w->left > 0xffff || w->top > 0xffff || w->width > 0xffff || w->height > 0xffff)
+        return 0;
+    return (!iw || (uint32_t)(w->left + w->width) <= iw) && (!ih || (uint32_t)(w->top + w->height) <= ih);
+}
 
-    if (OpenIMP_T32_SensorSize(&sw, &sh) != 0 || !sw || !sh) {
-        sw = (uint32_t)a->picWidth;
-        sh = (uint32_t)a->picHeight;
+/*
+ * #2449: crop, front crop and mirror words of the channel format, as the vendor's do_reset_channel_attr sends them
+ * (T32 2.2.0 0x138520, T33 2.0.2.1 0x13295c: enable != 0, top, left, width, height).  The driver's order is front
+ * crop on the sensor picture -> scaler -> crop on the scaler's output (tx-isp-t32.ko ispcore_pad_event_handle
+ * 0x3000002: scaler off = front crop size, crop off = scaler size), so the picture of the channel is the crop
+ * window, not the scaler size.  mirr_enable: the vendor driver stores the word and reads it nowhere.
+ * The vendor library checks nothing; a window outside its input or a picture that is not the last step's size
+ * would make the ISP write past the buffer, so both are refused here, and so is a scaler above
+ * its input like everywhere in this file (an enlarging MSCA stalled the outputs on T31) (beyond vendor).  A crop at 0,0
+ * larger than its input (the whole sensor frame next to a scaler, what streamers set, #528) takes nothing away and
+ * is sent as no crop.
+ * sw x sh: sensor size, 0 = not known (fmt NULL: the windows wait for EnableChn).  Returns 0, or -1 (logged).
+ */
+static int fs_window(int chn, const IMPFSChnAttr *a, uint32_t sw, uint32_t sh, T32IocFrameFormat *fmt)
+{
+    uint32_t w = sw, h = sh;                            /* the size after each step */
+    int crop = a->crop.enable != 0;
+
+    if (!fmt && (!sw || !sh) && (crop || a->fcrop.enable))
+        return 0;
+    if (a->fcrop.enable) {
+        if (!fs_window_in(&a->fcrop, sw, sh)) {
+            IMP_LOG_ERR(TAG, "chn %d: front crop %d,%d %dx%d outside the sensor picture %ux%u", chn,
+                        a->fcrop.left, a->fcrop.top, a->fcrop.width, a->fcrop.height, sw, sh);
+            return -1;
+        }
+        w = (uint32_t)a->fcrop.width;
+        h = (uint32_t)a->fcrop.height;
     }
-    return a->crop.left == 0 && a->crop.top == 0 &&
-           (uint32_t)a->crop.width == sw && (uint32_t)a->crop.height == sh;
+    if (a->scaler.enable) {
+        /* without a window EnableChn checks the picture against the sensor */
+        if ((crop || a->fcrop.enable) &&
+            (a->scaler.outwidth <= 0 || a->scaler.outheight <= 0 || a->scaler.outwidth > 0xffff ||
+             a->scaler.outheight > 0xffff || (w && (uint32_t)a->scaler.outwidth > w) ||
+             (h && (uint32_t)a->scaler.outheight > h))) {
+            IMP_LOG_ERR(TAG, "chn %d: scaler %dx%d above its input %ux%u (no upscaling)", chn,
+                        a->scaler.outwidth, a->scaler.outheight, w, h);
+            return -1;
+        }
+        w = (uint32_t)a->scaler.outwidth;
+        h = (uint32_t)a->scaler.outheight;
+    }
+    if (crop && w && h && !a->crop.left && !a->crop.top && a->crop.width > 0 && a->crop.height > 0 &&
+        (uint32_t)a->crop.width >= w && (uint32_t)a->crop.height >= h &&
+        ((uint32_t)a->crop.width != w || (uint32_t)a->crop.height != h || a->crop.width != a->picWidth ||
+         a->crop.height != a->picHeight))
+        crop = 0;
+    if (crop) {
+        if (!fs_window_in(&a->crop, w, h)) {
+            IMP_LOG_ERR(TAG, "chn %d: crop %d,%d %dx%d outside the scaled picture %ux%u (a window of the sensor "
+                        "picture is fcrop)", chn, a->crop.left, a->crop.top, a->crop.width, a->crop.height, w, h);
+            return -1;
+        }
+        w = (uint32_t)a->crop.width;
+        h = (uint32_t)a->crop.height;
+    }
+    if ((crop || a->fcrop.enable || a->scaler.enable) &&
+        (w != (uint32_t)a->picWidth || h != (uint32_t)a->picHeight)) {
+        IMP_LOG_ERR(TAG, "chn %d: %s %ux%u differs from the picture %dx%d", chn,
+                    crop ? "crop" : a->scaler.enable ? "scaler" : "front crop", w, h, a->picWidth, a->picHeight);
+        return -1;
+    }
+    if (!fmt)
+        return 0;
+    fmt->crop_enable = (uint32_t)crop;
+    fmt->crop_top = crop ? (uint32_t)a->crop.top : 0;
+    fmt->crop_left = crop ? (uint32_t)a->crop.left : 0;
+    fmt->crop_width = crop ? (uint32_t)a->crop.width : 0;
+    fmt->crop_height = crop ? (uint32_t)a->crop.height : 0;
+    fmt->fcrop_enable = a->fcrop.enable != 0;
+    fmt->fcrop_top = a->fcrop.enable ? (uint32_t)a->fcrop.top : 0;
+    fmt->fcrop_left = a->fcrop.enable ? (uint32_t)a->fcrop.left : 0;
+    fmt->fcrop_width = a->fcrop.enable ? (uint32_t)a->fcrop.width : 0;
+    fmt->fcrop_height = a->fcrop.enable ? (uint32_t)a->fcrop.height : 0;
+    fmt->mirr_enable = a->mirr_enable != 0;
+    return 0;
 }
 
 static int fs_attr_ok(int chn, const IMPFSChnAttr *a)
 {
+    uint32_t sw = 0, sh = 0;
+
     if (!a)
         return 0;
     if (a->pixFmt != PIX_FMT_NV12) {
@@ -1195,20 +1271,16 @@ static int fs_attr_ok(int chn, const IMPFSChnAttr *a)
         IMP_LOG_ERR(TAG, "chn %d: picture %dx%d invalid", chn, a->picWidth, a->picHeight);
         return 0;
     }
-    if (a->scaler.enable &&
-        (a->scaler.outwidth != a->picWidth || a->scaler.outheight != a->picHeight)) {
-        IMP_LOG_ERR(TAG, "chn %d: scaler %dx%d differs from the picture %dx%d", chn,
-                    a->scaler.outwidth, a->scaler.outheight, a->picWidth, a->picHeight);
-        return 0;
-    }
     if (a->nrVBs < 1 || a->nrVBs > T32_FS_MAX_BUFS) {
         IMP_LOG_ERR(TAG, "chn %d: nrVBs %d (1..%d)", chn, a->nrVBs, T32_FS_MAX_BUFS);
         return 0;
     }
-    /* a crop of the whole sensor frame (what streamers set on the unscaled
-     * main channel, #528) is the frame itself: no warning for it */
-    if ((a->crop.enable && !fs_crop_is_full(a)) || a->fcrop.enable || a->mirr_enable)
-        IMP_LOG_WARN(TAG, "chn %d: crop/mirror not supported on T32 yet, ignored", chn);
+    if (OpenIMP_T32_SensorSize(&sw, &sh) != 0)
+        sw = sh = 0;                                    /* EnableChn checks again */
+    if (fs_window(chn, a, sw, sh, NULL) < 0)
+        return 0;
+    if (a->mirr_enable)
+        IMP_LOG_WARN(TAG, "chn %d: mirr_enable has no effect in the ISP driver (vendor too), use the I2D mirror", chn);
     return 1;
 }
 
@@ -1335,7 +1407,7 @@ int IMP_FrameSource_EnableChn(int chnNum)
     T32IocReqBufs rq;
     T32IocFrameFormat fmt;
     int32_t on = T32_BUF_TYPE_CAPTURE;
-    uint32_t sw, sh;
+    uint32_t sw = 0, sh = 0;
     int i;
 
     if (!c)
@@ -1362,11 +1434,17 @@ int IMP_FrameSource_EnableChn(int chnNum)
         c->direct = 0;
         return -1;
     }
-    if (OpenIMP_T32_SensorSize(&sw, &sh) == 0 &&
+    if (OpenIMP_T32_SensorSize(&sw, &sh) != 0)
+        sw = sh = 0;
+    if (sw && sh &&
         ((uint32_t)c->attr.picWidth > sw || (uint32_t)c->attr.picHeight > sh)) {
         pthread_mutex_unlock(&fs_lock);
         IMP_LOG_ERR(TAG, "EnableChn chn %d: %dx%d above the sensor %ux%u (no upscaling)",
                     chnNum, c->attr.picWidth, c->attr.picHeight, sw, sh);
+        return -1;
+    }
+    if (fs_window(chnNum, &c->attr, sw, sh, NULL) < 0) {        /* #2449: the sensor may have changed since Create */
+        pthread_mutex_unlock(&fs_lock);
         return -1;
     }
     c->attr_run = c->attr;
@@ -1394,14 +1472,13 @@ int IMP_FrameSource_EnableChn(int chnNum)
         fmt.field = 4;
     if (!fmt.colorspace)
         fmt.colorspace = 8;
-    fmt.crop_enable = 0;
     fmt.scaler_enable = c->attr.scaler.enable != 0;
     fmt.scaler_out_width = c->attr.scaler.enable ? (uint32_t)c->attr.scaler.outwidth : 0;
     fmt.scaler_out_height = c->attr.scaler.enable ? (uint32_t)c->attr.scaler.outheight : 0;
     fmt.rate_bits = 0;
     fmt.rate_mask = 1;
-    fmt.fcrop_enable = 0;
-    fmt.mirr_enable = 0;
+    if (fs_window(chnNum, &c->attr_run, sw, sh, &fmt) < 0)
+        goto fail;
     if (FS_IOCTL(c->fd, SET_FRAME_FORMAT, &fmt) < 0)
         goto fail;
     memset(&rq, 0, sizeof(rq));

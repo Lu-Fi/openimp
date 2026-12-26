@@ -940,3 +940,8 @@ Why: above 238 Mbit between the two budgets (20 Mbit/s with a 40 s GOP) the budg
 What: `IMP_FrameSource_SnapFrame` returns 0x80010040 when `width` x `height` is smaller than the picture it copies, and accepts the joint size on the output channel of a joint.
 Vendor: T32 2.2.0 `IMP_FrameSource_SnapFrame` 0x1438b4..0x1438c8 goes on when one of the two sides equals the channel's, and takes no size over to the copy.
 Why: the copy is always the whole picture (on a joint the joint picture), a smaller buffer was overrun. Test: tests/t32 fs_pm2307_test snap_test.
+
+### 6.x (#2449) T32 / T33 FrameSource refuses a crop that does not fit (T32, T33, 2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: `IMP_FrameSource_CreateChn` / `SetChnAttr` / `EnableChn` return -1 with a log line when the front crop leaves the sensor picture, the crop leaves the scaler output, the scaler is larger than the front crop (no upscaling), or `picWidth` x `picHeight` is not the size after the last step. A crop at 0,0 that covers its whole input is sent as no crop when it is not the picture itself.
+Vendor: T32 2.2.0 `do_reset_channel_attr` (0x138520) and T33 2.0.2.1 (0x13295c) pass every value on, and so does the driver (`ispcore_pad_event_handle` 0x3000002); the SDK header only says "callers must keep the window valid".
+Why: the MSCA writes the crop size into a buffer of the picture size, so a mismatch overruns the buffer or gives a torn picture. The usual mistake is the T31 order (crop on the sensor, then scaler), which on T32 / T33 is `fcrop` + scaler. Test: tests/t32 fs_pm2307_test crop_test.
