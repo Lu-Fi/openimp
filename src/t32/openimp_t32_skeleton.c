@@ -11,6 +11,7 @@
  * (openimp_t32_vpu.c #291, openimp_t32_encoder.c #292).  The real code follows in the T32 issues
  * (ioctl table, ISP lifecycle, IQ bin, FrameSource, soc_vpu, JPEG, HERA).
  */
+#include <pthread.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -47,33 +48,11 @@ _Static_assert(sizeof(IMPEncoderCHNAttr) == 184, "T32 IMPEncoderCHNAttr");
 _Static_assert(sizeof(IMPEncoderRcAttr) == 132, "T32 IMPEncoderRcAttr");
 _Static_assert(sizeof(IMPEncoderAttrRcMode) == 64, "T32 IMPEncoderAttrRcMode");
 
-#define T32_TAG "T32"
-
-/* one line per function and process: "not implemented yet" */
-static __attribute__((unused)) void t32_missing(const char *fn, int *logged)
-{
-    if (!*logged) {
-        *logged = 1;
-        IMP_LOG_ERR(T32_TAG, "%s: not implemented on T32 yet (platform skeleton)", fn);
-    }
-}
-
-/* stubs keep the vendor parameter lists; the parameters are unused for now */
-#pragma GCC diagnostic ignored "-Wunused-parameter"
-
-#define T32_STUB(name, params)                      \
-    int name params                                 \
-    {                                               \
-        static int logged;                          \
-        t32_missing(__func__, &logged);             \
-        return -1;                                  \
-    }
-
 /* ---- System ------------------------------------------------------------ */
 int IMP_System_GetVersion(IMPVersion *pstVersion)
 {
 #ifdef PLATFORM_T33
-    static const char text[] = "libimp.so T32 openimp (skeleton)";
+    static const char text[] = "IMP-2.0.2.1"; /* vendor T33 2.0.2.1 string */
 #else
     static const char text[] = "IMP-2.2.0";   /* vendor T32 2.2.0 string (device A/B, #855) */
 #endif
@@ -95,6 +74,15 @@ int IMP_System_GetVersion(IMPVersion *pstVersion)
  * IMP_System_Init the base is 0 (absolute), like the vendor .bss.
  */
 static int64_t ts_base_us;
+/* two words on MIPS32: a reader must not see half of a new base */
+static pthread_mutex_t ts_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void ts_base_set(int64_t us)
+{
+    pthread_mutex_lock(&ts_lock);
+    ts_base_us = us;
+    pthread_mutex_unlock(&ts_lock);
+}
 
 static int t32_raw_now_us(int64_t *us)
 {
@@ -112,13 +100,18 @@ void OpenIMP_T32_TimeStampInit(void)
     int64_t now;
 
     if (t32_raw_now_us(&now) == 0)
-        ts_base_us = now;
+        ts_base_set(now);
 }
 
 /* base of IMP_System_GetTimeStamp, for the DQBUF frame stamps (#1655) */
 int64_t OpenIMP_T32_TimeStampBase(void)
 {
-    return ts_base_us;
+    int64_t base;
+
+    pthread_mutex_lock(&ts_lock);
+    base = ts_base_us;
+    pthread_mutex_unlock(&ts_lock);
+    return base;
 }
 
 int64_t IMP_System_GetTimeStamp(void)
@@ -127,7 +120,7 @@ int64_t IMP_System_GetTimeStamp(void)
 
     if (t32_raw_now_us(&now) != 0)
         return 0;
-    return now - ts_base_us;
+    return now - OpenIMP_T32_TimeStampBase();
 }
 
 /* vendor: GetTimeStamp continues from the base given here (QEMU: base 5000000 -> 5000073 us later) */
@@ -137,7 +130,7 @@ int IMP_System_RebaseTimeStamp(int64_t basets)
 
     if (t32_raw_now_us(&now) != 0)
         return -1;
-    ts_base_us = now - basets;
+    ts_base_set(now - basets);
     return 0;
 }
 

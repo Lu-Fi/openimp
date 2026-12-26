@@ -7,11 +7,14 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <time.h>
 
 int IMP_System_Init(void);
 int IMP_System_Exit(void);
 int64_t IMP_System_GetTimeStamp(void);
 int IMP_System_RebaseTimeStamp(int64_t timestamp);
+int IMP_System_GetVersion(char *version);
 
 /* Helix JPEG / shared bitstream buffer, called from Init/Exit on T21 */
 int OpenIMP_HelixBitstream_Init(void) { return 0; }
@@ -52,11 +55,28 @@ static void *cycler(void *arg)
     return NULL;
 }
 
+/* #2345: vendor system_gettime (T21 1.0.33 0x121d0) subtracts the base with
+ * no test: before the first Init the time is the raw clock */
+static void before_init(void)
+{
+    struct timespec ts;
+    int64_t raw, got;
+    char version[64];
+
+    got = IMP_System_GetTimeStamp();
+    clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
+    raw = (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+    CHECK(got > 0 && got <= raw && raw - got < 5000000, "raw clock before Init");
+    CHECK(IMP_System_GetVersion(version) == 0 &&
+          strcmp(version, "IMP-1.0.33") == 0, "vendor version format");
+}
+
 int main(void)
 {
     pthread_t threads[4];
     int i;
 
+    before_init();
     CHECK(IMP_System_Init() == 0, "Init");
     CHECK(IMP_System_Init() == 0, "second Init");
     CHECK(IMP_System_RebaseTimeStamp(5000000) == 0, "Rebase");
