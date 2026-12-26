@@ -648,46 +648,17 @@ int32_t AL_HEVC_GenerateHwScalingList(void *arg1, void *arg2)
     return 6;
 }
 
+/* arg3 rows of four forward coefficients, in the order arg4 (NULL = raster) */
 void AL_sWriteFwdCoeffs(uint32_t **arg1, void *arg2, int32_t arg3, void *arg4)
 {
-    uint32_t *t2 = *arg1;
+    const uint32_t *coeffs = arg2;
+    const int32_t *order = arg4;
+    uint32_t *out = *arg1;
+    int32_t i;
 
-    if (arg3 > 0) {
-        int32_t v1_1 = (int32_t)(intptr_t)t2 + 0x10;
-        int32_t t1_1 = 0;
-
-        if (arg4 != NULL) {
-            while (1) {
-                int32_t *v0_5 = (int32_t *)((uint8_t *)arg4 + (t1_1 << 4));
-
-                v1_1 += 0x10;
-                t1_1 += 1;
-                *(int32_t *)(intptr_t)(v1_1 - 0x20) = *(int32_t *)((uint8_t *)arg2 + (*v0_5 << 2));
-                *(int32_t *)(intptr_t)(v1_1 - 0x1c) = *(int32_t *)((uint8_t *)arg2 + (v0_5[1] << 2));
-                *(int32_t *)(intptr_t)(v1_1 - 0x18) = *(int32_t *)((uint8_t *)arg2 + (v0_5[2] << 2));
-                *(int32_t *)(intptr_t)(v1_1 - 0x14) = *(int32_t *)((uint8_t *)arg2 + (v0_5[3] << 2));
-                if (arg3 == t1_1)
-                    break;
-            }
-        } else {
-            while (1) {
-                int32_t v0_6 = t1_1 << 4;
-                int32_t *t0_13 = (int32_t *)((uint8_t *)arg2 + v0_6);
-
-                *(int32_t *)(intptr_t)(v1_1 - 0x10) = *t0_13;
-                v1_1 += 0x10;
-                t1_1 += 1;
-                *(int32_t *)(intptr_t)(v1_1 - 0x1c) = t0_13[1];
-                *(int32_t *)(intptr_t)(v1_1 - 0x18) = t0_13[2];
-                *(int32_t *)(intptr_t)(v1_1 - 0x14) = *(int32_t *)((uint8_t *)arg2 + v0_6 + 0xc);
-                if (arg3 == t1_1)
-                    break;
-            }
-        }
-
-        t2 = (uint32_t *)((uint8_t *)t2 + (arg3 << 4));
-        *arg1 = t2;
-    }
+    for (i = 0; i < arg3 * 4; ++i)
+        *out++ = coeffs[order ? order[i] : i];
+    *arg1 = out;
 }
 
 void AL_sWriteInvCoeff(void *arg1, void *arg2, int32_t arg3, uint32_t **arg4)

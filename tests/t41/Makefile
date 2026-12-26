@@ -218,13 +218,14 @@ $(EP1_TEST_BIN): ep1_layout_test.c \
 		$(PROJECT_DIR)/src/t40/t40_ep1.c \
 		-o "$@"
 
+# PIE: 64-bit data addresses above 4 GB show cut pointers (#2413)
 $(HEVC_SCL_TEST_BIN): hevc_scaling_test.c \
 	$(PROJECT_DIR)/src/t40/t40_ep1.c \
 	$(PROJECT_DIR)/src/t40/t40_ep1.h \
 	$(PROJECT_DIR)/src/alcodec/EncHwScalingList.c
 	mkdir -p "$(dir $@)"
 	$(CC) $(CFLAGS) -Wno-unused-parameter -Wno-sign-compare -Wno-unused-variable -Wno-unused-but-set-variable \
-		-DPLATFORM_T41 -I$(PROJECT_DIR)/src \
+		-DPLATFORM_T41 -fPIE -pie -I$(PROJECT_DIR)/src \
 		hevc_scaling_test.c \
 		$(PROJECT_DIR)/src/t40/t40_ep1.c \
 		$(PROJECT_DIR)/src/alcodec/EncHwScalingList.c \
