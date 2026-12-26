@@ -407,9 +407,10 @@ typedef struct {
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40)
     uint32_t pack_n;            /* packs of the last stream GetStream handed out */
 #endif
-#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
-    uint32_t last_len;          /* its bytes (Query leftStreamBytes, #2503) */
+#if defined(PLATFORM_T23) || defined(PLATFORM_T30)  /* T10 - T30 (#2520) */
+    uint32_t pack_n;
 #endif
+    uint32_t last_len;          /* its bytes (Query leftStreamBytes, #2503) */
 #if defined(PLATFORM_T23)
     /* IMP_Encoder_SetMultiSectionMode 2 (t23/t23_multisection.h): window
      * bytes latched at CreateChn (0 = off), the section of ms_raw that
@@ -3234,6 +3235,45 @@ int IMP_Encoder_CreateChn(int channel, IMPEncoderCHNAttr *attr)
     return p2_create_chn(channel, attr);
 }
 
+#if defined(PLATFORM_T23) || defined(PLATFORM_T30)
+/* The stream buffer size a channel of the T10 - T30 libraries has: encAttr.bufSize, or with 0 the
+ * default CreateChn writes there (#2520): T10 / T20 3.12.0 0x44004-0x4402c w * h * 3 / 2 + 0x1080;
+ * T21 1.0.33 0x42b28-0x42b70 and T30 1.0.5 0xab2f0 / 0xac010-0xac050 (w * h * 3 / 2) / n + 0x1080,
+ * n = 2 up to 800x600 and for JPEG, else 3; T23 1.3.0 0x4e7c4-0x4e8b0 the same n for every type,
+ * + 0x2080, rounded up to 4; in multi-section mode n = 2 up to 1920x1088, else 2.5, also over a given
+ * size.  SetStreamBufSize (not in these vendor libraries) goes first. */
+static uint32_t p2_legacy_stream_buffer(const P2EncoderChannel *ch,
+                                        const IMPEncoderCHNAttr *attr)
+{
+    uint32_t w = attr->encAttr.picWidth, h = attr->encAttr.picHeight;
+    uint32_t bytes = w * h * 3u / 2u;
+
+    if (ch->stream_buf_size != 0u)
+        return ch->stream_buf_size;
+#if defined(PLATFORM_T23)
+    if (ch->ms_section)
+        return ((w <= 1920u && h <= 1088u ? bytes / 2u : w * h * 3u / 5u) + 0x2080u + 3u) & ~3u;
+#endif
+    if (attr->encAttr.bufSize != 0u)
+        return attr->encAttr.bufSize;
+#if defined(PLATFORM_T20)
+    return bytes + 0x1080u;
+#else
+    {
+        uint32_t n = w <= 800u && h <= 600u ? 2u : 3u;
+
+#if defined(PLATFORM_T23)
+        return (bytes / n + 0x2080u + 3u) & ~3u;
+#else
+        if (ch->codec_type == IMP_ENC_TYPE_JPEG)
+            n = 2u;
+        return bytes / n + 0x1080u;
+#endif
+    }
+#endif
+}
+#endif
+
 #if defined(P2_T30_NATIVE)
 /* T30 super-frame configuration (vendor T30 1.0.5 libimp; IMP_Encoder_Set/
  * GetSuperFrameCfg -> i264e parameter 13, i264e_super_rc_set/get,
@@ -3261,16 +3301,6 @@ static int32_t p2_t30_clip3(int32_t value, int32_t low, int32_t high)
     return value < low ? low : value > high ? high : value;
 }
 
-static uint32_t p2_t30_stream_buffer(const P2EncoderChannel *ch,
-                                     const IMPEncoderCHNAttr *attr)
-{
-    uint32_t w = attr->encAttr.picWidth, h = attr->encAttr.picHeight;
-
-    if (ch->stream_buf_size != 0u)
-        return ch->stream_buf_size;
-    return (w * h * 3u / 2u) / (w < 0x321u && h < 0x259u ? 2u : 3u) + 0x1080u;
-}
-
 static void p2_t30_superframe_defaults(P2EncoderChannel *ch)
 {
     const IMPEncoderCHNAttr *attr = &ch->attr;
@@ -3283,7 +3313,7 @@ static void p2_t30_superframe_defaults(P2EncoderChannel *ch)
     area = (int32_t)(((w + 15u) & ~15u) * ((h + 15u) & ~15u));
     low = area * 3 / 50;
     high = area * 12 / (w < 0x321u ? 3 : 6);
-    i_thr = p2_t30_clip3((int32_t)((p2_t30_stream_buffer(ch, attr) -
+    i_thr = p2_t30_clip3((int32_t)((p2_legacy_stream_buffer(ch, attr) -
                                     0x1080u) * 8u), low, high);
     p_thr = p2_t30_clip3(14043429, low, (int32_t)((float)i_thr / 1.4f));
     b_thr = p2_t30_clip3(10802638, low, (int32_t)((float)p_thr / 1.3f));
@@ -3308,7 +3338,7 @@ static int p2_t30_superframe_set(int channel,
         pthread_mutex_unlock(&ch->lock);
         return 0;
     }
-    limit = (p2_t30_stream_buffer(ch, &ch->attr) - 0x1080u) * 8u;
+    limit = (p2_legacy_stream_buffer(ch, &ch->attr) - 0x1080u) * 8u;
     ch->superframe.superFrmMode = (IMPEncoderSuperFrmMode)p2_t30_clip3(
         (int32_t)config->superFrmMode, 0, 2);
     ch->superframe.superIFrmBitsThr =
@@ -4022,8 +4052,12 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40)
     ch->pack_n = 0;
 #endif
-#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
     ch->last_len = 0;
+#if defined(PLATFORM_T23) || defined(PLATFORM_T30)
+    ch->pack_n = 0;
+    ch->stream_buf_size = p2_legacy_stream_buffer(ch, &ch->attr);
+#endif
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
     {
         int count, size;
 
@@ -7352,6 +7386,8 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
 #endif
     stream->pack = ch->packs;
     stream->packCount = pack_count;
+    ch->pack_n = pack_count;
+    ch->last_len = raw->length;
 #if defined(PLATFORM_T23)
     /* every section of a picture carries the picture's seq */
     if (ch->ms_raw && ch->ms_index > 0u)
@@ -7762,11 +7798,48 @@ static uint32_t p2_t4x_cur_packs(const P2EncoderChannel *ch)
 }
 #endif
 
-#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
+#if defined(PLATFORM_T23) || defined(PLATFORM_T30)
+/* the picture Query describes: the newest one that waits for GetStream, NULL
+ * when the last one was handed out.  ch->lock held. */
+static const P2HWStream *p2_last_waiting(const P2EncoderChannel *ch)
+{
+#if defined(P2_PUSH)
+    if (ch->push_count)
+        return (const P2HWStream *)ch->push_ring[
+            (ch->push_head + ch->push_count - 1u) % P2_PUSH_RING_MAX].stream;
+#endif
+    return ch->raw_stream_out ? NULL : (const P2HWStream *)ch->raw_stream;
+}
+
+/* Query curPacks on T10 - T30: the packs of the last coded picture, also after GetStream (vendor
+ * T20 3.12.0 0x43bc4, T21 1.0.33 0x424c8, T23 1.3.0 0x4e540, T30 1.0.5 0xaa7b0, #2520): what
+ * p2_fill_legacy_packs will make of a waiting stream, without a write to ch->packs. */
+static uint32_t p2_legacy_cur_packs(const P2EncoderChannel *ch)
+{
+    const P2HWStream *raw = p2_last_waiting(ch);
+    const uint8_t *data;
+    uint32_t count = 0, at;
+
+    if (!raw)
+        return ch->pack_n;
+    data = (const uint8_t *)(uintptr_t)raw->virt_addr;
+    if (!data || !raw->length)
+        return 0;
+    at = p2_find_annexb_start4(data, 0, raw->length);
+    if (ch->codec_type == IMP_ENC_TYPE_JPEG || at != 0u)
+        return 1;
+    while (at < raw->length && ++count < P2_MAX_PUBLIC_PACKS)
+        at = p2_find_annexb_start4(data, at + 4u, raw->length);
+    return count;
+}
+#endif
+
 /* Query leftStreamBytes: the size of one stream buffer less the bytes of the
  * last coded picture, 0 before the first one (vendor update_one_frmstrm: T31
  * 1.1.6 0x82e14-0x82e3c, T40 1.3.1 0x68df4-0x68e10, T41 1.2.5
- * 0x358f8-0x3590c, #2503).  ch->lock held. */
+ * 0x358f8-0x3590c, #2503; T20 3.12.0 0x43bb4-0x43bc8, T21 1.0.33
+ * 0x424b4-0x424c4, T23 1.3.0 0x4e538, T30 1.0.5 0xaa79c-0xaa7ac, #2520).
+ * ch->lock held. */
 static uint32_t p2_left_stream_bytes(const P2EncoderChannel *ch)
 {
     const P2HWStream *raw = NULL;
@@ -7782,7 +7855,6 @@ static uint32_t p2_left_stream_bytes(const P2EncoderChannel *ch)
     len = raw ? raw->length : ch->last_len;
     return len && len < ch->stream_buf_size ? ch->stream_buf_size - len : 0u;
 }
-#endif
 
 int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
 {
@@ -7832,8 +7904,8 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
 #else
     /* No input queue (encode on demand in PollingStream/GetStream, at most
      * one finished stream): leftPics = the picture being encoded right now,
-     * leftStreamFrames/leftStreamBytes/curPacks = the finished stream that
-     * waits for GetStream (its real byte length), work_done 0 while a
+     * leftStreamFrames = the finished stream that waits for GetStream,
+     * leftStreamBytes/curPacks of the last picture, work_done 0 while a
      * PollingStream encodes (vendor: 1 = idle). */
     pthread_mutex_lock(&ch->lock);
     memset(stat, 0, sizeof(*stat));
@@ -7841,24 +7913,15 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
     stat->leftPics = ch->in_poll > 0 ? 1u : 0u;
     if (ch->raw_stream && !ch->raw_stream_out) {
         stat->leftStreamFrames = 1u;
-        stat->leftStreamBytes = ((const P2HWStream *)ch->raw_stream)->length;
         stat->curPacks = 1u;
     }
 #if defined(P2_PUSH)
-    {
-        unsigned int k;
-
-        for (k = 0; k < ch->push_count; k++) {
-            const P2HWStream *hw = (const P2HWStream *)
-                ch->push_ring[(ch->push_head + k) % P2_PUSH_RING_MAX].stream;
-            stat->leftStreamFrames++;
-            stat->leftStreamBytes += hw ? hw->length : 0u;
-        }
-    }
+    stat->leftStreamFrames += ch->push_count;
 #endif
-#if defined(PLATFORM_T31)
+#if defined(PLATFORM_T23) || defined(PLATFORM_T30)
+    stat->curPacks = p2_legacy_cur_packs(ch);
+#endif
     stat->leftStreamBytes = p2_left_stream_bytes(ch);
-#endif
     stat->work_done = ch->in_poll > 0 ? 0u : 1u;
     pthread_mutex_unlock(&ch->lock);
 #endif
