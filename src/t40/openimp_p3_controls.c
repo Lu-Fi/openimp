@@ -1371,7 +1371,7 @@ P3_T41_POINTER_PAIR(AeExpList, IMPISPAeExpListAttr, TISP_CID_T41_AE_EXP_LIST)
  * driver first (a driver that implements it wins) and, while it refuses, behave
  * like the vendor but better: accept the value and read it back (default 0).
  */
-static IMPISPWdrOutputMode p3_wdr_output_shadow;
+static IMPISPWdrOutputMode p3_wdr_output_shadow[IMPVI_BUTT];     /* one per sensor */
 static pthread_mutex_t p3_wdr_output_lock = PTHREAD_MUTEX_INITIALIZER;
 
 int32_t IMP_ISP_Tuning_SetWdrOutputMode(IMPVI_NUM num, IMPISPWdrOutputMode *attr)
@@ -1385,7 +1385,7 @@ int32_t IMP_ISP_Tuning_SetWdrOutputMode(IMPVI_NUM num, IMPISPWdrOutputMode *attr
         if (errno != EOPNOTSUPP || num < IMPVI_MAIN || num >= IMPVI_BUTT)
             return result;
         pthread_mutex_lock(&p3_wdr_output_lock);
-        p3_wdr_output_shadow = *attr;
+        p3_wdr_output_shadow[num] = *attr;
         pthread_mutex_unlock(&p3_wdr_output_lock);
     }
     return 0;
@@ -1402,7 +1402,7 @@ int32_t IMP_ISP_Tuning_GetWdrOutputMode(IMPVI_NUM num, IMPISPWdrOutputMode *attr
         if (errno != EOPNOTSUPP || num < IMPVI_MAIN || num >= IMPVI_BUTT)
             return result;
         pthread_mutex_lock(&p3_wdr_output_lock);
-        *attr = p3_wdr_output_shadow;
+        *attr = p3_wdr_output_shadow[num];
         pthread_mutex_unlock(&p3_wdr_output_lock);
     }
     return 0;

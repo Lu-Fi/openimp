@@ -82,13 +82,13 @@ openimp-tuningd -C 'set awb manual 1800 3000'
 openimp-tuningd -C 'set awb auto'
 ```
 
-On T41, `security` follows three matched OEM OS04D10 operating points. Strong
-daylight uses AWB 1908/3092, a 17600 Q8 AE target, and the OEM bright-day
-color-model bank captured at midday. Mixed/late daylight uses AWB 1476/3524
-with the same AE target. Above the low-light entry gain it atomically switches
+On T41, `security` follows matched OEM OS04D10 operating points. Daylight uses
+AWB 2050/2150, a 17600 Q8 AE target and the OEM day color-model bank; the
+bright-day bank is in the code but has not been selected since 2026-09-07
+(#2340 I-38). Above the low-light entry gain it atomically switches
 to AWB 1225/4850, a 15800 target, and the OEM-derived low-light color-model
 bank. A four-bank read-only AWB scene ratio, with 32-sample hysteresis,
-selects bright versus mixed daylight without enabling the experimental AWB
+tells bright from mixed daylight without enabling the experimental AWB
 writer. Low light requires both sustained high exposure gain and a sustained
 warm-scene ratio; cool-daylight evidence remains active in every state and
 can release a previously latched low-light bank. This prevents exposure gain

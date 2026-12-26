@@ -90,6 +90,7 @@ static unsigned char awb_reply[2700];
 
 static unsigned char ratio_shadow[128];
 
+static int wdr_refused;
 int OpenIMP_P1_TuningIOCtl(uint32_t command, void *argument)
 {
     /* Same layout as the P3 envelope: 16 bytes on the 32-bit target. */
@@ -104,6 +105,10 @@ int OpenIMP_P1_TuningIOCtl(uint32_t command, void *argument)
     last.control = request->control;
     last.payload = request->payload;
     last.calls++;
+    if (wdr_refused && request->control == 0x08000054) {
+        errno = EOPNOTSUPP;
+        return -1;
+    }
     if (request->control == 0x080000a4) {   /* Module_Ratio: 128-byte shadow */
         if (request->direction)
             memcpy((void *)request->payload, ratio_shadow, sizeof(ratio_shadow));
@@ -271,6 +276,16 @@ int main(void)
     EXPECT(IMP_ISP_Tuning_SetModuleControl(IMPVI_MAIN, &ctl), 0, 0x08000072, &ctl);
     EXPECT(IMP_ISP_Tuning_SetAutoZoom(IMPVI_MAIN, &zoom), 0, 0x08000077, &zoom);
     EXPECT(IMP_ISP_Tuning_SetWdrOutputMode(IMPVI_MAIN, &wdr), 0, 0x08000054, &wdr);
+    {   /* the driver refuses the control: the value read back is the one of that sensor (#2339 I-26) */
+        IMPISPWdrOutputMode a = (IMPISPWdrOutputMode)1, b = (IMPISPWdrOutputMode)0, got;
+
+        wdr_refused = 1;
+        assert(IMP_ISP_Tuning_SetWdrOutputMode(IMPVI_MAIN, &a) == 0);
+        assert(IMP_ISP_Tuning_SetWdrOutputMode(IMPVI_SEC, &b) == 0);
+        assert(IMP_ISP_Tuning_GetWdrOutputMode(IMPVI_MAIN, &got) == 0 && got == a);
+        assert(IMP_ISP_Tuning_GetWdrOutputMode(IMPVI_SEC, &got) == 0 && got == b);
+        wdr_refused = 0;
+    }
 
     /* Controls open-tx-isp T41 routes since claude/t41-connect: pointer
      * pass-through with the stock payload sizes the driver copies. */
