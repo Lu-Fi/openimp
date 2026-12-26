@@ -227,6 +227,24 @@ static inline uint32_t t40_vendor_idr_distance(uint32_t gop,
     return idr > 0xffffu ? 0xffffu : idr;
 }
 
+/* T41 1.2.5 / 1.2.6: the GOP length AL_Codec_Encode_ValidateGopParam leaves
+ * (lib_codec.c.o 0x40-0x80: min(length, IDR distance) rounded up to the
+ * reduced rate).  The glue writes it back into the channel attribute
+ * (imp_encoder.c.o 0x1f48-0x1f58), so GetChnGopAttr reads the length and not
+ * the IDR distance: they differ with uMaxSameSenceCnt > 1 (#2422). */
+static inline uint32_t t41_vendor_codec_length(uint32_t gop,
+                                               uint32_t same_scene,
+                                               uint32_t num, uint32_t den)
+{
+    uint32_t idr = t40_vendor_idr_distance(gop, same_scene, num, den);
+    uint32_t length = gop < idr ? gop : idr;
+
+    t40_vendor_rate_reduce(&num, &den);
+    if (num && num < 1000u)
+        length = (length + num - 1u) / num * num;
+    return length > 0xffffu ? 0xffffu : length;
+}
+
 /* T41 1.2.5 / 1.2.6: the distance OpenIMP gives its codec for a GOP length
  * g (after the glue above) and uMaxSameSenceCnt.  The vendor glue sends
  * {length g, freqIDR g * same-scene} (imp_encoder.c.o 0x30e8-0x310c and
@@ -242,12 +260,8 @@ static inline uint32_t t41_vendor_codec_distance(uint32_t gop,
                                                  uint32_t num, uint32_t den)
 {
     uint32_t idr = t40_vendor_idr_distance(gop, same_scene, num, den);
-    uint32_t length = gop < idr ? gop : idr;
 
-    t40_vendor_rate_reduce(&num, &den);
-    if (num && num < 1000u)
-        length = (length + num - 1u) / num * num;
-    return length == 1u ? 1u : idr;
+    return t41_vendor_codec_length(gop, same_scene, num, den) == 1u ? 1u : idr;
 }
 
 #endif

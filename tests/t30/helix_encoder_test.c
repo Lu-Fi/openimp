@@ -1301,6 +1301,20 @@ static void test_t30_sps_num_ref(void)
         }
         OpenIMP_T30_HelixDestroy(encoder);
     }
+    {
+        /* GOP length 1: the SPS keeps 1 (the OEM writes 0, #2254), so a longer GOP set at run time has
+         * its reference from the first P picture on */
+        HWEncoderParams params;
+        T30HelixEncoder *encoder = NULL;
+        PictureInfo info;
+
+        t30_hs_params(&params, 8u, 2);
+        params.gop_length = 1u;
+        assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+        assert(sps_idr_after(encoder, &info, 1u) && info.sps_refs == 1u);
+        assert(sps_idr_after(encoder, &info, 1u) && info.sps_refs == 1u);
+        OpenIMP_T30_HelixDestroy(encoder);
+    }
     hs_parse = hs_parse0;
     printf("t30 SPS num_ref_frames / gaps flag vs maxHSkipType: %u cases OK\n", k);
 }

@@ -82,6 +82,36 @@ int main(void)
     } else {
         GOP_EXPECT(0, "run-time channel create");
     }
+    /* #2422: the read-back is the GOP length, not the IDR distance; writing
+     * it back must not stretch the GOP */
+    if (IMP_Encoder_SetDefaultParam(&attr, IMP_ENC_PROFILE_AVC_MAIN,
+                                    IMP_ENC_RC_MODE_CBR, 640, 368, 25, 1, 25,
+                                    2, -1, 1500) == 0 &&
+        IMP_Encoder_CreateChn(0, &attr) == 0) {
+        P2EncoderChannel *ch = &p2_channels[0];
+        IMPEncoderGopAttr gop;
+        int i;
+
+        ch->rb_hold = 0;        /* the first picture went through */
+        for (i = 0; i < 3; i++) {
+            GOP_EXPECT(IMP_Encoder_GetChnGopAttr(0, &gop) == 0, "GetChnGopAttr");
+            GOP_EXPECT(gop.uGopLength == 25, "read-back %d: %u want 25", i,
+                       (unsigned)gop.uGopLength);
+            GOP_EXPECT(IMP_Encoder_SetChnGopAttr(0, &gop) == 0, "SetChnGopAttr");
+            ch->rb_hold = 0;
+            GOP_EXPECT(stub_gop_length == 50u, "write back %d: IDR distance %u want 50",
+                       i, (unsigned)stub_gop_length);
+        }
+        /* a new length at run time takes one second more: 55, rounded 75, IDR 125 */
+        GOP_EXPECT(IMP_Encoder_SetChnGopLength(0, 30) == 0, "SetChnGopLength 30");
+        ch->rb_hold = 0;
+        GOP_EXPECT(IMP_Encoder_GetChnGopAttr(0, &gop) == 0 && gop.uGopLength == 75 &&
+                   stub_gop_length == 125u, "SetChnGopLength(30): %u / %u",
+                   (unsigned)gop.uGopLength, (unsigned)stub_gop_length);
+        GOP_EXPECT(IMP_Encoder_DestroyChn(0) == 0, "DestroyChn read-back");
+    } else {
+        GOP_EXPECT(0, "read-back channel create");
+    }
     GOP_EXPECT(IMP_Encoder_DestroyGroup(0) == 0, "DestroyGroup");
 
     if (gop1_failures) {
