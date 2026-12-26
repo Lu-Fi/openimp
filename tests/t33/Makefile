@@ -64,6 +64,7 @@ MR_SRC := maproi99_test.c $(filter-out pskip784_test.c,$(PSK_SRC)) $(filter-out 
 # #2408: the H.265 controller's per-unit tables into the analysis work buffer (revision 7; ../t32/aux2408_test.c)
 AUX08_BIN := $(BUILD)/t33-aux2408-test
 AUX08_SRC := ../t32/aux2408_test.c $(filter-out pskip784_test.c,$(PSK_SRC)) $(PROJECT_DIR)/src/t32/openimp_t32_hera_h265.c \
+	$(PROJECT_DIR)/src/t32/openimp_t33_hera_h265.c $(PROJECT_DIR)/src/t32/openimp_t33_hera.c \
 	$(PROJECT_DIR)/src/t32/openimp_t32_h265.c $(PROJECT_DIR)/src/t30/radix/t30_radix_hevc.c \
 	$(PROJECT_DIR)/src/t30/radix/t30_radix_cabac.c $(PROJECT_DIR)/src/t32/openimp_t32_hera.c \
 	$(PROJECT_DIR)/src/t30/h264enc/cabac.c $(PROJECT_DIR)/src/t30/h264enc/common.c $(PROJECT_DIR)/src/t32/openimp_t32_h264.c

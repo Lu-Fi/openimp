@@ -148,12 +148,13 @@ uint32_t t32_hera_h265_work_size(uint32_t width, uint32_t height)
 }
 
 uint32_t t32_hera_h265_work_fill(T32HeraH265Pic *p, uint32_t pa, uint8_t *va, uint32_t size,
-                                 const uint8_t *tab, const uint32_t *off, uint32_t span, uint32_t *n)
+                                 const uint8_t *tab, const uint32_t *off, uint32_t span, uint32_t wrote,
+                                 uint32_t *n)
 {
+    static const uint8_t per[4] = { 0x10, 4, 0x10, 0x10 };      /* bytes a unit, T65_TAB_GDR .. _MCE */
     uint32_t n32 = work_units(p->width, p->height), a16 = al256(n32 * 0x10u), a60 = al256(n32 * 0x60u);
-    uint32_t o[5], first = 0, i;
+    uint32_t o[5], first = 0, end = 0, i;
 
-    *n = 0;
     /* the controller's order (T65_TAB_*): GDR, ROI QP, AI, motion search, 0x90018 */
     o[0] = a60;
     o[1] = a60 + a16;
@@ -163,14 +164,17 @@ uint32_t t32_hera_h265_work_fill(T32HeraH265Pic *p, uint32_t pa, uint8_t *va, ui
     if (tab && off && span && span <= size) {
         for (i = 0; i < 5; i++)
             o[i] = off[i];
-        first = o[0];
-        for (i = 1; i < 5; i++)
-            first = o[i] < first ? o[i] : first;
-        if (va && first < span) {
-            memcpy(va + first, tab + first, span - first);
-            *n = span - first;
+        for (i = 0; va && i < 4; i++) {
+            uint32_t len = per[i] * n32;
+
+            if (!(wrote >> i & 1u) || o[i] > span || len > span - o[i])
+                continue;
+            memcpy(va + o[i], tab + o[i], len);
+            first = !end || o[i] < first ? o[i] : first;
+            end = o[i] + len > end ? o[i] + len : end;
         }
     }
+    *n = end - first;
     p->aux[T32_HERA5_CPS] = pa;
     p->aux[T32_HERA5_A24] = pa + o[0];
     p->aux[T32_HERA5_QPT] = pa + o[1];
@@ -431,8 +435,8 @@ static uint32_t h265_field(const T32HeraH265Pic *p, uint32_t reg, uint32_t v, co
         return p->ai_m ? p->ai_m : p->aux[T32_HERA5_AI];
     case EMC_AI2:
         return p->aux[T32_HERA5_AI];
-    case EMC_AI_PREV:
-        return p->after_p ? p->aux[T32_HERA5_AI] : 0u;
+    case EMC_AI_PREV:   /* #2506: vendor s+0x2b0, this picture's 0x90018 (s+0x2f4), or 0 */
+        return !p->after_p ? 0u : p->ai_m ? p->ai_m : p->aux[T32_HERA5_AI];
     case EMC_A2C:
         return p->aux[T32_HERA5_A2C];
     }

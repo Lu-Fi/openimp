@@ -441,8 +441,8 @@ static uint32_t t33_h265_field(const T33HeraH265Pic *t, uint32_t reg, uint32_t v
         return p->ai_m ? p->ai_m : p->aux[T32_HERA5_AI];
     case EMC_AI2:
         return p->aux[T32_HERA5_AI];
-    case EMC_AI_PREV:
-        return p->p_frame ? p->aux[T32_HERA5_AI] : 0u;
+    case EMC_AI_PREV:   /* #2506: vendor s+0x2b0, this picture's 0x90018 (s+0x2f4), or 0 */
+        return !p->p_frame ? 0u : p->ai_m ? p->ai_m : p->aux[T32_HERA5_AI];
     case EMC_A2C:
         return p->aux[T32_HERA5_A2C];
     case EMC_IPC:

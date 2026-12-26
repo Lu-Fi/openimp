@@ -972,10 +972,11 @@ const uint8_t *t32_rc_map(T32Rc *rc, int which, uint32_t *len)
     return rc->on && rc->t33 ? t32_rc33_map(rc->t33, which, len) : NULL;
 }
 
-uint32_t t32_rc_h265_tables(T32Rc *rc, const uint8_t **tab, uint32_t off[T65_TABLES])
+uint32_t t32_rc_h265_tables(T32Rc *rc, const uint8_t **tab, uint32_t off[T65_TABLES], uint32_t *wrote)
 {
     *tab = NULL;
-    return rc->on && rc->t65 ? t32_rc65_tables(rc->t65, tab, off) : 0u;
+    *wrote = 0;
+    return rc->on && rc->t65 ? t32_rc65_tables(rc->t65, tab, off, wrote) : 0u;
 }
 
 int t32_rc_set_param(T32Rc *rc, unsigned id, const uint32_t *a)
