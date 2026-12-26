@@ -500,6 +500,8 @@ int IMP_System_GetVersion(char *version)
 
 #if defined(PLATFORM_T20)
 extern int32_t get_cpu_id(void);
+#elif defined(PLATFORM_T30)
+extern int32_t OpenIMP_T30_CpuId(void);
 #endif
 
 #if (defined(PLATFORM_T21) && !defined(PLATFORM_T20)) || defined(PLATFORM_T23) || \
@@ -672,7 +674,21 @@ const char *IMP_System_GetCPUInfo(void)
         return variant ? variant : "T23-N";
     }
 #elif defined(PLATFORM_T30)
-    return "T30-X";
+    /* vendor T30 1.0.5 IMP_System_GetCPUInfo 0x2293c, ids 6..11 */
+    switch (OpenIMP_T30_CpuId()) {
+    case 6:
+        return "T30-Lite";
+    case 7:
+        return "T30-N";
+    case 9:
+        return "T30-A";
+    case 10:
+        return "T30-Z";
+    case 11:
+        return "T30-ZB";
+    default:
+        return "T30-X";
+    }
 #elif defined(PLATFORM_T31)
     {
         const char *variant = p0_soc_variant();
