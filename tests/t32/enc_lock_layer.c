@@ -24,12 +24,24 @@ int OpenIMP_FrameSource_RegisterSink(int devID, int grpID, OpenIMP_T32_FrameSink
 }
 int OpenIMP_FrameSource_SrcRate(int fs_chn, uint32_t *num, uint32_t *den) { (void)fs_chn; *num = 25; *den = 1; return 0; }
 int OpenIMP_T32_FsSourceOf(int devID, int grpID) { (void)devID; (void)grpID; return 0; }
+/* the largest free rmem block (#2486, enc_whole_test) */
+size_t enc_layer_rmem = SIZE_MAX;
+int DMA_RmemStats(size_t *used, size_t *size, size_t *largest_free);
+int DMA_RmemStats(size_t *used, size_t *size, size_t *largest_free)
+{
+    (void)used; (void)size;
+    if (largest_free)
+        *largest_free = enc_layer_rmem;
+    return 0;
+}
 int OpenIMP_T32_VpuBufAlloc(T32VpuBuf *b, uint32_t size, const char *tag)
 {
     void *p;
 
     (void)tag;
     memset(b, 0, sizeof(*b));
+    if (size > enc_layer_rmem)
+        return -1;
     /* the buffer words are 32-bit (MIPS): memory below 2 GiB */
     p = mmap(NULL, size ? size : 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
     if (p == MAP_FAILED)

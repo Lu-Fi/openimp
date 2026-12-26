@@ -1,6 +1,8 @@
 /* #2409 (review E3-39): section mode off (SetMultiSectionMode(0) / SetJpegMultiSectionMode(0)): the T33 encoder codes
  * the picture with one CHANNEL_RUN, as vendor 2.0.2.1 (JPEG 0x47598, H.264 0x4682c, H.265 0x637f8), so the driver
  * releases the engine on every result; START / WAIT_BSFULL_COMPLETE / SET_BSFULL_REG only with the mode on.
+ * #2486: no rmem for the whole-picture buffer: sections instead of a failed CreateChn.
+ * #2487: a small SetJpegBsSize: the next picture starts at the quality that fitted, one engine run a picture.
  * The real encoder core over the stub layer of enc_lock_layer.c / enc_lock_stubs.c, the engine scripted here. */
 #define _GNU_SOURCE
 #include <malloc.h>
@@ -17,11 +19,13 @@
 
 extern OpenIMP_T32_FrameSink enc_layer_sink;
 extern void *enc_layer_ctx;
+extern size_t enc_layer_rmem;
 
 /* ---- the scripted engine: as the kernel, a job that is not released blocks the next START / RUN ------------ */
 static struct { long rc; uint32_t status, len; } step[8];
 static volatile unsigned nstep, at, n_run, n_start, n_wait, n_set;
-static uint32_t sec_kb;
+static uint32_t sec_kb, whole_bytes = 512000;
+static uint32_t job_index[8];                   /* the quality index of each JPEG job */
 
 static void result(T32VpuResult *r)
 {
@@ -37,7 +41,8 @@ static void result(T32VpuResult *r)
 }
 int OpenIMP_T32_VpuRun(T32VpuChannel *c, uint32_t id, uint32_t pa, T32VpuResult *r)
 {
-    (void)id; (void)pa;
+    if (id == (OI_T32_VPU_HELIX_ID | 1u) && n_run < 8)
+        job_index[n_run] = ((const T32IocJpegRegInfo *)(uintptr_t)pa)->jpeg_ctrl >> 18 & 0x7fu;
     n_run++;
     if (c->started)
         return -1;
@@ -66,11 +71,12 @@ int OpenIMP_T32_VpuWaitBsFull(T32VpuChannel *c, T32VpuResult *r)
     return 0;
 }
 int OpenIMP_T32_VpuSetBsFull(T32VpuChannel *c) { n_set++; return c->started ? 0 : -1; }
+static uint32_t kb_bytes(void) { return sec_kb ? 2u * sec_kb * 1024u : whole_bytes; }
 void OpenIMP_T32_EncSections(int jpeg, uint32_t jpeg_bs, uint32_t *section_kb, uint32_t *bytes)
 {
     (void)jpeg; (void)jpeg_bs;
     *section_kb = sec_kb;
-    *bytes = 512000;
+    *bytes = kb_bytes();
 }
 size_t t33_hera_h264_list(const void *t, uint32_t *list) { (void)t; list[0] = list[1] = 0; return 1; }
 
@@ -119,6 +125,16 @@ static void expect(const char *what, uint32_t len, int data, unsigned run, unsig
     fails++;
     printf("FAIL %s: %u bytes, RUN %u START %u WAIT_BSFULL %u SET_BSFULL %u; want %s %u %u %u %u\n", what, len, n_run,
            n_start, n_wait, n_set, data ? "data" : "nothing", run, start, wait, set);
+}
+
+static void index_is(const char *what, unsigned run, uint32_t want)
+{
+    if (job_index[run] == want) {
+        printf("ok   %s\n", what);
+        return;
+    }
+    fails++;
+    printf("FAIL %s: run %u index %u, want %u\n", what, run, job_index[run], want);
 }
 
 #define SCRIPT(...) do { static const struct { long rc; uint32_t status, len; } s_[] = { __VA_ARGS__ }; \
@@ -200,6 +216,71 @@ int main(void)
         return 2;
     SCRIPT({ 0, 0x1, 4000 });
     expect("H.264, mode on", picture(0), 1, 0, 1, 1, 0);
+    drop(0);
+    /* #2487: SetJpegQp 40 = index 58, steps of 8 when over the limit */
+    whole_bytes = 65536;
+    if (channel(0, IMP_ENC_PROFILE_JPEG, 0))
+        return 2;
+    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { 0, 0x1, 60000 });
+    expect("JPEG, small buffer: two retries", picture(0), 1, 3, 0, 0, 0);
+    index_is("first picture ends at index 74", 2, 74);
+    SCRIPT({ 0, 0x1, 60000 });
+    expect("JPEG, small buffer: the next picture in one run", picture(0), 1, 1, 0, 0, 0);
+    index_is("it starts at index 74", 0, 74);
+    SCRIPT({ 0, 0x1, 50000 });
+    expect("JPEG, small buffer: some room", picture(0), 1, 1, 0, 0, 0);
+    SCRIPT({ 0, 0x1, 20000 });
+    expect("JPEG, small buffer: much room", picture(0), 1, 1, 0, 0, 0);
+    index_is("one step finer", 0, 73);
+    SCRIPT({ 0, 0x1, 20000 });
+    expect("JPEG, small buffer: much room again", picture(0), 1, 1, 0, 0, 0);
+    index_is("eight steps finer", 0, 65);
+    SCRIPT({ 0, 0x1, 20000 });
+    expect("JPEG, small buffer: back", picture(0), 1, 1, 0, 0, 0);
+    index_is("the requested quality again", 0, 58);
+    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 },
+           { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 },
+           { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 });
+    expect("JPEG, buffer too small for any quality", picture(0), 0, 6, 0, 0, 0);
+    index_is("the last try is index 98", 5, 98);
+    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 });
+    expect("JPEG, buffer too small: one try for the next picture", picture(0), 0, 1, 0, 0, 0);
+    drop(0);
+
+    /* #2486: 8100 KiB do not fit (T33L: 7380 KiB free): 2 x 250 KiB sections */
+    whole_bytes = 8294400;
+    enc_layer_rmem = 7380u << 10;
+    if (channel(0, IMP_ENC_PROFILE_AVC_MAIN, 0)) {
+        fails++;
+    } else {
+        SCRIPT({ OI_T32_VPU_RET_HERA_BSFULL, 0x2, 256000 }, { 0, 0x1, 260000 });
+        expect("H.264, mode off, no rmem: sections", picture(0), 1, 0, 1, 2, 1);
+    }
+    drop(0);
+    if (channel(0, IMP_ENC_PROFILE_HEVC_MAIN, 0)) {
+        fails++;
+    } else {
+        printf("ok   H.265, mode off, no rmem: CreateChn\n");
+    }
+    drop(0);
+    enc_layer_rmem = 8300000;                   /* it fits, but nothing is left for the FrameSource */
+    if (channel(0, IMP_ENC_PROFILE_AVC_MAIN, 0))
+        return 2;
+    SCRIPT({ 0, 0x1, 4000 });
+    expect("H.264, mode off, nothing left: sections", picture(0), 1, 0, 1, 1, 0);
+    drop(0);
+    enc_layer_rmem = 12u << 20;
+    if (channel(0, IMP_ENC_PROFILE_AVC_MAIN, 0))
+        return 2;
+    SCRIPT({ 0, 0x1, 4000 });
+    expect("H.264, mode off, room: whole", picture(0), 1, 1, 0, 0, 0);
+    drop(0);
+    whole_bytes = 1048576;                      /* SetIvpuBsSize(1 MiB): the application's size as long as it fits */
+    enc_layer_rmem = 1100000;
+    if (channel(0, IMP_ENC_PROFILE_AVC_MAIN, 0))
+        return 2;
+    SCRIPT({ 0, 0x1, 4000 });
+    expect("H.264, mode off, SetIvpuBsSize: whole", picture(0), 1, 1, 0, 0, 0);
     drop(0);
     printf("enc_whole: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
