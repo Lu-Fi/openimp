@@ -372,6 +372,7 @@ typedef struct ALAvpuContext {
      * the OEM EncodingStatusRegsToSliceStatus 0x54bc4), for the capped
      * modes' PSNR cap; [buf][0] high, [buf][1] low. */
     uint32_t t40_sse_by_buf[16][2];
+    uint64_t t40_submit_ms; /* CLOCK_MONOTONIC of the last submit (#2292) */
 #endif
 #if defined(PLATFORM_T31)
     /* Exact entropy bytes reported at completion status +0x104. */

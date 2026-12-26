@@ -1166,3 +1166,6 @@ The vendor library reports 0 in every pack (T31 1.1.6 and T41 1.2.6 read on came
 ### 6.x (#2260) T23: `SetChnCrop` counts at once, intra refresh can be switched off (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - `IMP_Encoder_SetChnCrop` asks for an IDR, so the new rectangle is in the next picture (as OpenIMP does on T10 to T30). Vendor T23 1.3.0 waits for the next IDR of the GOP (`i264e_idr_reconfig` 0x36004).
 - `IMP_Encoder_SetGDRCfg` with `enable` 0 ends the intra refresh. Vendor 0x580a4 ignores it: a channel with intra refresh keeps it until DestroyChn.
+
+### 6.x (#2285) T40: IRQ without a writeback, lost IRQ, lost completion (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- The size word is the vendor's (submitted command +0x104). Ignoring an IRQ without it, the look for a finished picture after 0.5 s and the core reset + IDR after 2 s are ours, as on T31 and T41. The vendor T40 1.3.1 scheduler has its own hang check (`CheckHang` -> `AL_EncCore_CheckEncodingHang` 0x53f44: core still running and the counter at 0x8334 stands still) and then sets the state of the channel; we drop the picture and the channel goes on.
