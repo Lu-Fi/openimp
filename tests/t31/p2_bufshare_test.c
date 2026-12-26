@@ -371,7 +371,11 @@ int main(void)
           "groups");
     CHECK(IMP_Encoder_SetbufshareChn(2, 0) == 0, "JPEG 2 shares 0 (again)");
     CHECK(IMP_Encoder_SetbufshareChn(0, 1) == 0, "a video channel's value");
+    CHECK(IMP_Encoder_SetMaxStreamCnt(0, 5) == 0 &&
+          IMP_Encoder_SetStreamBufSize(0, 300000) == 0, "stream settings");
     CHECK(IMP_Encoder_CreateChn(0, &video) == 0, "video CreateChn");
+    CHECK(p2_channels[0].max_stream_count == 5 &&
+          p2_channels[0].stream_buf_size == 300000u, "stream settings kept");
     CHECK(p2_channels[0].bufshare_chn == 1, "video channel kept %d",
           p2_channels[0].bufshare_chn);
     CHECK(IMP_Encoder_CreateChn(2, &jpeg) == 0, "JPEG CreateChn");
@@ -388,6 +392,12 @@ int main(void)
     CHECK(p2_channels[2].bufshare_chn == -1, "JPEG after Destroy: %d",
           p2_channels[2].bufshare_chn);
     CHECK(IMP_Encoder_DestroyChn(0) == 0, "video DestroyChn");
+    /* E2-21: so do the other settings made before CreateChn */
+    CHECK(p2_channels[0].max_stream_count == P2_DEFAULT_STREAM_COUNT &&
+          !p2_channels[0].stream_count_set &&
+          p2_channels[0].stream_buf_size == 0u,
+          "stream count %d, size %u after Destroy",
+          p2_channels[0].max_stream_count, p2_channels[0].stream_buf_size);
     CHECK(p2_channels[0].bufshare_chn == -1, "video after Destroy: %d",
           p2_channels[0].bufshare_chn);
 

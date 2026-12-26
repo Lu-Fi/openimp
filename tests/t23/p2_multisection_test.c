@@ -180,6 +180,8 @@ T23STUB(openimp_t23_enc_push_fps)
 T23STUB(openimp_t23_enc_push_rc)
 T23STUB(openimp_t23_enc_push_gop)
 T23STUB(openimp_t23_enc_set_lossthd)
+static int chn_resets;
+void openimp_t23_enc_chn_reset(int c) { if (c == 0) chn_resets++; }
 int openimp_t23_enc_fisheye(int c) { (void)c; return 0; }
 T23STUB(openimp_t23_enc_push_color2grey)
 T23STUB(openimp_t23_enc_push_denoise)
@@ -288,7 +290,9 @@ int main(void)
 
     CHECK(IMP_Encoder_StopRecvPic(0) == 0);
     CHECK(IMP_Encoder_UnRegisterChn(0) == 0);
+    CHECK(chn_resets == 0);
     CHECK(IMP_Encoder_DestroyChn(0) == 0);
+    CHECK(chn_resets == 1);             /* E2-21 */
 
     /* mode off: one stream per picture as before (frameEnd on the last
      * pack only) */
