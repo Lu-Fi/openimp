@@ -29,7 +29,7 @@ I2D_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-i2d-test
 # frame time stamp from the DQBUF capture time (#1667)
 P1_TS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p1-ts-test
 
-check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings hwrc-vendor rmem-flush t40-completion coherent-reuse audio-aec-race audio-ao-fx osd-exit-cycle vendor-hdr-guard avc-profile avc-create-entropy audio-enable-param audio-fx-lock audio-hpf-stock audio-pubattr
+check: $(P1_TS_TEST_BIN) $(QUERY_TEST_BIN) $(SEI_TEST_BIN) $(OSD_CB_TEST_BIN) $(OSD_IPU_TEST_BIN) $(DGAIN_TEST_BIN) $(VOLUME_TEST_BIN) $(VOLUME41_TEST_BIN) $(CHAIN_TEST_BIN) $(CHAIN41_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HEVC_IDR_TEST_BIN) $(STREAM_LAYOUT_TEST_BIN) $(DENOISE_TEST_BIN) $(CAMERA_INPUT_TEST_BIN) $(DELSENSOR_TEST_BIN) $(IVS_FRAMEWORK_TEST_BIN) $(I2D_TEST_BIN) p3-controls isp-osd abi-layout frame-ts frame-rc vendor-cmd fs-wait p2-pace audio-capture audio-aec algo1739 irq-host enc-settings hwrc-vendor rmem-flush rmem-lock t40-completion coherent-reuse audio-aec-race audio-ao-fx osd-exit-cycle vendor-hdr-guard avc-profile avc-create-entropy audio-enable-param audio-fx-lock audio-hpf-stock audio-pubattr
 	sh check_p1_ts.sh
 	$(P1_TS_TEST_BIN)
 	$(QUERY_TEST_BIN)
@@ -433,6 +433,17 @@ rmem-flush:
 			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src rmem_flush_test.c \
 			-o $(PROJECT_DIR)/build/tests/rmem-flush-$$p || exit 1; \
 		$(PROJECT_DIR)/build/tests/rmem-flush-$$p || exit 1; \
+	done
+
+.PHONY: rmem-lock
+# #2458: the allocator lock is not held across the cache ioctl (T40, T41).
+rmem-lock:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	for p in T40 T41; do \
+		$(CC) -std=gnu99 -O2 -Wall -Wextra -Wno-unused-function -D_GNU_SOURCE -DPLATFORM_$$p \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src rmem_lock_test.c -pthread \
+			-o $(PROJECT_DIR)/build/tests/rmem-lock-$$p || exit 1; \
+		$(PROJECT_DIR)/build/tests/rmem-lock-$$p || exit 1; \
 	done
 
 .PHONY: t40-completion
