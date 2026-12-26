@@ -63,11 +63,12 @@ uint32_t t32_hera_h265_work_size(uint32_t width, uint32_t height)
     return 4096;
 }
 uint32_t t32_hera_h265_work_fill(T32HeraH265Pic *p, uint32_t pa, uint8_t *va, uint32_t size,
-                                 const uint8_t *tab, const uint32_t *off, uint32_t span, uint32_t *n)
+                                 const uint8_t *tab, const uint32_t *off, uint32_t span, uint32_t wrote,
+                                 uint32_t *n)
 {
     int i;
 
-    (void)va; (void)size; (void)tab; (void)off; (void)span;
+    (void)va; (void)size; (void)tab; (void)off; (void)span; (void)wrote;
     for (i = 0; i < T32_HERA5_AUX; i++)
         p->aux[i] = pa;
     *n = 0;

@@ -229,6 +229,7 @@ typedef struct {
     int type;                   /* picture type the controller chose at the last rcStart (2 I) */
     uint32_t umap, umap_n;      /* region 0: the SetChnMapRoi copy (T32, #977) */
     uint32_t qmap, qmap_n;      /* region 0: the SetChnQpgAI copy (T32, #977) */
+    int gdr_flags;              /* the GDR table had entries before the last rcStart (vb+0xa4, #2506) */
 #ifdef PLATFORM_T33
     T65Pending pend;            /* run-time changes for the next IDR (#718) */
 #endif
@@ -309,9 +310,12 @@ const uint8_t *t32_rc65_slice(T32Rc65 *c);
  * first): @tab the arena bytes from the base, @off the byte offsets of the
  * GDR intra rows (s+0x2c0, EMC 0x90024), ROI QP table (s+0x2c4, 0x90028),
  * AI table (s+0x2b4, 0x90050), motion search table (s+0x2bc, 0x9002c) and
- * the 0x90018 area (s+0x2f4: the AI table, after it with the still map);
- * the bytes from the base to the last table's end, 0 before a picture */
+ * the 0x90018 area (s+0x2f4: the AI table's place, after it with the still
+ * map); the bytes from the base to the last table's end, 0 before a picture.
+ * @wrote (#2506): bit T65_TAB_* set for each table the controller wrote for
+ * this picture; never T65_TAB_AIM, that area is the engine's (its output of
+ * the last picture, read back through 0x90034) */
 enum { T65_TAB_GDR, T65_TAB_QPT, T65_TAB_AI, T65_TAB_MCE, T65_TAB_AIM, T65_TABLES };
-uint32_t t32_rc65_tables(T32Rc65 *c, const uint8_t **tab, uint32_t off[T65_TABLES]);
+uint32_t t32_rc65_tables(T32Rc65 *c, const uint8_t **tab, uint32_t off[T65_TABLES], uint32_t *wrote);
 
 #endif

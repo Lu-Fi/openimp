@@ -212,6 +212,7 @@ struct t32_enc_chn {
     int pending, busy;                  /* a frame of the group is waiting / in work */
     uint64_t rate_acc;                  /* frame-rate drop */
     int rate_due;                       /* the drop let a frame through, not coded yet */
+    int work_due;                       /* StartRecvPic: the H.265 analysis work buffer is cleared (#2506) */
     int src_fs;
     uint32_t src_num, src_den;
     pthread_t thread;
@@ -1740,13 +1741,20 @@ static int h265_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
     p.section_kb = a->section_kb;
     {
         /* #2408: the controller's per-unit tables (GDR rows, ROI QP, AI, motion search) into the
-         * one work buffer at the vendor's offsets (H.264 copies its maps likewise, above) */
+         * one work buffer at the vendor's offsets (H.264 copies its maps likewise, above); only
+         * those it wrote, the 0x90018 / 0x90034 area is the engine's (#2506) */
         T32VpuBuf *b = &a->aux[T32_HERA5_CPS];
         const uint8_t *tab = NULL;
-        uint32_t off[T65_TABLES], span = t32_rc_h265_tables(&a->rc, &tab, off), len;
-        uint32_t from = t32_hera_h265_work_fill(&p, t32_vpu_buf_pa(b), t32_vpu_buf_va(b), b->size, tab, off,
-                                                span, &len);
+        uint32_t off[T65_TABLES], wrote, span = t32_rc_h265_tables(&a->rc, &tab, off, &wrote), len, from;
 
+        /* #2506: IMP_Encoder_StartRecvPic clears it (vendor 2.0.2.1 / 2.2.0 -> i265e_clear_rc_memory) */
+        if (e->work_due) {
+            e->work_due = 0;
+            memset(t32_vpu_buf_va(b), 0, b->size);
+            OpenIMP_T32_VpuFlush(t32_vpu_buf_va(b), b->size, OI_T32_VPU_FLUSH_WBACK);
+        }
+        from = t32_hera_h265_work_fill(&p, t32_vpu_buf_pa(b), t32_vpu_buf_va(b), b->size, tab, off, span, wrote,
+                                       &len);
         if (len)
             OpenIMP_T32_VpuFlush(t32_vpu_buf_va(b) + from, len, OI_T32_VPU_FLUSH_WBACK);
     }
@@ -3220,7 +3228,7 @@ int IMP_Encoder_StartRecvPic(int encChn)
                 IMP_LOG_INFO(TAG, "chn %d: pictures over IVDC (direct mode)", encChn);
         }
         if (!e->recv) {
-            e->rate_due = 1;            /* the first frame after a start is coded at once */
+            e->rate_due = e->work_due = 1;      /* the first frame after a start is coded at once */
             /* #2499: and is an IDR: the stop dropped the streams nobody took.  The vendor sets the word of
              * RequestIDR (+332) with the receive word (+328): T32 2.2.0 0xddd70, T33 2.0.2.1 0xe4aec */
             if (e->h264)

@@ -1483,6 +1483,7 @@ int t32_rc65_start(T32Rc65 *c, int idr)
     RC32(0x3d0, F32(0x8bc * 4));
     RC8(0x3d4, P8(0x35c) ? F32(0x8bd * 4) : 0u);
     RC8(0x3d5, F8(0x22f5));
+    c->gdr_flags = e33_ld_U8(X, e33_ld_U32(X, E5 + 0x400) + 0xa4) != 0;
     eprc_t33_h265_frame_start(X, E5);
     SP32(0x2d8, 0);
     e33_st_U32(X, A5_F + 0x1df * 4, RCU8(0x3d8));
@@ -1503,14 +1504,15 @@ const uint8_t *t32_rc65_slice(T32Rc65 *c)
     return c->mem ? e33_at(&c->X, A5_SL, T65_SLICE_BYTES) : NULL;
 }
 
-uint32_t t32_rc65_tables(T32Rc65 *c, const uint8_t **tab, uint32_t off[T65_TABLES])
+uint32_t t32_rc65_tables(T32Rc65 *c, const uint8_t **tab, uint32_t off[T65_TABLES], uint32_t *wrote)
 {
     static const uint16_t at[T65_TABLES] = { 0x2c0, 0x2c4, 0x2b4, 0x2bc, 0x2f4 };
     static const uint8_t per[T65_TABLES] = { 0x10, 4, 0x10, 0x10, 0x10 };
     E33 *X = &c->X;
-    uint32_t base, n32, span = 0;
+    uint32_t base, n32, span = 0, vb, w = 0;
 
     *tab = NULL;
+    *wrote = 0;
     if (!c->mem)
         return 0;
     base = e33_ld_U32(X, A5_SL + 0x2e0);
@@ -1528,6 +1530,19 @@ uint32_t t32_rc65_tables(T32Rc65 *c, const uint8_t **tab, uint32_t off[T65_TABLE
     }
     if (X->rs[0] - (base - R0) < span)
         return 0;
+    /* what VPI_set_sliceinfo wrote for this picture (#2506): the refresh rows, or their clear in the
+     * picture after; the ROI QP table (s+0x2ae); the AI table (s+0x2ad, the still map); the motion
+     * search table (cur+0x348, P pictures) */
+    vb = e33_ld_U32(X, E5 + 0x400);
+    if (c->gdr_flags || e33_ld_U8(X, vb + 0xa4) != 0)
+        w |= 1u << T65_TAB_GDR;
+    if (e33_ld_U8(X, A5_SL + 0x2ae) != 0)
+        w |= 1u << T65_TAB_QPT;
+    if (e33_ld_U8(X, A5_SL + 0x2ad) != 0)
+        w |= 1u << T65_TAB_AI;
+    if (e33_ld_U8(X, e33_ld_U32(X, vb + 4) + 0x348) != 0 && e33_ld_U8(X, A5_SL + 2) == 1)
+        w |= 1u << T65_TAB_MCE;
+    *wrote = w;
     *tab = c->mem + (base - R0);
     return span;
 }
