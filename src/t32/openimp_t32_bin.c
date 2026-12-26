@@ -279,8 +279,8 @@ static int t32_bin_update(IMPVI_NUM num, uint32_t mode)
         v->buf = tb.spare;
         tb.spare = tmp;
     }
+    v->mode = mode;             /* with the lock: the bin the driver has */
     pthread_mutex_unlock(&v->lock);
-    v->mode = mode;
     IMP_LOG_INFO(TAG, "VI %d %s bin %s (%ld B) at pa 0x%08x", (int)num, t32_bin_mode_name[mode],
                  v->act_path[mode], size, par.paddr);
     return 0;

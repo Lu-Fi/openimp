@@ -1101,3 +1101,8 @@ T40 and T41: not measured. Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
 - T10, T20, T30 `IMP_ISP_Tuning_SetISPHVflip` sends the horizontal and the vertical flip as two controls (vendor: one word, 0x80000e2); one frame with only one flip is possible, and if the second fails the first stays.
 - T23 also exports `Set/GetSceneMode` and `Set/GetColorfxMode` (not in vendor 1.3.0).
 - T30 NCU bin (1.0.4 and 1.0.5 layout) with a zero block size: the parameter update stops and the last committed values stay. Vendor: integer divide trap, the streamer dies.
+
+### 6.x (#2340) T32 / T33 / T40 / T41: ISP session state and offline LDC jobs (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- T32, T33 `IMP_ISP_LDC_SetMode` that the driver refuses is not recorded, and `IMP_ISP_Close` ends the recorded LDC mode, so a new session can choose again. Vendor (T32 2.2.0 0x133d00): the mode is stored before the request, and once per process.
+- T33 offline LDC: every job has its own entry in the handle list, a destroyed handle is gone, `IMP_ISP_LDC_OfflineInit(0)` closes the node when no job is left. Vendor 2.0.2.1: CreateJob writes its handle into all free entries (0x100644), so Submit / Destroy / Update of the second job answer 0xfffff004; the job counter never goes down (0x100504), so the node stays open.
+- T32, T33: Destroy, Update and OfflineInit wait for a running offline task instead of freeing its parameter block. Vendor T32 2.2.0: no lock.
