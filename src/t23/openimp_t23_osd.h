@@ -5,4 +5,7 @@
  * to the encoder; the T23 counterpart of openimp_t31_osd_apply(). */
 void openimp_t23_osd_apply(int group, void *frame);
 
+/* IMP_System_Exit: frees every group, region and picture. */
+void openimp_t23_osd_exit(void);
+
 #endif
