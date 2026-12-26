@@ -183,7 +183,12 @@ static void test_registers(int p)
     }
     assert(get(off_pairs, 0xb0030) == c.raw[0]);
     assert(get(off_pairs, 0x6001c) == 0 && get(off_pairs, 0x60020) == 0);
+#if defined(T21_HELIX_T23_DELTAS)
     assert(get(off_pairs, 0xb0000) == 0x0002ffbdu);
+#else
+    /* T21 1.0.33: bits 1 and 6 for P also without the ring (#2426) */
+    assert(get(off_pairs, 0xb0000) == (p ? 0x0002ffffu : 0x0002ffbdu));
+#endif
     assert((get(off_pairs, 0x80030) & 0x4000u) == 0);
     if (p)
         assert(get(off_pairs, 0x50000) == 0x547fdfb1u);

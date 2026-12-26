@@ -13,8 +13,7 @@
  * Inputs that are free choices of a picture (buffer addresses, QP, vpu
  * channel, ring wrap row, macroblock rate-control words) are read from one
  * register of the vendor list; every other pair, also the other registers
- * that carry the same input, must then come out equal.  Differences that
- * are known and wanted are listed in known_difference(). */
+ * that carry the same input, must then come out equal. */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -58,49 +57,13 @@ static uint32_t in(uint32_t reg)
     return 0;
 }
 
-/* The exact words where OpenIMP is known to differ from the vendor (T21 P
- * lists, #2426); a new value on either side is an error.  T23: none. */
-static int known_difference(const T21H264SliceConfig *c, uint32_t reg,
-                            uint32_t vendor, uint32_t open)
-{
-#if !defined(PLATFORM_T23)
-    if (!c->slice_type || c->ref_share)
-        return 0;
-    switch (reg) {
-    case 0x50060:   /* motion search window: vendor macroblock-aligned */
-        return vendor == ((c->mb_height * 16u - 1u) << 16 |
-                          (c->mb_width * 16u - 1u)) &&
-               open == ((c->height - 1u) << 16 | (c->width - 1u));
-    case 0x5004c:   /* vendor 0 below 51 x 39 macroblocks */
-        return (c->mb_width < 51u || c->mb_height < 39u) && vendor == 0 &&
-               open == 0x88080303u;
-    case 0x60014:   /* ring start, unused without ring (0x60004 bit 30) */
-        return vendor == 0 && open == c->reference_y;
-    case 0x60018:
-        return vendor == 0 && open == c->reference_c;
-    case 0xb0000:   /* vendor sets bits 1 and 6 for P (0xff) */
-        return vendor == 0x0002ffffu && open == 0x0002ffbdu;
-    default:
-        return 0;
-    }
-#else
-    (void)c;
-    (void)reg;
-    (void)vendor;
-    (void)open;
-    return 0;
-#endif
-}
-
-static void compare(const char *path, int p, uint32_t w, uint32_t h,
-                    int expected_known)
+static void compare(const char *path, int p, uint32_t w, uint32_t h)
 {
     static h264_cabac_t cabac;
     T21H264SliceConfig c;
     size_t pairs = 0;
     size_t i;
     int bad = 0;
-    int known = 0;
 
     load_stock(path);
     memset(&c, 0, sizeof(c));
@@ -152,38 +115,112 @@ static void compare(const char *path, int p, uint32_t w, uint32_t h,
     if (pairs != stock_pairs)
         printf("%s: %zu pairs, vendor %zu\n", path, pairs, stock_pairs);
     for (i = 0; i < pairs && i < stock_pairs; i++) {
-        uint32_t reg = stock[i * 2u + 1u] & 0xffffcu;
-
         if (ours[i * 2u + 1u] == stock[i * 2u + 1u] &&
             ours[i * 2u] == stock[i * 2u])
             continue;
-        if (ours[i * 2u + 1u] == stock[i * 2u + 1u] &&
-            known_difference(&c, reg, stock[i * 2u], ours[i * 2u])) {
-            known++;
-            continue;
-        }
         if (bad++ < 20)
             printf("%s: pair %zu vendor %08x=%08x ours %08x=%08x\n", path, i,
                    stock[i * 2u + 1u], stock[i * 2u], ours[i * 2u + 1u],
                    ours[i * 2u]);
     }
-    printf("%s: %zu pairs, %d known differences, %d unexpected\n", path,
-           pairs, known, bad);
+    printf("%s: %zu pairs, %d differences\n", path, pairs, bad);
     assert(pairs == stock_pairs && bad == 0);
-    /* a fixed difference must leave known_difference() too */
-    assert(known == expected_known);
 }
+
+#if !defined(PLATFORM_T23)
+static uint32_t word(size_t pairs, uint32_t reg)
+{
+    size_t i;
+
+    for (i = 0; i < pairs; i++)
+        if ((ours[i * 2u + 1u] & 0xffffcu) == reg)
+            return ours[i * 2u];
+    assert(0);
+    return 0;
+}
+
+/* The size rules of the T21 P list (#2426).  Expected words: the 1.0.33
+ * rate control and H264E_T21_SliceInit run under unicorn with these sizes
+ * (tools/eprc_oracle.py Sim). */
+static void size_rules(void)
+{
+    static const struct { uint16_t w, h; uint32_t window, fsc; } v[] = {
+        { 64, 64, 0x003f003fu, 0 },
+        { 320, 180, 0x00bf013fu, 0 },
+        { 640, 180, 0x00bf027fu, 0 },
+        { 636, 356, 0x016f027fu, 0 },
+        { 640, 360, 0x016f027fu, 0 },
+        { 800, 600, 0x025f031fu, 0 },
+        { 800, 624, 0x026f031fu, 0 },
+        { 816, 608, 0x025f032fu, 0 },
+        { 816, 609, 0x026f032fu, 0x88080303u },
+        { 816, 624, 0x026f032fu, 0x88080303u },
+        { 640, 1920, 0x077f027fu, 0 },
+        { 1920, 608, 0x025f077fu, 0 },
+        { 1280, 720, 0x02cf04ffu, 0x88080303u },
+        { 1920, 1080, 0x043f077fu, 0x88080303u },
+        { 1920, 1088, 0x043f077fu, 0x88080303u },
+    };
+    static h264_cabac_t cabac;
+    unsigned int k, p, ring;
+
+    for (k = 0; k < sizeof(v) / sizeof(v[0]); k++)
+        for (p = 0; p < 2u; p++)
+            for (ring = 0; ring < 2u; ring++) {
+                T21H264SliceConfig c;
+                size_t pairs = 0;
+
+                memset(&c, 0, sizeof(c));
+                c.slice_type = (uint8_t)p;
+                c.width = v[k].w;
+                c.height = v[k].h;
+                c.mb_width = (uint8_t)((v[k].w + 15u) / 16u);
+                c.mb_height = (uint8_t)((v[k].h + 15u) / 16u);
+                c.last_mby = (uint8_t)(c.mb_height - 1u);
+                c.qp = 30;
+                c.cabac_state = cabac.state;
+                c.raw[0] = 0x1000000u;
+                c.raw[1] = 0x1400000u;
+                c.stride[0] = c.stride[1] = c.mb_width * 16u;
+                c.reference_y = 0x2000000u;
+                c.reference_c = 0x2400000u;
+                c.output_y = 0x3000000u;
+                c.output_c = 0x3400000u;
+                c.bitstream = 0x4000000u;
+                c.scratch_base = 0x5000000u;
+                c.ref_share = (uint8_t)ring;
+                c.ring_wrap_rows = 0xffu;
+                c.ring_start_y = 0x6000000u;
+                c.ring_start_c = 0x6400000u;
+                c.descriptor = ours;
+                c.descriptor_words = WORDS;
+                assert(T21_H264_BuildDescriptor(&c, &pairs) == 0);
+                if (p) {
+                    assert(word(pairs, 0x50060) == v[k].window);
+                    assert(word(pairs, 0x5004c) == v[k].fsc);
+                }
+                assert(word(pairs, 0xb0000) ==
+                       (p ? 0x0002ffffu : 0x0002ffbdu));
+                assert(word(pairs, 0x60014) == (ring ? 0x6000000u : 0u));
+                assert(word(pairs, 0x60018) == (ring ? 0x6400000u : 0u));
+                /* the visible size stays in the loop-filter registers */
+                assert(word(pairs, 0xb0004) ==
+                       ((v[k].h - 1u) << 16 | (v[k].w - 1u)));
+            }
+}
+#endif
 
 int main(void)
 {
     h264_cabac_init();
 #if defined(PLATFORM_T23)
-    compare("fixtures/t23_stock_I.txt", 0, 1280, 720, 0);
-    compare("fixtures/t23_stock_P.txt", 1, 1280, 720, 0);
-    compare("fixtures/t23_stock_sub_P.txt", 1, 640, 360, 0);
+    compare("fixtures/t23_stock_I.txt", 0, 1280, 720);
+    compare("fixtures/t23_stock_P.txt", 1, 1280, 720);
+    compare("fixtures/t23_stock_sub_P.txt", 1, 640, 360);
 #else
-    compare("fixtures/t21_stock_I.txt", 0, 1280, 720, 0);
-    compare("fixtures/t21_stock_sub_P.txt", 1, 640, 360, 5);
+    compare("fixtures/t21_stock_I.txt", 0, 1280, 720);
+    compare("fixtures/t21_stock_sub_P.txt", 1, 640, 360);
+    size_rules();
 #endif
     return 0;
 }
