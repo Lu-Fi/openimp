@@ -151,7 +151,29 @@ int AL_Codec_Encode_Create(void **codec, void *params)
     *codec = calloc(1, sizeof(StubCodec));
     return *codec ? 0 : -1;
 }
-int AL_Codec_Encode_Destroy(void *codec) { free(codec); return 0; }
+/* E1b-05 / E1b-06: a codec call that stays inside until DestroyChn reaches
+ * the codec (a fault) or 300 ms are over */
+static int gate_on, gate_in, gate_destroyed, gate_fault;
+static void gate(void)
+{
+    int i;
+
+    if (!__atomic_load_n(&gate_on, __ATOMIC_ACQUIRE))
+        return;
+    __atomic_store_n(&gate_in, 1, __ATOMIC_RELEASE);
+    for (i = 0; i < 300 && !__atomic_load_n(&gate_destroyed, __ATOMIC_ACQUIRE); i++)
+        usleep(1000);
+    if (__atomic_load_n(&gate_destroyed, __ATOMIC_ACQUIRE))
+        gate_fault = 1;
+    __atomic_store_n(&gate_on, 0, __ATOMIC_RELEASE);
+}
+int AL_Codec_Encode_Destroy(void *codec)
+{
+    __atomic_store_n(&gate_destroyed, 1, __ATOMIC_RELEASE);
+    if (!__atomic_load_n(&gate_on, __ATOMIC_ACQUIRE))
+        free(codec);            /* else the test reports it, no use after free */
+    return 0;
+}
 int AL_Codec_Encode_Process(void *codec, void *frame, void *user)
 {
     StubCodec *c = codec;
@@ -203,6 +225,7 @@ int AL_Codec_Encode_ReleaseStream(void *codec, void *stream, void *user)
     int i;
 
     (void)user;
+    gate();
     for (i = 0; i < STUB_SLOTS && stream != &c->hw[i]; i++)
         ;
     if (i == STUB_SLOTS || !c->out[i])
@@ -235,7 +258,7 @@ int AL_Codec_Encode_JpegSkipped(void *codec)
 static int stub_request_idr, stub_restart_gop;
 int AL_Codec_Encode_RequestIDR(void *codec) { (void)codec; stub_request_idr++; return 0; }
 int AL_Codec_Encode_RestartGop(void *codec) { (void)codec; stub_restart_gop++; return 0; }
-int AL_Codec_Encode_SetBitRate(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
+int AL_Codec_Encode_SetBitRate(void *c, int a, int b) { (void)c; (void)a; (void)b; gate(); return 0; }
 int AL_Codec_Encode_SetFisheye(void *c, int e) { (void)c; (void)e; return 0; }
 int openimp_t31_enc_fisheye(int c) { (void)c; return 0; }
 STUB1(AL_Codec_Encode_SetEntropyMode, int)
@@ -415,11 +438,92 @@ static void poll0_check(int n)
     CHECK(!waited || poll0_ret != 0, "N=%d ended wait returned 0", n);
 }
 
+static IMPEncoderStream gate_stream;
+static void *gate_release(void *arg)
+{
+    (void)arg;
+    CHECK(IMP_Encoder_ReleaseStream(0, &gate_stream) == 0, "release next to DestroyChn");
+    return NULL;
+}
+static void *gate_bitrate(void *arg)
+{
+    (void)arg;
+    CHECK(IMP_Encoder_SetChnBitRate(0, 1000000, 2000000) == 0, "bit rate next to DestroyChn");
+    return NULL;
+}
+
+/* E1b-05 / E1b-06: StopRecvPic + UnRegisterChn + DestroyChn while another
+ * thread gives a stream back or sets the bit rate: the codec stays until
+ * that call is out of it, the capture frame is given back */
+static void teardown_race(int which)
+{
+    IMPCell fs = { DEV_ID_FS, 0, 0 }, enc = { DEV_ID_ENC, 0, 0 };
+    pthread_t t;
+
+    CHECK(up(2) == 0, "race up");
+    p2_channels[0].attr.rcAttr.attrRcMode.rcMode = IMP_ENC_RC_MODE_CBR;
+    if (which < 2)
+        CHECK(fetch(&gate_stream) == 0, "race stream");
+    if (which == 1) {
+        IMPEncoderStream s;
+
+        /* gate_stream is one of the held ones now */
+        CHECK(IMP_Encoder_PollingStream(0, 100) == 0 && IMP_Encoder_GetStream(0, &s, false) == 0 &&
+              IMP_Encoder_ReleaseStream(0, &s) == 0, "race second stream");
+    }
+    gate_in = gate_destroyed = gate_fault = 0;
+    __atomic_store_n(&gate_on, 1, __ATOMIC_RELEASE);
+    if (pthread_create(&t, NULL, which < 2 ? gate_release : gate_bitrate, NULL) != 0)
+        return;
+    while (!__atomic_load_n(&gate_in, __ATOMIC_ACQUIRE))
+        usleep(1000);
+    CHECK(IMP_Encoder_StopRecvPic(0) == 0, "race %d stop", which);
+    CHECK(IMP_Encoder_UnRegisterChn(0) == 0, "race %d unregister", which);
+    CHECK(IMP_Encoder_DestroyChn(0) == 0, "race %d destroy", which);
+    pthread_join(t, NULL);
+    CHECK(!gate_fault, "race %d: DestroyChn freed the codec under a running call", which);
+    CHECK(fs_outstanding[0] == 0, "race %d: %d capture frames lost", which, fs_outstanding[0]);
+    IMP_System_UnBind(&fs, &enc);
+    IMP_Encoder_DestroyGroup(0);
+}
+
+static void *slow_poll(void *arg)
+{
+    (void)arg;
+    (void)IMP_Encoder_PollingStream(0, 20000);
+    return NULL;
+}
+
+/* E1b-11: a time-lapse channel (one picture in 10 s) stops at once */
+static void slow_stop(void)
+{
+    IMPEncoderStream s;
+    pthread_t t;
+    uint64_t t0;
+
+    CHECK(up(2) == 0, "slow up");
+    p2_channels[0].attr.rcAttr.outFrmRate.frmRateNum = 1;
+    p2_channels[0].attr.rcAttr.outFrmRate.frmRateDen = 10;
+    CHECK(fetch(&s) == 0 && IMP_Encoder_ReleaseStream(0, &s) == 0, "slow first picture");
+    if (pthread_create(&t, NULL, slow_poll, NULL) != 0)
+        return;
+    usleep(200000);
+    t0 = p2_monotonic_us();
+    CHECK(IMP_Encoder_StopRecvPic(0) == 0, "slow stop");
+    CHECK(p2_monotonic_us() - t0 < 5000000u, "StopRecvPic waited %u ms for the pacing",
+          (unsigned int)((p2_monotonic_us() - t0) / 1000u));
+    pthread_join(t, NULL);
+    down();
+}
+
 int main(void)
 {
     int n;
 
     bind_rules();
+    for (n = 0; n < 3; n++)
+        teardown_race(n);
+    slow_stop();
     for (n = 0; n <= 3; n++) {
         IMPEncoderStream s[8];
         uint8_t first[8];
