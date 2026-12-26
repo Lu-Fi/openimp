@@ -71,7 +71,7 @@ functions:
       chnNum: "Channel number."
       chn_attr: "Attribute structure to read into or to store."
     returns: "0 on success, -1 on a NULL pointer, a channel number out of range, or when the channel does not exist yet. `SetChnAttr` on T10 to T31 also returns -1 when `pixFmt` is not RAW and `picWidth` is not a multiple of 16, when channel 0 is not of type `FS_PHY_CHANNEL`, or when FrameSource is not initialised; `GetChnAttr` returns -1 until an attribute was set. On T40 and T41 `SetChnAttr` on a running channel returns -1 unless the structure is unchanged apart from the I2D and frame rate words."
-    notes: "On T20 a picture or scaler output height that is not a multiple of 8 is rounded up (with a warning), and `GetChnAttr` reports the rounded value. The crop and scaler fields of the structure are applied at `EnableChn`."
+    notes: "The height is taken as given (on T10 and T20 checked at 180, 270, 350 and 360 lines). The crop and scaler fields of the structure are applied at `EnableChn`."
     see_also: [FrameSource_CreateChn, FrameSource_Get/SetI2dAttr]
   FrameSource_Get/SetChnFifoAttr:
     group: delay

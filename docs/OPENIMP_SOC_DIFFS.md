@@ -82,7 +82,7 @@ call the vendor header lacks needs an own prototype under `USE_OPENIMP` (OpenIMP
 | `ae_it_max_us` / `ISP_HAS_AE_IT_RANGE` | on | [=] limits the AE | device-tested | as T10 |
 | `rc_mode` SMART, RC strength | vendor always runs the OEM controller | [=] OEM controller becomes the default on `claude/t1x-oem-rc-default-a13` (f05db18, device test pending; needs kernel patch 0101; `OPENIMP_T20_RC=0` = old path); before that: only with `OPENIMP_T20_RC=1`, default maps SMART to VBR | opt-in path device-tested (CBR 1300 at 1200 kbit/s with I-aware budget) | `SetChnAttrRcMode` |
 | `quality_lvl`, `change_pos` | live | **[−]** ignored on the old path (readback returns vendor-clamped values); act as in the vendor firmware with the OEM controller as default (`claude/t1x-oem-rc-default-a13`, f05db18, device test pending) | old path device-tested | `IMP_Encoder_GetChnAttrRcAttr` |
-| sub-stream height not a multiple of 8 | vendor scaler hangs (480x270: no frames) | **[+]** rounded up with a warning (270 to 272) | in work (`claude/openimp-t20-jpeg-align`, device-tested with timps `claude/timps-jpeg-idle-nopoll`, not in an aggregate) | `IMP_FrameSource_SetChnAttr` |
+| sub-stream height not a multiple of 8 | taken as given (3.12.0 `SetChnAttr` 0x65494 checks the width only) | [=] taken as given since 2026-12-26 (#2443; before, rounded up to a multiple of 8) | device-tested (T10, T20: 320x180, 480x270, 640x350) | `IMP_FrameSource_SetChnAttr` |
 | H.265 | vendor returns 0, empty channel that never encodes (no HEVC hardware) | **[+]** `CreateChn(PT_H265)` returns -1 with a clear log line (beyond vendor) | built, host-tested (`claude/h265-reject`) | check the `CreateChn` return value, fall back to H.264 |
 
 ## T21 (cam-D)
