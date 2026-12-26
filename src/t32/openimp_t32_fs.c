@@ -2103,11 +2103,16 @@ int IMP_FrameSource_SnapFrame(int chnNum, IMPPixelFormat fmt, int width, int hei
     pthread_once(&fs_once, fs_init_once);
     c = &fs_chn[chnNum];
     pthread_mutex_lock(&fs_lock);
-    if (fs_state_locked(chnNum) != 2 || c->direct ||
-        ((uint32_t)width != c->width && (uint32_t)height != c->height)) {
-        IMP_LOG_ERR(TAG, "SnapFrame chn %d: %s", chnNum,
+    /* The copy is always the whole picture (c->pw x c->ph, for the output channel of a joint the joint
+     * picture).  Vendor (T32 2.2.0 0x1438b4): one side equal to the channel's is enough, and a buffer that is
+     * too small is overrun; here such a call is refused, and the joint size is accepted. */
+    if (fs_state_locked(chnNum) != 2 || c->direct || width <= 0 || height <= 0 ||
+        ((uint32_t)width != c->width && (uint32_t)height != c->height &&
+         ((uint32_t)width != c->pw || (uint32_t)height != c->ph)) ||
+        (uint64_t)(uint32_t)width * (uint32_t)height < (uint64_t)c->pw * c->ph) {
+        IMP_LOG_ERR(TAG, "SnapFrame chn %d %dx%d: %s (picture %ux%u)", chnNum, width, height,
                     fs_state_locked(chnNum) != 2 ? "not enabled" :
-                    c->direct ? "IVDC direct channel" : "size differs from the channel");
+                    c->direct ? "IVDC direct channel" : "size differs from the channel", c->pw, c->ph);
         pthread_mutex_unlock(&fs_lock);
         return FS_ERR_STATE;
     }

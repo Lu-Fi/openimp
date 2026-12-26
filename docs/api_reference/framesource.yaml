@@ -195,7 +195,7 @@ functions:
       out_buffer: Buffer of at least one packed frame (for NV12 `width*height*3/2`).
       info: Receives the frame description.
     returns: 0 on success, -1 when width, height or format differ from the channel or no frame arrives.
-    notes: "The channel needs no frame depth for this call. The output is packed NV12 without line padding. The call waits up to 2 seconds for a frame."
+    notes: "The channel needs no frame depth for this call. The output is packed NV12 without line padding. The call waits up to 2 seconds for a frame (T32 and T33: 3). T32 and T33: one side has to match and the buffer must hold the whole picture, otherwise 0x80010040; on the output channel of a joint that is the joint picture."
   FrameSource_ChnStatQuery:
     group: misc
     summary: Reads the state of a channel as a number.
@@ -308,7 +308,7 @@ functions:
     summary: "Takes a free buffer of an injection channel (T40 and T41); the application then fills it with an NV12 picture and hands it back with `QueueBuffer`."
     returns: "0 on success with the frame in `*frame`; -1 for a bad channel or NULL pointer, when the injection channel is not enabled, or when no buffer is free."
     see_also: [FrameSource_QueueBuffer]
-    notes: "T32 and T33: channel 0 to 11; always -1 in IVDC direct mode (as the vendor library)."
+    notes: "T32 and T33: channel 0 to 11; always -1 in IVDC direct mode (as the vendor library). T32 waits up to 2 seconds for a free buffer, T33, T40 and T41 do not wait."
   FrameSource_QueueBuffer:
     group: inject
     summary: "Hands a filled buffer of an injection channel to its consumers. The CPU cache is written back first, and a frame without time stamp gets the current system time stamp."
