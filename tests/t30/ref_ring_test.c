@@ -12,9 +12,11 @@
 #if defined(T21_HELIX_T23_DELTAS)
 #define RING_B0_LOW 0x00020063u      /* vendor T23 ring mode, P */
 #define RING_B0_IDR 0x00020021u      /* vendor T23 ring mode, IDR */
+#define ME_CTRL     0x5440d9b1u      /* 0x50000; the wrap row is or-ed in */
 #else
 #define RING_B0_LOW 0x000200ffu      /* T21 template plus the two flags */
 #define RING_B0_IDR 0x000200bdu
+#define ME_CTRL     0x5440dfb1u
 #endif
 static uint32_t descriptor[WORDS];
 static uint8_t cabac_state[1024];
@@ -184,14 +186,15 @@ static void test_registers(int p)
     assert(get(off_pairs, 0xb0030) == c.raw[0]);
     assert(get(off_pairs, 0x6001c) == 0 && get(off_pairs, 0x60020) == 0);
 #if defined(T21_HELIX_T23_DELTAS)
-    assert(get(off_pairs, 0xb0000) == 0x0002ffbdu);
+    /* T23 1.3.0: the same low byte with and without the ring (#2429) */
+    assert(get(off_pairs, 0xb0000) == (p ? 0x0002ff63u : 0x0002ff21u));
 #else
     /* T21 1.0.33: bits 1 and 6 for P also without the ring (#2426) */
     assert(get(off_pairs, 0xb0000) == (p ? 0x0002ffffu : 0x0002ffbdu));
 #endif
     assert((get(off_pairs, 0x80030) & 0x4000u) == 0);
     if (p)
-        assert(get(off_pairs, 0x50000) == 0x547fdfb1u);
+        assert(get(off_pairs, 0x50000) == (ME_CTRL | (0xffu << 14)));
     base4 = get(off_pairs, 0x60004) & 0x40000000u;
     assert(base4 == 0);
 
@@ -209,7 +212,7 @@ static void test_registers(int p)
     assert(get(on_pairs, 0xb0000) == (p ? (RING_B0_LOW | 0x0f00u)
                                         : (RING_B0_IDR | 0x0f00u)));
     if (p) {
-        assert(get(on_pairs, 0x50000) == (0x5440dfb1u | (15u << 14)));
+        assert(get(on_pairs, 0x50000) == (ME_CTRL | (15u << 14)));
         assert(get(on_pairs, 0x50074) == 0 && get(on_pairs, 0x50078) == 0);
     }
     assert(get(on_pairs, 0x10014) == (p ? c.ring_start_y : 0u));
@@ -255,7 +258,7 @@ static void test_registers(int p)
         c.ring_flags = T21_RING_NO_WRAP;
         assert(T21_H264_BuildDescriptor(&c, &on_pairs) == 0);
         assert(get(on_pairs, 0xb0000) == (RING_B0_LOW | 0xff00u));
-        assert(get(on_pairs, 0x50000) == 0x547fdfb1u);
+        assert(get(on_pairs, 0x50000) == (ME_CTRL | (0xffu << 14)));
         c.ring_flags = T21_RING_VENDOR_MISC;
         assert(T21_H264_BuildDescriptor(&c, &on_pairs) == 0);
         /* 0x4010c carries the soc_vpu channel_id, not a flag (#799, #958) */
@@ -320,7 +323,7 @@ static void test_picture(size_t i)
         assert(get(pairs, 0x50110) == 0x03000000u);
         assert(get(pairs, 0x50114) == 0x03276100u);
         assert(get(pairs, 0x50000) ==
-               (0x5440dfb1u | ((uint32_t)oem_1080p[i].wrap << 14)));
+               (ME_CTRL | ((uint32_t)oem_1080p[i].wrap << 14)));
     }
 }
 

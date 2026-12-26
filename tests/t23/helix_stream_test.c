@@ -356,6 +356,7 @@ static void check_addresses(const uint32_t *list, size_t pairs, int p)
         0x60018, 0xb0008, 0xb000c, 0xb0014, 0xb0018, 0xb0030, 0xb0034,
         0x90024, 0x30004, 0x30018, 0x3004c, 0x30050, 0x30054, 0x30058,
     };
+    int ring = (reg_value(list, pairs, 0x60004) & 0x40000000u) != 0;
     size_t i;
     unsigned int r;
 
@@ -367,6 +368,17 @@ static void check_addresses(const uint32_t *list, size_t pairs, int p)
         if (!p && v == 0 &&
             (dma_registers[r] == 0x10014 || dma_registers[r] == 0x10018))
             continue;
+        /* no ring: the vendor writes 0 in 0x60014/18, and 0 as the
+         * reference of an IDR (#2429, t23_noring_*.txt) */
+        if (!ring &&
+            (dma_registers[r] == 0x60014 || dma_registers[r] == 0x60018 ||
+             (!p && (dma_registers[r] == 0x10014 ||
+                     dma_registers[r] == 0x10018 ||
+                     dma_registers[r] == 0xb0014 ||
+                     dma_registers[r] == 0xb0018)))) {
+            assert(v == 0);
+            continue;
+        }
         if (!in_allocation(v, 1) &&
             !(v >= reg_value(list, pairs, 0x40010) &&
               v < reg_value(list, pairs, 0x40010) + FRAME_BYTES)) {

@@ -171,8 +171,14 @@ static int t21_emit_final(T21DescriptorWriter *writer, uint32_t reg,
 static int t21_emit_motion_estimation(T21DescriptorWriter *writer,
                                       const T21H264SliceConfig *config)
 {
+    /* T23 1.3.0 writes the same motion words with and without the ring
+     * (tools/t23_noring_list.py, #2429); on T21 they are an experiment */
+#if defined(T21_HELIX_T23_DELTAS)
+    const int vendor_me = 1;
+#else
     int vendor_me = config->ref_share &&
                     (config->ring_flags & T21_RING_VENDOR_ME);
+#endif
 
 #define MOTION_EMIT(reg, value)                                              \
     do {                                                                      \
@@ -188,10 +194,14 @@ static int t21_emit_motion_estimation(T21DescriptorWriter *writer,
      * device list #825; T20 and T30 do the same).  With the visible size
      * the VPU stalled on the first P picture at heights 180 and 350 (no
      * multiple of 8), on the T21 (#2426) as on the T30 (#400).  The T23 1.3.0 builder writes
-     * the visible size (640x360: 0x0167027f, #799). */
+     * the visible size (640x360: 0x0167027f, #799).  The T23 stalls the same
+     * way (320x180, 480x270, 640x350, with and without the ring), so sizes
+     * that are no multiple of 8 are rounded up to one: the vendor word at
+     * every other size (#2429, beyond vendor). */
 #if defined(T21_HELIX_T23_DELTAS)
-    MOTION_EMIT(0x50060, ((uint32_t)config->height - 1u) << 16 |
-                         ((uint32_t)config->width - 1u));
+    MOTION_EMIT(0x50060,
+                ((((uint32_t)config->height + 7u) & ~7u) - 1u) << 16 |
+                ((((uint32_t)config->width + 7u) & ~7u) - 1u));
 #else
     MOTION_EMIT(0x50060, ((uint32_t)config->mb_height * 16u - 1u) << 16 |
                          ((uint32_t)config->mb_width * 16u - 1u));
@@ -219,8 +229,7 @@ static int t21_emit_motion_estimation(T21DescriptorWriter *writer,
      * 1280x720 sub), 640x360 0; same picture-size rule as the OEM T20/T30
      * (pictures of at least 51 x 39 macroblocks, see t30_h264_descriptor.c),
      * without FSE. */
-    MOTION_EMIT(0x5004c, !vendor_me ? 0x88080303u :
-                         (config->mb_width >= 51u && config->mb_height >= 39u) ?
+    MOTION_EMIT(0x5004c, (config->mb_width >= 51u && config->mb_height >= 39u) ?
                          0x08080303u : 0u);
 #else
     /* T21 1.0.33: eprc_default_set_T21 0x95b0c..0x95b64 / 0x95c7c..0x95c94
@@ -650,7 +659,9 @@ int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
     EMIT(0x90004, 2);
 
 #if defined(T21_HELIX_T23_DELTAS)
+    /* bit 18: picture width <= 528 (SliceInit 0x27a8c, #2429) */
     EMIT(0x30000, (config->bsf_stop ? (1u << 19) : 0u) |
+                  (config->width <= 528u ? (1u << 18) : 0u) |
                   ((uint32_t)config->last_mby << 8) |
                   ((uint32_t)config->mb_width - 1u));
 #else
@@ -696,17 +707,10 @@ int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
     EMIT(0x60010, ((uint32_t)config->width << 16) |
                   ((uint32_t)config->width >> 1));
     /* shared ring: ring start here and ring end below (OEM, T21 and T23);
-     * without it T21 1.0.33 writes 0 (SliceInit 0x1fab4: slice +944 / +948,
-     * which its encoder code never sets) */
-#if defined(T21_HELIX_T23_DELTAS)
-    EMIT(0x60014, config->ref_share ? config->ring_start_y
-                                    : config->reference_y);
-    EMIT(0x60018, config->ref_share ? config->ring_start_c
-                                    : config->reference_c);
-#else
+     * without it both write 0 (T21 1.0.33 SliceInit 0x1fab4, T23 1.3.0
+     * 0x27eb0: slice +944 / +948, which the encoder code never sets) */
     EMIT(0x60014, config->ref_share ? config->ring_start_y : 0u);
     EMIT(0x60018, config->ref_share ? config->ring_start_c : 0u);
-#endif
     EMIT(0x6001c, config->ref_share ? config->ring_end_y : 0);
     EMIT(0x60020, config->ref_share ? config->ring_end_c : 0);
     EMIT(0x60000, 0x20u);
@@ -731,12 +735,12 @@ int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
      * 0x62 at rest); the vendor T23 has bits 2, 3, 4 and 7 (ctx[1056],
      * ctx[1057], ctx[1053]) clear, the T21 template has them set.  T21
      * 1.0.33 h264_api_enc 0x95504..0x95540 sets bits 1 and 6 for every
-     * picture that is not I, with or without the ring. */
+     * picture that is not I, with or without the ring; T23 1.3.0 too
+     * (I 0x21, P 0x63, #2429). */
     EMIT(0xb0000, 0x00020000u |
                   (config->ref_share && config->ring_b0 ?
                        config->ring_b0 | 1u :
 #if defined(T21_HELIX_T23_DELTAS)
-                   !config->ref_share ? 0xbdu :
                    config->slice_type ? 0x63u : 0x21u
 #else
                    config->slice_type ? 0xffu : 0xbdu

@@ -7,11 +7,11 @@
 /* OpenIMP-owned inputs to the T21 Helix command-list builder.  This is not
  * the private SDK structure recovered from libimp; every hardware address and
  * codec property used below is named and supplied explicitly. */
-/* Ring-mode experiment flags (OPENIMP_REF_SHARE_FLAGS, hex).  Default on
- * T23: T21_RING_VENDOR_ME (the vendor T23 command list); on T21: 0. */
+/* Ring-mode experiment flags (OPENIMP_REF_SHARE_FLAGS, hex).  Default: 0. */
 #define T21_RING_NO_WRAP     0x08u  /* wrap fields stay 0xff */
-#define T21_RING_VENDOR_ME   0x10u  /* T23 vendor MCE words: 0x50000 bits
-                                     * 9/10 clear, 0x50040/48/4c */
+#define T21_RING_VENDOR_ME   0x10u  /* T21: the T23 vendor MCE words (0x50000
+                                     * bits 9/10 clear, 0x50040/48/4c), which
+                                     * T23 always writes (#2429) */
 #define T21_RING_VENDOR_MISC 0x20u  /* vendor 0x4010c = 0x03400000 (T23
                                      * main; the sub has 0x04400000, rule
                                      * not known) and on T21 0x801c0 =
