@@ -295,6 +295,10 @@ static int fake_fmt_sets, fake_fmt_gets, fake_fmt_wrong;
 #if defined(PLATFORM_T31) || defined(PLATFORM_T23)
 static uint32_t fake_fmt70[0x70 / 4];      /* #2313: last SET_FMT block */
 #endif
+#if defined(PLATFORM_T20)
+static uint32_t fake_fmt_t20[0xcc / 4];     /* #2443: last S_FMT block */
+static uint16_t fake_scaler_t20[2];         /* last SET_SCALER, w and h */
+#endif
 
 int __wrap_ioctl(int fd, unsigned long request, void *arg)
 {
@@ -479,6 +483,13 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
 #if defined(PLATFORM_T30)
         if ((request & 0xffffu) == 0x56c3u || (request & 0xffffu) == 0x56c4u)
             fake_fmt_wrong++;
+#endif
+#if defined(PLATFORM_T20)
+        if (((request >> 16) & 0x3fffu) == sizeof(fake_fmt_t20) &&
+            (request & 0xffffu) == 0x5605u)             /* VIDIOC_S_FMT */
+            memcpy(fake_fmt_t20, arg, sizeof(fake_fmt_t20));
+        if (request == 0x800456c4u)                     /* SET_SCALER */
+            memcpy(fake_scaler_t20, arg, sizeof(fake_scaler_t20));
 #endif
         if (fake_inject == INJ_SET_FMT)
             ret = fake_fail(EINVAL);
@@ -3118,6 +3129,45 @@ static void test_rotate_pitch_copy(void)
 }
 #endif
 
+#if defined(PLATFORM_T20)
+/* #2443: the picture and scaler heights reach GetChnAttr, S_FMT and
+ * SET_SCALER as given.  Vendor 3.12.0 SetChnAttr (0x65494) checks the width only
+ * (& 0xf, 0x654d4) and copies the structure. */
+static void test_height_as_given(void)
+{
+    static const int size[][2] = {
+        { 320, 180 }, { 480, 270 }, { 640, 350 }, { 640, 360 }, { 1920, 1080 },
+    };
+
+    for (size_t i = 0; i < sizeof(size) / sizeof(size[0]); i++) {
+        int w = size[i][0], h = size[i][1];
+        IMPFSChnAttr a = attr_for(w, h, 2), got;
+
+        a.scaler.enable = 1;
+        a.scaler.outwidth = w;
+        a.scaler.outheight = h;
+        memset(&got, 0, sizeof(got));
+        memset(fake_fmt_t20, 0, sizeof(fake_fmt_t20));
+        memset(fake_scaler_t20, 0, sizeof(fake_scaler_t20));
+        CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "height %d: create", h);
+        CHECK(IMP_FrameSource_SetChnAttr(0, &a) == 0, "height %d: set", h);
+        CHECK(IMP_FrameSource_GetChnAttr(0, &got) == 0, "height %d: get", h);
+        CHECK(memcmp(&got, &a, sizeof(a)) == 0,
+              "height %d: GetChnAttr %dx%d scaler %dx%d", h, got.picWidth,
+              got.picHeight, got.scaler.outwidth, got.scaler.outheight);
+        CHECK(IMP_FrameSource_EnableChn(0) == 0, "height %d: enable", h);
+        CHECK(fake_fmt_t20[1] == (uint32_t)w && fake_fmt_t20[2] == (uint32_t)h,
+              "height %d: S_FMT %ux%u", h, fake_fmt_t20[1], fake_fmt_t20[2]);
+        CHECK(fake_scaler_t20[0] == w && fake_scaler_t20[1] == h,
+              "height %d: SET_SCALER %ux%u", h, fake_scaler_t20[0],
+              fake_scaler_t20[1]);
+        CHECK(IMP_FrameSource_DisableChn(0) == 0, "height %d: disable", h);
+        CHECK(IMP_FrameSource_DestroyChn(0) == 0, "height %d: destroy", h);
+    }
+    check_clean("height as given");
+}
+#endif
+
 #if defined(PLATFORM_T31) || defined(PLATFORM_T23)
 /* #2313: IMPFSChnAttr.fcrop reaches SET_FMT as the vendor sends it
  * (T31 1.1.6 / T23 1.3.0 EnableChn: +0x5c enable byte, +0x60 top,
@@ -3193,6 +3243,7 @@ int main(void)
     RUN(disable_during_dqbuf);
     RUN(single_pull_capture);
 #if defined(PLATFORM_T20)
+    RUN(height_as_given);
     RUN(listen_buf);
     RUN(push_reader);
     RUN(depth_copy);
