@@ -136,8 +136,8 @@ the debug-level log messages in.
 | `OPENIMP_OSD_RETRY` | `0`/`1`; on by default on T21, off elsewhere | Retry an OSD update that failed. | T21, T31 | debug only |
 | `OPENIMP_OSD_RETRY_IDLE_MS` | ms | Idle time of the OSD retry. | T21, T31 | debug only |
 | `OPENIMP_OSD_RETRY_WINDOW_MS` | ms | Window of the OSD retry. | T21, T31 | debug only |
-| `OPENIMP_T23_OSD` | `0` = off; default on | T23 OSD backend. | T23 | debug only |
-| `OPENIMP_T31_OSD` | `0` = off; default on | IPU OSD backend on T31. | T31 | user |
+| `OPENIMP_T23_OSD` | `0` = off; default on | T23 OSD backend. Off: covers and mosaics (privacy masks) are missing too. | T23 | debug only |
+| `OPENIMP_T31_OSD` | `0` = off; default on | IPU OSD backend on T31. Off: no pictures, covers are drawn by the CPU. | T31 | user |
 
 ## Audio and system
 

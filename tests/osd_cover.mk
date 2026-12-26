@@ -15,3 +15,21 @@ $$(PROJECT_DIR)/build/tests/$(1)-osd-cover-test: $$(PROJECT_DIR)/tests/osd_cover
 		$$(PROJECT_DIR)/tests/osd_cover_test.c $$(addprefix $$(PROJECT_DIR)/src/,$(4)) -pthread \
 		-Wl,--wrap=open,--wrap=ioctl -Wl,--unresolved-symbols=ignore-all -o "$$@"
 endef
+
+# The same covers while the IPU fails (#2452): tests/osd_mask_ipu_test.c.
+# $(call osd_mask_ipu,SOC,DEFINES,SOURCES,RUNS) adds osd-mask-ipu-SOC; RUNS: the
+# arguments of one run each ("on", "off" = OPENIMP_T31_OSD=0).
+define osd_mask_ipu
+.PHONY: osd-mask-ipu-$(1)
+osd-mask-ipu-$(1): $$(PROJECT_DIR)/build/tests/$(1)-osd-mask-ipu-test
+	set -e; for a in $(4); do $$< $$$$a; done
+
+$$(PROJECT_DIR)/build/tests/$(1)-osd-mask-ipu-test: $$(PROJECT_DIR)/tests/osd_mask_ipu_test.c $$(addprefix $$(PROJECT_DIR)/src/,$(3)) \
+	$$(wildcard $$(PROJECT_DIR)/src/t23/openimp_*osd*.h $$(PROJECT_DIR)/src/t31/openimp_t31_osd*.h)
+	@mkdir -p "$$(dir $$@)"
+	$$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror $(2) '-D_Static_assert(c,m)=' \
+		-Wno-unused-result -Wno-unused-function -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast -fno-pie -no-pie \
+		-I$$(PROJECT_DIR)/include -I$$(PROJECT_DIR)/src -I$$(PROJECT_DIR)/tests \
+		$$(PROJECT_DIR)/tests/osd_mask_ipu_test.c $$(addprefix $$(PROJECT_DIR)/src/,$(3)) -pthread \
+		-Wl,--wrap=open,--wrap=close,--wrap=ioctl -Wl,--unresolved-symbols=ignore-all -o "$$@"
+endef

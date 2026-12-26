@@ -25,6 +25,8 @@
 #include "openimp_t31_osd_abi.h"
 #include "openimp_t31_osd_draw.h"
 #include "t23/openimp_osd_clip.h"
+#include "t23/openimp_osd_cover_cpu.h"
+#include "t23/openimp_t23_osd_ipu.h"
 #endif
 #include "imp/imp_system.h"
 
@@ -126,7 +128,6 @@ static int valid_osd_region(IMPRgnHandle handle)
 #define T31_IPU_START            0x2000496aUL   /* _IO('I', 106) */
 #define T31_IPU_FMT_BGRA_8888    5u
 #define T31_IPU_FMT_NV12         0x18u
-#define T31_OSD_MAX_IPU_ERRORS   10
 
 struct t31_ipu_osd_ch {
     uint32_t fmt, para, bak_argb, pos_x, pos_y, src_w, src_h, buf_p;
@@ -138,9 +139,8 @@ struct t31_ipu_param {
 };
 _Static_assert(sizeof(struct t31_ipu_param) == 0x98, "jz_ipu_v13 struct ipu_param");
 
-static int osd_ipu_fd = -1;
-static int osd_ipu_errors;
-static int osd_backend_state;       /* 0 unknown, 1 on, -1 off */
+static struct t23_osd_ipu osd_ipu = T23_OSD_IPU_INIT;   /* under osd_lock */
+static int osd_backend_state;       /* 0 unknown, 1 on, -1 off (environment) */
 
 static int t31_osd_backend_enabled(void)
 {
@@ -151,17 +151,29 @@ static int t31_osd_backend_enabled(void)
         if (osd_backend_state > 0)
             IMP_LOG_INFO("OSD", "T31 IPU OSD backend enabled (OPENIMP_T31_OSD=0 disables it)");
         else
-            IMP_LOG_INFO("OSD", "T31 IPU OSD backend disabled by OPENIMP_T31_OSD=0");
+            IMP_LOG_INFO("OSD", "T31 IPU OSD backend disabled by OPENIMP_T31_OSD=0: no pictures, covers are drawn by the CPU");
     }
     return osd_backend_state > 0;
 }
 
-static void t31_osd_backend_disable(const char *reason)
+static int t31_ipu_open(void)
 {
-    osd_backend_state = -1;
-    IMP_LOG(LOG_WARNING, "OSD", "T31 IPU OSD backend disabled: %s (errno=%d %s, "
-                 "%d consecutive IPU errors)", reason, errno,
-                 strerror(errno), osd_ipu_errors);
+    return open("/dev/ipu", O_RDWR | O_CLOEXEC);
+}
+
+static void t31_ipu_close(int fd)
+{
+    (void)close(fd);
+}
+
+static void t31_ipu_log_event(int ev, int err)
+{
+    if (ev == T23_OSD_IPU_WENT_DOWN)
+        IMP_LOG(LOG_WARNING, "OSD", "T31 IPU OSD: /dev/ipu not usable (errno=%d %s): covers are drawn by the CPU, "
+                "pictures are missing; trying again every %d to %d frames", err, strerror(err),
+                T23_OSD_IPU_RETRY_FRAMES, T23_OSD_IPU_RETRY_MAX);
+    else if (ev == T23_OSD_IPU_CAME_BACK)
+        IMP_LOG(LOG_NOTICE, "OSD", "T31 IPU OSD: /dev/ipu works again");
 }
 
 static int t31_osd_rect_size(const IMPOSDRgnAttr *attr, uint32_t *w, uint32_t *h)
@@ -291,9 +303,11 @@ static void t31_osd_load_region(struct t31_osd_region *r)
 /*
  * A shown cover is a privacy mask: when it is not in the picture the
  * application gets one warning (why != NULL), again after it was drawn in
- * between or its attribute was set (#2447).  Called with osd_lock held.
+ * between or its attribute was set (#2447): LOG_WARNING outside the picture,
+ * LOG_ERR when it is in the picture and nothing could draw it (#2452).
+ * Called with osd_lock held.
  */
-static void t31_osd_cover_note(struct t31_osd_region *r, const char *why, uint32_t w, uint32_t h)
+static void t31_osd_cover_note(struct t31_osd_region *r, int prio, const char *why, uint32_t w, uint32_t h)
 {
     static unsigned int notes;
 
@@ -301,9 +315,33 @@ static void t31_osd_cover_note(struct t31_osd_region *r, const char *why, uint32
         return;
     r->cover_out = why != NULL;
     if (why && (notes++ < 64u || notes % 1000u == 0u))
-        IMP_LOG(LOG_WARNING, "OSD", "group %d region %d: cover (%d,%d)-(%d,%d) not drawn, %s (frame %ux%u)",
+        IMP_LOG(prio, "OSD", "group %d region %d: cover (%d,%d)-(%d,%d) not drawn, %s (frame %ux%u)",
                 r->group, (int)(r - osd_regions), r->attr.rect.p0.x, r->attr.rect.p0.y, r->attr.rect.p1.x,
                 r->attr.rect.p1.y, why, w, h);
+}
+
+/* The IPU did not draw this cover (#2452): the CPU does, b is inside the
+ * picture.  Cache work as for the LINE/RECT/BITMAP band below: the ISP wrote
+ * the picture, the encoder and the next IPU job read memory. */
+static void t31_osd_cover_cpu(struct t31_osd_region *r, const struct t23_osd_box *b, uint32_t virt,
+                              uint32_t pitch, uint32_t bg_h, uint32_t width, uint32_t height)
+{
+    const IMPOSDGrpRgnAttr *g = &r->group_attr;
+    uint32_t alpha = osd_cover_alpha(r->cover_word, g->gAlphaEn > 0, (uint32_t)g->fgAlhpa);
+    uint8_t *y = (uint8_t *)(uintptr_t)virt, *uv = y + pitch * bg_h;
+    uint32_t y0 = (uint32_t)b->y0, y1 = (uint32_t)b->y1 + 1u;
+
+    if (!virt) {
+        t31_osd_cover_note(r, LOG_ERR, "the IPU failed and the picture has no CPU address", width, height);
+        return;
+    }
+    if (!alpha)
+        return;
+    DMA_RmemFlushCache(y + y0 * pitch, (y1 - y0) * pitch, 0 /* write back + invalidate */);
+    DMA_RmemFlushCache(uv + y0 / 2u * pitch, ((y1 + 1u) / 2u - y0 / 2u) * pitch, 0);
+    osd_cover_fill(y, uv, pitch, b, r->cover_word, alpha);
+    DMA_RmemFlushCache(y + y0 * pitch, (y1 - y0) * pitch, 1 /* write back */);
+    DMA_RmemFlushCache(uv + y0 / 2u * pitch, ((y1 + 1u) / 2u - y0 / 2u) * pitch, 1);
 }
 
 /* Draw one LINE/RECT/BITMAP region into the frame like stock libimp: opaque,
@@ -470,14 +508,14 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
     uint32_t pitch;
     int cpu_order[T31_OSD_REGIONS];
     int count = 0, cpu_count = 0, i;
-    int ipu_enabled;
+    int ipu_enabled, ev;
     int result = 0;
 
     if (!frame || !valid_osd_group(group))
         return 0;
-    /* LINE/RECT/BITMAP are drawn on the CPU and must keep working even when
-     * the IPU backend is off (OPENIMP_T31_OSD=0, or a failed /dev/ipu open /
-     * IPU error disabled it): only the PIC/COVER IPU pass is gated on it. */
+    /* LINE/RECT/BITMAP are drawn on the CPU; covers too while there is no IPU
+     * (OPENIMP_T31_OSD=0, a failed /dev/ipu open, failed jobs, no bus address
+     * of the picture; #2452).  Only pictures need it. */
     ipu_enabled = t31_osd_backend_enabled();
     memcpy(&width, fi + 0x08, 4);
     memcpy(&height, fi + 0x0c, 4);
@@ -496,12 +534,12 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
         pthread_mutex_unlock(&osd_lock);
         return 0;
     }
-    if (!phys || ((width & 15u) && fsize && fsize < pitch * bg_h + pitch * ((height + 1u) / 2u))) {
+    if ((!phys && !virt) || ((width & 15u) && fsize && fsize < pitch * bg_h + pitch * ((height + 1u) / 2u))) {
         for (i = 0; i < T31_OSD_REGIONS; i++) {
             struct t31_osd_region *r = &osd_regions[i];
 
             if (r->created && r->group == group && r->group_attr.show && r->attr.type == OSD_REG_COVER)
-                t31_osd_cover_note(r, phys ? "line pitch not supported" : "no bus address of the picture",
+                t31_osd_cover_note(r, LOG_ERR, phys || virt ? "line pitch not supported" : "no picture in memory",
                                    width, height);
         }
         pthread_mutex_unlock(&osd_lock);
@@ -534,10 +572,9 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
             /* what of it is in the frame, corners in any order (#2447); this
              * IPU driver does not cut at the edges */
             if (osd_clip_box(&b, (int)width, (int)height) != 0) {
-                t31_osd_cover_note(r, "outside the frame", width, height);
+                t31_osd_cover_note(r, LOG_WARNING, "outside the frame", width, height);
                 continue;
             }
-            t31_osd_cover_note(r, ipu_enabled ? NULL : "the IPU OSD is off", width, height);
             goto draw;
         }
         if (t31_osd_rect_size(&r->attr, &w, &h) != 0)
@@ -610,13 +647,11 @@ draw:
             }
         }
     }
-    if (ipu_enabled && count > 0 && osd_ipu_fd < 0) {
-        osd_ipu_fd = open("/dev/ipu", O_RDWR | O_CLOEXEC);
-        if (osd_ipu_fd < 0) {
-            pthread_mutex_unlock(&osd_lock);
-            t31_osd_backend_disable("cannot open /dev/ipu");
-            return 0;
-        }
+    if (!phys)
+        ipu_enabled = 0;
+    if (ipu_enabled && count > 0 && t23_osd_ipu_get(&osd_ipu, t31_ipu_open, &ev) < 0) {
+        t31_ipu_log_event(ev, errno);
+        ipu_enabled = 0;
     }
     if (ipu_enabled && count > 0)
         osd_retry_tick();
@@ -637,8 +672,8 @@ draw:
         if (vp && vp != phys)
             phys = vp;
     }
-    for (i = 0; ipu_enabled && i < count; i += 4) {
-        int ipu_ret;
+    for (i = 0; i < count; i += 4) {
+        int ipu_ret = -1, ipu_errno;
         int n = count - i < 4 ? count - i : 4;
 
         memset(&p, 0, sizeof(p));
@@ -679,14 +714,23 @@ draw:
             }
             p.cmd |= 1u << k;
         }
-        {
+        /* T21: until a blend after an idle gap was seen in memory the IPU may
+         * report success and write nothing (see osd_retry_tick()): the CPU
+         * draws the covers first, the IPU once more on top */
+        for (int k = 0; ipu_enabled && osd_retry_active && virt && k < n; k++) {
+            struct t31_osd_region *r = &osd_regions[order[i + k]];
+
+            if (r->attr.type == OSD_REG_COVER)
+                t31_osd_cover_cpu(r, &box[i + k], virt, pitch, bg_h, width, height);
+        }
+        if (ipu_enabled) {
             struct osd_probe pr;
             int probing = osd_retry_active &&
                           osd_probe_begin(&pr, &osd_regions[order[i]], virt,
                                           pitch, height);
             int tries = 0;
 
-            ipu_ret = ioctl(osd_ipu_fd, T31_IPU_START, &p);
+            ipu_ret = ioctl(osd_ipu.fd, T31_IPU_START, &p);
             osd_retry_ops++;
             if (probing && (flags & OPENIMP_T31_OSD_NO_RETRY) &&
                 ipu_ret >= 0 && !osd_probe_changed(&pr)) {
@@ -710,7 +754,7 @@ draw:
                 if (retry_logs++ < 8u)
                     IMP_TRACE_LOG("OSD", "IPU blend without effect, retry %d", tries);
                 usleep(10000);  /* failure looks time-based: space the retries */
-                ipu_ret = ioctl(osd_ipu_fd, T31_IPU_START, &p);
+                ipu_ret = ioctl(osd_ipu.fd, T31_IPU_START, &p);
                 osd_retry_ops++;
             }
             if (probing && tries <= OSD_RETRY_MAX && ipu_ret >= 0)
@@ -726,25 +770,33 @@ draw:
                                  result < 0 ? "NO EFFECT" : "ok");
             }
         }
+        ipu_errno = errno;
+        for (int k = 0; k < n; k++) {
+            struct t31_osd_region *r = &osd_regions[order[i + k]];
+
+            if (r->attr.type != OSD_REG_COVER)
+                continue;
+            if (ipu_ret >= 0 || virt)
+                t31_osd_cover_note(r, 0, NULL, 0, 0);
+            if (ipu_ret < 0)
+                t31_osd_cover_cpu(r, &box[i + k], virt, pitch, bg_h, width, height);
+        }
+        if (!ipu_enabled)
+            continue;
         if (ipu_ret < 0) {
-            int ipu_errno = errno;
             static unsigned int ipu_fail_count;
 
             if (ipu_fail_count < 8u || ipu_fail_count % 1000u == 0u)
                 IMP_LOG(LOG_WARNING, "OSD", "IPU_START failed: ret=-1 errno=%d (%s), "
-                             "bg %ux%u, %d layer(s) in this pass, "
+                             "bg %ux%u, %d layer(s) in this pass, covers drawn by the CPU, "
                              "consecutive errors %d (%u failures total)",
                              ipu_errno, strerror(ipu_errno), width, bg_h, n,
-                             osd_ipu_errors + 1, ipu_fail_count + 1u);
+                             osd_ipu.errors + 1, ipu_fail_count + 1u);
             ipu_fail_count++;
-            if (++osd_ipu_errors >= T31_OSD_MAX_IPU_ERRORS) {
-                pthread_mutex_unlock(&osd_lock);
-                t31_osd_backend_disable("repeated IPU errors");
-                return 0;
-            }
-        } else {
-            osd_ipu_errors = 0;
         }
+        if (t23_osd_ipu_done(&osd_ipu, ipu_ret, t31_ipu_close, &ev))
+            ipu_enabled = 0;        /* the remaining covers: CPU */
+        t31_ipu_log_event(ev, ipu_errno);
     }
     pthread_mutex_unlock(&osd_lock);
 
@@ -754,7 +806,7 @@ draw:
      * encoder path it was two rmem ioctls per region on every frame (about
      * 0.2 ms of CPU per frame on T31, 0.3 ms on T21) for a frame that only
      * DMA reads afterwards. */
-    if (ipu_enabled && count > 0 && virt &&
+    if (count > 0 && phys && virt &&
         !(flags & OPENIMP_T31_OSD_DMA_ONLY)) {
         for (i = 0; i < count; i++) {
             uint32_t y0 = (uint32_t)box[i].y0;
@@ -813,11 +865,7 @@ void openimp_t31_osd_exit(void)
     memset(osd_regions, 0, sizeof(osd_regions));
     memset(osd_groups, 0, sizeof(osd_groups));
     osd_pool_size = 0;
-    if (osd_ipu_fd >= 0) {
-        close(osd_ipu_fd);
-        osd_ipu_fd = -1;
-    }
-    osd_ipu_errors = 0;
+    t23_osd_ipu_release(&osd_ipu, t31_ipu_close);
     osd_backend_state = 0;
     pthread_mutex_unlock(&osd_lock);
     openimp_t31_osd_pool_reset();
@@ -941,6 +989,7 @@ int IMP_OSD_CreateGroup(int group)
         return t31_fail(EINVAL);
     pthread_mutex_lock(&osd_lock);
     osd_groups[group].created = 1;
+    t23_osd_ipu_rearm(&osd_ipu);
     pthread_mutex_unlock(&osd_lock);
     return 0;
 }
@@ -963,6 +1012,11 @@ int IMP_OSD_DestroyGroup(int group)
         }
     }
     memset(&osd_groups[group], 0, sizeof(osd_groups[group]));
+    /* vendor ipu_deinit in DestroyGroup: close /dev/ipu with the last group */
+    for (i = 0; i < T31_OSD_GROUPS && !osd_groups[i].created; i++)
+        ;
+    if (i == T31_OSD_GROUPS)
+        t23_osd_ipu_release(&osd_ipu, t31_ipu_close);
     pthread_mutex_unlock(&osd_lock);
     return 0;
 }
