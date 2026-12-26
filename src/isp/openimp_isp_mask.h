@@ -44,6 +44,9 @@ void OpenIMP_ISP_MaskReset(void);
  * masks of input num) and IMP_ISP_EnableTuning (restart 0, num -1 = all) */
 void OpenIMP_ISP_MaskSensorOn(int num, int restart);
 
+/* Lock order: this lock first, then the ISP / FrameSource lock of the SoC (the
+ * picture size and the ioctl need it).  None of the four functions above may
+ * be called with an ISP or FrameSource lock held (tests/isp_mask_wire_test.c). */
 static pthread_mutex_t isp_mask_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static inline int isp_mask_clip_axis(uint16_t *pos, uint16_t *len, uint32_t size)

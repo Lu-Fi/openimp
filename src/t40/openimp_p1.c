@@ -614,8 +614,15 @@ int IMP_ISP_Open(void)
         unlock_p1();
         return 0;
     }
+    /* lock order: isp_mask_lock before the P1 lock (SetMask asks for the picture size and sends) */
+    unlock_p1();
     if (OpenIMP_ISP_MaskReset)
         OpenIMP_ISP_MaskReset();
+    lock_p1();
+    if (p1.isp_open) {
+        unlock_p1();
+        return 0;
+    }
     fd = open("/dev/tx-isp", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         p1.last_errno = errno;
