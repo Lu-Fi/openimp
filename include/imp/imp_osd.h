@@ -252,9 +252,9 @@ _Static_assert(sizeof(IMPOSDRgnAttr) == IMP_OSD_RGN_ATTR_SIZE || sizeof(void *) 
  */
 typedef struct {
     int show;                           /**< Show flag */
-    IMPPoint offPos;                    /**< Offset position */
-    float scalex;                       /**< X scale */
-    float scaley;                       /**< Y scale */
+    IMPPoint offPos;                    /**< Offset, added after the scale (T23: not for covers / pictures) */
+    float scalex;                       /**< X scale, 0 = 1.0 (T23: lines only) */
+    float scaley;                       /**< Y scale, 0 = 1.0 (T23: lines only) */
     int gAlphaEn;                       /**< Global alpha enable */
     int fgAlhpa;                        /**< Foreground alpha */
     int bgAlhpa;                        /**< Background alpha */

@@ -28,6 +28,8 @@ int IMP_OSD_Start(int group);
 static uint8_t *frame;
 static uint8_t inval[H * 3 / 2], wback[H * 3 / 2];
 static int sinks, failures;
+static T23OSDPoint off;            /* group attributes of the line region (#2441) */
+static float scale;
 
 int DMA_RmemFlushCache(void *addr, uint32_t size, int dir)
 {
@@ -80,6 +82,8 @@ static void line_case(const char *name, int type, int y, int len, int lw, int ro
     h0 = IMP_OSD_CreateRgn(&top);
     h1 = IMP_OSD_CreateRgn(&a);
     IMP_OSD_RegisterRgn(h0, 0, &g);
+    g.offPos = off;
+    g.scalex = g.scaley = scale;
     IMP_OSD_RegisterRgn(h1, 0, &g);
     memset(frame, 0x10, SIZE);
     memset(inval, 0, sizeof(inval));
@@ -115,6 +119,14 @@ int main(void)
     line_case("horizontal, width 0", OSD_REG_HORIZONTAL_LINE, 101, 64, 0, 1);
     line_case("vertical", OSD_REG_VERTICAL_LINE, 60, 90, 2, 90);
     line_case("vertical, past the bottom", OSD_REG_VERTICAL_LINE, 200, 90, 2, 56);
+    /* offPos and scale move the rows (#2441) */
+    off.x = 3;
+    off.y = 70;
+    scale = 0.5f;
+    line_case("horizontal, moved", OSD_REG_HORIZONTAL_LINE, 100, 64, 4, 4);
+    line_case("vertical, moved", OSD_REG_VERTICAL_LINE, 60, 90, 2, 45);
+    off.y = 200;
+    line_case("vertical, moved past the bottom", OSD_REG_VERTICAL_LINE, 60, 90, 2, 26);
     if (sinks != 1) {
         fprintf(stderr, "FAIL sinks %d\n", sinks);
         failures++;

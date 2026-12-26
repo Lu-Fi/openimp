@@ -451,3 +451,10 @@ ifneq ($(and $(T32_VUI_HEADERS),$(T33_VUI_HEADERS)),)
 else
 	@echo "WARNING: t32/t33 SnapRaw test SKIPPED (set T32_HEADERS / T33_HEADERS to the vendor en headers)"
 endif
+
+# OSD group attributes offPos / scalex / scaley vs vendor 2.2.0 (#2441)
+OSD_PLACE_SOC := t32
+OSD_PLACE_LIB := 2.2.0
+OSD_PLACE_DEFS := -DPLATFORM_T32
+include $(PROJECT_DIR)/tests/osd_place.mk
+check-main: osd-place

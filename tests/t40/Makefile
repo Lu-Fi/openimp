@@ -586,3 +586,10 @@ algo1739: algo1739_test.c $(PROJECT_DIR)/src/t40/openimp_p1_algo.c algo1739_inc/
 	mkdir -p "$(PROJECT_DIR)/build/tests"
 	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 -Ialgo1739_inc -I$(PROJECT_DIR)/src algo1739_test.c -lpthread -o $(ALGO1739_BIN)
 	$(ALGO1739_BIN)
+
+# OSD group attributes offPos / scalex / scaley vs vendor 1.3.1 (#2441)
+OSD_PLACE_SOC := t40
+OSD_PLACE_LIB := 1.3.1
+OSD_PLACE_DEFS := -DPLATFORM_T40
+include $(PROJECT_DIR)/tests/osd_place.mk
+check: osd-place

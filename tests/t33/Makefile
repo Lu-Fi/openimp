@@ -171,3 +171,11 @@ $(MQ_BIN): $(MQ_SRC) $(HERA_DEPS) $(PROJECT_DIR)/src/t32/openimp_t33_sections.h
 $(ALGO_BIN): $(ALGO_SRC)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DPLATFORM_T32 -DPLATFORM_T33 -Ialgo805_inc -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src algo805_test.c -lpthread -o $@
+
+# OSD group attributes offPos / scalex / scaley vs vendor 2.0.2.1 (#2441)
+OSD_PLACE_SOC := t33
+OSD_PLACE_LIB := 2.0.2.1
+OSD_PLACE_DEFS := -DPLATFORM_T32 -DPLATFORM_T33
+OSD_PLACE_SRC := $(PROJECT_DIR)/src/t32/openimp_t33_osd_sw.c
+include $(PROJECT_DIR)/tests/osd_place.mk
+check: osd-place
