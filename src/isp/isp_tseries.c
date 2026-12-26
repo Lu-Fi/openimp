@@ -681,7 +681,7 @@ int openimp_tp_sensor_hold(int on, int ae, int awb)
             fprintf(stderr, "[TP] AE neutral: it=%u lines (was %u, max %u), gain caps 1/1 (was %u/%u, "
                     "ev again=%u dgain=%u)\n",
                     neutral_it, tp_hold_saved.expr_time, it_max, tp_hold_saved.max_again,
-                    tp_hold_saved.max_dgain, ev.ev[3], ev.ev[4]);
+                    tp_hold_saved.max_dgain, ev.again, ev.dgain);
         }
         if (awb) {
             IMPISPWB cur, man;
@@ -2709,7 +2709,7 @@ int IMP_ISP_Tuning_GetWDRAttr(IMPISPTuningOpsMode *pmode)
  * driver's result (the vendor passes the value on unchecked).  The open
  * T10/T20 driver validates the level (-EINVAL above 3) and applies it
  * between frames instead of running the stock preset path. */
-int IMP_ISP_Tuning_SetAntiFogAttr(int attr)
+int IMP_ISP_Tuning_SetAntiFogAttr(IMPISPAntiFogAttr attr)
 {
     return tseries_v4l2_set(0x98e903, attr);
 }
@@ -2983,7 +2983,7 @@ int IMP_ISP_Tuning_SetDPStrength(uint32_t ratio)
  * T21 1.0.33 SetAntiFogAttr (0x56448): the attribute enum (0 disable,
  * 1 strong, 2 medium, 3 weak) is sent as the value of the 0x8000163 control
  * (VIDIOC_S_CTRL); 0 when the kernel accepts it. */
-int IMP_ISP_Tuning_SetAntiFogAttr(int attr)
+int IMP_ISP_Tuning_SetAntiFogAttr(IMPISPAntiFogAttr attr)
 {
     return tseries_v4l2_set(0x8000163, attr);
 }
@@ -4168,7 +4168,7 @@ int IMP_ISP_Tuning_GetSensorAttr(IMPISPSENSORAttr *attr)
 #endif
 }
 
-int IMP_ISP_Tuning_SetAeAttr(void *ae_attr)
+int IMP_ISP_Tuning_SetAeAttr(IMPISPAEAttr *ae_attr)
 {
 #if defined(PLATFORM_T31)
     /* vendor 1.1.6: the kernel takes the 152-byte tisp_ae_ctrls block, the
@@ -4185,7 +4185,7 @@ int IMP_ISP_Tuning_SetAeAttr(void *ae_attr)
 #endif
 }
 
-int IMP_ISP_Tuning_GetAeAttr(void *ae_attr)
+int IMP_ISP_Tuning_GetAeAttr(IMPISPAEAttr *ae_attr)
 {
 #if defined(PLATFORM_T31)
     uint32_t kernel[ISP_AE_KERNEL_WORDS] = { 0 };
