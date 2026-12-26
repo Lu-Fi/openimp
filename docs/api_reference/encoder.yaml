@@ -145,7 +145,7 @@ functions:
       encChn: "Channel number."
       stat: "Receives the six-word statistics structure (`registered`, `leftPics`, `leftStreamBytes`, `leftStreamFrames`, `curPacks`, `work_done`)."
     returns: "0 on success, -1 for an invalid channel, a NULL pointer or a channel that was not created. On T41 the channel errors are the vendor codes 0x80040001 and 0x80040008."
-    notes: "`leftPics` is 1 while a picture is being encoded, otherwise 0. `leftStreamFrames` is 1 while a finished stream waits for `GetStream`; `leftStreamBytes` and `curPacks` are filled from it on T41 and the other SoCs built on the same backend, and stay 0 on T40. `work_done` is 0 while a picture is being encoded and 1 when idle. There are no bit rate counters."
+    notes: "`leftPics` is 1 while a picture is being encoded, otherwise 0. `leftStreamFrames` is 1 while a finished stream waits for `GetStream`; `leftStreamBytes` on T31, T40 and T41 is the size of one stream buffer less the bytes of the last coded picture (0 before the first one), as the vendor library gives it; on T10 to T30 it is the length of the finished stream. `curPacks` on T40 and T41 is the number of packs of the last coded picture. `work_done` is 0 while a picture is being encoded and 1 when idle. There are no bit rate counters."
     diff: "OpenIMP has no input queue on T40 and T41: the encoder works on demand in `PollingStream` / `GetStream`, so `leftPics` is at most 1 and the number of waiting pictures is not a measure of load."
   Encoder_GetChnAttr:
     group: attr

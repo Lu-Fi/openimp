@@ -282,6 +282,8 @@ int AL_Codec_Encode_CheckBsShare(void *codec)
 { (void)codec; return stub_bs_size && !stub_bs_fit ? -1 : 0; }
 #endif
 STUB1(AL_Codec_Encode_SetStreamBufferSize, int)
+int AL_Codec_Encode_GetSrcStreamCntAndSize(void *codec, int *cnt, int *size)
+{ (void)codec; (void)cnt; (void)size; return -1; }
 int AL_Codec_Encode_SetDefaultParam(void *params) { (void)params; return 0; }
 int AL_Codec_Encode_SetFrameRate(void *c, void *a) { (void)c; (void)a; return 0; }
 int AL_Codec_Encode_SetGopParam(void *c, void *p) { (void)c; (void)p; return 0; }
