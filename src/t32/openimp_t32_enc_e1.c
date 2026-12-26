@@ -85,7 +85,7 @@ static pthread_mutex_t e1_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct t32_e1 e1_tab[T32_E1_CHNS];
 /* #977: the map SetChnMapRoi copied (vendor 2.2.0 i264e_reconfig_roi_set 0x7fae0, kind 1:
  * h+0x2af4 = 1, a malloc'ed copy at h+0x2af8 of the h+0x2afc bytes, flag 4); outside the
- * E1 state: the buffer is kept, CreateChn (a new encoder) only forgets the map.  T33 (#99):
+ * E1 state: CreateChn (a new encoder) frees the buffer.  T33 (#99):
  * vendor 2.0.2.1 i264e_reconfig_roi_set 0x82660 / I265eReconfig::setRoi 0x98ef8, the same
  * offsets */
 static struct { uint8_t *map; uint32_t size, cap; int fresh; } e1_map[T32_E1_CHNS];
@@ -119,10 +119,11 @@ void OpenIMP_T32_E1Reset(int encChn, const T32EncChnInfo *ci)
     pthread_mutex_lock(&e1_lock);
     x = &E1;
     memset(x, 0, sizeof(*x));
-    e1_map[encChn].size = 0;
-    e1_map[encChn].fresh = 0;
-    e1_qai[encChn].size = 0;
-    e1_qai[encChn].fresh = 0;
+    /* the copies belong to the encoder (#2337): no thread of the channel runs here, a larger picture gets a new buffer */
+    free(e1_map[encChn].map);
+    memset(&e1_map[encChn], 0, sizeof(e1_map[encChn]));
+    free(e1_qai[encChn].map);
+    memset(&e1_qai[encChn], 0, sizeof(e1_qai[encChn]));
     x->auto_vui_last = 0xffffffffu;
     x->hskip.n = 1;
     if (ci->codec == 2)
