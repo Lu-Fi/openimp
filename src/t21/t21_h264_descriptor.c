@@ -457,7 +457,14 @@ int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
 #endif
     lambda_step = config->qp > 33u ? config->qp - 33u : 0u;
     max_qp = config->qp < 39u ? config->qp + 13u : 51u;
-    crop_flag = (config->height & 15u) != 0u ? 0x80u : 0u;
+    /* 0x40000 bit 7: the VPU repeats line 7 of the last macroblock row over
+     * its lines 8..15.  The vendor sets it at every height that is no
+     * multiple of 16 (T21 1.0.33, T23 1.3.0); that fits 1080 lines, but at
+     * height % 16 = 9..15 it covers visible lines (350 and 270: the last 6).
+     * There a padded source goes in without the flag (#2439, beyond vendor). */
+    crop_flag = (config->height & 15u) != 0u &&
+                !(config->source_padded && (config->height & 15u) > 8u) ?
+                0x80u : 0u;
 
 #define EMIT(reg, value)                                                     \
     do {                                                                     \
