@@ -61,6 +61,7 @@ CHECK_STEPS := \
 	"-f tests/core/su_base_shutdown.mk check" \
 	"-f tests/core/su_base_wkup.mk check" \
 	"-f tests/core/su_sysutils.mk check" \
+	"-f tests/core/imp_log.mk check" \
 	"-f tests/core/p2_fair_lock_cancel.mk check" \
 	"-f tests/su_time/su_time.mk check" \
 	"-f tests/t30/ts_delta.mk check" \

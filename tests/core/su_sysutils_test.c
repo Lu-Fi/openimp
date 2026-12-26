@@ -131,7 +131,7 @@ int main(void)
     for (i = 0; i < 6; i++) { snprintf(p, sizeof(p), "%s%d", adc_prefix, i); put(p, "abcd"); }
     snprintf(p, sizeof(p), "%s/event0", input_dir); put(p, "");
     snprintf(p, sizeof(p), "%s/event1", input_dir);
-    { struct { struct timeval tv; unsigned short type, code; int value; } ev1 = {{0, 0}, 4, 1, 0}, ev2 = {{0, 0}, 1, 0x174, 1}; FILE *f = fopen(p, "w"); fwrite(&ev1, sizeof(ev1), 1, f); fwrite(&ev2, sizeof(ev2), 1, f); fclose(f); }
+    { struct { uint32_t tv[2]; unsigned short type, code; int value; } ev1 = {{0, 0}, 4, 1, 0}, ev2 = {{0, 0}, 1, 0x174, 1}; FILE *f = fopen(p, "w"); fwrite(&ev1, sizeof(ev1), 1, f); fwrite(&ev2, sizeof(ev2), 1, f); fclose(f); }
 
     /* RTC */
     memset(&t, 0, sizeof(t));
