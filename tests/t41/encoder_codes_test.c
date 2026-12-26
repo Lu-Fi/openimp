@@ -117,7 +117,7 @@ int main(void)
     ROW(IMP_Encoder_SetMaxStreamCnt(P2_MAX_CHANNELS, 2), "channel >= 8 (T40: 13)", V(0x80040001u));
     ROW(IMP_Encoder_GetMaxStreamCnt(P2_MAX_CHANNELS, &n), "channel >= 8 (T40: 13)", V(0x80040001u));
     ROW(IMP_Encoder_SetStreamBufSize(P2_MAX_CHANNELS, 1 << 20), "channel >= 8 (T40: 13)", V(0x80040001u));
-    ROW(IMP_Encoder_GetStreamBufSize(P2_MAX_CHANNELS, &n), "channel >= 8 (T40: 13)", V(0x80040001u));
+    ROW(IMP_Encoder_GetStreamBufSize(P2_MAX_CHANNELS, (uint32_t *)&n), "channel >= 8 (T40: 13)", V(0x80040001u));
     ROW(IMP_Encoder_SetChnRoiAttr(P2_MAX_CHANNELS, &roi), "channel >= 8 (T40: 13)", V(0x80040001u));
     ROW(IMP_Encoder_SetChnRoiAttr(0, &roi), "not created", V(0x80040008u));
     ROW(IMP_Encoder_SetChnMapRoi(P2_MAX_CHANNELS, NULL), "NULL before channel", V(0x80040010u));

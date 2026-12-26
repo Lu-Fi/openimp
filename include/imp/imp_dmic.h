@@ -11,10 +11,16 @@ extern "C" {
 typedef enum {
     DMIC_SAMPLE_RATE_8000 = 8000,
     DMIC_SAMPLE_RATE_16000 = 16000,
+#if defined(PLATFORM_T32) || defined(PLATFORM_T41)
+    DMIC_SAMPLE_RATE_48000 = 48000,
+#endif
 } IMPDmicSampleRate;
 
 typedef enum {
     DMIC_BIT_WIDTH_16 = 16,
+#if defined(PLATFORM_T32)
+    DMIC_BIT_WIDTH_24 = 24,
+#endif
 } IMPDmicBitWidth;
 
 typedef enum {

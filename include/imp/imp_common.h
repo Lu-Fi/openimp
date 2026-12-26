@@ -13,6 +13,25 @@ extern "C" {
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
+
+/*
+ * The caller selects the SoC with -DPLATFORM_<SOC>, as the library build does:
+ * T20, T21, T23, T30, T31, C100, T32, T40, T41; T10: PLATFORM_T20; T33:
+ * PLATFORM_T32 and PLATFORM_T33.  A single PLATFORM_T10 / PLATFORM_T33 would
+ * pick another SoC's layout without a word, so it stops here.
+ */
+#if defined(PLATFORM_T10) && !defined(PLATFORM_T20)
+#error "OpenIMP headers: T10 needs -DPLATFORM_T20 (the T10 library is the T20 one)"
+#endif
+#if defined(PLATFORM_T33) && !defined(PLATFORM_T32)
+#error "OpenIMP headers: T33 needs -DPLATFORM_T32 -DPLATFORM_T33"
+#endif
+
+/* The layout asserts below also hold for C++11 callers. */
+#if defined(__cplusplus) && !defined(_Static_assert)
+#define _Static_assert static_assert
+#endif
 
 /**
  * Return codes
@@ -56,19 +75,14 @@ typedef enum {
  */
 typedef enum {
     IMPVI_MAIN = 0,     /**< Main video input */
-    IMPVI_SEC = 1       /**< Secondary video input */
+    IMPVI_SEC = 1,      /**< Secondary video input */
+    IMPVI_THR = 2,      /**< Third video input */
 #if defined(PLATFORM_T32)
-    ,
-    IMPVI_THR = 2,      /**< T32 2.x: third video input */
     IMPVI_FOUR = 3,     /**< T32 2.x: fourth video input */
-    IMPVI_BUTT,         /**< T32 2.x: number of video inputs */
 #endif
-} IMPVI;
-
-#if defined(PLATFORM_T32)
-/* T32 2.x names the sensor/VI number type IMPVI_NUM */
-typedef IMPVI IMPVI_NUM;
-#endif
+    IMPVI_BUTT,         /**< Number of video inputs */
+} IMPVI_NUM;            /* vendor name */
+typedef IMPVI_NUM IMPVI;
 
 /**
  * Pixel format
@@ -121,15 +135,17 @@ typedef enum {
     PIX_FMT_RAW = 34,         /**< Raw data (ISP bypass / raw sensor) */
     PIX_FMT_HSV = 35,         /**< HSV */
     PIX_FMT_NB = 36,          /**< Number of pixel formats */
-#if defined(PLATFORM_T32)
-    /* T32 2.2.0 / T33 2.0.2.1: listed after PIX_FMT_NB (#2222) */
+#if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    /* T32 2.2.0 / T33 2.0.2.1 / T40 1.3.1 / T41 1.2.x: listed after PIX_FMT_NB (#2222, #2311) */
     PIX_FMT_YUV422 = 37,
     PIX_FMT_YVU422 = 38,
     PIX_FMT_UVY422 = 39,
     PIX_FMT_VUY422 = 40,
     PIX_FMT_RAW8 = 41,
     PIX_FMT_RAW16 = 42,
+#if defined(PLATFORM_T32)
     PIX_FMT_2BIT = 43,
+#endif
 #endif
 } IMPPixelFormat;
 
@@ -171,19 +187,13 @@ typedef struct {
     uint32_t priv[0];
 } IMPFrameInfo;
 
-typedef struct {
-    uint64_t ts;
-    uint64_t minus;
-    uint64_t plus;
-} IMPFrameTimestamp;
-
 _Static_assert(offsetof(IMPFrameInfo, direct_phyAddr) == 0x20,
                "legacy IMPFrameInfo.direct_phyAddr ABI mismatch");
 _Static_assert(offsetof(IMPFrameInfo, timeStamp) == 0x28,
                "legacy IMPFrameInfo.timeStamp ABI mismatch");
 _Static_assert(sizeof(IMPFrameInfo) == 0x38,
                "legacy IMPFrameInfo ABI mismatch");
-#elif defined(PLATFORM_T21) || defined(PLATFORM_T30)
+#elif defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T30)
 typedef struct {
     int index;
     int pool_idx;
@@ -196,12 +206,6 @@ typedef struct {
     int64_t timeStamp;
     uint32_t priv[0];
 } IMPFrameInfo;
-
-typedef struct {
-    uint64_t ts;
-    uint64_t minus;
-    uint64_t plus;
-} IMPFrameTimestamp;
 
 _Static_assert(offsetof(IMPFrameInfo, timeStamp) == 0x20,
                "legacy IMPFrameInfo.timeStamp ABI mismatch");
@@ -287,14 +291,6 @@ typedef struct {
     uint32_t priv[0];
 } IMPFrameInfo;
 
-#if defined(PLATFORM_T32)
-typedef struct {
-    uint64_t ts;
-    uint64_t minus;
-    uint64_t plus;
-} IMPFrameTimestamp;
-#endif
-
 _Static_assert(offsetof(IMPFrameInfo, width) == 0x08,
                "T41 IMPFrameInfo.width ABI mismatch");
 _Static_assert(offsetof(IMPFrameInfo, virAddr) == 0x1c,
@@ -319,6 +315,13 @@ typedef struct {
 } IMPFrameInfo;
 #endif
 
+/** Time stamp window of IMP_FrameSource_GetTimedFrame() */
+typedef struct {
+    uint64_t ts;            /**< Time stamp */
+    uint64_t minus;         /**< Lower limit */
+    uint64_t plus;          /**< Upper limit */
+} IMPFrameTimestamp;
+
 /** T23 encoder payload identifiers (SDK 1.3.0). */
 typedef enum {
     PT_JPEG = 0,
@@ -326,18 +329,6 @@ typedef enum {
     PT_H265 = 2,
 } IMPPayloadType;
 
-#if !defined(PLATFORM_T32)
-/**
- * Rectangle structure
- */
-typedef struct {
-    int x;              /**< X coordinate */
-    int y;              /**< Y coordinate */
-    int width;          /**< Width */
-    int height;         /**< Height */
-} IMPRect;
-
-#endif
 /**
  * Point structure
  */
@@ -345,21 +336,21 @@ typedef struct {
     int x;              /**< X coordinate */
     int y;              /**< Y coordinate */
 } IMPPoint;
-#if defined(PLATFORM_T32)
 
 /**
- * Rectangle, T32 2.2.0 / T33 2.0.2.1: two inclusive corners (width =
- * p1.x - p0.x + 1), as the vendor library reads it in OSD SetRgnAttr,
- * IVS move and encoder ROI (#2222)
+ * Rectangle: two inclusive corners (width = p1.x - p0.x + 1) in every vendor
+ * SDK, and what the library reads in OSD SetRgnAttr, IVS move and encoder ROI
+ * (#2222, #2311).  Up to #2311 the SoCs other than T32/T33 had {x, y, width,
+ * height} here: the same 16 bytes, but the library took width / height as the
+ * lower right corner.
  */
 typedef struct {
     IMPPoint p0;        /**< Upper left corner */
     IMPPoint p1;        /**< Lower right corner (inclusive) */
 } IMPRect;
-#endif
 
-#if defined(PLATFORM_T32)
-/* T32 2.2.0 / T33 2.0.2.1 (#2222) */
+#if defined(PLATFORM_T23) || defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/** Start point of a line OSD region (#2222, #2311) */
 typedef struct {
     IMPPoint p0;
 } IMPLine;
@@ -371,50 +362,69 @@ typedef struct {
 typedef enum {
     TX_SENSOR_CONTROL_INTERFACE_I2C = 1,    /**< I2C interface */
     TX_SENSOR_CONTROL_INTERFACE_SPI = 2     /**< SPI interface */
-} TXSensorControlBusType;
+} IMPSensorControlBusType;                  /* vendor name */
+typedef IMPSensorControlBusType TXSensorControlBusType;
 
 /**
- * I2C configuration
- * NOTE: Platform-specific layout! T23 has different field order than T31.
+ * I2C bus information (vendor IMPI2CInfo, 28 bytes)
  */
-#if defined(PLATFORM_T23)
 typedef struct {
-    char type[20];      /**< Sensor type string */
-    int addr;           /**< I2C address */
-} TXSNSI2CConfig;
-#else
+    char type[20];              /**< Sensor type string */
+    int addr;                   /**< I2C address */
+    union {
+        int i2c_adapter_id;     /**< I2C adapter number (vendor name) */
+        int i2c_adapter;        /**< the same, OpenIMP name */
+    };
+} IMPI2CInfo;
+typedef IMPI2CInfo TXSNSI2CConfig;
+
+/**
+ * SPI bus information (vendor IMPSPIInfo, 36 bytes)
+ */
 typedef struct {
-    char type[20];      /**< Sensor type string */
-    int addr;           /**< I2C address */
-    int i2c_adapter;    /**< I2C adapter number */
-} TXSNSI2CConfig;
+    char modalias[32];          /**< Sensor type string */
+    int bus_num;                /**< SPI bus number */
+} IMPSPIInfo;
+
+#if defined(PLATFORM_T32) || defined(PLATFORM_T41)
+/** Sensor frame rate */
+typedef struct {
+    uint32_t num;                       /**< fps numerator (16 bits used) */
+    uint32_t den;                       /**< fps denominator (16 bits used) */
+} IMPISPSensorFps;
 #endif
 
 /**
- * Sensor information (platform-specific layout)
+ * Sensor information (platform-specific layout, the vendor header of each SoC)
  *
- * Structure size varies by platform to match kernel driver expectations:
- * - T31/T21/C100: 80 bytes (0x50) - no private_data field
- * - T23: 84 bytes (0x54) - cbus_type at offset 0x24 (36), i2c_adapter at offset 0x40 (64)
- * - T40/T41: Extended structure with additional fields
- *
- * T23 kernel reads:
- *   *(arg3 + 0x24) = cbus_type (offset 36)
- *   *(arg3 + 0x40) = i2c_adapter (offset 64)
+ * The library hands the caller's object unchanged to the REGISTER_SENSOR
+ * ioctl, so the public and the kernel layout are the same object:
+ * - T10/T20/T21/T30/T31/C100: 80 bytes, 16-bit GPIO numbers at 0x48
+ * - T23: 84 bytes, sensor_id at 0x20 before cbus_type, GPIOs at 0x4c
+ * - T40/T41, T32/T33: extended structures (below)
  */
 #if defined(PLATFORM_T23)
 typedef struct {
-    char name[32];                          /**< Sensor name (0-31) */
-    int reserved1;                          /**< Reserved/padding (32-35) */
-    TXSensorControlBusType cbus_type;       /**< Control bus type at offset 0x24 (36-39) */
-    TXSNSI2CConfig i2c;                     /**< I2C: type[20] + addr[4] = 24 bytes (40-63) */
-    int i2c_adapter;                        /**< I2C adapter at offset 0x40 (64-67) */
-    int rst_gpio;                           /**< Reset GPIO (68-71) */
-    int pwdn_gpio;                          /**< Power down GPIO (72-75) */
-    int power_gpio;                         /**< Power GPIO (76-79) */
-    int sensor_id;                          /**< Sensor ID (80-83) */
-    /* Total: 32+4+4+24+4+4+4+4+4 = 84 bytes */
+    char name[32];                      /**< Sensor name (0x00) */
+    unsigned short sensor_id;           /**< Sensor index (0x20) */
+    TXSensorControlBusType cbus_type;   /**< Control bus type (0x24) */
+    union {
+        IMPI2CInfo i2c;                 /**< I2C bus information (0x28) */
+        IMPSPIInfo spi;                 /**< SPI bus information (0x28) */
+    };
+    unsigned short rst_gpio;            /**< Reset GPIO (0x4c) */
+    unsigned short pwdn_gpio;           /**< Power down GPIO (0x4e) */
+    unsigned short power_gpio;          /**< Power GPIO (0x50) */
 } IMPSensorInfo;
+
+_Static_assert(offsetof(IMPSensorInfo, cbus_type) == 0x24,
+               "T23 IMPSensorInfo.cbus_type ABI mismatch");
+_Static_assert(offsetof(IMPSensorInfo, i2c) == 0x28,
+               "T23 IMPSensorInfo.i2c ABI mismatch");
+_Static_assert(offsetof(IMPSensorInfo, rst_gpio) == 0x4c,
+               "T23 IMPSensorInfo.rst_gpio ABI mismatch");
+_Static_assert(sizeof(IMPSensorInfo) == 0x54,
+               "T23 IMPSensorInfo ABI mismatch (vendor: 84 bytes)");
 #elif defined(PLATFORM_T32)
 /**
  * T32 (vendor 2.x API, PRJ007): 116 bytes (0x74).  The T41 layout plus
@@ -424,11 +434,6 @@ typedef struct {
  * hands the caller's object unchanged to REGISTER_SENSOR (0x80745405,
  * size field 0x74), so public and kernel layouts are the same object.
  */
-typedef struct {
-    uint32_t num;                       /**< fps numerator (16 bits used) */
-    uint32_t den;                       /**< fps denominator (16 bits used) */
-} IMPISPSensorFps;
-
 typedef struct {
     char name[32];                      /**< Sensor name (0x00-0x1f) */
     TXSensorControlBusType cbus_type;   /**< Control bus type (0x20) */
@@ -513,15 +518,23 @@ _Static_assert(sizeof(IMPSensorInfo) == 0x64,
                "T40/T41 IMPSensorInfo ABI mismatch (vendor: 100 bytes)");
 #else
 typedef struct {
-    char name[32];                          /**< Sensor name */
-    TXSensorControlBusType cbus_type;       /**< Control bus type */
-    TXSNSI2CConfig i2c;                     /**< I2C configuration */
-    int rst_gpio;                           /**< Reset GPIO */
-    int pwdn_gpio;                          /**< Power down GPIO */
-    int power_gpio;                         /**< Power GPIO */
-    int sensor_id;                          /**< Sensor ID */
-    /* Note: T31/T21/C100 have no field here, keeping struct at 80 bytes */
+    char name[32];                      /**< Sensor name (0x00) */
+    TXSensorControlBusType cbus_type;   /**< Control bus type (0x20) */
+    union {
+        IMPI2CInfo i2c;                 /**< I2C bus information (0x24) */
+        IMPSPIInfo spi;                 /**< SPI bus information (0x24) */
+    };
+    unsigned short rst_gpio;            /**< Reset GPIO (0x48) */
+    unsigned short pwdn_gpio;           /**< Power down GPIO (0x4a) */
+    unsigned short power_gpio;          /**< Power GPIO (0x4c) */
 } IMPSensorInfo;
+
+_Static_assert(offsetof(IMPSensorInfo, i2c) == 0x24,
+               "IMPSensorInfo.i2c ABI mismatch");
+_Static_assert(offsetof(IMPSensorInfo, rst_gpio) == 0x48,
+               "IMPSensorInfo.rst_gpio ABI mismatch");
+_Static_assert(sizeof(IMPSensorInfo) == 0x50,
+               "IMPSensorInfo ABI mismatch (vendor: 80 bytes)");
 #endif
 
 /**

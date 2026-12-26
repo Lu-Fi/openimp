@@ -3816,7 +3816,7 @@ static int fs_cpy_release(int chnNum, void *frame, int *ret)
 }
 #endif
 
-int IMP_FrameSource_GetFrame(int chnNum, void **frame)
+int IMP_FrameSource_GetFrame(int chnNum, IMPFrameInfo **frame)
 {
 #if defined(PLATFORM_T23)
     /* IVDC direct mode: channel 0 frames carry no picture in memory (the
@@ -3833,14 +3833,14 @@ int IMP_FrameSource_GetFrame(int chnNum, void **frame)
     if (frame != NULL && chnNum >= 0 && chnNum < FS_MAX_CHANNELS) {
         int ret;
 
-        if (fs_depth_get(chnNum, frame, &ret))
+        if (fs_depth_get(chnNum, (void **)frame, &ret))
             return ret;
     }
 #endif
 #if defined(FS_GETFRAME_COMPACT)
-    return fs_getframe_impl(chnNum, frame, 1);
+    return fs_getframe_impl(chnNum, (void **)frame, 1);
 #else
-    return fs_getframe_impl(chnNum, frame, 0);
+    return fs_getframe_impl(chnNum, (void **)frame, 0);
 #endif
 }
 
@@ -3858,14 +3858,10 @@ int IMP_FrameSource_GetFrame(int chnNum, void **frame)
 #define FS_FRAME_INFO_SIZE 0x30u
 #endif
 
-int IMP_FrameSource_GetTimedFrame(int chnNum, void *framets, int block,
-                                  void *framedata, void *frame)
+int IMP_FrameSource_GetTimedFrame(int chnNum, IMPFrameTimestamp *framets, int block,
+                                  void *framedata, IMPFrameInfo *frame)
 {
-    struct {
-        uint64_t ts;
-        uint64_t minus;
-        uint64_t plus;
-    } target;                               /* IMPFrameTimestamp */
+    IMPFrameTimestamp target;
 
     if (chnNum < 0 || chnNum >= FS_MAX_CHANNELS || framets == NULL)
         return -1;
@@ -3881,7 +3877,7 @@ int IMP_FrameSource_GetTimedFrame(int chnNum, void *framets, int block,
                                  frame, frame ? FS_FRAME_INFO_SIZE : 0u);
 }
 
-int IMP_FrameSource_ReleaseFrame(int chnNum, void *frame)
+int IMP_FrameSource_ReleaseFrame(int chnNum, IMPFrameInfo *frame)
 {
     if (chnNum < 0 || chnNum >= FS_MAX_CHANNELS || frame == NULL) {
         IMP_LOG_LIMITED(LOG_ERR, "Framesource",
@@ -4693,7 +4689,7 @@ int IMP_FrameSource_SetChnRotate(int chnNum, int rotTo90, int width, int height)
 }
 #endif
 
-int IMP_FrameSource_ChnStatQuery(int chnNum, void *stat)
+int IMP_FrameSource_ChnStatQuery(int chnNum, IMPFSChannelState *stat)
 {
     if (chnNum < 0 || chnNum >= FS_MAX_CHANNELS || stat == NULL) return -1;
     /* stat is an IMPFSChnState enum (4 bytes); vendor stores the channel

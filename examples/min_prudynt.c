@@ -84,7 +84,6 @@ int main(int argc, char **argv) {
     sensor.i2c.addr = 0x37;           // from /proc/jz/sensor (gc2053)
     sensor.i2c.i2c_adapter = 0;       // default bus (matches streamer default)
     sensor.rst_gpio = 91;             // default used by streamer when /proc not present
-    sensor.sensor_id = 0x2053;        // chip id (optional)
     CHK(IMP_ISP_AddSensor(&sensor), "IMP_ISP_AddSensor");
     CHK(IMP_ISP_EnableSensor(), "IMP_ISP_EnableSensor");
 

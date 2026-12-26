@@ -911,6 +911,7 @@ int IMP_AO_DisableChn(int device, int channel)
 #else
 #define T32_AO_ORDER_N 3
 #endif
+#define T32_AO_SLOT_NS 2                /* AO_MODULE_NS, not in the T33 header */
 
 static void t32_ao_effects(int16_t *samples, int count)
 {
@@ -934,7 +935,7 @@ static void t32_ao_effects(int16_t *samples, int count)
                 t32_agc_run(t32_ao.agc, samples, count,
                             t32_algo_frame(attr->samplerate));
             break;
-        case AO_MODULE_NS:
+        case T32_AO_SLOT_NS:
             if (t32_ao.ns_enabled)
                 t32_ns_run(t32_ao.ns, samples, count, t32_ao.ns_frame);
             break;

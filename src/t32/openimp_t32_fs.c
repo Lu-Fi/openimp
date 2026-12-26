@@ -1602,7 +1602,7 @@ int IMP_FrameSource_GetFrameDepth(int chnNum, int *depth)
     return 0;
 }
 
-int IMP_FrameSource_GetFrame(int chnNum, void **frame)
+int IMP_FrameSource_GetFrame(int chnNum, IMPFrameInfo **frame)
 {
     struct t32_fs_chn *c = fs_get(chnNum);
     struct timespec until;
@@ -1655,7 +1655,7 @@ int IMP_FrameSource_GetFrame(int chnNum, void **frame)
     return 0;
 }
 
-int IMP_FrameSource_ReleaseFrame(int chnNum, void *frame)
+int IMP_FrameSource_ReleaseFrame(int chnNum, IMPFrameInfo *frame)
 {
     struct t32_fs_chn *c = fs_get(chnNum);
     int i, rc = -1;
@@ -2012,10 +2012,10 @@ static void fs_deadline(struct timespec *t, int sec)
     t->tv_sec += sec;
 }
 
-int IMP_FrameSource_GetTimedFrame(int chnNum, void *framets, int block, void *framedata,
-                                  void *frame)
+int IMP_FrameSource_GetTimedFrame(int chnNum, IMPFrameTimestamp *framets, int block, void *framedata,
+                                  IMPFrameInfo *frame)
 {
-    const struct { uint64_t ts, minus, plus; } *ts = framets;   /* vendor IMPFrameTimestamp; only ts is used */
+    const IMPFrameTimestamp *ts = framets;  /* only ts is used */
     IMPFrameInfo *out = frame;
     struct t32_fs_chn *c;
     struct timespec until;

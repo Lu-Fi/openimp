@@ -18,17 +18,23 @@ extern "C" {
  */
 typedef enum {
     AUDIO_SAMPLE_RATE_8000 = 8000,      /**< 8KHz */
+    AUDIO_SAMPLE_RATE_12000 = 12000,    /**< 12KHz */
     AUDIO_SAMPLE_RATE_16000 = 16000,    /**< 16KHz */
     AUDIO_SAMPLE_RATE_24000 = 24000,    /**< 24KHz */
+    AUDIO_SAMPLE_RATE_32000 = 32000,    /**< 32KHz */
     AUDIO_SAMPLE_RATE_44100 = 44100,    /**< 44.1KHz */
-    AUDIO_SAMPLE_RATE_48000 = 48000     /**< 48KHz */
+    AUDIO_SAMPLE_RATE_48000 = 48000,    /**< 48KHz */
+    AUDIO_SAMPLE_RATE_96000 = 96000     /**< 96KHz */
 } IMPAudioSampleRate;
 
 /**
  * Audio bit width
  */
 typedef enum {
-    AUDIO_BIT_WIDTH_16 = 16             /**< 16-bit */
+    AUDIO_BIT_WIDTH_16 = 16,            /**< 16-bit */
+#if defined(PLATFORM_T32)
+    AUDIO_BIT_WIDTH_24 = 24             /**< 24-bit */
+#endif
 } IMPAudioBitWidth;
 
 /**
@@ -49,6 +55,7 @@ typedef enum {
     PT_G726 = 3,                        /**< G.726 */
     PT_AEC = 4,                         /**< AEC */
     PT_ADPCM = 5,                       /**< ADPCM */
+    PT_MAX = 6,                         /**< Vendor: number of built-in types */
     PT_OPUS = 6,                        /**< Opus */
     PT_AAC = 7                          /**< AAC */
 } IMPAudioPalyloadType;
@@ -588,7 +595,9 @@ typedef enum {
 typedef enum {
     AO_MODULE_HPF = 0,
     AO_MODULE_AGC,
+#if !defined(PLATFORM_T33)
     AO_MODULE_NS,
+#endif
     AO_MODULE_BUTT
 } AudioAO_Type;
 

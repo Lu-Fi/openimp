@@ -212,7 +212,7 @@ int DMA_RmemFlushCache(void *p, uint32_t n, int dir)
 void DMA_RmemStreamStarted(void)
 {
 }
-uint64_t IMP_System_GetTimeStamp(void)
+int64_t IMP_System_GetTimeStamp(void)
 {
     return 0;
 }

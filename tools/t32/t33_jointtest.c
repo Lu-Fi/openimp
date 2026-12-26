@@ -80,7 +80,7 @@ int main(int argc, char **argv)
     }
     for (i = 0; i < n; i++) {
         IMPFrameInfo *f1 = NULL, *f2 = NULL;
-        int r1 = IMP_FrameSource_GetFrame(1, (void **)&f1), r2 = IMP_FrameSource_GetFrame(2, (void **)&f2);
+        int r1 = IMP_FrameSource_GetFrame(1, &f1), r2 = IMP_FrameSource_GetFrame(2, &f2);
         if (r1 || r2) { printf("JT frame %d get %x %x\n", i, (unsigned)r1, (unsigned)r2); }
         if (!r1) {
             const uint8_t *y = (const uint8_t *)(uintptr_t)f1->virAddr;
