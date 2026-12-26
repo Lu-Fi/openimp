@@ -1,0 +1,177 @@
+/*
+ * Host test of the ISP API state handling in src/isp/isp_tseries.c (openimp #2339 / #2340), built for
+ * T20, T21, T23, T30 and T31 against a fake driver: every ioctl is counted, any request can be made to fail.
+ */
+#include <errno.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "core/globals.h"
+#include "dma_alloc.h"
+#include "imp/imp_isp.h"
+#include "isp/isp_tseries_dev.h"
+
+#define S_CTRL 0xc008561cu
+#define G_CTRL 0xc008561bu
+#define TUNING 0xc00c56c6u
+
+extern int IMP_ISP_WDR_ENABLE(int mode);
+extern int IMP_ISP_WDR_ENABLE_Get(int *mode);
+
+ISPDevice *gISP;
+static int failures;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %d: %s\n", __LINE__, #c); failures++; } } while (0)
+
+static uint32_t fail_req;               /* this request answers -1 */
+static int n_ioctl, n_req[2];           /* all, and the ones equal to watch_req[] */
+static uint32_t watch_req[2];
+static int32_t last_ctl[3];             /* words of the last tuning / S_CTRL request */
+static int n_ctl;
+static int enum_index;                  /* the driver lists the sensor at this index */
+static int blocks;                      /* live IMP_Alloc blocks */
+static int freed_bad;
+
+int IMP_Log_Get_Option(void) { return 0; }
+void imp_log_fun(int level, int option, int type, ...) { (void)level; (void)option; (void)type; }
+
+int32_t IMP_Alloc(void *info, int32_t size, const char *name)
+{
+    IMPDMABufferInfo *b = info;
+
+    (void)name;
+    memset(info, 0, 0x94);
+    b->phys_addr = 0x100000u + (uint32_t)++blocks * 0x1000u;
+    b->size = (uint32_t)size;
+    return 0;
+}
+
+int DMA_FreePhys(uint32_t phys)
+{
+    if (phys < 0x101000u)
+        freed_bad++;
+    blocks--;
+    return 0;
+}
+
+int __wrap_ioctl(int fd, unsigned long r, ...)
+{
+    uint32_t req = (uint32_t)r;
+    va_list ap;
+    int32_t *p;
+
+    (void)fd;
+    va_start(ap, r);
+    p = va_arg(ap, int32_t *);
+    va_end(ap);
+    n_ioctl++;
+    n_req[0] += req == watch_req[0];
+    n_req[1] += req == watch_req[1];
+    if (req == S_CTRL || req == TUNING) {
+        n_ctl++;
+        memcpy(last_ctl, p, req == S_CTRL ? 8 : 12);
+    }
+    if (req == fail_req) {
+        errno = EINVAL;
+        return -1;
+    }
+    switch (req) {
+    case 0xc050561au:                   /* enumerate */
+        if (p[0] == enum_index)
+            strcpy((char *)&p[1], "sc2336");
+        else if (p[0] > enum_index)
+            return -1;
+        break;
+    case 0x40045626u:                   /* selected input */
+        *p = 0;
+        break;
+    case 0x800856d5u:                   /* ISP buffer size (T21, T31) */
+        p[1] = 0x1000;
+        break;
+    case 0x800c56d5u:                   /* T23: index, phys, size */
+        p[2] = 0x1000;
+        break;
+    case 0x800856d7u:                   /* WDR buffer size */
+        p[1] = 0x1000;
+        break;
+    }
+    return 0;
+}
+
+static int open_fails;
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...)
+{
+    if (strncmp(path, "/dev/", 5) != 0)
+        return __real_open(path, flags, 0644);
+    if (open_fails) {
+        errno = ENOENT;
+        return -1;
+    }
+    return dup(0);
+}
+
+static IMPSensorInfo sensor;
+
+static void test_sensor_buffers(void)
+{
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20) || defined(PLATFORM_T23) || defined(PLATFORM_T31)
+    const uint32_t set_buf =
+#if defined(PLATFORM_T23)
+        0x800c56d4u;
+#else
+        0x800856d4u;
+#endif
+
+    /* I-14: the block of a failed AddSensor is not lost by the retry */
+    fail_req = set_buf;
+    CHECK(IMP_ISP_AddSensor(&sensor) == -1);
+    CHECK(IMP_ISP_AddSensor(&sensor) == -1);
+    fail_req = 0;
+    CHECK(IMP_ISP_AddSensor(&sensor) == 0);
+    CHECK(blocks == 1);
+    CHECK(IMP_ISP_DelSensor(&sensor) == 0);
+    CHECK(blocks == 0);
+#if defined(PLATFORM_T23)
+    /* the buffer of the sensor the driver lists as number 1 */
+    enum_index = 1;
+    CHECK(IMP_ISP_AddSensor(&sensor) == 0 && blocks == 1);
+    CHECK(IMP_ISP_DelSensor(&sensor) == 0);
+    CHECK(blocks == 0);
+    enum_index = 0;
+#endif
+#endif
+#if defined(PLATFORM_T31)
+    {
+        int mode = -1;
+
+        /* the WDR mode and the WDR buffer are two words (T31 1.1.6 +0xb0 / +0xb4) */
+        CHECK(IMP_ISP_WDR_ENABLE(1) == 0);
+        CHECK(IMP_ISP_AddSensor(&sensor) == 0 && blocks == 2);
+        CHECK(IMP_ISP_WDR_ENABLE_Get(&mode) == 0 && mode == 1);
+        CHECK(IMP_ISP_DelSensor(&sensor) == 0 && blocks == 0);
+        CHECK(IMP_ISP_WDR_ENABLE_Get(&mode) == 0 && mode == 1);
+        /* off and on again without a WDR buffer: DelSensor frees nothing twice */
+        CHECK(IMP_ISP_WDR_ENABLE(0) == 0);
+        CHECK(IMP_ISP_AddSensor(&sensor) == 0 && blocks == 1);
+        CHECK(IMP_ISP_WDR_ENABLE(1) == 0);
+        CHECK(IMP_ISP_DelSensor(&sensor) == 0 && blocks == 0 && freed_bad == 0);
+        CHECK(IMP_ISP_WDR_ENABLE(0) == 0);
+    }
+#endif
+}
+
+int main(void)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
+    strcpy(sensor.name, "sc2336");
+    CHECK(IMP_ISP_Open() == 0);
+    test_sensor_buffers();
+    if (failures)
+        return 1;
+    puts("isp_state_test: ok");
+    return 0;
+}

@@ -54,6 +54,8 @@ ROI_CLAMP_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-roi-clamp-test
 FIXED_CONTRAST_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-fixed-contrast-test
 # custom AE / AWB library path, T31 and T23 builds of isp_tseries.c
 CUSTOM_ALGO_TEST_BINS := $(PROJECT_DIR)/build/tests/custom-algo-test-t31 $(PROJECT_DIR)/build/tests/custom-algo-test-t23
+# ISP API state handling (#2339 / #2340), one build per SoC
+ISP_STATE_TEST_BINS := $(foreach s,t20 t21 t23 t30 t31,$(PROJECT_DIR)/build/tests/isp-state-test-$(s))
 EVAL_INFO_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-eval-info-test
 BIN_PATH_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-bin-path-test
 LOG_SINK_TEST_BIN := $(PROJECT_DIR)/build/tests/t31-log-sink-test
@@ -84,7 +86,7 @@ check-main: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) $(AVC_DEQUEUE_TES
 	$(P2_RC_MODE_TEST_BIN) $(P2_BUFSHARE_TEST_BIN) $(P2_HOLD_TEST_BIN) $(FIFO_TEST_BIN) $(MASK_RGB2YUV_TEST_BIN) $(AL_RC_TRACE_TEST_BIN) $(AL_RC_OVERLOAD_TEST_BIN) $(AL_RC_LONGRUN_TEST_BIN) $(AL_RC_NEWTON_TEST_BIN) \
 	$(LOG_LIMIT_TEST_BIN) $(LOG_LEVEL_TEST_BIN) $(LOG_LEVEL_DBG_TEST_BIN) $(ISP_AE_ATTR_TEST_BIN) $(VIDEO_DROP_TEST_BIN) $(VBM_DELAY_TEST_BIN) $(ROI_CLAMP_TEST_BIN) \
 	$(FIXED_CONTRAST_TEST_BIN) $(EVAL_INFO_TEST_BIN) $(BIN_PATH_TEST_BIN) $(LOG_SINK_TEST_BIN) \
-	$(DMIC_OSS3_TEST_BINS) $(CUSTOM_ALGO_TEST_BINS) \
+	$(DMIC_OSS3_TEST_BINS) $(CUSTOM_ALGO_TEST_BINS) $(ISP_STATE_TEST_BINS) \
 	companion-stage
 	$(STREAM_LAYOUT_TEST_BIN)
 	for bin in $(DMIC_OSS3_TEST_BINS); do $$bin || exit 1; done
@@ -125,6 +127,7 @@ check-main: $(STREAM_LAYOUT_TEST_BIN) $(RATE_CONTROL_TEST_BIN) $(AVC_DEQUEUE_TES
 	$(VBM_DELAY_TEST_BIN)
 	$(FIXED_CONTRAST_TEST_BIN)
 	for bin in $(CUSTOM_ALGO_TEST_BINS); do $$bin || exit 1; done
+	for bin in $(ISP_STATE_TEST_BINS); do $$bin || exit 1; done
 	$(EVAL_INFO_TEST_BIN)
 	$(BIN_PATH_TEST_BIN)
 	$(LOG_SINK_TEST_BIN)
@@ -155,6 +158,17 @@ $(PROJECT_DIR)/build/tests/custom-algo-test-%: custom_algo_test.c $(PROJECT_DIR)
 		"-D_Static_assert(a,b)=" -DPLATFORM_$(shell echo $* | tr a-z A-Z) -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		custom_algo_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c \
 		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -o "$@"
+
+isp_state_defs_t20 := -DPLATFORM_T20 -DPLATFORM_T21
+isp_state_srcs_t23 := $(PROJECT_DIR)/src/isp/isp_t23_tuning.c
+isp_state_srcs_t30 := $(addprefix $(PROJECT_DIR)/src/t30/,t30_ncu.c t30_ncu_par104.c t30_ncu_par105.c)
+$(PROJECT_DIR)/build/tests/isp-state-test-%: isp_state_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $(PROJECT_DIR)/src/isp/isp_t23_tuning.c $(wildcard $(PROJECT_DIR)/src/isp/*.h)
+	mkdir -p "$(dir $@)"
+	$(CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-unused-function -Wno-unused-variable -Wno-format-security -Wno-unused-result \
+		-Wno-cast-function-type -Wno-missing-field-initializers -fno-pie -no-pie \
+		"-D_Static_assert(a,b)=" $(or $(isp_state_defs_$*),-DPLATFORM_$(shell echo $* | tr a-z A-Z)) \
+		-I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include isp_state_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $(PROJECT_DIR)/src/core/imp_log_emit.c $(isp_state_srcs_$*) \
+		-Wl,--wrap=ioctl,--wrap=open,--unresolved-symbols=ignore-all -lpthread -lm -o "$@"
 
 $(FIXED_CONTRAST_TEST_BIN): fixed_contrast_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c
 	mkdir -p "$(dir $@)"
