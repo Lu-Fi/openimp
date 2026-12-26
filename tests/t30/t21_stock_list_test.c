@@ -177,27 +177,30 @@ static void size_rules(void)
         { 2304, 1296, 0x050f08ffu, 0x08080303u, 0x0000508fu },
     };
 #else
-/* The size rules of the T21 P list (#2426).  Expected words: the 1.0.33
+/* The size rules of the T21 list (#2426, #2437).  Expected words: the 1.0.33
  * rate control and H264E_T21_SliceInit run under unicorn with these sizes
  * (tools/eprc_oracle.py Sim). */
 static void size_rules(void)
 {
-    static const struct { uint16_t w, h; uint32_t window, fsc; } v[] = {
-        { 64, 64, 0x003f003fu, 0 },
-        { 320, 180, 0x00bf013fu, 0 },
-        { 640, 180, 0x00bf027fu, 0 },
-        { 636, 356, 0x016f027fu, 0 },
-        { 640, 360, 0x016f027fu, 0 },
-        { 800, 600, 0x025f031fu, 0 },
-        { 800, 624, 0x026f031fu, 0 },
-        { 816, 608, 0x025f032fu, 0 },
-        { 816, 609, 0x026f032fu, 0x88080303u },
-        { 816, 624, 0x026f032fu, 0x88080303u },
-        { 640, 1920, 0x077f027fu, 0 },
-        { 1920, 608, 0x025f077fu, 0 },
-        { 1280, 720, 0x02cf04ffu, 0x88080303u },
-        { 1920, 1080, 0x043f077fu, 0x88080303u },
-        { 1920, 1088, 0x043f077fu, 0x88080303u },
+    static const struct { uint16_t w, h; uint32_t window, fsc, emc; } v[] = {
+        { 64, 64, 0x003f003fu, 0, 0x00040303u },
+        { 320, 180, 0x00bf013fu, 0, 0x00040b13u },
+        { 640, 180, 0x00bf027fu, 0, 0x00000b27u },
+        { 480, 270, 0x010f01dfu, 0, 0x0004101du },
+        { 528, 288, 0x011f020fu, 0, 0x00041120u },
+        { 544, 288, 0x011f021fu, 0, 0x00001121u },
+        { 636, 356, 0x016f027fu, 0, 0x00001627u },
+        { 640, 360, 0x016f027fu, 0, 0x00001627u },
+        { 800, 600, 0x025f031fu, 0, 0x00002531u },
+        { 800, 624, 0x026f031fu, 0, 0x00002631u },
+        { 816, 608, 0x025f032fu, 0, 0x00002532u },
+        { 816, 609, 0x026f032fu, 0x88080303u, 0x00002632u },
+        { 816, 624, 0x026f032fu, 0x88080303u, 0x00002632u },
+        { 640, 1920, 0x077f027fu, 0, 0x00007727u },
+        { 1920, 608, 0x025f077fu, 0, 0x00002577u },
+        { 1280, 720, 0x02cf04ffu, 0x88080303u, 0x00002c4fu },
+        { 1920, 1080, 0x043f077fu, 0x88080303u, 0x00004377u },
+        { 1920, 1088, 0x043f077fu, 0x88080303u, 0x00004377u },
     };
 #endif
     static h264_cabac_t cabac;
@@ -244,13 +247,13 @@ static void size_rules(void)
                     assert(word(pairs, 0x50048) == 0x02000200u);
                     assert(word(pairs, 0x50000) == 0x547fd9b1u);
                 }
-                assert(word(pairs, 0x30000) == v[k].emc);
                 assert(word(pairs, 0xb0000) ==
                        (p ? 0x0002ff63u : 0x0002ff21u));
 #else
                 assert(word(pairs, 0xb0000) ==
                        (p ? 0x0002ffffu : 0x0002ffbdu));
 #endif
+                assert(word(pairs, 0x30000) == v[k].emc);
                 assert(word(pairs, 0x60014) == (ring ? 0x6000000u : 0u));
                 assert(word(pairs, 0x60018) == (ring ? 0x6400000u : 0u));
                 /* the visible size stays in the loop-filter registers */
