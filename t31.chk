@@ -1,0 +1,235 @@
+simd128 T10 T20: 352 vectors, 0 differences
+simd128 T21: 176 vectors, 0 differences
+simd128 T23: 176 vectors, 0 differences
+simd128 T30: 176 vectors, 0 differences
+simd128 T31: 176 vectors, 0 differences
+ipu_csc: 2472 vectors, 0 differences
+../../src/isp/isp_tseries.c: In Funktion »IMP_ISP_Open«:
+../../src/isp/isp_tseries.c:196:24: warning: Rückgabewert von »write«, die mit dem Attribut »warn_unused_result« deklariert wurde, wird ignoriert [-Wunused-result]
+  196 |             if (n > 0) write(kfd, buf, (size_t)n);
+      |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/isp/isp_tseries.c:214:28: warning: Rückgabewert von »write«, die mit dem Attribut »warn_unused_result« deklariert wurde, wird ignoriert [-Wunused-result]
+  214 |                 if (n > 0) write(kfd, buf, (size_t)n);
+      |                            ^~~~~~~~~~~~~~~~~~~~~~~~~~
+companion-stage: 0 as wanted (HW_JPEG=- STAGE=-)
+companion-stage: 0 as wanted (HW_JPEG=0 STAGE=-)
+companion-stage: 1 as wanted (HW_JPEG=0 STAGE=1)
+companion-stage: 0 as wanted (HW_JPEG=- STAGE=1)
+osd cover: 41472 covers, 200 vendor cases (15 covers the vendor drops are drawn)
+osd mask ipu: masks in every picture, 612 jobs, 205 opens
+osd mask ipu (off): masks in every picture, 0 jobs, 0 opens
+isp mask clip: 8966 windows
+T31 stream-layout tests passed
+dmic_oss3_test: ok
+dmic_oss3_test: ok
+dmic_oss3_test: ok
+dmic_oss3_test: ok
+traces/cbr_4.trc: 150 pictures, ok
+traces/cbr_3.trc: 150 pictures, ok
+traces/cappedquality_1.trc: 150 pictures, ok
+traces/synthetic_cbrgop_1.trc: 150 pictures, ok
+traces/cappedvbr_1.trc: 150 pictures, ok
+traces/synthetic_cbrhrd_1.trc: 150 pictures, ok
+traces/vbr_2.trc: 150 pictures, ok
+traces/synthetic_slip_1.trc: 150 pictures, ok
+traces/cbr_2.trc: 150 pictures, ok
+traces/vbr_4.trc: 150 pictures, ok
+traces/vbr_3.trc: 150 pictures, ok
+traces/cappedvbr_3.trc: 150 pictures, ok
+traces/cappedvbr_4.trc: 150 pictures, ok
+traces/cappedquality_3.trc: 150 pictures, ok
+traces/cappedquality_4.trc: 150 pictures, ok
+traces/cbr_1.trc: 150 pictures, ok
+traces/synthetic_cbrgop_2.trc: 150 pictures, ok
+traces/cappedvbr_2.trc: 150 pictures, ok
+traces/vbr_1.trc: 150 pictures, ok
+traces/cappedquality_2.trc: 150 pictures, ok
+gop 20 intra 0%: QP 45 held for 29700 pictures, down after 386
+gop 20 intra 50%: QP 45 held for 29700 pictures, down after 386
+gop 20 intra 90%: QP 45 held for 29700 pictures, down after 386
+gop 30 intra 0%: QP 45 held for 29700 pictures, down after 366
+gop 30 intra 50%: QP 45 held for 29700 pictures, down after 366
+gop 30 intra 90%: QP 45 held for 29700 pictures, down after 366
+gop 50 intra 0%: QP 45 held for 29700 pictures, down after 356
+gop 50 intra 50%: QP 45 held for 29700 pictures, down after 356
+gop 50 intra 90%: QP 45 held for 29700 pictures, down after 356
+gop 75 intra 0%: QP 45 held for 29700 pictures, down after 306
+gop 75 intra 50%: QP 45 held for 29700 pictures, down after 306
+gop 75 intra 90%: QP 45 held for 29700 pictures, down after 311
+t31 al rc overload: ok
+  AL mode 1 busy after still: 0.84 Mbit per picture
+al_rc_longrun: ok
+al_rc newton cap: OK (11892)
+ep3_runtime_guard: PASS
+T31 rate-control tests passed
+avc dequeue timeout under signals: OK (266.4 ms, 826 signals)
+T31 ready-event tests passed
+T31 audio codec tests passed
+T10/T20 audio codec tests passed
+T21 audio codec tests passed
+T40 audio codec tests passed
+T41 audio codec tests passed
+T31 frame-pin tests passed
+T31 AI AEC through GetFrame: echo reduced 52.7 dB
+T31 AO SendFrame (OSS2): all checks passed
+T31 AO CacheSwitch: all checks passed
+ai stale fragment filter tests passed
+T31 HEVC header tests passed
+aec 16000 Hz frame 640 delay  1.5 ms: ERLE 44.3 dB (first 2 s 39.9 dB), near-end only loss 0.1 dB, double talk (echo +13.3 dB over near): near kept at -42.6 dB, echo reduced 21.9 dB, AECM delay 8 ms, 11.80 ms CPU per s audio (1.18% of one host core)
+aec 16000 Hz frame 160 delay  1.5 ms: ERLE 44.9 dB (first 2 s 36.3 dB), near-end only loss 0.1 dB, double talk (echo +14.3 dB over near): near kept at -48.6 dB, echo reduced 23.7 dB, AECM delay 8 ms
+aec 16000 Hz frame 640 delay 40.0 ms: ERLE 40.9 dB (first 2 s 38.8 dB), near-end only loss 0.1 dB, double talk (echo +12.6 dB over near): near kept at -41.3 dB, echo reduced 20.1 dB, AECM delay 36 ms
+aec  8000 Hz frame 320 delay  1.5 ms: ERLE 36.0 dB (first 2 s 35.8 dB), near-end only loss 0.1 dB, double talk (echo +9.3 dB over near): near kept at -31.5 dB, echo reduced 15.7 dB, AECM delay 8 ms, 5.46 ms CPU per s audio (0.55% of one host core)
+aec lab  8000 Hz 1 kHz tone stationary: ERLE 0.1 dB
+aec lab  8000 Hz 1 kHz tone modulated 3 Hz: ERLE 35.9 dB
+aec lab  8000 Hz noise burst stationary: ERLE 0.1 dB
+aec lab  8000 Hz noise burst modulated 3 Hz: ERLE 46.2 dB
+aec lab 16000 Hz 1 kHz tone stationary: ERLE 0.1 dB
+aec lab 16000 Hz 1 kHz tone modulated 3 Hz: ERLE 40.1 dB
+aec lab 16000 Hz noise burst stationary: ERLE 0.1 dB
+aec lab 16000 Hz noise burst modulated 3 Hz: ERLE 45.9 dB
+aec no echo  8000 Hz far noise 3 Hz -18 dBFS, near steady noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far noise 3 Hz -5 dBFS, near steady noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far talker -25 dBFS, near steady noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far noise 3 Hz -18 dBFS, near fluctuating noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far noise 3 Hz -5 dBFS, near fluctuating noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far talker -25 dBFS, near fluctuating noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far noise 3 Hz -18 dBFS, near talker: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far noise 3 Hz -5 dBFS, near talker: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far talker -25 dBFS, near talker: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far noise 3 Hz -18 dBFS, near steady noise + echo 15 dB under it: near-end loss 0.1 dB, echo gate 0 %
+aec no echo  8000 Hz far noise 3 Hz -18 dBFS, near steady noise + echo 6 dB under it: near-end loss 10.9 dB, echo gate 100 %
+aec no echo 16000 Hz far noise 3 Hz -18 dBFS, near steady noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo 16000 Hz far noise 3 Hz -5 dBFS, near steady noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo 16000 Hz far talker -25 dBFS, near steady noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo 16000 Hz far noise 3 Hz -18 dBFS, near fluctuating noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo 16000 Hz far noise 3 Hz -5 dBFS, near fluctuating noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo 16000 Hz far talker -25 dBFS, near fluctuating noise: near-end loss 0.1 dB, echo gate 0 %
+aec no echo 16000 Hz far noise 3 Hz -18 dBFS, near talker: near-end loss 0.1 dB, echo gate 0 %
+aec no echo 16000 Hz far noise 3 Hz -5 dBFS, near talker: near-end loss 0.1 dB, echo gate 0 %
+aec no echo 16000 Hz far talker -25 dBFS, near talker: near-end loss 0.3 dB, echo gate 7 %
+aec no echo 16000 Hz far noise 3 Hz -18 dBFS, near steady noise + echo 15 dB under it: near-end loss 0.1 dB, echo gate 0 %
+aec no echo 16000 Hz far noise 3 Hz -18 dBFS, near steady noise + echo 6 dB under it: near-end loss 6.0 dB, echo gate 24 %
+[MXU] nv12_rotate: MXU2 (selftest bit-exact)
+[MXU] nv12_rotate: C (MXU2 selftest mismatch)
+[MXU] sigill: C (no MXU2 for this process: SIGILL)
+[MXU] again: MXU2 (selftest bit-exact)
+[MXU] nv12_rotate: C (OPENIMP_MXU=0)
+[MXU] env: C (OPENIMP_MXU=0)
+[MXU] nv12_rotate: MXU2 (selftest bit-exact)
+nv12_rotate_test: ok
+lambda_test: AVC/HEVC default lambda tables bit-identical (12 formula overrides)
+t31 hwrc target test: ok
+roi_clamp_test: OK
+AI lifecycle tests passed
+alsa_pcm_test: ok
+diagonal stroke thickness (perpendicular, interior steps):
+  45 deg lw 1 over 291 steps: new 0.71..0.71 (mean 0.71), old 0.71..0.71 (mean 0.71)
+  45 deg lw 2 over 289 steps: new 2.12..2.12 (mean 2.12), old 2.12..2.12 (mean 2.12)
+  45 deg lw 4 over 285 steps: new 4.24..4.24 (mean 4.24), old 4.95..4.95 (mean 4.95)
+  45 deg lw 8 over 277 steps: new 7.78..7.78 (mean 7.78), old 10.61..10.61 (mean 10.61)
+  30 deg lw 1 over 291 steps: new 0.87..0.87 (mean 0.87), old 0.87..0.87 (mean 0.87)
+  30 deg lw 2 over 289 steps: new 1.73..1.73 (mean 1.73), old 1.73..2.60 (mean 2.23)
+  30 deg lw 4 over 285 steps: new 4.33..4.33 (mean 4.33), old 4.33..5.20 (mean 4.96)
+  30 deg lw 8 over 277 steps: new 7.80..7.80 (mean 7.80), old 10.40..11.26 (mean 10.43)
+  60 deg lw 1 over 164 steps: new 0.87..0.87 (mean 0.87), old 0.87..0.87 (mean 0.87)
+  60 deg lw 2 over 162 steps: new 1.73..1.73 (mean 1.73), old 1.73..2.60 (mean 2.23)
+  60 deg lw 4 over 158 steps: new 4.33..4.33 (mean 4.33), old 4.33..5.19 (mean 4.96)
+  60 deg lw 8 over 150 steps: new 7.79..7.79 (mean 7.79), old 10.39..11.26 (mean 10.43)
+angle sweep 0..180 deg, lw 2..8: worst |width - lw| = 0.463 px
+osd_draw_test: ok
+[Encoder] IMP_Encoder_GetChnEvalInfo: invalid channel 9 (0..8)
+[Encoder] JPEG channel 2: encoder busy or rmem short, delivering the last picture again (7 bytes, 40 ms old) [1 skipped]
+[Encoder] OpenIMP_Encoder_StreamIsReused: invalid channel 9 (0..8)
+[Encoder] IMP_Encoder_FlushStream: invalid channel 9 (0..8)
+[Encoder] IMP_Encoder_FlushStream: invalid channel -1 (0..8)
+p2 JPEG source tests passed
+[Encoder] IMP_Encoder_CreateChn: invalid channel -1 (0..8)
+[Encoder] IMP_Encoder_CreateChn: invalid channel 4096 (0..8)
+[Encoder] IMP_Encoder_CreateChn: NULL argument
+[Encoder] IMP_Encoder_GetStream: invalid channel -5 (0..8)
+[Encoder] IMP_Encoder_GetStream: NULL argument
+[Encoder] IMP_Encoder_ReleaseStream: NULL argument
+[Encoder] IMP_Encoder_ReleaseStream: invalid channel 99999 (0..8)
+[Encoder] IMP_Encoder_StartRecvPic: invalid channel -1 (0..8)
+[Encoder] IMP_Encoder_StopRecvPic: invalid channel 1048576 (0..8)
+[Encoder] p2_polling_entry: invalid channel -1 (0..8)
+[Encoder] Invalid Channel Num: -1
+[Encoder] IMP_Encoder_DestroyChn: invalid channel -1 (0..8)
+[Encoder] IMP_Encoder_CreateGroup: invalid group -1 (0..5)
+[Encoder] IMP_Encoder_RegisterChn: invalid group -1 (0..5)
+[Encoder] CreateChn(6): rate-control minQp 0 is outside 1..51, using 1
+
+[Encoder] CreateChn(6): rate-control maxQp -1 is outside 1..51, using 1
+
+[Encoder] CreateChn(6): rate-control minQp 0 is outside 1..51, using 1
+
+[Encoder] CreateChn(6): rate-control maxQp -1 is outside 1..51, using 1
+
+[Encoder] CreateChn(7): rate-control qp 1500 is outside 1..51, using 51
+
+p2 rc mode tests passed
+[Encoder] encChn Channel Num: 9
+[Encoder] encChn Channel Num: -1
+[Encoder] Invalid share Channel Num: 9
+[Encoder] encChn Channel Num: 9
+[Encoder] CreateChn(2): JPEG channel shares the buffers of channel 0, which holds no video encoder (the stock libimp fails here: create the video channel first); OpenIMP gives the JPEG channel its own and goes on
+[Encoder] CreateChn(1): JPEG channel shares the buffers of channel 2, which holds no video encoder (the stock libimp fails here: create the video channel first); OpenIMP gives the JPEG channel its own and goes on
+[Encoder] CreateChn(3): JPEG channel shares the buffers of channel 3, which holds no video encoder (the stock libimp fails here: create the video channel first); OpenIMP gives the JPEG channel its own and goes on
+[Encoder] IMP_Encoder_CreateGroup: invalid group 6 (0..5)
+[Encoder] IMP_Encoder_CreateChn: invalid channel 9 (0..8)
+[Encoder] IMP_Encoder_SetChnEntropyMode: chn 0 already created
+
+p2_bufshare_test OK
+N=0: held 2 (vendor 2)
+N=1: held 1 (vendor 1)
+N=2: held 2 (vendor 2)
+N=3: held 3 (vendor 3)
+p2_hold_test: ok
+[Fifo] Init failed: invalid parameters
+fifo: PASS
+t31 mask rgb2yuv: OK
+log_limit_test: ok (19.5 ns per limited call on this host, 1)
+log_level_test: ok
+log_level_test: ok
+isp ae attr tests passed
+[ISP] video drop: no frame for 2 s (report 1)
+[ISP] video drop: no frame for 4 s (report 2)
+[ISP] video drop: no frame for 6 s (report 3)
+[ISP] video drop: no frame for 2 s (report 1)
+[ISP] video drop: no frame for 4 s (report 2)
+[ISP] video drop: no frame for 6 s (report 3)
+video drop monitor tests passed
+VBM delay FIFO tests passed
+t31 fixed contrast: all checks passed
+openimp-algo: AE get handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AWB get handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AE worker resumed after 6 retries
+openimp-algo: AWB worker resumed after 6 retries
+openimp-algo: AE set handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AE worker resumed after 1 retries
+openimp-algo: AE set handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AE worker resumed after 1 retries
+openimp-algo: AE set handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AE worker resumed after 1 retries
+openimp-algo: AE get handle ioctl failed: Bad address
+t31 custom algo: all checks passed
+openimp-algo: AE get handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AWB get handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AWB worker resumed after 6 retries
+openimp-algo: AE worker resumed after 6 retries
+openimp-algo: AE set handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AE worker resumed after 1 retries
+openimp-algo: AE set handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AE worker resumed after 1 retries
+openimp-algo: AE set handle ioctl: Interrupted system call (retry 1)
+openimp-algo: AE worker resumed after 1 retries
+openimp-algo: AE get handle ioctl failed: Bad address
+t23 custom algo: all checks passed
+t31 eval info record tests passed
+bin_path_test OK
+[tag] f.c:1 fn: x
+sink 2 messages: 'bare msg'
+log_sink_test OK
+osd lock: OK, 9253 jobs
+dmic_switch_test: PASS (80 switches, worst 4.99 ms, 379 frames)
+dmic_switch_test: PASS (80 switches, worst 4.63 ms, 379 frames)

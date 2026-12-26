@@ -1,0 +1,294 @@
+t40 p3 controls test skipped (set T40_HEADERS)
+openimp-isposd: chn0 handle0: no pool memory for 4096 bytes (pool 128, used 0)
+openimp-isposd: pIspOsdAttr is not null, not supported
+openimp-isposd: chn 0 only supports 8 pictures
+openimp-isposd: region 64x16 at 600,0 exceeds the 640x360 frame
+openimp-isposd: chn1 region 1 hasn't been created
+openimp-isposd: chn4 get frame param err
+openimp-isposd: chn1 region 0: type 0, stride 256 height 16 invalid
+openimp-isposd: chn1 region 0 can't change the picture size, destroy and recreate it
+openimp-isposd: chn1 rgn 7 is free, can't set showflag
+openimp-isposd: chn1 region 1 overlaps an earlier region, not shown
+t40 isp osd: ok
+t40 abi layout vs vendor headers skipped (set T40_HEADERS)
+codec_frame_ts_test OK
+startup eRcOptions 1: I40 P44 I43 P44 P44 P40 (vendor I40 P44 I43 P44 P44 P40)
+startup eRcOptions 0: I40 P44 I20 P21 P21 P23
+startup VBR eRcOptions 1: I40 P44 I43 P44 P44 P40
+startup VBR eRcOptions 0: I40 P44 I20 P21 P21 P23
+ch1 cbr 500                   640x360  CBR   500 kbit/s ->   502.5 kbit/s (1.01) last qp 34
+ch1 cbr 1000                  640x360  CBR  1000 kbit/s ->  1005.2 kbit/s (1.01) last qp 28
+ch1 cbr 2000                  640x360  CBR  2000 kbit/s ->  2010.1 kbit/s (1.01) last qp 22
+ch0 cbr 4000                 3840x2160 CBR  4000 kbit/s ->  4020.4 kbit/s (1.01) last qp 25
+ch0 cbr 6000                 3840x2160 CBR  6000 kbit/s ->  6030.7 kbit/s (1.01) last qp 21
+ch1 vbr 1000                  640x360  VBR  1000 kbit/s ->  1027.9 kbit/s (1.03) last qp 28
+ch0 vbr 6000                 3840x2160 VBR  6000 kbit/s ->  6247.6 kbit/s (1.04) last qp 22
+ch0 cbr 6000 static          3840x2160 CBR  6000 kbit/s ->  2518.0 kbit/s (0.42) last qp 15
+static vbr                     target  2000 max  2666 cap 40 dB ->  1576.2 kbit/s psnr 45.22 dB last qp 15
+static cappedvbr               target  2000 max  2666 cap 40 dB ->   468.3 kbit/s psnr 40.34 dB last qp 26
+static cappedquality           target  2000 max  2666 cap 40 dB ->   468.3 kbit/s psnr 40.34 dB last qp 26
+detailed cappedvbr             target  2000 max  2666 cap 45 dB ->  2071.7 kbit/s psnr 32.80 dB last qp 42
+t40 frame rc: PASS
+t40 vendor cmd test: ok
+stalled WaitFrame(20): 19.4 ms
+stalled WaitFrame(20): 19.2 ms
+stalled WaitFrame(20): 19.2 ms
+stalled GetFrame(1000): 999.1 ms
+wait ended by the channel stop: 100.1 ms
+20 fps: 20 frames, 60 waits (3.0 per frame), 991 DQBUF probes (49.5 per frame)
+framesource_wait_test OK
+p2_pace_test OK
+25 -> 15: x.xx.x.xx.x.xx.x.xx.x.xx.x.xx.x.xx.x.xx.x.xx.x.xx.
+25 -> 10: x..x.x..x.x..x.x..x.x..x.x..x.x..x.x..x.x..x.x..x.
+15 ->  5: x..x..x..x..x..x..x..x..x..x..
+30 -> 25: xxx.xxxxx.xxxxx.xxxxx.xxxxx.xxxxx.xxxxx.xxxxx.xxxxx.xxxxx.xx
+25 ->  1: x........................x........................
+p2 fps mask: vendor keep patterns OK
+T40/T41 AI capture from EnableChn: all checks passed (drained 4, 26 frames in 25 frame times)
+T40/T41 AI capture from EnableChn: all checks passed (drained 4, 26 frames in 25 frame times)
+[AI] Internal AEC has enabled. AEC and Ref can not enable both.
+[AI] Internal AEC has enabled. AEC and Ref can not enable both.
+T40/T41 AEC modulated noise (AECM stand-in): ERLE off 0.0 dB, on 31.6 dB, near end alone -0.1 dB
+T40/T41 AEC speech-like (AECM stand-in): ERLE off 0.0 dB, on 42.3 dB, near end alone -0.1 dB
+T40/T41 AEC (#1930): all checks passed
+[AI] Internal AEC has enabled. AEC and Ref can not enable both.
+[AI] Internal AEC has enabled. AEC and Ref can not enable both.
+T40/T41 AEC modulated noise (AECM stand-in): ERLE off 0.0 dB, on 31.6 dB, near end alone -0.1 dB
+T40/T41 AEC speech-like (AECM stand-in): ERLE off 0.0 dB, on 42.3 dB, near end alone -0.1 dB
+T40/T41 AEC (#1930): all checks passed
+t40-algo1739-test: ok
+t40 irq host: OK
+enc-settings: OK
+enc-settings: OK
+enc-settings: OK
+hwrc-vendor: OK
+hwrc-vendor: OK
+rmem-flush: OK
+rmem-flush: OK
+rmem-lock: OK
+rmem-lock: OK
+t40-completion: OK
+[DevicePool] Init: device pool initialized
+[DevicePool] Open: opened '/dev/null' (fd=3, slot=0)
+[DevicePool] Open: '/dev/null' already open (fd=3, refcount=2)
+[DevicePool] Close: fd=3 (refcount=1)
+[DevicePool] Close: closed fd=3 (refcount=0)
+[DevicePool] Open: opened '/dev/null' (fd=3, slot=0)
+[DevicePool] Close: closed fd=3 (refcount=0)
+coherent-reuse: OK (159 kernel buffers)
+[DevicePool] Init: device pool initialized
+[DevicePool] Open: opened '/dev/null' (fd=3, slot=0)
+[DevicePool] Open: '/dev/null' already open (fd=3, refcount=2)
+[DevicePool] Close: fd=3 (refcount=1)
+[DevicePool] Close: closed fd=3 (refcount=0)
+[DevicePool] Open: opened '/dev/null' (fd=3, slot=0)
+[DevicePool] Close: closed fd=3 (refcount=0)
+coherent-reuse: OK (159 kernel buffers)
+[DevicePool] Init: device pool initialized
+[DevicePool] Open: opened '/dev/null' (fd=3, slot=0)
+[DevicePool] Open: '/dev/null' already open (fd=3, refcount=2)
+[DevicePool] Close: fd=3 (refcount=1)
+[DevicePool] Close: closed fd=3 (refcount=0)
+[DevicePool] Open: opened '/dev/null' (fd=3, slot=0)
+[DevicePool] Close: closed fd=3 (refcount=0)
+coherent-reuse: OK (159 kernel buffers)
+SetChnParam: vendor range checks
+ring failure: AMIC_DISABLE_AEC sent
+stereo aecChn 1: AEC lane only
+stereo aecChn 0: AEC lane only
+race: 2636 frames, 2407 processed, 3004 created, bad 0, overlap 0
+audio_aec_race_test: PASS
+SetChnParam: vendor range checks
+ring failure: AMIC_DISABLE_AEC sent
+stereo aecChn 1: AEC lane only
+stereo aecChn 0: AEC lane only
+race: 2636 frames, 2418 processed, 3004 created, bad 0, overlap 0
+audio_aec_race_test: PASS
+SetChnParam: vendor range checks
+ring failure: AMIC_DISABLE_AEC sent
+stereo aecChn 1: AEC lane only
+stereo aecChn 0: AEC lane only
+race: 2637 frames, 2509 processed, 3004 created, bad 0, overlap 0
+audio_aec_race_test: PASS
+SetChnParam: vendor range checks
+ring failure: AMIC_DISABLE_AEC sent
+stereo aecChn 1: AEC lane only
+stereo aecChn 0: AEC lane only
+race: 2629 frames, 2369 processed, 3004 created, bad 0, overlap 0
+audio_aec_race_test: PASS
+[AO] IMP_AO_SetHpfCoFrequency: Ao device is no enabled.
+[AO] IMP_AO_EnableHpf: Ao device is no enabled.
+[AO] IMP_AO_EnableAgc: Ao device is no enabled.
+audio-ao-fx: ok
+[AO] IMP_AO_SetHpfCoFrequency: Ao device is no enabled.
+[AO] IMP_AO_EnableHpf: Ao device is no enabled.
+[AO] IMP_AO_EnableAgc: Ao device is no enabled.
+audio-ao-fx: ok
+osd exit cycle: ok
+osd exit cycle: ok
+vendor-hdr-guard: missing vendor headers fail isp-osd / osd-exit-cycle (#2225)
+profile_idc 100 entropy 1 -> sps 100 CABAC w0 80700411 w2 4010ad50 w9 fc010000
+profile_idc 100 entropy 0 -> sps 100 CAVLC w0 80700411 w2 4010a950 w9 fc010000
+profile_idc  77 entropy 1 -> sps  77 CABAC w0 80700011 w2 4010ad50 w9 3c010000
+profile_idc  77 entropy 0 -> sps  77 CAVLC w0 80700011 w2 4010a950 w9 3c010000
+profile_idc  66 entropy 0 -> sps  66 CAVLC w0 80700011 w2 4010a950 w9 3c010000
+profile_idc  66 entropy 1 -> sps  66 CAVLC w0 80700011 w2 4010a950 w9 3c010000
+t40 avc profile test: PASS
+avc create entropy test: PASS
+avc create entropy test: PASS
+audio-enable-param: OK (3 enable rounds, SET_PARAM before each ENABLE)
+audio-enable-param: OK (3 enable rounds, SET_PARAM before each ENABLE)
+audio-fx-lock: OK (failed load closes the library, Disable waits for the chain)
+audio-fx-lock: OK (failed load closes the library, Disable waits for the chain)
+[AI] SetHpfCoFrequency: ai device is no enabled
+[AI] HPF cut-off frequency is illegal
+[AI] HPF cut-off frequency is illegal
+audio-hpf-stock: OK (coefficient pointer at +12, create(state+8, state, 0, 0, 2, 4))
+[AI] SetHpfCoFrequency: ai device is no enabled
+[AI] HPF cut-off frequency is illegal
+[AI] HPF cut-off frequency is illegal
+audio-hpf-stock: OK (coefficient pointer at +12, create(state+8, state, 0, 0, 2, 4))
+audio-pubattr: OK (vendor SetPubAttr checks)
+audio-pubattr: OK (vendor SetPubAttr checks)
+PLATFORM_T31:
+sw-fallback: OK (3 refusals, no software video picture)
+PLATFORM_T23:
+sw-fallback: OK (3 refusals, no software video picture)
+PLATFORM_T40:
+sw-fallback: OK (3 refusals, no software video picture)
+codec_create_cleanup_test: PASS (32 slots + 1 refused, no fd, no live ud_lock freed)
+codec_create_cleanup_test: PASS (32 slots + 1 refused, no fd, no live ud_lock freed)
+codec_create_cleanup_test: PASS (32 slots + 1 refused, no fd, no live ud_lock freed)
+codec_create_cleanup_test: PASS (32 slots + 1 refused, no fd, no live ud_lock freed)
+codec_create_cleanup_test: PASS (32 slots + 1 refused, no fd, no live ud_lock freed)
+[OSD] group 0 region 0: cover (97,227)-(109,251) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (282,20)-(289,171) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (227,170)-(280,215) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (203,47)-(286,192) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (313,229)-(317,236) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (202,138)-(266,187) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (142,136)-(189,221) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (311,4)-(315,224) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (248,23)-(280,109) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (120,162)-(140,206) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,7)-(-5,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (7,100000)-(-100000,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,100000)-(0,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,-100000)-(-5,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,100000)-(100000,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,-5)-(0,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,100000)-(-5,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,100000)-(0,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,-5)-(7,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,-100000)-(100000,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (7,-100000)-(-5,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,0)-(-100000,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,100000)-(7,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,-5)-(7,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,7)-(100000,7) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,100000)-(0,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,0)-(100000,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,-100000)-(100000,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,0)-(0,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (7,7)-(0,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,100000)-(-100000,7) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (7,0)-(-5,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,-5)-(-5,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,100000)-(-5,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,100000)-(100000,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,100000)-(7,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,-5)-(7,7) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,-5)-(100000,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,7)-(-100000,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,0)-(100000,7) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+osd place: 210 vendor cases, 150 lines, plain attributes unchanged
+osd cover: 41472 covers, 200 vendor cases (19 covers the vendor drops are drawn)
+osd mask ipu: masks in every picture, 602 jobs, 205 opens
+isp mask clip: 8966 windows
+isp mask wire: ok
+1280x720 H.264: 5000 KB of the pool
+enc_pool_test: PASS
+check_p1_ts: ok
+t40 p1_ts: ok
+T40 encoder query: all checks passed
+T40 SEI: all checks passed
+T40 OSD group callback: all checks passed
+[OSD] T23 OSD: /dev/ipu not usable: covers are drawn by the CPU, pictures are missing; trying again every 50 to 400 frames
+[OSD] T23 OSD: /dev/ipu works again
+open failure: covers back after 52 frames, 2 opens
+[OSD] IPU job failed (errno=5 Input/output error, 1 in total): covers drawn by the CPU
+[OSD] IPU job failed (errno=5 Input/output error, 2 in total): covers drawn by the CPU
+[OSD] IPU job failed (errno=5 Input/output error, 3 in total): covers drawn by the CPU
+[OSD] IPU job failed (errno=5 Input/output error, 4 in total): covers drawn by the CPU
+[OSD] IPU job failed (errno=5 Input/output error, 5 in total): covers drawn by the CPU
+[OSD] IPU job failed (errno=5 Input/output error, 6 in total): covers drawn by the CPU
+[OSD] IPU job failed (errno=5 Input/output error, 7 in total): covers drawn by the CPU
+[OSD] IPU job failed (errno=5 Input/output error, 8 in total): covers drawn by the CPU
+[OSD] T23 OSD: /dev/ipu not usable: covers are drawn by the CPU, pictures are missing; trying again every 50 to 400 frames
+ipu errors: 1 closes, fd closed
+[OSD] T23 OSD: /dev/ipu works again
+ipu errors: covers back after 51 frames
+destroy: 2 closes, fd closed
+[OSD] T23 OSD: /dev/ipu not usable: covers are drawn by the CPU, pictures are missing; trying again every 50 to 400 frames
+[OSD] T23 OSD: /dev/ipu works again
+re-create: covers after 1 frames
+OSD IPU retry (O-10): all checks passed
+[AI] ai err: AMIC_AI_ENABLE_AEC
+[AI] IMP_AI_SetDigitalGain: set dgain 77 failed
+T40 audio digital gain: all checks passed
+T40 audio volume: all checks passed
+T41 audio volume: all checks passed
+audio chain test: PASS (NS, AGC, HPF, HS, volume)
+audio chain test: PASS (NS, AGC, HPF, HS, volume)
+[Encoder] encChn Channel Num: 13
+[Encoder] encChn Channel Num: -1
+[Encoder] Invalid share Channel Num: 13
+[Encoder] encChn Channel Num: 13
+[Encoder] CreateChn(2): JPEG channel shares the buffers of channel 0, which holds no video encoder (the stock libimp fails here: create the video channel first); OpenIMP gives the JPEG channel its own and goes on
+[Encoder] CreateChn(1): JPEG channel shares the buffers of channel 2, which holds no video encoder (the stock libimp fails here: create the video channel first); OpenIMP gives the JPEG channel its own and goes on
+[Encoder] CreateChn(3): JPEG channel shares the buffers of channel 3, which holds no video encoder (the stock libimp fails here: create the video channel first); OpenIMP gives the JPEG channel its own and goes on
+[Encoder] IMP_Encoder_SetFisheyeEnableStatus: invalid channel -1 (0..12)
+[Encoder] IMP_Encoder_SetFisheyeEnableStatus: invalid channel 13 (0..12)
+[Encoder] IMP_Encoder_CreateGroup: invalid group 13 (0..12)
+[Encoder] IMP_Encoder_CreateChn: invalid channel 13 (0..12)
+[Encoder] IMP_Encoder_SetChnEntropyMode: chn 0 already created
+
+p2_bufshare_test OK
+T40 P2 H.265 IDR/TRAIL pack metadata (#2213): passed
+T40 stream-layout tests passed
+denoise_test OK
+t40 camera input: 60 checks passed
+t40 delsensor release: 15 checks passed
+[IVS] CreateChn(1): interface 0x29658ec0 already used by channel 0
+[IVS] UnRegisterChn(0): channel is not registered
+move: roi hits 0 0 0 13
+base move: 11 detections
+back-to-back: 500 frames, 0 dropped
+T40 IVS framework: all checks passed
+i2d_test: ok

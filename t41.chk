@@ -1,0 +1,171 @@
+[OSD] group 0 region 0: cover (174,240)-(306,255) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (50,191)-(257,215) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (274,176)-(289,242) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (245,225)-(250,239) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (219,105)-(230,112) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (262,122)-(274,239) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (210,161)-(271,174) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,7)-(-5,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (7,100000)-(-100000,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,100000)-(0,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,-100000)-(-5,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,100000)-(100000,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,-5)-(0,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,100000)-(-5,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,100000)-(0,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,-5)-(7,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,-100000)-(100000,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (7,-100000)-(-5,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,0)-(-100000,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,100000)-(7,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,-5)-(7,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,7)-(100000,7) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,100000)-(0,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,0)-(100000,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,-100000)-(100000,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,0)-(0,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (7,7)-(0,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,100000)-(-100000,7) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (7,0)-(-5,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,-5)-(-5,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,100000)-(-5,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,100000)-(100000,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,100000)-(7,-100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (0,-5)-(7,7) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,-5)-(100000,-5) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,7)-(-100000,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-5,-5)-(-100000,0) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (-100000,0)-(7,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (10,20)-(109,119) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,100000)-(7,100000) not drawn, outside the frame (frame 320x256)
+[OSD] group 0 region 0: cover (100000,0)-(-5,-5) not drawn, outside the frame (frame 320x256)
+osd place: 210 vendor cases, 150 lines, plain attributes unchanged
+osd cover: 41472 covers, 200 vendor cases (23 covers the vendor drops are drawn)
+osd mask ipu: masks in every picture, 602 jobs, 205 opens
+isp mask clip: 8966 windows
+isp mask wire: ok
+1280x720 H.264: 2872 KB of the pool
+enc_pool_test: PASS
+[Encoder] IMP_Encoder_YuvInit_Ex: secondary-process access is not supported by OpenIMP (no encoder in this process)
+[Encoder] IMP_Encoder_VbmAlloc_Ex: secondary-process access is not supported by OpenIMP (no encoder in this process)
+[Encoder] YuvInit: width 641 must be a multiple of 16, height 368 of 8
+
+[Encoder] YuvInit: width 640 must be a multiple of 16, height 364 of 8
+
+[Encoder] YuvInit: width 640 must be a multiple of 16, height 368 of 8
+
+[Encoder] YuvInit: width 640 must be a multiple of 16, height 368 of 8
+
+[Encoder] YuvInit: unsupported encode type 7
+
+[Encoder] IMP_Encoder_YuvExit: invalid handle (nil)
+[Encoder] IMP_Encoder_YuvEncode: invalid handle (nil)
+[Encoder] IMP_Encoder_CreateChn: invalid channel 8 (0..7)
+[Encoder] YuvEncode: AU of 7 bytes does not fit outLen 3
+[Encoder] YuvEncode: encode failed
+[Encoder] YuvInit: all 4 unbound encoders in use
+
+[Encoder] IMP_Encoder_YuvEncode: invalid handle (nil)
+[Encoder] IMP_Encoder_YuvExit: invalid handle (nil)
+[Encoder] InputJpege: 624x360, width must be a multiple of 32 and height of 8
+
+[Encoder] InputJpege: 640x356, width must be a multiple of 32 and height of 8
+
+[Decoder] IMP_Decoder_CreateChn: no JPEG decoder in OpenIMP on this SoC
+[Decoder] IMP_Decoder_GetFrame: no JPEG decoder in OpenIMP on this SoC
+yuv_encode_test: ok
+[Encoder] YuvInit: width 641 must be a multiple of 16, height 368 of 8
+
+[Encoder] YuvInit: width 640 must be a multiple of 16, height 364 of 8
+
+[Encoder] YuvInit: width 640 must be a multiple of 16, height 368 of 8
+
+[Encoder] YuvInit: width 640 must be a multiple of 16, height 368 of 8
+
+[Encoder] YuvInit: unsupported encode type 7
+
+[Encoder] IMP_Encoder_YuvExit: invalid handle (nil)
+[Encoder] IMP_Encoder_YuvEncode: invalid handle (nil)
+[Encoder] IMP_Encoder_CreateChn: invalid channel 13 (0..12)
+[Encoder] YuvEncode: AU of 7 bytes does not fit outLen 3
+[Encoder] YuvEncode: encode failed
+[Encoder] YuvInit: all 4 unbound encoders in use
+
+[Decoder] IMP_Decoder_CreateChn: no JPEG decoder in OpenIMP on this SoC
+[Decoder] IMP_Decoder_GetFrame: no JPEG decoder in OpenIMP on this SoC
+yuv_encode_test: ok
+[Encoder] unsupported encode type:5, we only support avc, hevc and jpeg type
+[Encoder] invalid parameters:frmRateNum = 25, frmRateDen = 0
+[Encoder] unsupported rcmode:9, we only support fixqp, cbr, vbr, capped vbr, capped quality
+[Encoder] IMP_Encoder_CreateGroup: invalid group 6 (0..5)
+[Encoder] IMP_Encoder_DestroyGroup: invalid group 6 (0..5)
+[Encoder] IMP_Encoder_CreateChn: invalid channel 8 (0..7)
+[Encoder] IMP_Encoder_CreateChn: NULL argument
+[Encoder] IMP_Encoder_DestroyChn: invalid channel 8 (0..7)
+[Encoder] IMP_Encoder_RegisterChn: invalid group 6 (0..5)
+[Encoder] IMP_Encoder_RegisterChn: invalid channel 8 (0..7)
+[Encoder] IMP_Encoder_UnRegisterChn: invalid channel 8 (0..7)
+[Encoder] IMP_Encoder_StartRecvPic: invalid channel 8 (0..7)
+[Encoder] IMP_Encoder_StopRecvPic: invalid channel 8 (0..7)
+[Encoder] IMP_Encoder_PollingStream: invalid channel 8 (0..7)
+[Encoder] p2_polling_entry: invalid channel 8 (0..7)
+[Encoder] Invalid Channel Num: 8
+[Encoder] IMP_Encoder_PollingStream: Encoder Channel0 hasn't been created
+[Encoder] GetFd(0): channel not created
+[T41-IVDC] Encoder_CreateChn: open misc-ivdc failed: No such file or directory
+
+[Encoder] CreateChn(0): GOP control mode 0x33 not supported (2, 4, 16 or SMARTP)
+[Encoder] CreateChn(0): GOP control mode 0x0 not supported (2, 4, 16 or SMARTP)
+[Encoder] SetChnGopAttr(0): GOP control mode 0x33 refused, GOP unchanged (as the vendor library)
+[Encoder] IMP_Encoder_PollingStream: Encoder Channel0 hasn't been registed
+encoder codes: 93 rows OK
+[Encoder] unsupported encode type:5, we only support avc, hevc and jpeg type
+[Encoder] invalid parameters:frmRateNum = 25, frmRateDen = 0
+[Encoder] unsupported rcmode:9, we only support fixqp, cbr, vbr, capped vbr, capped quality
+[Encoder] IMP_Encoder_CreateGroup: invalid group 13 (0..12)
+[Encoder] IMP_Encoder_DestroyGroup: invalid group 13 (0..12)
+[Encoder] IMP_Encoder_CreateChn: invalid channel 13 (0..12)
+[Encoder] IMP_Encoder_CreateChn: NULL argument
+[Encoder] IMP_Encoder_DestroyChn: invalid channel 13 (0..12)
+[Encoder] IMP_Encoder_RegisterChn: invalid group 13 (0..12)
+[Encoder] IMP_Encoder_RegisterChn: invalid channel 13 (0..12)
+[Encoder] IMP_Encoder_UnRegisterChn: invalid channel 13 (0..12)
+[Encoder] IMP_Encoder_StartRecvPic: invalid channel 13 (0..12)
+[Encoder] IMP_Encoder_StopRecvPic: invalid channel 13 (0..12)
+[Encoder] IMP_Encoder_PollingStream: invalid channel 13 (0..12)
+[Encoder] p2_polling_entry: invalid channel 13 (0..12)
+[Encoder] Invalid Channel Num: 13
+[Encoder] IMP_Encoder_PollingStream: Encoder Channel0 hasn't been created
+[Encoder] GetFd(0): channel not created
+[Encoder] CreateChn(0): GOP control mode 0x33 not supported (2, 4, 16 or SMARTP)
+[Encoder] CreateChn(0): GOP control mode 0x0 not supported (2, 4, 16 or SMARTP)
+[Encoder] SetChnGopAttr(0): GOP control mode 0x33 refused, GOP unchanged (as the vendor library)
+[Encoder] IMP_Encoder_PollingStream: Encoder Channel0 hasn't been registed
+FAIL encoder_codes_test.c:228: IMP_Encoder_SetChnResizeMode(0, 0) [not created (T40 takes it)]: got 0xffffffff want 0x00000000
+encoder codes: 1 of 94 rows wrong
+make: *** [Makefile:68: check] Fehler 1
