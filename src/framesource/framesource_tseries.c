@@ -26,6 +26,7 @@
 #include <semaphore.h>
 #include <signal.h>
 #include <limits.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +34,6 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
-#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
@@ -227,7 +227,11 @@ static const char *const fs_stat_str[4] = {
  * For the T85 port we treat gFrameSource as an opaque byte pointer.
  * ------------------------------------------------------------------- */
 
+#if defined(PLATFORM_T20)
+#define FS_MAX_CHANNELS   4     /* T10 / T20 3.12.0 (CreateChn 0x65ef0 sltiu 4) */
+#else
 #define FS_MAX_CHANNELS   5
+#endif
 #define FS_CHANNEL_SIZE   0x2e8
 #define FS_DEV_SIZE       0xea0
 
@@ -1284,8 +1288,9 @@ static void *frame_pooling_thread(void *arg)
 #if defined(PLATFORM_T20)
             int listen = 0;
 #endif
-            fd_set rfds;
-            struct timeval tv;
+            /* poll(): the fd can be above FD_SETSIZE (1024) in a process
+             * with many descriptors, FD_SET would then write past the set */
+            struct pollfd pfd = { .fd = ctx->fd, .events = POLLIN };
             int select_ret;
 
             if (poll_count <= 2) {
@@ -1294,11 +1299,6 @@ static void *frame_pooling_thread(void *arg)
                 OPENIMP_TRACE_STDERR("FSDBG ch=%d step=before_select iter=%d fd=%d state=%d\n",
                         chn, poll_count, ctx->fd, ch_state);
             }
-
-            FD_ZERO(&rfds);
-            FD_SET(ctx->fd, &rfds);
-            tv.tv_sec = 0;
-            tv.tv_usec = 25000;
 
             errno = 0;
             fs_trace("libimp/FS: pooling select-enter ch=%d fd=%d iter=%d\n",
@@ -1312,7 +1312,13 @@ static void *frame_pooling_thread(void *arg)
                 select_ret = 1;
             else
 #endif
-            select_ret = select(ctx->fd + 1, &rfds, NULL, NULL, &tv);
+            {
+                select_ret = poll(&pfd, 1, 25);
+                if (select_ret > 0 && (pfd.revents & POLLNVAL)) {
+                    errno = EBADF;      /* as select() */
+                    select_ret = -1;
+                }
+            }
             fs_trace("libimp/FS: pooling select-exit ch=%d fd=%d iter=%d rc=%d errno=%d\n",
                      chn, ctx->fd, poll_count, select_ret, errno);
             if (select_ret < 0) {
@@ -2060,6 +2066,8 @@ int IMP_FrameSource_CreateChn(int chnNum, IMPFSChnAttr *chn_attr)
     FS_LOCK();
     chan = fs_channel_base(chnNum);
 
+    /* A channel that exists keeps its attributes (vendor: T20 3.12.0 0x65f8c,
+     * T21 1.0.33 0x5de10, T31 1.1.6 0x9e19c return 0 without a copy). */
     if (*(int32_t *)(chan + 0x1c) == 0) {
         /* First-time create: initialize pthread primitives at +0x208, +0x1d8,
          * +0x278 and copy the attr block (0x50 bytes at +0x20). */
@@ -2113,6 +2121,7 @@ int IMP_FrameSource_CreateChn(int chnNum, IMPFSChnAttr *chn_attr)
             }
 
             memcpy(chan + 0x20, chn_attr, sizeof(IMPFSChnAttr));
+            memcpy(&g_fs_ctx[chnNum].attr, chn_attr, sizeof(IMPFSChnAttr));
             memset(chan + 0x258, 0, 0x18);
             *(int32_t *)(chan + 0x1c) = 1;
             *(int32_t *)((char *)gFrameSource + 0x14) += 1;
@@ -2130,7 +2139,6 @@ int IMP_FrameSource_CreateChn(int chnNum, IMPFSChnAttr *chn_attr)
         *(int32_t *)(chan + 0x2ec) = (stat("/tmp/dumpFrameTime", &st) == 0) ? 1 : 0;
     }
 
-    memcpy(&g_fs_ctx[chnNum].attr, chn_attr, sizeof(IMPFSChnAttr));
 #if defined(PLATFORM_T23)
     /* vendor 1.3.0 CreateChn: channels 0/3/6 ask the IVDC direct mode
      * (openimp_t23_ivdc.c) */
@@ -4968,7 +4976,8 @@ static int fs_ext_fill(void *frame, void *arg)
     uint32_t dh = fs_ext_u32(f, FS_EXT_REC_H);
     uint32_t dv = fs_ext_u32(f, FS_EXT_REC_VIRT);
     uint32_t dsize = fs_ext_u32(f, FS_EXT_REC_SIZE);
-    uint32_t need = fs_ext_nv12_bytes(dw, dh);
+    /* the scalers also write the padding rows of both planes */
+    uint32_t need = dw * ((dh + 15u) & ~15u) * 3u / 2u;
     static int announced[FS_MAX_CHANNELS];
 
     if (!sv || !dv || sw < 4u || sh < 4u || dw < 2u || dh < 2u ||
@@ -4979,8 +4988,7 @@ static int fs_ext_fill(void *frame, void *arg)
         uint32_t sh_al = (sh + 15u) & ~15u, ch_al;
         int crop = g_fs_ext_t30[c->chn].crop, off = 0, cw = 0;
 
-        if (g_fs_ext_t30[c->chn].tab == NULL ||
-            dsize < dw * ((dh + 15u) & ~15u) * 3u / 2u)    /* c_resize_c writes all padded rows */
+        if (g_fs_ext_t30[c->chn].tab == NULL)
             return -1;
         ch_al = (uint32_t)((g_fs_ext_t30[c->chn].height + 15) & ~15);
         if (crop) {

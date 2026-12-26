@@ -17,12 +17,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <poll.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/select.h>
 #include <time.h>
 #include <unistd.h>
@@ -178,7 +180,7 @@ static int dma_count(void)
 
 /* --------------------------------------------- fake frame channel -- */
 
-#define FAKE_FDS 1024
+#define FAKE_FDS 2048               /* above FD_SETSIZE, #2338 */
 #define FAKE_BUFS 64
 
 enum {
@@ -240,6 +242,9 @@ static int fake_can_complete(const struct fake_chan *c)
 }
 static uint64_t fake_done_ms[256];   /* wall time of frame n (n % 256) */
 
+static int fake_high_fd;            /* open gives a descriptor from here on */
+static int fake_select_big;         /* select() with a descriptor no fd_set holds */
+
 int __real_open(const char *path, int flags, ...);
 int __real_close(int fd);
 int __real_ioctl(int fd, unsigned long request, void *arg);
@@ -256,6 +261,12 @@ int __wrap_open(const char *path, int flags, ...)
     if (strncmp(path, "/dev/framechan", 14) && strncmp(path, "/dev/video", 10))
         return __real_open(path, flags, mode);
     fd = __real_open("/dev/null", O_RDWR | O_CLOEXEC, 0);
+    if (fd >= 0 && fake_high_fd) {
+        int high = fcntl(fd, F_DUPFD_CLOEXEC, fake_high_fd);
+
+        __real_close(fd);
+        fd = high;
+    }
     if (fd < 0 || fd >= FAKE_FDS)
         abort();
     pthread_mutex_lock(&fake_lock);
@@ -509,6 +520,11 @@ int __wrap_select(int n, fd_set *r, fd_set *w, fd_set *e, struct timeval *tv)
 
     (void)w;
     (void)e;
+    if (n > FD_SETSIZE) {
+        __atomic_add_fetch(&fake_select_big, 1, __ATOMIC_RELAXED);
+        usleep(1000);
+        return 0;
+    }
     if (fake_stock_dq) {
         usleep(200);
         return 1;               /* always ready, as a device without poll */
@@ -532,6 +548,39 @@ int __wrap_select(int n, fd_set *r, fd_set *w, fd_set *e, struct timeval *tv)
         }
         sleep_ms(1);
         left_us -= 1000;
+    }
+}
+
+int __real_poll(struct pollfd *p, nfds_t n, int timeout);
+int __wrap_poll(struct pollfd *p, nfds_t n, int timeout)
+{
+    int fd = p->fd;
+
+    if (n != 1)
+        return __real_poll(p, n, timeout);
+    p->revents = 0;
+    if (fake_stock_dq) {
+        usleep(200);
+        p->revents = p->events; /* always ready, as a device without poll */
+        return 1;
+    }
+    for (;;) {
+        int open_fd, ready;
+
+        pthread_mutex_lock(&fake_lock);
+        open_fd = fd >= 0 && fd < FAKE_FDS && fake[fd].open;
+        ready = open_fd && fake[fd].streaming ?
+            (fake_can_complete(&fake[fd]) && fake_frame_budget != 0 ? POLLIN : 0) :
+            open_fd ? POLLERR : POLLNVAL;
+        pthread_mutex_unlock(&fake_lock);
+        if (ready) {
+            p->revents = (short)ready;
+            return 1;
+        }
+        if (timeout <= 0)
+            return 0;
+        sleep_ms(1);
+        timeout--;
     }
 }
 
@@ -735,6 +784,9 @@ static void check_clean(const char *what)
 }
 
 /* create / enable / disable / destroy, many times, two channels */
+int VBMGetFrame(int chn, void **frame);
+int VBMReleaseFrame(int chn, void *frame);
+
 static void test_cycles(void)
 {
     IMPFSChnAttr main_attr = attr_for(1920, 1080, 2);
@@ -898,6 +950,74 @@ static void test_bad_channels(void)
     /* as the vendor: no channel there, nothing to do */
     CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy twice");
     CHECK(IMP_FrameSource_DestroyChn(3) == 0, "destroy never created");
+#if defined(PLATFORM_T20)
+    /* #2338 F-03: T10 / T20 3.12.0 has channels 0..3 (CreateChn sltiu 4) */
+    CHECK(IMP_FrameSource_CreateChn(4, &a) != 0, "T20: create 4");
+    CHECK(IMP_FrameSource_SetChnAttr(4, &a) != 0, "T20: set attr 4");
+#else
+    CHECK(IMP_FrameSource_CreateChn(4, &a) == 0, "create 4");
+    CHECK(IMP_FrameSource_DestroyChn(4) == 0, "destroy 4");
+#endif
+}
+
+/* #2338 F-10: CreateChn of a channel that exists returns 0 and changes
+ * nothing (vendor T20 3.12.0 0x65f8c, T31 1.1.6 0x9e19c): GetChnAttr and the
+ * running channel keep the first size. */
+static void test_create_twice(void)
+{
+    IMPFSChnAttr a = attr_for(640, 368, 2), b = attr_for(320, 192, 2), out;
+    void *f = NULL;
+    IMPFrameInfo *info;
+
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "twice: create");
+    CHECK(IMP_FrameSource_CreateChn(0, &b) == 0, "twice: create again");
+    CHECK(IMP_FrameSource_GetChnAttr(0, &out) == 0 && out.picWidth == 640 &&
+          out.picHeight == 368, "twice: GetChnAttr %dx%d", out.picWidth, out.picHeight);
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "twice: enable");
+    for (int i = 0; i < 2000 && VBMGetFrame(0, &f) != 0; i++)
+        sleep_ms(1);
+    info = f;
+    CHECK(info != NULL && info->width == 640 && info->height == 368,
+          "twice: the channel runs with %ux%u", info ? info->width : 0,
+          info ? info->height : 0);
+    if (f)
+        CHECK(VBMReleaseFrame(0, f) == 0, "twice: release");
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "twice: disable");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "twice: destroy");
+    check_clean("create twice");
+}
+
+/* #2338 F-06: a frame channel fd above FD_SETSIZE (a process with more than
+ * 1024 descriptors): FD_SET wrote behind the set on the thread stack. */
+static void test_high_fd(void)
+{
+    IMPFSChnAttr a = attr_for(640, 368, 2);
+    struct rlimit rl;
+    void *f = NULL;
+
+    if (getrlimit(RLIMIT_NOFILE, &rl) != 0 || rl.rlim_max < FAKE_FDS) {
+        fprintf(report, "high fd: skipped (descriptor limit)\n");
+        return;
+    }
+    if (rl.rlim_cur < FAKE_FDS) {
+        rl.rlim_cur = FAKE_FDS;
+        CHECK(setrlimit(RLIMIT_NOFILE, &rl) == 0, "high fd: setrlimit");
+    }
+    fake_high_fd = 1500;
+    __atomic_store_n(&fake_select_big, 0, __ATOMIC_RELAXED);
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "high fd: create");
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "high fd: enable");
+    for (int i = 0; i < 2000 && VBMGetFrame(0, &f) != 0; i++)
+        sleep_ms(1);
+    if (f)
+        CHECK(VBMReleaseFrame(0, f) == 0, "high fd: release");
+    CHECK(f != NULL, "high fd: no frame");
+    CHECK(__atomic_load_n(&fake_select_big, __ATOMIC_RELAXED) == 0,
+          "high fd: select() with fd >= FD_SETSIZE");
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "high fd: disable");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "high fd: destroy");
+    fake_high_fd = 0;
+    check_clean("high fd");
 }
 
 /* A frame a consumer still holds when the channel is disabled (and the
@@ -3230,6 +3350,8 @@ int main(void)
     RUN(park);
     RUN(create_while_enabled);
     RUN(bad_channels);
+    RUN(create_twice);
+    RUN(high_fd);
     RUN(stale_release);
     RUN(qbuf_fail);
 #if defined(PLATFORM_T31) || defined(PLATFORM_T23)
