@@ -1224,3 +1224,6 @@ Known difference (#2305): one lock covers the FrameSource and ISP front of T40 /
 - T32 / T33: `IMP_FrameSource_DisableChn` / `PM_Suspend` of a channel whose `DisableChn` still joins the frame thread answers 0x80010040 (the vendor code for a channel in the wrong state); the thread is joined once.
 - `IMP_DMIC_ReleaseFrame` answers -1 for a frame that is not handed out; the same buffer cannot enter the free list twice.
 - T32 / T33 / T40 / T41: when the worker thread of a custom AE / AWB library cannot start, OpenIMP closes the library again in the driver, so the built-in algorithm goes on.
+
+### 6.x (#2401) `SetCCMAttr`: a very small negative coefficient is 0, not -8.0 (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- The vendor library (T23 1.3.0 `IMP_ISP_MultiCamera_Tuning_SetCCMAttr` 0x7cddc-0x7cde4: `negu` / `andi 0x1fff` / `ori 0x2000`) turns a coefficient between -1/1024 and -0.00001 into 0x2000. The driver (`jz_isp_ccm_reg2par`: values from 0x2000 on minus 0x4000) reads that as -8192 = -8.0. OpenIMP writes 0. All other values are the same as in the vendor library.
