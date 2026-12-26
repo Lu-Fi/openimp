@@ -16,6 +16,7 @@
  */
 
 #define _GNU_SOURCE
+#include <errno.h>
 #include <assert.h>
 #include <fcntl.h>
 #include <malloc.h>
@@ -458,6 +459,18 @@ static uint32_t run_list(const uint32_t *list)
     return writer.size;
 }
 
+static unsigned int refused;
+static int request_errno;       /* CHANNEL_REQUEST fails with it */
+static uint32_t clock_skip_s;
+int __real_clock_gettime(clockid_t id, struct timespec *ts);
+int __wrap_clock_gettime(clockid_t id, struct timespec *ts)
+{
+    int ret = __real_clock_gettime(id, ts);
+
+    ts->tv_sec += clock_skip_s;
+    return ret;
+}
+
 int __real_ioctl(int fd, unsigned long request, ...);
 int __wrap_ioctl(int fd, unsigned long request, ...)
 {
@@ -472,6 +485,11 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
     switch ((uint32_t)request) {
     case CHANNEL_REQUEST:
         assert(channel->codecdir == 0x10000u && channel->thread_id == -1);
+        if (request_errno) {
+            refused++;
+            errno = request_errno;
+            return -1;
+        }
         channel->clist = 0x1234u;
         channel->channel_id = 5u;
         requests++;
@@ -1766,6 +1784,25 @@ static void test_one_job(void)
 }
 #endif
 
+/* E2-07: a VPU without a free channel is asked again after a second, not
+ * given up until System_Exit and not asked for every picture. */
+static void test_open_retry(void)
+{
+    OpenIMP_HelixJpeg_Exit();
+    request_errno = EBUSY;
+    refused = 0;
+    assert(!OpenIMP_HelixJpeg_Available() && refused == 1u);
+    assert(!OpenIMP_HelixJpeg_Available() && !OpenIMP_HelixJpeg_AvailableNoWait());
+    assert(refused == 1u);
+    clock_skip_s += 2u;
+    assert(!OpenIMP_HelixJpeg_AvailableNoWait() && refused == 2u);
+    request_errno = 0;
+    assert(!OpenIMP_HelixJpeg_AvailableNoWait());
+    clock_skip_s += 2u;
+    assert(OpenIMP_HelixJpeg_AvailableNoWait() && OpenIMP_HelixJpeg_Available());
+    assert(refused == 2u);
+}
+
 int main(void)
 {
     /* the stream carries 32-bit addresses: keep the heap low (no PIE, no
@@ -1802,6 +1839,7 @@ int main(void)
     test_one_job();
 #endif
     test_channel_release();
+    test_open_retry();
     test_failures();
     test_probe();
     printf("helix_jpeg_test (%s, software JPEG %s): ok\n",
