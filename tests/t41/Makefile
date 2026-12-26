@@ -621,6 +621,18 @@ unwritten-frame: unwritten_frame_test.c $(PROJECT_DIR)/src/t40/openimp_p1.c $(PR
 		-pthread -Wl,--unresolved-symbols=ignore-all -o "$(PROJECT_DIR)/build/tests/t41-unwritten-frame-test"
 	"$(PROJECT_DIR)/build/tests/t41-unwritten-frame-test"
 
+# #2306: every reader of a channel gets every frame, on both SoCs of openimp_p1.c
+.PHONY: frame-share
+check: frame-share
+frame-share: frame_share_test.c $(PROJECT_DIR)/src/t40/openimp_p1.c $(PROJECT_DIR)/src/t40/openimp_p1_share.h
+	mkdir -p "$(PROJECT_DIR)/build/tests"
+	for s in T41 T40; do \
+		$(CC) -std=gnu99 -D_GNU_SOURCE -O2 -DPLATFORM_$$s '-D_Static_assert(c,m)=' -w -fno-pie -no-pie \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src frame_share_test.c $(PROJECT_DIR)/src/openimp_profile.c $(PROJECT_DIR)/src/core/imp_log_emit.c $(PROJECT_DIR)/src/openimp_testpattern.c \
+			-pthread -Wl,--unresolved-symbols=ignore-all -o "$(PROJECT_DIR)/build/tests/$$s-frame-share-test" && \
+		"$(PROJECT_DIR)/build/tests/$$s-frame-share-test" || exit 1; \
+	done
+
 # #2513: a command that never completes is given up in GetStream after 2 s
 .PHONY: t41-hang
 check: t41-hang

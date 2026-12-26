@@ -1210,3 +1210,13 @@ Known limit, vendor-equal: on T23 a crop / scaler change of a running channel an
 
 ### 6.x (#2520) T10 - T30: `Query` never shows a negative `leftStreamBytes` (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - The vendor libraries (T20 3.12.0 0x43bc0, T21 1.0.33 0x424bc, T23 1.3.0, T30 1.0.5 0xaa7a4) subtract the picture from the stream buffer size without a check. OpenIMP's own stream buffers can be larger than `encAttr.bufSize`; for a picture above that size it gives 0, not a wrapped number. `IMP_Encoder_SetStreamBufSize` / `GetStreamBufSize` are not in these vendor libraries.
+
+### 6.x (#2306) T40 / T41: frames for several readers without a capture thread (2026-12-26; standing beyond-vendor OK 2026-12-22)
+The vendor library has a thread per channel (`frame_pooling_thread`, T41 1.2.5 0x1c64, T40 1.3.1 0x1cc4) that dequeues every frame, gives it to every bound group and copies it for `IMP_FrameSource_GetFrame`. OpenIMP has no such thread: the reader that comes first dequeues, and the frame goes to every encoder channel, `GetFrame`, `SnapFrame` and motion detection of the channel. The result is the same, with three differences:
+- `GetFrame` with a depth copies only the frame that is asked for. The vendor copies every frame of the channel as long as a depth is set. The call therefore waits for the next frame (at most one frame time); the vendor returns the newest copy at once.
+- T40 `GetFrame` without `SetFrameDepth` returns the capture frame itself. Vendor 1.3.1 (0x8354): 0 and no frame.
+- `SetFrameDepth(chn, 0)` while the application holds a frame keeps that frame valid until `ReleaseFrame`. The vendor frees it.
+
+An encoder channel that is slower than the sensor finds the newest frame, one frame can wait per encoder channel. In IVDC direct mode (T41) the frames have no picture in memory and are not shared.
+
+Known difference (#2305): one lock covers the FrameSource and ISP front of T40 / T41, `EnableChn` / `DisableChn` hold it. A tuning call or a frame request during the start or stop of another channel waits up to 33 ms on T41 (vendor 1.2.6: below 1 ms) and 1.3 ms on T40; no frame of the running channel is lost. The wait for a frame does not hold the lock.
