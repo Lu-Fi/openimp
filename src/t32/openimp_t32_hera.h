@@ -80,6 +80,9 @@ size_t t32_hera_h264_list(const T32HeraH264Pic *p, uint32_t *list);
 uint32_t t32_hera_cplx_qp(uint32_t qp, int which);
 uint32_t t32_hera_roi_info(int qp);
 uint32_t t32_hera_qpg_row(const uint8_t *sl, unsigned k);   /* QpgAI delta row word k (#2396) */
+/* word k (0..39) of the VMAU mode decision table (T32 0x80198, T33 0x4044c) from the slice block (#2300) */
+#define T32_HERA_MD_WORDS 40u
+uint32_t t32_hera_md_word(const uint8_t *sl, unsigned k);
 
 /* one pair's command word */
 uint32_t t32_hera_cmd(uint32_t reg, uint32_t value, int term);

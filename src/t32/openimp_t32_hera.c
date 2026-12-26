@@ -66,6 +66,9 @@ typedef struct {
 #define VMAU_MD_CFG0    0x80030u
 #define VMAU_FRM_SIZE   0x80054u
 #define VMAU_MD_CFG7    0x80114u
+#define VMAU_DEADZONE0  0x80078u        /* s+0x434..0x440, eight bits each (#2300) */
+#define VMAU_DEADZONE1  0x8019cu        /* s+0x444..0x454, six bits each */
+#define VMAU_MD_TAB     0x80198u        /* mode decision table, 40 words into one register */
 #define VMAU_MD_CQP     0x800dcu        /* bits 28:24 chroma QP offset (#2396) */
 /* SDE: CABAC */
 #define SDE_SL_GEOM     0x68008u
@@ -198,6 +201,14 @@ uint32_t t32_hera_qpg_row(const uint8_t *sl, unsigned k)
     return m;
 }
 
+/* #2300: the mode decision table (md_ctrl_set packed by VPI_set_sliceinfo): eight records of three words
+ * at s+0x34c, then eight of two words at s+0x3ac.  The controller changes the first two records with the
+ * picture QP, the motion level and the SMART rule. */
+uint32_t t32_hera_md_word(const uint8_t *sl, unsigned k)
+{
+    return rd32(sl + 0x34c + 4u * k);
+}
+
 static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, const uint8_t *st,
                            unsigned idx)
 {
@@ -216,6 +227,12 @@ static uint32_t hera_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v, co
             return (v & ~0x1f000000u) | ((sl[0x18] | (uint32_t)p->chroma_qp_offset) & 0x1fu) << 24;
         case 0x30048u:                  /* #2375: 2.2.0 0x3e6e0: s+0x2c4 << 18 | (s+0x2c0 << 2 & 0xffff) */
             return rd32(sl + 0x2c4) << 18 | (rd32(sl + 0x2c0) & 0x3fffu) << 2;
+        /* #2300: the dead zones s+0x434..0x454 follow the motion level (cnst_deadzone rows) */
+        case VMAU_DEADZONE0:
+            return sl[0x434] | (uint32_t)sl[0x438] << 8 | (uint32_t)sl[0x43c] << 16 | (uint32_t)sl[0x440] << 24;
+        case VMAU_DEADZONE1:
+            return (sl[0x444] & 0x3fu) | (sl[0x448] & 0x3fu) << 6 | (sl[0x44c] & 0x3fu) << 12 |
+                   (sl[0x450] & 0x3fu) << 18 | (sl[0x454] & 0x3fu) << 24;
         case EFE_FRM_QP:                /* QP, MB QP min, max (vendor: s+0x153; the slice header's QP) */
             /* #2396: bits 4:0 s+0x18 = the PPS chroma QP offset (SetH264TransCfg): vendor 2.2.0
              * QEMU t264 0x33012a03 after TransCfg 3; the controller port does not store s+0x18 */
@@ -394,7 +411,7 @@ static uint32_t t32_main_field(const T32HeraH264Pic *p, uint32_t reg, uint32_t v
 size_t t32_hera_h264_list(const T32HeraH264Pic *p, uint32_t *list)
 {
     uint8_t st[460];
-    unsigned want, i, k;
+    unsigned want, i, k, md = 0;
     size_t n = 0;
 
     if (!p || !list || !p->width || !p->height || p->width % 16u || p->height % 16u ||
@@ -417,6 +434,9 @@ size_t t32_hera_h264_list(const T32HeraH264Pic *p, uint32_t *list)
         for (k = 0; k < e->n; k++) {
             uint32_t reg = e->reg == SDE_CTX_TBL ? e->reg + 4u * k : e->reg;
             uint32_t v = t32_main_field(p, e->reg, hera_field(p, e->reg, def, st, k));
+
+            if (e->reg == VMAU_MD_TAB && p->rc_slice && p->rc_slice[0x874] == 6u && md < T32_HERA_MD_WORDS)
+                v = t32_hera_md_word(p->rc_slice, md++);
             int last = i + 1 == sizeof(t32_hera_h264_tab) / sizeof(t32_hera_h264_tab[0]);
 
             if (n >= T32_HERA_LIST_MAX_PAIRS)

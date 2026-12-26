@@ -82,6 +82,8 @@ typedef struct {
 #define VMAU_MD_CFG7    0x4042cu
 #define VMAU_CTX        0x40448u
 #define VMAU_MD_CFG10   0x40438u        /* bit 0 off on a skipped picture (#784) */
+#define VMAU_MD_TAB     0x4044cu        /* mode decision table, 40 words into one register (#2300) */
+#define TFM_CTRL2       0x38080u
 #define MCE_CFG48       0x30048u        /* P: bit 23 off on refresh pictures (#784) */
 #define DBLK_FRM_SIZE   0x50000u        /* width << 16 | height */
 #define TAIL_FRM_SIZE   0x7000cu
@@ -165,6 +167,9 @@ static uint32_t t33_field(const T33HeraH264Pic *t, uint32_t reg, uint32_t v, con
                    (sl[0x157] & 0x3fu) << 14;
         case 0x90000u:
             return (v & ~(0x40u | 0x1000u)) | (sl[0x159] & 1u) << 6 | (sl[0x112] & 1u) << 12;
+        /* #2300: s+0x459 is the controller's motion switch, off / on with the motion level */
+        case TFM_CTRL2:
+            return (sl[0x458] ? 0u : 2u) | (sl[0x459] & 1u) << 5 | (sl[0x45a] & 1u) << 6 | (sl[0x45b] & 7u) << 10;
         case VMAU_MD_CFG10:
             return (v & ~1u) | (sl[0x42c] & 1u);
         case MCE_CFG48:                 /* #2375: s+0x2c4 << 18 | (s+0x2c0 & 0x3fff) << 2 */
@@ -325,7 +330,7 @@ size_t t33_hera_h264_list(const T33HeraH264Pic *t, uint32_t *list)
     const T32HeraH264Pic *p = t ? &t->pic : NULL;
     const size_t ents = sizeof(t33_hera_h264_tab) / sizeof(t33_hera_h264_tab[0]);
     uint8_t st[460];
-    unsigned want, k;
+    unsigned want, k, md = 0;
     size_t n = 0, i;
 
     if (!p || !list || !p->width || !p->height || p->width % 16u || p->height % 16u ||
@@ -355,6 +360,8 @@ size_t t33_hera_h264_list(const T33HeraH264Pic *t, uint32_t *list)
             uint32_t reg = e->reg == SDE_CTX_TBL ? e->reg + 4u * k : e->reg;
             uint32_t v = t33_main_field(t, e->reg, t33_field(t, e->reg, def, st, k));
 
+            if (e->reg == VMAU_MD_TAB && t33_rc_slice(p) && md < T32_HERA_MD_WORDS)
+                v = t32_hera_md_word(p->rc_slice, md++);
             if (n >= T32_HERA_LIST_MAX_PAIRS)
                 return 0;
             list[2 * n] = v;
