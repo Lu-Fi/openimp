@@ -244,8 +244,9 @@ static int t33_h265_rc_field(const uint8_t *sl, uint32_t reg, uint32_t *v)
  * RequestPskip at 8): picture 8 0x20020 0x100c49 -> 0x7ff1049, 0x20304
  * 0x5f58 -> 0x5ff8, 0x30000 +bit 16, 0x40020 0x7100 -> 0x7103, 0x40164
  * 0x80000 -> 0, 0x40234 0xf7d965ef -> 0x17d965ef, 0x40240 0xc5145145 ->
- * 0x45145145, 0x40284 0x6348b -> 0x2348a.  Only these bits are taken, the
- * rest of each register stays the list's.
+ * 0x45145145, 0x40284 0x6348b -> 0x2348a.  s+0x423 is 1 on every picture
+ * and 0 only on a skipped one without a reference count.  Only these bits
+ * are taken, the rest of each register stays the list's.
  */
 static uint32_t t33_h265_skip_bits(const uint8_t *sl, uint32_t reg, uint32_t v)
 {
@@ -254,8 +255,8 @@ static uint32_t t33_h265_skip_bits(const uint8_t *sl, uint32_t reg, uint32_t v)
         return (v & 0xffu) | rd16(sl + 0xe0) << 16 | (uint32_t)sl[0xe4] << 8;
     case 0x20304u:                      /* s+0x4b0 << 7, s+0x4b3 (3 bits) << 4 */
         return (v & ~0xf0u) | (sl[0x4b0] & 1u) << 7 | (sl[0x4b3] & 7u) << 4;
-    case 0x30000u:                      /* s+0x422 << 16 */
-        return (v & ~(1u << 16)) | (sl[0x422] & 1u) << 16;
+    case 0x30000u:                      /* s+0x422 << 16, s+0x423 (2 bits) << 19 (#2409) */
+        return (v & ~(1u << 16 | 3u << 19)) | (sl[0x422] & 1u) << 16 | (sl[0x423] & 3u) << 19;
     case 0x40020u:                      /* s+0x4b1 << 1, s+0x4b2 */
         return (v & ~3u) | (sl[0x4b1] & 1u) << 1 | (sl[0x4b2] & 1u);
     case 0x40164u:                      /* s+0x4b5 << 19 */

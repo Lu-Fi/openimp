@@ -65,6 +65,34 @@ static void list_bits(int pic, const uint8_t *sl, int qp, int skip)
     }
 }
 
+/* #2409 (review E3-37): 0x30000 bits 20:19 = s+0x423 & 3 (vendor SliceInit, revision 7): 1 on every coded picture,
+ * 0 on a skipped picture without a reference count (the controller stores ref != 0) */
+static void mce_ctrl(int pic, uint8_t *sl, int qp)
+{
+    static uint32_t out[T32_HERA5_LIST_MAX_PAIRS * 2];
+    uint8_t keep = sl[0x423];
+    uint32_t base = 0;
+    T33HeraH265Pic t;
+
+    memset(&t, 0, sizeof(t));
+    t.pic.width = 640;
+    t.pic.height = 368;
+    t.pic.p_frame = 1;
+    t.pic.after_p = pic > 1;
+    t.pic.qp = qp;
+    t.rc_slice = sl;
+    CHECK(find(out, t33_hera_h265_list(&t, out), 0x30000u, &base), "picture %d: no 0x30000", pic);
+    CHECK(keep == 1 && (base >> 19 & 3u) == 1u, "picture %d: s+0x423 %u, 0x30000 %#x", pic, keep, base);
+    for (unsigned k = 0; k < 5; k++) {
+        uint32_t v = 0;
+
+        sl[0x423] = (uint8_t)k;
+        CHECK(find(out, t33_hera_h265_list(&t, out), 0x30000u, &v) &&
+              v == ((base & ~(3u << 19)) | (k & 3u) << 19), "picture %d: s+0x423 %u, 0x30000 %#x", pic, k, v);
+    }
+    sl[0x423] = keep;
+}
+
 int main(void)
 {
     IMPEncoderAttrRcMode m;
@@ -94,6 +122,8 @@ int main(void)
                    sl[0x4b3], sl[0x4b5], sl[0x513], sl[0xe0] | sl[0xe1] << 8);
         if (!idr)
             list_bits(i, sl, qp, req);
+        if (i == 5)
+            mce_ctrl(i, (uint8_t *)(uintptr_t)sl, qp);
         t32_rc_end(&rc, idr ? 20000u : 3000u, st, 48);
     }
     t32_rc_free(&rc);
