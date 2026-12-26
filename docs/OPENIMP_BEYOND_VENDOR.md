@@ -1220,3 +1220,6 @@ The vendor library has a thread per channel (`frame_pooling_thread`, T41 1.2.5 0
 An encoder channel that is slower than the sensor finds the newest frame, one frame can wait per encoder channel. In IVDC direct mode (T41) the frames have no picture in memory and are not shared.
 
 Known difference (#2305): one lock covers the FrameSource and ISP front of T40 / T41, `EnableChn` / `DisableChn` hold it. A tuning call or a frame request during the start or stop of another channel waits up to 33 ms on T41 (vendor 1.2.6: below 1 ms) and 1.3 ms on T40; no frame of the running channel is lost. The wait for a frame does not hold the lock.
+
+### 6.x (#2309) T30: sharpness follows a day / night switch (2026-12-26; standing beyond-vendor OK 2026-12-22)
+After `SetISPRunningMode` vendor 1.0.5 sends the four picture controls as `value | (mode + 1) << 8`. The T30 driver takes the low byte for contrast, brightness and saturation, but the whole word for sharpness, and `sharpening_strength` refuses the result (above 255), so the vendor's sharpness keeps the scaling of the old mode. OpenIMP sends the plain sharpness byte. A value the application never set is sent as the driver's value or 128 (as on T20 / T21); the vendor sends 0.
