@@ -600,10 +600,17 @@ int EPRC_VideoCfg(Eprc *rc)
 
 int EPRC_Init(Eprc *rc, const EprcParams *params, uint8_t *slice)
 {
+    EprcParams capped = *params;
     uint32_t sz[8];
     uint32_t size;
     uint8_t *block;
 
+    /* VIDEO_CFG runs with 0xffff for a longer GOP (T23 1.3.0 0x9f30, 0xa468, 0x9ac4); here before the
+     * GOP-sized arrays are made: the OEM sizes them from the raw GOP and a sum
+     * over 32 bits gives a block that is too small (#2344) */
+    if (capped.gop > EPRC_GOP_MAX)
+        capped.gop = EPRC_GOP_MAX;
+    params = &capped;
     memset(rc, 0, sizeof(*rc));
     rc->qp_down_max = params->qp_down_max;
     eprc_gop1_init(&rc->gop1, params);

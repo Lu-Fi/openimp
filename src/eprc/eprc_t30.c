@@ -11,7 +11,7 @@
  * behind them (A + 0xd00).  Fields are addressed by their OEM byte offset;
  * comments give OEM code addresses (uclibc 5.4.0 build).  Pointer slots of
  * the OEM layout are not written: the module keeps its pointers in Eprc30.
- * Only the H.264 path (E+12 == 0) is reproduced.
+ * E+12 == 0 is the H.264 path, 1 the H.265 path (e30_*_h265, e30_api_enc265).
  */
 /* The OEM multiplies in 32-bit registers (mul wraps); several budget
  * products overflow with large bit rates (smart-P S+1052 * A+252).  Signed
