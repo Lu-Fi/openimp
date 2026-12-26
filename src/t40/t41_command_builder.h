@@ -89,6 +89,9 @@ typedef struct OpenIMPT41CommandParams {
      * the High/CABAC words. */
     uint32_t avc_no_high_tools;
     uint32_t avc_cavlc;
+    /* CAVLC: word 6 and entropy word 5 (0x814), slice-header tail for Enc2: bit count
+     * 28:24, bits 23:0 (avpu_avc_splice.h); ignored for CABAC. */
+    uint32_t avc_splice;
 } OpenIMPT41CommandParams;
 
 #define OPENIMP_T41_STREAM_PAYLOAD_OFFSET 0x0220u

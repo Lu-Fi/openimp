@@ -596,7 +596,7 @@ int main(void)
      * answers -1 on a created channel and changes nothing; before
      * CreateChn it only stores, CreateChn applies it. */
     stub_entropy_calls = 0;
-    /* CAVLC is accepted (the codec runs it as CABAC until #2248) */
+    /* CAVLC is accepted */
     CHECK(IMP_Encoder_SetChnEntropyMode(0, IMP_ENC_ENTROPY_MODE_CAVLC) == 0 &&
           stub_entropy_calls == 0, "entropy mode stored before CreateChn");
     CHECK(IMP_Encoder_CreateChn(0, &video) == 0 && stub_entropy_calls == 1 &&
@@ -620,14 +620,14 @@ int main(void)
           stub_entropy_mode == IMP_ENC_ENTROPY_MODE_CABAC,
           "new stored mode applied once");
     CHECK(IMP_Encoder_DestroyChn(0) == 0, "video DestroyChn (entropy 3)");
-    /* #2248: an H.264 Baseline channel is created (coded as High/CABAC
-     * by the codec) */
+    /* #2248: an H.264 Baseline channel is created (Baseline/CAVLC in
+     * the codec) */
     {
         IMPEncoderCHNAttr base = video;
 
         base.encAttr.profile = IMP_ENC_PROFILE_AVC_BASELINE;
         CHECK(IMP_Encoder_CreateChn(0, &base) == 0 && p2_channels[0].created,
-              "Baseline CreateChn returns 0 (#2248 fallback)");
+              "Baseline CreateChn returns 0 (#2248)");
         CHECK(IMP_Encoder_DestroyChn(0) == 0, "Baseline DestroyChn");
     }
 

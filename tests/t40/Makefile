@@ -532,6 +532,19 @@ avc-profile:
 		avc_profile_test.c -o $(PROJECT_DIR)/build/tests/t40-avc-profile-test
 	$(PROJECT_DIR)/build/tests/t40-avc-profile-test
 
+.PHONY: avc-cavlc-splice
+check: avc-cavlc-splice
+# #2248: CAVLC slice-header splice against vendor values, the real codec-t40.c.
+avc-cavlc-splice:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	for p in T31 T40 T41; do \
+		$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_$$p \
+			-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src avc_cavlc_splice_test.c \
+			$(addprefix $(PROJECT_DIR)/src/t40/t41_,command_builder.c command_layout.c stream_layout.c rate_control.c hw_rate_control.c) -pthread \
+			-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/avc-cavlc-splice-$$p || exit 1; \
+		timeout 60 $(PROJECT_DIR)/build/tests/avc-cavlc-splice-$$p || exit 1; \
+	done
+
 .PHONY: avc-create-entropy
 avc-create-entropy:
 	mkdir -p $(PROJECT_DIR)/build/tests
