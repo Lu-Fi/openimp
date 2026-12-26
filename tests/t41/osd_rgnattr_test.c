@@ -50,7 +50,7 @@ static void check_served_mosaic(const IMPOSDRgnAttr *in)
 /* internal state after Create/Set from the caller object in buf */
 static void check_internal(IMPRgnHandle h, const unsigned char *in)
 {
-    const IMPOSDRgnAttr *ia = &osd_regions[h]->attr;
+    const IMPOSDRgnAttr *ia = &osd_regions[h]->cur->attr;
 #if T23_OSD_RGN_ATTR_SHORT
     unsigned i;
 
@@ -127,7 +127,7 @@ int main(void)
         ((IMPOSDRgnAttr *)(void *)buf)->type = OSD_REG_MOSAIC;
         memcpy(buf + T23_OSD_RGN_ATTR_SHORT_MOSAIC, &m, sizeof(m));
         assert(IMP_OSD_SetRgnAttr(h, (IMPOSDRgnAttr *)(void *)buf) == 0);
-        assert(memcmp(&osd_regions[h]->attr.mosaicAttr, &m, sizeof(m)) == 0);
+        assert(memcmp(&osd_regions[h]->cur->attr.mosaicAttr, &m, sizeof(m)) == 0);
         memset(buf, 0, sizeof(buf));
         assert(IMP_OSD_GetRgnAttr(h, (IMPOSDRgnAttr *)(void *)buf) == 0);
         memcpy(&got, buf + T23_OSD_RGN_ATTR_SHORT_MOSAIC, sizeof(got));
