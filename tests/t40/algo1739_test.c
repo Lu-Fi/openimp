@@ -12,7 +12,15 @@
 #include <stdio.h>
 static int fake_ioctl(int fd, unsigned long cmd, void *arg);
 #define ioctl(fd, cmd, arg) fake_ioctl(fd, cmd, arg)
+#include <pthread.h>
+static int no_thread;                   /* #2347: pthread_create fails */
+static int t_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *p)
+{
+	return no_thread ? EAGAIN : pthread_create(t, a, f, p);
+}
+#define pthread_create t_create
 #include "../../src/t40/openimp_p1_algo.c"
+#undef pthread_create
 #undef ioctl
 
 static int fails;
@@ -79,6 +87,15 @@ int main(void)
 	OpenIMP_P1_AlgoStop(3, 0);
 	CHECK(closes == 1 && cb_close == 1 && algo[0].awb_flag == 0 && algo[0].awb_running == 0, "DisableSensor: one close 0xc0045426, close(priv), record gone");
 	CHECK(other == 0, "no other ioctl");
+
+	/* #2347: no worker thread: the driver must not wait for a library that never answers */
+	opens = closes = cb_open = cb_close = 0;
+	no_thread = 1;
+	CHECK(IMP_ISP_SetAwbAlgoFunc(IMPVI_MAIN, &f) == 0, "record again");
+	OpenIMP_P1_AlgoStart(3, 0);
+	CHECK(opens == 1 && closes == 1 && cb_open == 1 && cb_close == 1 && algo[0].awb_running == 0, "no thread: closed again");
+	OpenIMP_P1_AlgoStop(3, 0);
+	CHECK(closes == 1 && cb_close == 1, "no second close");
 	printf(fails ? "t40-algo1739-test: %d FAIL\n" : "t40-algo1739-test: ok\n", fails);
 	return fails != 0;
 }

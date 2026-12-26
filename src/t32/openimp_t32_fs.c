@@ -167,6 +167,7 @@ struct t32_fs_chn {
     /* PM state (F1, #2307): 0 running or off, FS_PM_STOPPING while PM_Suspend joins the frame thread,
      * FS_PM_SUSPENDED after it (vendor state word +52 = 3); always 0 while the channel is not enabled */
     int suspended;
+    int stopping;                       /* DisableChn joins the frame thread (#2347) */
     /* T32 I2D (#445): EnableChn arms it from the channel's i2dattr */
     int i2d_on;
     IMPFSI2DAttr i2d_attr;
@@ -1613,6 +1614,13 @@ int IMP_FrameSource_DisableChn(int chnNum)
         IMP_LOG_ERR(TAG, "DisableChn chn %d: channel suspended (PM_Resume first)", chnNum);
         return (int)0x80010040;
     }
+    if (c->stopping) {
+        /* another thread is in the join below: never join the same thread twice (#2347) */
+        pthread_mutex_unlock(&fs_lock);
+        IMP_LOG_ERR(TAG, "DisableChn chn %d: already stopping", chnNum);
+        return (int)0x80010040;
+    }
+    c->stopping = 1;
     c->run = 0;
     /* stream-off, then REQBUFS 0 as the vendor library: the open driver
      * ends LISTEN_BUF at the stream-off, the vendor tx-isp-t32.ko only when
@@ -1634,6 +1642,7 @@ int IMP_FrameSource_DisableChn(int chnNum)
     fs_cache_free_locked(c);
     c->enabled = 0;
     c->suspended = 0;
+    c->stopping = 0;
     c->direct = 0;
     fs_slots_sync_locked(c);
     IMP_LOG_INFO(TAG, "chn %d off: %u frames, %u copies, %u to sinks",

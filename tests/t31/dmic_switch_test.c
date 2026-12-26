@@ -179,6 +179,15 @@ int main(void)
     CHECK(IMP_DMIC_Enable(0) == 0);
     CHECK(IMP_DMIC_SetChnParam(0, 0, &prm) == 0);
     CHECK(IMP_DMIC_EnableChn(0, 0) == 0);
+    {
+        IMPDmicChnFrame f, copy;
+
+        /* #2347: the second release of a frame must not put its buffer into the free list again */
+        CHECK(IMP_DMIC_GetFrame(0, 0, &f, BLOCK) == 0);
+        copy = f;
+        CHECK(IMP_DMIC_ReleaseFrame(0, 0, &f) == 0);
+        CHECK(IMP_DMIC_ReleaseFrame(0, 0, &copy) == -1);
+    }
     CHECK(pthread_create(&reader, NULL, reader_main, NULL) == 0);
     wait_frames(5);
 

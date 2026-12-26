@@ -89,7 +89,7 @@ int OpenIMP_T23_IvdcCreateChn(int chn)
         pthread_mutex_unlock(&ivdc_lock);
         return 0;
     }
-    fd = open("/dev/misc-ivdc", O_RDONLY);
+    fd = open("/dev/misc-ivdc", O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         /* a driver without the IVDC device: normal capture */
         pthread_mutex_unlock(&ivdc_lock);

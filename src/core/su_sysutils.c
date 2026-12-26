@@ -679,7 +679,7 @@ int SU_CIPHER_Init(void)
         SU_ERR("SU_CIPHER_Init: you have already init cipher before!");
         return SU_CIPHER_REINIT;
     }
-    su_aes_fd = open(OPENIMP_SU_AES, O_RDONLY);
+    su_aes_fd = open(OPENIMP_SU_AES, O_RDONLY | O_CLOEXEC);
     if (su_aes_fd < 0) {
         SU_ERR("SU_CIPHER_Init: open %s: %s", OPENIMP_SU_AES, strerror(errno));
         return SU_CIPHER_INIT_FAILED;
@@ -688,7 +688,7 @@ int SU_CIPHER_Init(void)
         SU_ERR("SU_CIPHER_Init: ioctl IOCTL_AES_GET_PBUFF error");
         goto fail;
     }
-    su_mem_fd = open(OPENIMP_SU_MEM, O_RDWR | O_DSYNC);    /* vendor flags 0x12 (MIPS O_RDWR|O_DSYNC) */
+    su_mem_fd = open(OPENIMP_SU_MEM, O_RDWR | O_DSYNC | O_CLOEXEC);    /* vendor flags 0x12 (MIPS O_RDWR|O_DSYNC) */
     if (su_mem_fd < 0) {
         SU_ERR("SU_CIPHER_Init: open %s: %s", OPENIMP_SU_MEM, strerror(errno));
         goto fail;
@@ -741,7 +741,7 @@ int SU_CIPHER_DES_Init(void)
         SU_ERR("SU_CIPHER_DES_Init: you have already init cipher des before!");
         return SU_CIPHER_REINIT;
     }
-    su_des_fd = open(OPENIMP_SU_DES, O_RDONLY);
+    su_des_fd = open(OPENIMP_SU_DES, O_RDONLY | O_CLOEXEC);
     if (su_des_fd < 0) {
         SU_ERR("SU_CIPHER_DES_Init: open %s: %s", OPENIMP_SU_DES, strerror(errno));
         return SU_CIPHER_INIT_FAILED;

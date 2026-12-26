@@ -327,6 +327,18 @@ static void *awb_worker(void *arg)
     return NULL;
 }
 
+/* no worker thread: take the registration back, else the driver waits for a library that never answers (#2347) */
+static void algo_open_undo(int fd, unsigned int close_cmd, int num, void (*user_close)(void *), void *priv)
+{
+    uint32_t req[2] = {ALGO_COOKIE, (uint32_t)num};
+
+    fprintf(stderr, "openimp-algo: no worker thread for sensor %d, the built-in algorithm stays\n", num);
+    if (ioctl(fd, close_cmd, req) != 0)
+        fprintf(stderr, "openimp-algo: close ioctl failed: %s\n", strerror(errno));
+    if (user_close)
+        user_close(priv);
+}
+
 /* IMP_ISP_EnableSensor: register the pending records with the driver and start the workers */
 void OpenIMP_P1_AlgoStart(int fd, int num)
 {
@@ -349,6 +361,8 @@ void OpenIMP_P1_AlgoStart(int fd, int num)
                 a->ae_running = 1;
             else if (!ALGO_GATE_CHANGE && num > 1)
                 a->ae_running = 1;      /* vendor: no worker above sensor 1, the record stays open */
+            else
+                algo_open_undo(fd, TISP_AE_CLOSE, num, a->ae.close, a->ae.priv_data);
         } else {
             fprintf(stderr, "openimp-algo: AE open ioctl failed: %s\n", strerror(errno));
         }
@@ -365,6 +379,8 @@ void OpenIMP_P1_AlgoStart(int fd, int num)
                 a->awb_running = 1;
             else if (!ALGO_GATE_CHANGE && num > 1)
                 a->awb_running = 1;
+            else
+                algo_open_undo(fd, TISP_AWB_CLOSE, num, a->awb.close, a->awb.priv_data);
         } else {
             fprintf(stderr, "openimp-algo: AWB open ioctl failed: %s\n", strerror(errno));
         }

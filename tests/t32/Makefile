@@ -375,6 +375,13 @@ define enc_lock_run
 	$(CC) -o $(BUILD)/$(1)-enc-lock-test $(BUILD)/enc-lock-$(1)/*.o -lpthread
 	$(BUILD)/$(1)-enc-lock-test $(5)
 endef
+# #2347: PollingStream / GetStream wait on the monotonic clock: a clock step (first NTP sync) must not end them
+.PHONY: enc-mono
+check-main: enc-mono
+enc-mono:
+	@! grep -n CLOCK_REALTIME $(PROJECT_DIR)/src/t32/openimp_t32_encoder.c
+	@grep -q 'openimp_cond_init_mono(&e->done)' $(PROJECT_DIR)/src/t32/openimp_t32_encoder.c
+
 # #2225 guard: without headers vui / enc-lock / enc-abi fail, with the opt-out they pass
 vendor-hdr-guard:
 	@for t in vui enc-lock enc-abi snapraw isp-mask-clip-t32 isp-mask-wire-t32; do \

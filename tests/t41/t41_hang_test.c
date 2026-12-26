@@ -110,6 +110,9 @@ int main(void)
     c->t41_submit_ms = 0;
     CHECK(t41_reset_stuck_core(e, T41_GETSTREAM_TIMEOUT_MS) == 0);
     CHECK(resets == 1 && !t41_owns_core(c));
+    /* #2347: the same from Process / Destroy, which looked before the lock */
+    CHECK(t41_reset_stuck_core(e, 0u) == 0);
+    CHECK(resets == 1 && c->t41_timeouts == 1u && g_tseries_irq_owner == (ALAvpuContext *)&other);
     openimp_core_release(&g_t41_core, &other);
 
     /* a command that is still young is left alone */

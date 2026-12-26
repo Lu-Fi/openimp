@@ -147,6 +147,7 @@ typedef struct DmicNode {
     int seq;
     int has_aec;
     int has_ref;
+    int out;               /* handed out by GetFrame, not released yet */
     int16_t *raw;          /* chnCnt * numPerFrm interleaved samples */
     int16_t *aec;          /* numPerFrm samples */
 } DmicNode;
@@ -666,6 +667,7 @@ int IMP_DMIC_EnableChn(int dmicDevId, int dmicChnId)
         uint8_t *base = dmic.storage + (size_t)i * node_bytes;
 
         dmic.nodes[i].index = i;
+        dmic.nodes[i].out = 0;
         dmic.nodes[i].raw = (int16_t *)(void *)base;
         dmic.nodes[i].aec = (int16_t *)(void *)(base + raw_bytes);
         list_push(&dmic.free_list, &dmic.nodes[i]);
@@ -774,7 +776,10 @@ static DmicNode *dmic_take(IMPBlock block)
             return NULL;
         pthread_cond_wait(&dmic.cond, &dmic.lock);
     }
-    return dmic.chn_enabled ? node : NULL;
+    if (!dmic.chn_enabled || !node)
+        return NULL;
+    node->out = 1;
+    return node;
 }
 
 int IMP_DMIC_GetFrame(int dmicDevId, int dmicChnId, IMPDmicChnFrame *chnFrm,
@@ -843,6 +848,9 @@ int IMP_DMIC_ReleaseFrame(int dmicDevId, int dmicChnId,
     }
     for (i = 0; i < dmic.depth; i++) {
         if ((void *)dmic.nodes[i].raw == (void *)chnFrm->rawFrame.virAddr) {
+            if (!dmic.nodes[i].out)     /* released twice, or never handed out */
+                break;
+            dmic.nodes[i].out = 0;
             list_push(&dmic.free_list, &dmic.nodes[i]);
             pthread_cond_broadcast(&dmic.cond);
             pthread_mutex_unlock(&dmic.lock);
@@ -1279,11 +1287,10 @@ int IMP_DMIC_DisableNs(void)
 {
     struct DmicT32Effects *e = &dmic_t32;
 
-    if (!e->ns)
-        return 0;
     pthread_mutex_lock(&dmic_t32_fx_lock);
     e->ns_enabled = 0;
-    e->ns_free(e->ns);
+    if (e->ns)
+        e->ns_free(e->ns);
     e->ns = NULL;
     pthread_mutex_unlock(&dmic_t32_fx_lock);
     return 0;

@@ -457,8 +457,11 @@ static void *tp_ctl_thread(void *arg)
         socklen_t fl = sizeof from;
         ssize_t n = recvfrom(fd, line, sizeof line - 1, 0, (struct sockaddr *)&from, &fl);
 
-        if (n < 0)
-            continue;
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            break;              /* the program closed our socket (#2347) */
+        }
         line[n] = 0;
         tp_ctl_line(line, rep, sizeof rep);
         if (fl > sizeof(sa_family_t))
@@ -471,7 +474,7 @@ static void tp_ctl_start(const char *path)
 {
     struct sockaddr_un a;
     pthread_t th;
-    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 
     if (fd < 0)
         return;

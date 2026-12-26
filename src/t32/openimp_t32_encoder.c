@@ -65,6 +65,7 @@
 
 #include "dma_alloc.h"
 #include "imp_log_int.h"
+#include "openimp_mono_cond.h"
 #include "core/thread_name.h"
 #include "t32/openimp_t32_fs.h"
 #include "t32/openimp_t32_h264.h"
@@ -2589,7 +2590,7 @@ int IMP_Encoder_CreateChn(int encChn, IMPEncoderCHNAttr *attr)
     if (pipe2(e->pipefd, O_CLOEXEC | O_NONBLOCK) != 0)
         goto fail_bufs;
     pthread_cond_init(&e->work, NULL);
-    pthread_cond_init(&e->done, NULL);
+    openimp_cond_init_mono(&e->done);     /* timed waits: a clock step must not end them (#2347) */
     if (pthread_create(&e->thread, NULL, enc_thread, e) != 0)
         goto fail_thread;
     e->thread_up = 1;
@@ -3268,15 +3269,8 @@ static int wait_ready_locked(struct t32_enc_chn *e, int64_t timeout_ms)
         return 0;
     if (timeout_ms == 0)
         return -1;
-    if (timeout_ms > 0) {
-        clock_gettime(CLOCK_REALTIME, &t);
-        t.tv_sec += timeout_ms / 1000;
-        t.tv_nsec += (timeout_ms % 1000) * 1000000L;
-        if (t.tv_nsec >= 1000000000L) {
-            t.tv_sec++;
-            t.tv_nsec -= 1000000000L;
-        }
-    }
+    if (timeout_ms > 0)
+        openimp_deadline_mono(&t, (uint64_t)timeout_ms * 1000u);
     e->waiters++;
     while (!e->q.rcount && e->created && !e->quit && gen == e->stop_gen) {
         if (timeout_ms < 0)
