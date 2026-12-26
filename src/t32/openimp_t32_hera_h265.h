@@ -31,8 +31,8 @@
 #define T32_HERA5_LIST_BYTES     (T32_HERA5_LIST_MAX_PAIRS * 8u)
 
 /* analysis buffers (one work buffer since #2408, t32_hera_h265_work_fill): EMC 0x9000c
- * (+ 0x90038), 0x90024, 0x90028, 0x90050 (+ 0x90018 without the still map; the last
- * picture's at 0x90034), 0x9002c */
+ * (+ 0x90038), 0x90024, 0x90028, 0x90050 (+ 0x90018 / 0x90034 without the still map,
+ * else ai_m), 0x9002c */
 enum { T32_HERA5_CPS, T32_HERA5_A24, T32_HERA5_QPT, T32_HERA5_AI, T32_HERA5_A2C, T32_HERA5_AUX };
 
 typedef struct {
@@ -70,12 +70,15 @@ uint32_t t32_hera_h265_work_size(uint32_t width, uint32_t height);
 /*
  * The picture's analysis addresses in the work buffer at @pa (@va, @size bytes)
  * into @p (aux[], ai_m): from the controller's tables when @span (t32_rc_h265_tables:
- * @tab, @off) fits, which are copied in from the GDR table on, else the vendor
- * layout without the still map.  Returns the first byte copied and sets *@n to the
- * bytes copied (0: none), for the cache write-back.
+ * @tab, @off) fits, else the vendor layout without the still map.  Copied are only
+ * the tables of @wrote (#2506): the engine leaves a picture's analysis output at
+ * 0x90018 and the next P picture reads it at 0x90034, the vendor controller never
+ * writes there.  Returns the first byte copied and sets *@n to the bytes up to the
+ * last one copied (0: none), for the cache write-back.
  */
 uint32_t t32_hera_h265_work_fill(T32HeraH265Pic *p, uint32_t pa, uint8_t *va, uint32_t size,
-                                 const uint8_t *tab, const uint32_t *off, uint32_t span, uint32_t *n);
+                                 const uint8_t *tab, const uint32_t *off, uint32_t span, uint32_t wrote,
+                                 uint32_t *n);
 
 /* the list into @list (T32_HERA5_LIST_MAX_PAIRS * 2 words): pairs written, 0 on bad input */
 size_t t32_hera_h265_list(const T32HeraH265Pic *p, uint32_t *list);

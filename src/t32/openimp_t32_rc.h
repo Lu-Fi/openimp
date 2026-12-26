@@ -154,6 +154,6 @@ void t32_rc_gdr(T32Rc *rc, uint8_t gate, uint8_t req, uint8_t en, uint32_t req_f
 const uint8_t *t32_rc_slice(T32Rc *rc);
 const uint8_t *t32_rc_map(T32Rc *rc, int which, uint32_t *len);
 /* #2408: the H.265 controller's per-unit tables (t32_rc65_tables); 0 without one */
-uint32_t t32_rc_h265_tables(T32Rc *rc, const uint8_t **tab, uint32_t off[T65_TABLES]);
+uint32_t t32_rc_h265_tables(T32Rc *rc, const uint8_t **tab, uint32_t off[T65_TABLES], uint32_t *wrote);
 
 #endif
