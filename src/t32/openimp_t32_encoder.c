@@ -194,6 +194,7 @@ struct t32_enc_chn {
     int waiters;                        /* threads in wait_ready_locked (DestroyChn waits for them to leave) */
     unsigned stop_gen;                  /* bumped by StopRecvPic / UnRegisterChn: releases the waiters (#2267) */
     IMPEncoderCHNAttr attr;
+    uint32_t jpeg_idx;                  /* JPEG: the quality index of the next picture after an over-limit one (#2487) */
     int bs_shared;                      /* H.26x: the engine's shared section buffer (not with OPENIMP_T32_HERA_SECTION_KB) */
     int qp;                             /* jpegQp 0..98 */
     int h264;                           /* PT_H264 or PT_H265 on HERA */
@@ -288,8 +289,9 @@ static struct {
     T32VpuBuf buf;
     int refs;
     uint32_t bytes;                     /* the pool size (#784: multi-section size x 2 or Ivpu / JpegBsSize) */
-} t33_bs[2] = { { PTHREAD_MUTEX_INITIALIZER, { { "", "", 0, 0, 0, 0, 0 }, 0 }, 0, 0 },
-                { PTHREAD_MUTEX_INITIALIZER, { { "", "", 0, 0, 0, 0, 0 }, 0 }, 0, 0 } };
+    uint32_t section_kb;                /* its section size, 0: one whole picture (#2486) */
+} t33_bs[2] = { { PTHREAD_MUTEX_INITIALIZER, { { "", "", 0, 0, 0, 0, 0 }, 0 }, 0, 0, 0 },
+                { PTHREAD_MUTEX_INITIALIZER, { { "", "", 0, 0, 0, 0, 0 }, 0 }, 0, 0, 0 } };
 static pthread_mutex_t t33_bs_refs = PTHREAD_MUTEX_INITIALIZER;
 
 /*
@@ -327,6 +329,36 @@ static void t33_bs_guard_check(struct t32_enc_chn *e)
     }
 }
 
+/*
+ * #2486: section mode off asks for one whole-picture buffer, 8100 KiB by default for H.264 / H.265.  Vendor 2.0.2.1
+ * takes it in EncoderInit ("ivpuBs" 0xe0ac8, then "jpegBs" 0xe0b68) and fails there without it; on the T33L (13 MB
+ * rmem) that leaves 4.6 MB, less than a 1080p channel needs.  Here it is taken when it fits (the default size only while
+ * two pictures stay free for the FrameSource), else the engine writes 2 x 250 KiB sections: the same stream.
+ */
+static void t33_bs_plan(const struct t32_enc_chn *e, int k, uint32_t *section_kb, uint32_t *bytes)
+{
+    const uint32_t small = 2u * T32_HERA_SECTION_KB * 1024u;
+    uint64_t need = *bytes;
+    size_t largest = 0;
+
+    if (*section_kb || *bytes <= small || DMA_RmemStats(NULL, NULL, &largest) != 0)
+        return;
+#ifdef PLATFORM_T33
+    if (*bytes == T33_BS_IVPU_DEFAULT)
+        need += 3ull * ALIGN16(e->attr.encAttr.picWidth) * ALIGN16(e->attr.encAttr.picHeight);
+#else
+    (void)e;
+#endif
+    if (largest >= need)
+        return;
+    IMP_LOG_NOTICE(TAG, "section mode off: no room for the %u KiB %s stream buffer (largest free rmem block %u KiB), "
+                   "2 x %u KiB sections instead (same stream); IMP_Encoder_%s sets a smaller buffer", *bytes >> 10,
+                   k ? "JPEG" : "H.264 / H.265", (uint32_t)(largest >> 10), T32_HERA_SECTION_KB,
+                   k ? "SetJpegBsSize" : "SetIvpuBsSize");
+    *section_kb = T32_HERA_SECTION_KB;
+    *bytes = small;
+}
+
 static int t33_bs_get(struct t32_enc_chn *e)
 {
     int k = e->h264 ? 0 : 1, rc = 0;
@@ -337,7 +369,9 @@ static int t33_bs_get(struct t32_enc_chn *e)
 
         t33_bs_guard = g ? (uint32_t)atoi(g) * 1024u : 0u;
         t33_bs[k].bytes = e->avc.bs_bytes;
-        rc = e->avc.bs_bytes ? OpenIMP_T32_VpuBufAlloc(&t33_bs[k].buf, e->avc.bs_bytes + t33_bs_guard,
+        t33_bs[k].section_kb = e->avc.section_kb;
+        t33_bs_plan(e, k, &t33_bs[k].section_kb, &t33_bs[k].bytes);
+        rc = t33_bs[k].bytes ? OpenIMP_T32_VpuBufAlloc(&t33_bs[k].buf, t33_bs[k].bytes + t33_bs_guard,
                                                         k ? "t33_jpeg_bs" : "t33_hera_bs") : -1;
         if (rc == 0 && t33_bs_guard)
             t33_bs_guard_fill(&t33_bs[k].buf, t33_bs[k].bytes);
@@ -345,6 +379,8 @@ static int t33_bs_get(struct t32_enc_chn *e)
     if (rc == 0) {
         t33_bs[k].refs++;
         e->avc.ebs = t33_bs[k].buf;
+        e->avc.bs_bytes = t33_bs[k].bytes;
+        e->avc.section_kb = t33_bs[k].section_kb;
         e->avc.bs_engine = k + 1;
     }
     pthread_mutex_unlock(&t33_bs_refs);
@@ -603,6 +639,52 @@ static void enc_grey_source(struct t32_enc_chn *e, uint32_t stride, uint32_t h, 
 }
 
 /* ---- the JPEG job --------------------------------------------------------- */
+/*
+ * #2487: a picture over the stream limit is coded again at a coarser quality.  Every picture used to start at the
+ * requested quality, so one small buffer cost two to five engine runs a picture and every second picture was missed.
+ * Vendor 2.0.2.1 (JPEG thread 0xdd7bc: result 0x10000004) drops the picture, lowers the quality of the next ones by 5
+ * for good (0xdd994) and asserts at quality 0.  Here the next picture starts at the quality that fitted and goes back
+ * towards the requested one while there is room.
+ */
+static uint32_t jpeg_first_index(const struct t32_enc_chn *e)
+{
+    uint32_t want = (uint32_t)(T32_JPEG_MAX_QP - e->qp);
+
+    return e->jpeg_idx > want ? e->jpeg_idx : want;
+}
+
+/* a picture of @len bytes at @index fitted into @limit */
+static void jpeg_fitted(struct t32_enc_chn *e, uint32_t index, uint32_t len, uint32_t limit)
+{
+    uint32_t want = (uint32_t)(T32_JPEG_MAX_QP - e->qp), step = 0;
+
+    if (len < limit / 2u)
+        step = T32_JPEG_RETRY_STEP;
+    else if (len < limit - limit / 8u)
+        step = 1;
+    /* a stand-alone context (#752) codes unrelated pictures: each starts at its own quality */
+    e->jpeg_idx = e->yuv || index <= want + step ? 0u : index - step;
+}
+
+/* a picture at @index is over @limit: the next index to try, 0 when there is none */
+static uint32_t jpeg_coarser(struct t32_enc_chn *e, uint32_t index, uint32_t limit)
+{
+    if (index >= T32_JPEG_MAX_QP) {
+        e->jpeg_idx = e->yuv ? 0u : T32_JPEG_MAX_QP;
+        IMP_LOG_LIMITED(LOG_ERR, TAG, "JPEG %ux%u does not fit into %u bytes at the lowest quality, picture dropped: "
+                        "IMP_Encoder_SetJpegBsSize needs about %u bytes or more", e->attr.encAttr.picWidth,
+                        e->attr.encAttr.picHeight, limit,
+                        ALIGN16(e->attr.encAttr.picWidth) * ALIGN16(e->attr.encAttr.picHeight) / 32u);
+        return 0;
+    }
+    index += T32_JPEG_RETRY_STEP;
+    if (index > T32_JPEG_MAX_QP)
+        index = T32_JPEG_MAX_QP;
+    e->retries++;
+    IMP_LOG_LIMITED(LOG_WARNING, TAG, "JPEG picture over the %u byte buffer, again at quality index %u", limit, index);
+    return index;
+}
+
 static void jpeg_fill_job(struct t32_enc_chn *e, const IMPFrameInfo *f, const T32VpuBuf *bs,
                           uint32_t index)
 {
@@ -662,7 +744,7 @@ static int whole_run(struct t32_enc_chn *e, uint32_t vpu_id, const T32VpuBuf *jo
 static int jpeg_encode_sections(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_enc_slot *s,
                                 uint32_t *len)
 {
-    uint32_t index = (uint32_t)(T32_JPEG_MAX_QP - e->qp);
+    uint32_t index = jpeg_first_index(e), limit;
     T32VpuResult r;
 
     for (;;) {
@@ -704,24 +786,22 @@ static int jpeg_encode_sections(struct t32_enc_chn *e, const IMPFrameInfo *f, st
             if (OpenIMP_T32_VpuSetBsFull(&e->vpu) != 0)
                 return -1;
         }
+        limit = sec || s->bs.size < e->avc.bs_bytes ? s->bs.size : e->avc.bs_bytes;
         if (r.rc == 0 && r.output_len > 0 && !full &&
             sec_take(e, t32_vpu_buf_va(&s->bs), s->bs.size, &at, k * sec, r.output_len, (int)(k & 1u)) == 0) {
+            jpeg_fitted(e, index, at, limit);
             *len = at;
             return 0;
         }
         /* over limit_bs_len (mode off): no data, a lower quality as on the T32 */
-        if ((r.rc != 0 || !r.output_len) && r.rc != OI_T32_VPU_RET_JPEG_BSLESS)
-            index = T32_JPEG_MAX_QP;
-        if (index >= T32_JPEG_MAX_QP) {
+        if ((r.rc != 0 || !r.output_len) && r.rc != OI_T32_VPU_RET_JPEG_BSLESS) {
             IMP_LOG_ERR(TAG, "JPEG job: result 0x%lx status 0x%x length %u", r.rc, r.status,
                         r.output_len);
             return -1;
         }
-        index = index + T32_JPEG_RETRY_STEP > T32_JPEG_MAX_QP ? T32_JPEG_MAX_QP :
-                index + T32_JPEG_RETRY_STEP;
-        e->retries++;
-        IMP_LOG_WARN(TAG, "picture over the %u byte buffer, again at quality index %u",
-                     s->bs.size, index);
+        index = jpeg_coarser(e, index, limit);
+        if (!index)
+            return -1;
     }
 }
 
@@ -749,7 +829,7 @@ static int jpeg_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
 static int jpeg_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_enc_slot *s,
                        uint32_t *len)
 {
-    uint32_t index = (uint32_t)(T32_JPEG_MAX_QP - e->qp);
+    uint32_t index = jpeg_first_index(e), limit;
     T32VpuResult r;
 
     for (;;) {
@@ -762,22 +842,22 @@ static int jpeg_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
         } else if (OpenIMP_T32_VpuRun(&e->vpu, T32_JPEG_VPU_ID, t32_vpu_buf_pa(&e->job), &r) != 0) {
             return -1;
         }
-        if (r.rc == 0 && r.output_len > 0 && r.output_len <= e->avc.ebs.size && r.output_len <= s->bs.size) {
+        limit = e->avc.ebs.size < s->bs.size ? e->avc.ebs.size : s->bs.size;
+        if (r.rc == 0 && r.output_len > 0 && r.output_len <= limit) {
             OpenIMP_T32_VpuFlush(t32_vpu_buf_va(&e->avc.ebs), r.output_len, OI_T32_VPU_FLUSH_INV);
             memcpy(t32_vpu_buf_va(&s->bs), t32_vpu_buf_va(&e->avc.ebs), r.output_len);
+            jpeg_fitted(e, index, r.output_len, limit);
             *len = r.output_len;
             return 0;
         }
-        if ((r.rc != OI_T32_VPU_RET_JPEG_BSLESS && r.rc != 0) || index >= T32_JPEG_MAX_QP) {
+        if (r.rc != OI_T32_VPU_RET_JPEG_BSLESS && r.rc != 0) {
             IMP_LOG_ERR(TAG, "JPEG job: result 0x%lx status 0x%x length %u", r.rc, r.status,
                         r.output_len);
             return -1;
         }
-        index = index + T32_JPEG_RETRY_STEP > T32_JPEG_MAX_QP ? T32_JPEG_MAX_QP :
-                index + T32_JPEG_RETRY_STEP;
-        e->retries++;
-        IMP_LOG_WARN(TAG, "picture over the %u byte buffer, again at quality index %u",
-                     e->avc.ebs.size, index);
+        index = jpeg_coarser(e, index, limit);
+        if (!index)
+            return -1;
     }
 }
 #endif
@@ -2202,7 +2282,8 @@ static int h265_setup(struct t32_enc_chn *e)
     if (OpenIMP_T32_VpuBufAlloc(&a->aux[T32_HERA5_CPS],
                                 t32_hera_h265_work_size(ALIGN16(at->encAttr.picWidth),
                                                         (at->encAttr.picHeight + 7u) & ~7u),
-                                "t32_hera5_cps") != 0)
+                                "t32_hera5_cps") != 0 ||
+        ebs_alloc(e) != 0)              /* last: a big one takes what is left (#2486) */
         return -1;
     a->seq5.width = at->encAttr.picWidth;
     a->seq5.height = at->encAttr.picHeight;
@@ -2280,8 +2361,7 @@ static int h264_setup(struct t32_enc_chn *e)
         ring_bytes = 2u * ALIGN16(w) * ALIGN16(at->encAttr.picHeight) * 3u / 2u;
 #endif
     if (OpenIMP_T32_VpuBufAlloc(&a->list, T32_HERA_LIST_BYTES, "t32_hera_list") != 0 ||
-        OpenIMP_T32_VpuBufAlloc(&a->ring, ring_bytes, "t32_hera_ring") != 0 ||
-        ebs_alloc(e) != 0)
+        OpenIMP_T32_VpuBufAlloc(&a->ring, ring_bytes, "t32_hera_ring") != 0)
         return -1;
     if (e->hevc)
         return h265_setup(e);
@@ -2289,6 +2369,8 @@ static int h264_setup(struct t32_enc_chn *e)
     for (i = 0; i < 4; i++)
         if (OpenIMP_T32_VpuBufAlloc(&a->aux[i], sizes[i], aux_tag[i]) != 0)
             return -1;
+    if (ebs_alloc(e) != 0)              /* last: a big one takes what is left (#2486) */
+        return -1;
     a->seq.width = at->encAttr.picWidth;
     a->seq.height = at->encAttr.picHeight;
     a->seq.main_profile = e->yuv;       /* stand-alone: Main as vendor YuvInit (#752); the list drops 8x8 */
