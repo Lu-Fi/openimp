@@ -47,3 +47,4 @@ tools/testpattern/tbcmp
 tools/motiontest/motiontest_t*
 tools/apitest/build-v/
 qemu_*.core
+/tests/t30/poll_nolimit_test_t[0-9][0-9]
