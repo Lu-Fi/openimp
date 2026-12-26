@@ -49,7 +49,7 @@ Open stack = open-tx-isp + OpenIMP. **Newest release candidate: RC3 `v2026.11.07
 
 ### Completeness
 
-Vendor IMP/SU functions per SoC on 2026-12-18, `next` after RC3 `v2026.11.07-rc3` (from the "All areas" coverage summary of [FEATURE_MATRIX](docs/FEATURE_MATRIX.md#coverage-summary); rendered: https://lu-fi.github.io/openimp/feature-matrix.html). "Works" = device-tested or vendor no-op (a round trip counts as working); "implemented" = exists but not device-tested; gaps = error, missing, stub or cache-only; "?" = state not yet judged. All streamer-used functions work on every gate SoC (RC3 gate).
+Vendor IMP/SU functions per SoC on 2026-12-26, `next` after RC3 `v2026.11.07-rc3` (from the "All areas" coverage summary of [FEATURE_MATRIX](docs/FEATURE_MATRIX.md#coverage-summary); rendered: https://lu-fi.github.io/openimp/feature-matrix.html). "Works" = device-tested or vendor no-op (a round trip counts as working); "implemented" = exists but not device-tested; gaps = error, missing, stub or cache-only; "?" = state not yet judged. All streamer-used functions work on every gate SoC (RC3 gate).
 
 | SoC | Vendor functions | Works | Implemented, not device-tested | Gaps | ? | Status |
 |---|--:|--:|--:|--:|--:|---|
@@ -59,7 +59,7 @@ Vendor IMP/SU functions per SoC on 2026-12-18, `next` after RC3 `v2026.11.07-rc3
 | T23 | 459 | 459 (100.0 %) | 0 | 0 | 0 | RC3 gate |
 | T30 | 352 | 352 (100.0 %) | 0 | 0 | 0 | RC3 gate |
 | T31 | 401 | 401 (100.0 %) | 0 | 0 | 0 | RC3 gate |
-| T40 | 389 | 389 (100.0 %) | 0 | 0 | 0 | RC3 gate |
+| T40 | 389 | 388 (99.7 %) | 0 | 1 (ISP tuning; no streamer calls it) | 0 | RC3 gate |
 | T41 | 427 | 427 (100.0 %) | 0 | 0 | 0 | RC3 gate |
 | T32 | 603 | 603 (100.0 %) | 0 | 0 | 0 | Release 1 gate (device: PRJ007 module; streamer functions 258/258; light box and 72 h open) |
 | T33 | 573 | 573 (100.0 %) | 0 | 0 | 0 | Release 1 gate (device: T33L module; streamer functions 258/258; light box and 72 h open) |
@@ -89,6 +89,7 @@ Other points, all device-tested:
 - libimp is about 0.5-0.6 MB instead of 1.0-1.3 MB; T21 has 2.76 MB instead of ~1.2 MB free video memory.
 - Reference-frame sharing on T21/T23 saves ~1.5 MB.
 - Reload and stop robustness: 10 stop/start and reload cycles without an oops.
+- Privacy masks stay: the CPU draws the OSD covers while the IPU fails, and ISP mask windows are cut to the picture instead of being dropped (T31 and T23 cameras, 2026-12-26).
 - Controls and noise reduction that the vendor ignores act on T10/T20/T21; real motion detection on T20/T21/T30; HEVC fails cleanly on SoCs without HEVC hardware.
 - Motion detection v2 (per-cell background model, suppression after IR/gain jumps, bounding boxes and strength through the versioned `OpenIMP_IVS_MoveGetResultEx` API) is on by default; `OPENIMP_MOTION_V2=0` restores the vendor algorithm. Device-tested on T20 and T23 over one night.
 - Memory diagnostics: rmem peak logging and a shortfall message with a concrete `rmem=<n>M` suggestion instead of silent degradation (see the wiki page Memory).

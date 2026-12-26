@@ -535,6 +535,11 @@ The multi-process server (`IMP_Encoder_MultiProcessInit`) serves `IMP_Encoder_Yu
 
 The count is vendor-equal: vendor 1.1.6 `CreateChn` 0x936e0 `sem_init(chn+0x178, 0, N)` (N = MaxStreamCnt, default 2), the encode thread `sem_trywait`s it per picture, ReleaseStream 0x8ebc0 `sem_post`s it, so `PollingStream` succeeds for exactly N streams the application holds (device-tested on the T31 test camera: 2/1/2/3 for default/1/2/3, same in OpenIMP). The difference is what the application holds: the vendor `GetStream` returns the oldest unreleased stream again (same seq, pack pointer and address for every held one) and the second `ReleaseStream` of it aborts the process (`AL_Buffer_Unref` assertion, every N >= 2). OpenIMP parks each held stream with its own pack storage, hands out the next picture on every `GetStream` (distinct seq, packs and buffer) and accepts releases in any order (matched by `stream->pack`). `UnRegisterChn` / `DestroyChn` refuse while streams are held. Applications that release before the next `GetStream` (the SDK samples, timps) see no difference. Host test `tests/t31/p2_hold_test.c`. Revert: none needed, N = 1 behaves as before.
 
+### 6.x (#2384) T40 / T41: YuvEncode frame with a smaller non-zero size (7a3d598e3, 2026-12-25)
+What: a frame passed to `IMP_Encoder_YuvEncode` with a non-zero `frame.size` smaller than the 16-line layout is read in the packed layout (chroma directly behind the picture lines).
+Vendor: `YuvEncode` never reads `frame.size` (T41 1.2.6 `imp_encoder.c.o` 0xc084-0xc0c4, T40 1.3.1 0x8b28-0x8b78); the codec places the chroma plane behind the height rounded to 16. With size 0 OpenIMP does the same (vendor-equal, pinned by a host test).
+Why: the caller states a smaller buffer, so the chroma is not looked for behind its end.
+
 ## 7. Environment variables
 
 User-facing = safe for a streamer to set in production. Debug-only = diagnostics or A/B rollback; do **not**
