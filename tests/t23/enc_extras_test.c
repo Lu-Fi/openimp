@@ -52,6 +52,22 @@ int main(void)
     CHECK(memcmp(&extras[2], &keep, sizeof(keep)) == 0);
     CHECK(IMP_Encoder_Getframelossthd(1, &thd) == 0 && thd == 0u);
     CHECK(IMP_Encoder_GetFisheyeEnableStatus(1, &fe) == 0 && fe == 0);
+    /* #2335 E1b-19: x + w that wraps in 32 bits is outside the picture */
+    {
+        static IMPEncoderCHNAttr attr;
+        IMPEncoderCropCfg crop = { .enable = 1, .x = 16, .y = 16, .w = 320, .h = 160 };
+
+        attr.encAttr.picWidth = 640;
+        attr.encAttr.picHeight = 360;
+        view.attr = &attr;
+        view.codec_type = IMP_ENC_TYPE_JPEG;    /* checked, nothing to push */
+        CHECK(IMP_Encoder_SetChnCrop(1, &crop) == 0);
+        crop.x = 0xfffffff0u;
+        CHECK(IMP_Encoder_SetChnCrop(1, &crop) == -1);
+        crop.x = 16;
+        crop.h = 0xfffffff8u;
+        CHECK(IMP_Encoder_SetChnCrop(1, &crop) == -1);
+    }
     if (!failures)
         printf("t23 encoder extras: OK\n");
     return failures != 0;

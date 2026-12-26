@@ -325,8 +325,10 @@ static int set_crop_cb(OpenIMPT23P2View *v, void *arg)
     const IMPEncoderCropCfg *cfg = c->in;
     uint32_t value[5];
 
-    if (!v->created || cfg->x + cfg->w > v->attr->encAttr.picWidth ||
-        cfg->y + cfg->h > v->attr->encAttr.picHeight)
+    if (!v->created || cfg->x > v->attr->encAttr.picWidth ||
+        cfg->w > v->attr->encAttr.picWidth - cfg->x ||
+        cfg->y > v->attr->encAttr.picHeight ||
+        cfg->h > v->attr->encAttr.picHeight - cfg->y)
         return -1;
     if (!is_h264(v))
         return 0;
