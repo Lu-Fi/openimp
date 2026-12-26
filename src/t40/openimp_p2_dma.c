@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -43,19 +44,30 @@ static struct {
     uint32_t floor;
     uint32_t next;
     void *mapping;
-    volatile int lock;
     struct p2_dma_allocation allocations[P2_DMA_MAX_ALLOCS];
 } p2_dma = { .fd = -1, .size = P2_RMEM_SIZE };
 
+/* The allocation ledger and the pools (#2458: a mutex; the test-and-set loop
+ * before it slept at least one timer tick, 10 ms at HZ=100, per try).
+ * Never held across the cache ioctl. */
+static pthread_mutex_t p2_mutex = PTHREAD_MUTEX_INITIALIZER;
+
 static void p2_lock(void)
 {
-    while (__sync_lock_test_and_set(&p2_dma.lock, 1))
-        usleep(1000);
+    pthread_mutex_lock(&p2_mutex);
 }
 
 static void p2_unlock(void)
 {
-    __sync_lock_release(&p2_dma.lock);
+    pthread_mutex_unlock(&p2_mutex);
+}
+
+/* fd, base, size, floor and mapping are written once by p2_dma_prepare(),
+ * which publishes mapping last; nothing closes or unmaps them afterwards.
+ * Whoever sees the mapping may read them without the lock. */
+static void *p2_dma_mapping(void)
+{
+    return __atomic_load_n(&p2_dma.mapping, __ATOMIC_ACQUIRE);
 }
 
 static uint32_t align_page(uint32_t value)
@@ -329,6 +341,7 @@ static int p2_dma_prepare(void)
 {
     uint32_t base, size, floor = 0;
     const char *offset_text;
+    void *mapping;
 
     if (p2_dma.mapping)
         return 0;
@@ -356,10 +369,9 @@ static int p2_dma_prepare(void)
     p2_dma.fd = open("/dev/rmem", O_RDWR | O_SYNC | O_CLOEXEC);
     if (p2_dma.fd < 0)
         return -1;
-    p2_dma.mapping = mmap(NULL, p2_dma.size, PROT_READ | PROT_WRITE,
-                          MAP_SHARED, p2_dma.fd, (off_t)base);
-    if (p2_dma.mapping == MAP_FAILED) {
-        p2_dma.mapping = NULL;
+    mapping = mmap(NULL, p2_dma.size, PROT_READ | PROT_WRITE,
+                   MAP_SHARED, p2_dma.fd, (off_t)base);
+    if (mapping == MAP_FAILED) {
         close(p2_dma.fd);
         p2_dma.fd = -1;
         return -1;
@@ -367,6 +379,8 @@ static int p2_dma_prepare(void)
     p2_dma.base = base;
     p2_dma.floor = floor;
     p2_dma.next = p2_dma.floor;
+    /* last: the readers without the lock test the mapping */
+    __atomic_store_n(&p2_dma.mapping, mapping, __ATOMIC_RELEASE);
     return 0;
 }
 
@@ -425,6 +439,26 @@ int DMA_AllocDescriptor(IMPDMABufferInfo *out, int size, const char *tag)
     return 0;
 }
 
+/* The mapping is set up once and never torn down, so once it exists the
+ * cache sync and the translations read it without the lock; the first-time
+ * setup must not race a concurrent allocation's p2_dma_prepare (two
+ * /dev/rmem mappings, one of them leaked, otherwise). */
+static int p2_dma_ready(void)
+{
+    int result;
+
+    if (p2_dma_mapping())
+        return 0;
+    p2_lock();
+    result = p2_dma_prepare();
+    p2_unlock();
+    return result;
+}
+
+/* Runs without the allocator lock (#2458).  The range lies in the arena
+ * mapping, which stays until the process ends, so a parallel IMP_Free only
+ * changes the ledger, never the memory under the ioctl; the rmem driver keeps
+ * no state per call.  As before the caller must own the buffer it syncs. */
 int DMA_RmemFlushCache(void *address, uint32_t length, int direction)
 {
     struct p2_flush_info info;
@@ -434,11 +468,8 @@ int DMA_RmemFlushCache(void *address, uint32_t length, int direction)
 
     if (!address || !length)
         return -1;
-    p2_lock();
-    if (p2_dma_prepare() < 0) {
-        p2_unlock();
+    if (p2_dma_ready() != 0)
         return -1;
-    }
 #if defined(PLATFORM_T41)
     /* The T41 rmem driver hands the address to dma_sync_single_for_device() as
      * a dma_addr_t, i.e. a physical address, and the kernel turns it into
@@ -454,7 +485,6 @@ int DMA_RmemFlushCache(void *address, uint32_t length, int direction)
     } else if (virt >= p2_dma.base && virt < (uintptr_t)p2_dma.base + p2_dma.size) {
         offset = (uint32_t)virt - p2_dma.base;     /* already physical */
     } else {
-        p2_unlock();
         errno = EINVAL;
         return -1;
     }
@@ -477,9 +507,7 @@ int DMA_RmemFlushCache(void *address, uint32_t length, int direction)
 #endif
     info.length = length;
     info.direction = (uint32_t)direction;
-    direction = ioctl(p2_dma.fd, P2_RMEM_FLUSH_IOCTL, &info);
-    p2_unlock();
-    return direction;
+    return ioctl(p2_dma.fd, P2_RMEM_FLUSH_IOCTL, &info);
 }
 
 int OpenIMP_P2_DMAState(uint32_t *base, uint32_t *used)
@@ -917,22 +945,6 @@ int DMA_FreePhys(uint32_t phys_addr)
 int IMP_FlushCache(void *address, uint32_t length, int dir)
 {
     return DMA_RmemFlushCache(address, length, dir);
-}
-
-/* The mapping is set up once and never torn down, so once it exists the
- * translations below read it without the lock; the first-time setup must
- * not race a concurrent allocation's p2_dma_prepare (two /dev/rmem
- * mappings, one of them leaked, otherwise). */
-static int p2_dma_ready(void)
-{
-    int result;
-
-    if (p2_dma.mapping)
-        return 0;
-    p2_lock();
-    result = p2_dma_prepare();
-    p2_unlock();
-    return result;
 }
 
 void *IMP_Phys_to_Virt(uint32_t physical)
