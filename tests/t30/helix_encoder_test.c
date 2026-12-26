@@ -1308,8 +1308,7 @@ static void test_t30_sps_num_ref(void)
         T30HelixEncoder *encoder = NULL;
         PictureInfo info;
 
-        t30_hs_params(&params, 8u, 2);
-        params.gop_length = 1u;
+        t30_hs_params(&params, 1u, 0);
         assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
         assert(sps_idr_after(encoder, &info, 1u) && info.sps_refs == 1u);
         assert(sps_idr_after(encoder, &info, 1u) && info.sps_refs == 1u);
