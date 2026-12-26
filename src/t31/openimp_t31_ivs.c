@@ -175,7 +175,7 @@ struct t31_move_iface {
     IMP_IVS_MoveParam param;        /* inf.param, written by SetParam */
 };
 
-/* Motion v2 (beyond vendor, opt-in, openimp_ivs_move_v2.c). With
+/* Motion v2 (beyond vendor, on by default, openimp_ivs_move_v2.c). With
  * cfg.features == 0 none of it runs and the vendor path is untouched; the
  * extension ring only records the vendor bits for MoveGetResultEx. */
 struct t31_move_v2 {
@@ -736,6 +736,65 @@ IMPIVSInterface *IMP_IVS_CreateBaseMoveInterface(IMP_IVS_BaseMoveParam *param)
 
 enum { IVS_CHN_FREE, IVS_CHN_ACTIVE, IVS_CHN_BUSY };
 
+/* Result semaphore on CLOCK_MONOTONIC: sem_timedwait takes a wall-clock
+ * deadline, so a backward clock step (NTP, date) would stretch a wait of
+ * PollingResult, and with it DestroyChn, by the size of the step (O-03). */
+struct ivs_result_sem {
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    unsigned int count;
+};
+
+static void ivs_result_init(struct ivs_result_sem *r)
+{
+    pthread_condattr_t attr;
+
+    pthread_mutex_init(&r->lock, NULL);
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&r->cond, &attr);
+    pthread_condattr_destroy(&attr);
+    r->count = 0;
+}
+
+static void ivs_result_destroy(struct ivs_result_sem *r)
+{
+    pthread_cond_destroy(&r->cond);
+    pthread_mutex_destroy(&r->lock);
+}
+
+static void ivs_result_post(struct ivs_result_sem *r)
+{
+    pthread_mutex_lock(&r->lock);
+    r->count++;
+    pthread_cond_signal(&r->cond);
+    pthread_mutex_unlock(&r->lock);
+}
+
+/* Takes one result, waiting at most ms milliseconds; 1 if there was one. */
+static int ivs_result_take(struct ivs_result_sem *r, long ms)
+{
+    struct timespec ts;
+    int got;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    ts.tv_sec += ms / 1000;
+    ts.tv_nsec += (ms % 1000) * 1000000L;
+    if (ts.tv_nsec >= 1000000000L) {
+        ts.tv_sec++;
+        ts.tv_nsec -= 1000000000L;
+    }
+    pthread_mutex_lock(&r->lock);
+    while (!r->count && ms > 0)
+        if (pthread_cond_timedwait(&r->cond, &r->lock, &ts) != 0)
+            break;
+    got = r->count > 0;
+    if (got)
+        r->count--;
+    pthread_mutex_unlock(&r->lock);
+    return got;
+}
+
 struct t31_ivs_channel {
     int state;                      /* IVS_CHN_*, under ivs_lock */
     int group;                      /* -1: not registered */
@@ -746,7 +805,8 @@ struct t31_ivs_channel {
     int own;                        /* move / base move of this file */
     unsigned int interval_phase;    /* OPENIMP_IVS_MOVE_INTERVAL, capture */
     IMPIVSInterface *inf;
-    sem_t sem_start, sem_end, sem_result;
+    sem_t sem_start, sem_end;
+    struct ivs_result_sem result;
     pthread_t thread;
     int quit;                       /* atomic */
     int number;
@@ -946,12 +1006,12 @@ static void *ivs_thread(void *arg)
          * ring has T31_IVS_RESULTS slots, a new frame writes the next one.
          * OPENIMP_IVS_VENDOR_ORDER=1 restores the vendor order. */
         if (ret == 0 && ivs_vendor_order()) {
-            sem_post(&c->sem_result);
+            ivs_result_post(&c->result);
             sem_post(&c->sem_end);
         } else {
             sem_post(&c->sem_end);
             if (ret == 0)
-                sem_post(&c->sem_result);
+                ivs_result_post(&c->result);
         }
     }
     return NULL;
@@ -1045,7 +1105,13 @@ int openimp_t31_ivs_channel_idle(int number)
 
     if (number < 0 || number >= T31_IVS_CHANNELS)
         return 0;
-    return sem_getvalue(&ivs_channels[number].sem_end, &v) == 0 && v > 0;
+    /* the semaphore exists only while the channel does (O-06) */
+    pthread_mutex_lock(&ivs_lock);
+    if (ivs_channels[number].state != IVS_CHN_ACTIVE ||
+        sem_getvalue(&ivs_channels[number].sem_end, &v) != 0)
+        v = 0;
+    pthread_mutex_unlock(&ivs_lock);
+    return v > 0;
 }
 
 void openimp_t31_ivs_capture(int fs_chn, const void *frame)
@@ -1250,9 +1316,9 @@ int IMP_IVS_CreateChn(int channel, IMPIVSInterface *handler)
         }
     }
     c->state = IVS_CHN_BUSY;        /* reserved while it is set up */
+    c->inf = handler;               /* seen by the scan above (O-04) */
     pthread_mutex_unlock(&ivs_lock);
 
-    c->inf = handler;
     c->own = ivs_own_interface(handler);
     c->interval_phase = 0;
     c->number = channel;
@@ -1265,7 +1331,7 @@ int IMP_IVS_CreateChn(int channel, IMPIVSInterface *handler)
     memset(&c->stats, 0, sizeof(c->stats));
     sem_init(&c->sem_start, 0, 0);
     sem_init(&c->sem_end, 0, 1);
-    sem_init(&c->sem_result, 0, 0);
+    ivs_result_init(&c->result);
     if (handler->init && handler->init(handler) < 0)
         goto fail;
     if (pthread_create(&c->thread, NULL, ivs_thread, c) != 0) {
@@ -1282,7 +1348,7 @@ int IMP_IVS_CreateChn(int channel, IMPIVSInterface *handler)
 fail:
     sem_destroy(&c->sem_start);
     sem_destroy(&c->sem_end);
-    sem_destroy(&c->sem_result);
+    ivs_result_destroy(&c->result);
     pthread_mutex_lock(&ivs_lock);
     c->inf = NULL;
     c->state = IVS_CHN_FREE;
@@ -1305,14 +1371,11 @@ static void ivs_wait_users(struct t31_ivs_channel *c)
     }
 }
 
-int IMP_IVS_DestroyChn(int channel)
+/* at_exit: IMP_System_Exit closes the channel, not the application. */
+static int ivs_close_channel(struct t31_ivs_channel *c, int at_exit)
 {
-    struct t31_ivs_channel *c;
     IMPIVSInterface *inf;
 
-    if (!ivs_valid_channel(channel))
-        return ivs_fail(EINVAL);
-    c = &ivs_channels[channel];
     pthread_mutex_lock(&ivs_lock);
     if (c->state != IVS_CHN_ACTIVE) {
         pthread_mutex_unlock(&ivs_lock);
@@ -1330,11 +1393,14 @@ int IMP_IVS_DestroyChn(int channel)
     __atomic_store_n(&c->quit, 1, __ATOMIC_RELEASE);
     sem_post(&c->sem_start);
     pthread_join(c->thread, NULL);
-    if (inf->exit)
+    /* A streamer-defined interface is not told about IMP_System_Exit (the
+     * vendor calls exit only from DestroyChn); move / base move must drop
+     * their instance so that the interface can be freed or used again. */
+    if (inf->exit && (!at_exit || c->own))
         inf->exit(inf);
     sem_destroy(&c->sem_start);
     sem_destroy(&c->sem_end);
-    sem_destroy(&c->sem_result);
+    ivs_result_destroy(&c->result);
     free(c->copy);
 
     pthread_mutex_lock(&ivs_lock);
@@ -1344,6 +1410,42 @@ int IMP_IVS_DestroyChn(int channel)
     c->state = IVS_CHN_FREE;
     pthread_mutex_unlock(&ivs_lock);
     return 0;
+}
+
+int IMP_IVS_DestroyChn(int channel)
+{
+    if (!ivs_valid_channel(channel))
+        return ivs_fail(EINVAL);
+    return ivs_close_channel(&ivs_channels[channel], 0);
+}
+
+/* IMP_System_Exit.  Vendor IVSExit (T31 1.1.6 ivs.c.o 0xba4) frees the whole
+ * IVS context, so the next IMP_System_Init starts without groups and
+ * channels; channels the application did not destroy are closed here (the
+ * vendor leaves their threads behind) (O-05).  Called without the System
+ * lock: the joined threads may be in a handler that calls System functions. */
+void openimp_t31_ivs_exit(void)
+{
+    int i;
+
+    for (i = 0; i < T31_IVS_CHANNELS; i++) {
+        if (__atomic_load_n(&ivs_channels[i].state, __ATOMIC_RELAXED) == IVS_CHN_ACTIVE)
+            (void)ivs_close_channel(&ivs_channels[i], 1);
+    }
+    for (i = 0; i < T31_IVS_GROUPS; i++) {
+        int created;
+
+        pthread_mutex_lock(&ivs_lock);
+        created = ivs_groups[i];
+        ivs_groups[i] = 0;
+        pthread_mutex_unlock(&ivs_lock);
+#if defined(PLATFORM_T32)
+        if (created)
+            (void)OpenIMP_FrameSource_RegisterSink(DEV_ID_IVS, i, NULL, NULL);
+#else
+        (void)created;
+#endif
+    }
 }
 
 int IMP_IVS_RegisterChn(int group, int channel)
@@ -1444,17 +1546,6 @@ int IMP_IVS_StopRecvPic(int channel)
     return 0;
 }
 
-static void ivs_realtime_in(struct timespec *ts, long ms)
-{
-    clock_gettime(CLOCK_REALTIME, ts);
-    ts->tv_sec += ms / 1000;
-    ts->tv_nsec += (ms % 1000) * 1000000L;
-    if (ts->tv_nsec >= 1000000000L) {
-        ts->tv_sec++;
-        ts->tv_nsec -= 1000000000L;
-    }
-}
-
 static int64_t ivs_monotonic_ms(void)
 {
     struct timespec ts;
@@ -1487,13 +1578,11 @@ int IMP_IVS_PollingResult(int channel, int timeout_ms)
      * shortens nor stretches the timeout and DestroyChn is not held up. */
     deadline = ivs_monotonic_ms() + (timeout_ms < 0 ? 10000 : timeout_ms);
     for (;;) {
-        struct timespec ts;
         int64_t left;
 
-        if (sem_trywait(&c->sem_result) == 0) {
-            got = 1;
+        got = ivs_result_take(&c->result, 0);
+        if (got)
             break;
-        }
         left = deadline - ivs_monotonic_ms();
         if (!timeout_ms || left <= 0)
             break;
@@ -1502,11 +1591,9 @@ int IMP_IVS_PollingResult(int channel, int timeout_ms)
         pthread_mutex_unlock(&ivs_lock);
         if (!alive)
             break;
-        ivs_realtime_in(&ts, left < 100 ? (long)left : 100L);
-        if (sem_timedwait(&c->sem_result, &ts) == 0) {
-            got = 1;
+        got = ivs_result_take(&c->result, left < 100 ? (long)left : 100L);
+        if (got)
             break;
-        }
     }
 
     pthread_mutex_lock(&ivs_lock);
