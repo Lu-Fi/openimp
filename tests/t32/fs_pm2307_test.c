@@ -104,6 +104,8 @@ static int n_live(void)
 static pthread_mutex_t dl = PTHREAD_MUTEX_INITIALIZER;
 static T32IocBuffer dq[8];
 static int dq_queued[8], due, qbufs;
+static T32IocFrameFormat drv_fmt;       /* GET / SET_FRAME_FORMAT, #2449 */
+static int fmt_sets;
 
 static int fake_ioctl(int fd, unsigned long req, void *arg)
 {
@@ -114,6 +116,12 @@ static int fake_ioctl(int fd, unsigned long req, void *arg)
     if (req == OI_T32_IOC_LISTEN_BUF) {
         usleep(2000);                   /* a listen timeout without a frame */
         *(int32_t *)arg = __atomic_load_n(&due, __ATOMIC_SEQ_CST) > 0;
+    } else if (req == OI_T32_IOC_GET_FRAME_FORMAT) {
+        *(T32IocFrameFormat *)arg = drv_fmt;        /* the driver keeps the format, image size 0 */
+        ((T32IocFrameFormat *)arg)->sizeimage = 0;
+    } else if (req == OI_T32_IOC_SET_FRAME_FORMAT) {
+        drv_fmt = *(T32IocFrameFormat *)arg;
+        fmt_sets++;
     } else if (req == OI_T32_IOC_QBUF) {
         assert(q->index < 8);
         pthread_mutex_lock(&dl);
@@ -234,7 +242,8 @@ int64_t IMP_System_GetTimeStamp(void)
 /* remaining externals (never reached here); the ISP LDC / MemPool stubs are in fs_pm2307_stubs.c */
 int OpenIMP_T32_IvdcDirectMode(void) { return 0; }
 int OpenIMP_T32_IvdcIoctl(uint32_t req, int32_t *arg, const char *name) { (void)req; (void)arg; (void)name; return -1; }
-int OpenIMP_T32_SensorSize(uint32_t *w, uint32_t *h) { *w = 640; *h = 360; return 0; }
+static uint32_t sens_w = 640, sens_h = 360;             /* 0: no sensor yet */
+int OpenIMP_T32_SensorSize(uint32_t *w, uint32_t *h) { *w = sens_w; *h = sens_h; return sens_w ? 0 : -1; }
 int64_t OpenIMP_T32_TimeStampBase(void) { return 0; }
 
 static int fails;
@@ -423,6 +432,94 @@ static void inject_test(const IMPFSChnAttr *attr)
     assert(IMP_FrameSource_ExternInject_DestroyChn(2) == 0);
 }
 
+/* ---- #2449: crop, front crop and mirror words of the channel format ------------- */
+/* EnableChn of channel 1 with a: the 11 words 13..17, 23..28 of SET_FRAME_FORMAT, or -1 when refused */
+static int fmt_of(const IMPFSChnAttr *a, uint32_t *v)
+{
+    IMPFSChnAttr t = *a, g;
+    int rc, n = fmt_sets;
+
+    if (IMP_FrameSource_CreateChn(1, &t) != 0)
+        return -1;
+    CHECK(IMP_FrameSource_GetChnAttr(1, &g) == 0 && !memcmp(&g, a, sizeof(g)), "GetChnAttr is not the set attribute");
+    rc = IMP_FrameSource_EnableChn(1);
+    if (rc == 0) {
+        CHECK(fmt_sets == n + 1, "%d formats sent", fmt_sets - n);
+        memcpy(v, &drv_fmt.crop_enable, 5 * sizeof(*v));
+        memcpy(v + 5, &drv_fmt.fcrop_enable, 6 * sizeof(*v));
+        IMP_FrameSource_DisableChn(1);
+    } else {
+        CHECK(fmt_sets == n, "a refused window reached the driver");
+    }
+    IMP_FrameSource_DestroyChn(1);
+    return rc ? -1 : 0;
+}
+
+static void crop_test(const IMPFSChnAttr *base)
+{
+    static const struct {
+        const char *name;
+        int pic[2], crop[5], scl[3], fcrop[5], mirr;    /* windows: enable, left, top, width, height */
+        int rc;
+        uint32_t want[11];                              /* enable, top, left, width, height; twice; mirror */
+    } t[] = {
+        { "no window", { 640, 360 }, { 0 }, { 0 }, { 0 }, 0, 0, { 0 } },
+        { "crop", { 320, 176 }, { 1, 64, 32, 320, 176 }, { 0 }, { 0 }, 0, 0, { 1, 32, 64, 320, 176 } },
+        { "off again", { 320, 180 }, { 0, 64, 32, 320, 176 }, { 1, 320, 180 }, { 0 }, 0, 0, { 0 } },
+        { "scaler, crop", { 320, 176 }, { 7, 16, 90, 320, 176 }, { 1, 480, 270 }, { 0 }, 0, 0,
+          { 1, 90, 16, 320, 176 } },
+        { "front crop", { 320, 180 }, { 0 }, { 0 }, { 1, 160, 90, 320, 180 }, 0, 0,
+          { 0, 0, 0, 0, 0, 1, 90, 160, 320, 180 } },
+        { "all three + mirror", { 160, 96 }, { 1, 32, 8, 160, 96 }, { 1, 240, 136 }, { 1, 160, 90, 480, 270 }, 1, 0,
+          { 1, 8, 32, 160, 96, 1, 90, 160, 480, 270, 1 } },
+        { "whole sensor", { 640, 360 }, { 1, 0, 0, 640, 360 }, { 0 }, { 0 }, 0, 0, { 1, 0, 0, 640, 360 } },
+        { "whole sensor next to a scaler (#528)", { 320, 180 }, { 1, 0, 0, 640, 360 }, { 1, 320, 180 }, { 0 }, 0, 0,
+          { 0 } },
+        { "larger than the sensor next to a scaler", { 320, 180 }, { 1, 0, 0, 648, 368 }, { 1, 320, 180 }, { 0 }, 0, 0,
+          { 0 } },
+        { "whole sensor, smaller picture", { 320, 180 }, { 1, 0, 0, 640, 360 }, { 0 }, { 0 }, 0, 0, { 0 } },
+        { "crop is not the picture", { 320, 180 }, { 1, 0, 0, 160, 96 }, { 0 }, { 0 }, 0, -1, { 0 } },
+        { "crop on the sensor, then scaler", { 160, 96 }, { 1, 100, 100, 320, 192 }, { 1, 160, 96 }, { 0 }, 0, -1,
+          { 0 } },
+        { "crop outside", { 320, 176 }, { 1, 400, 0, 320, 176 }, { 0 }, { 0 }, 0, -1, { 0 } },
+        { "negative crop", { 320, 176 }, { 1, -16, 0, 320, 176 }, { 0 }, { 0 }, 0, -1, { 0 } },
+        { "front crop outside", { 320, 180 }, { 0 }, { 0 }, { 1, 0, 200, 320, 180 }, 0, -1, { 0 } },
+        { "front crop is not the picture", { 640, 360 }, { 0 }, { 0 }, { 1, 0, 0, 320, 180 }, 0, -1, { 0 } },
+        { "front crop enlarged", { 640, 360 }, { 0 }, { 1, 640, 360 }, { 1, 0, 0, 320, 180 }, 0, -1, { 0 } },
+        { "scaler above the sensor, crop", { 320, 176 }, { 1, 0, 0, 320, 176 }, { 1, 1280, 720 }, { 0 }, 0, -1, { 0 } },
+        { "scaler is not the picture", { 320, 180 }, { 0 }, { 1, 480, 270 }, { 0 }, 0, -1, { 0 } },
+    };
+    IMPFSChnAttr a = *base;
+    uint32_t v[11];
+    unsigned int i;
+    int k, rc;
+
+    for (i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        a.picWidth = t[i].pic[0];
+        a.picHeight = t[i].pic[1];
+        memcpy(&a.crop, t[i].crop, sizeof(a.crop));
+        memcpy(&a.scaler, t[i].scl, sizeof(a.scaler));
+        memcpy(&a.fcrop, t[i].fcrop, sizeof(a.fcrop));
+        a.mirr_enable = t[i].mirr;
+        memset(v, 0, sizeof(v));
+        rc = fmt_of(&a, v);
+        CHECK(rc == t[i].rc, "crop '%s': rc %d", t[i].name, rc);
+        for (k = 0; k < 11; k++)
+            CHECK(v[k] == t[i].want[k], "crop '%s': word %d is %u, vendor %u", t[i].name, k, v[k], t[i].want[k]);
+    }
+
+    /* the sensor comes after CreateChn: EnableChn refuses the window outside it */
+    a = *base;
+    a.picWidth = 640;
+    a.picHeight = 352;
+    a.crop = (IMPFSChnCrop){ 1, 0, 16, 640, 352 };
+    sens_w = 0;
+    CHECK(IMP_FrameSource_CreateChn(1, &a) == 0, "create before the sensor");
+    sens_w = 640;
+    CHECK(IMP_FrameSource_EnableChn(1) == -1, "enable with a crop below the sensor picture");
+    IMP_FrameSource_DestroyChn(1);
+}
+
 int main(void)
 {
     IMPFSChnAttr a;
@@ -482,6 +579,7 @@ int main(void)
     requeue_test(&a);
     snap_test(&a);
     inject_test(&a);
+    crop_test(&a);
 
     /* 5: PM on a channel that is not enabled */
     CHECK(IMP_FrameSource_PM_Suspend(0) == (int)0x80010040, "suspend of a destroyed channel");
