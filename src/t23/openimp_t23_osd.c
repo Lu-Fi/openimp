@@ -1020,7 +1020,10 @@ static int area_box(const struct t23_osd_region *r, const IMPOSDGrpRgnAttr *g, u
         b->y1 = (uint32_t)b->y1 < height ? b->y1 : (int)height - 1;
     }
 #if defined(PLATFORM_T23)
-    /* the T23 jz_ipu_v13 does not cut a picture at the right edge */
+    /* the T23 jz_ipu_v13 does not cut a picture at the right edge of the
+     * background, which is the line pitch: the transparent padding of the
+     * picture may lie in that of the frame (1080 -> 1088, #2481) */
+    width = (width + 15u) & ~15u;
     if (r->pic_pitch > width)
         return -1;
     if ((uint32_t)b->x0 + r->pic_pitch > width)
@@ -1254,11 +1257,13 @@ static void osd_apply_draw(int group, void *frame)
                           ((global ? 0x020347FDu : 0x020347F9u) & 0xfffff807u);
                 c->buf_p = r->pic_phys;
                 /* the IPU reads lines at the 16-pixel pitch; a padded
-                 * picture at the right frame edge moves left so the
-                 * transparent padding stays inside the frame */
+                 * picture at the right edge moves left so the transparent
+                 * padding stays inside the background, which is the line
+                 * pitch of the frame.  Never below 0: a picture not wider
+                 * than the frame is padded to its pitch at most (#2481) */
                 c->src_w = r->pic_pitch;
-                if (c->pos_x + c->src_w > width && (uint32_t)b.x1 < width)
-                    c->pos_x = width - c->src_w;
+                if (c->pos_x + c->src_w > pitch && (uint32_t)b.x1 < width)
+                    c->pos_x = pitch - c->src_w;
             }
 #endif
             p.cmd |= 1u << k;

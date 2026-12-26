@@ -406,6 +406,26 @@ static void changes(void)
     cover("rotated", 0, 0, 39, 63);
     cover("rotated", 39, 63, 200, 200);
     cover("rotated", 30, -1, 40, 9);
+#if T23_FAMILY && !defined(PLATFORM_T33)
+    /* pictures on it (#2481): the padding of the picture may lie in that of
+     * the frame (40 -> 48), none starts outside or moves without need */
+    for (i = 0; i < 7; i++) {
+        static const int pic[7][3] = { { 0, 39, 0 }, { 0, 32, 0 }, { 7, 39, 0 }, { 8, 39, 8 }, { 24, 39, 24 },
+                                       { 30, 39, 30 }, { 38, 39, 32 } };    /* x0, x1 -> x */
+        const int p[4] = { pic[i][0], 2, pic[i][1], 9 }, w = p[2] - p[0] + 1;
+        const uint32_t *c = job + 6;
+#if defined(PLATFORM_T32)
+        const int x = p[0], sw = w;                     /* no padding */
+#else
+        const int x = pic[i][2], sw = (w + 15) & ~15;
+#endif
+
+        set(OSD_REG_PIC, p);
+        run();
+        if (jobs != 1 || (int)c[3] != x || c[4] != 2 || (int)c[5] != sw || c[6] != 8)
+            FAIL("picture %d-%d on a 40 wide frame: %d jobs, x %d, %u wide", p[0], p[2], jobs, (int)c[3], c[5]);
+    }
+#endif
 #if T23_FAMILY && !defined(PLATFORM_T23)
     /* moved / scaled by the group attribute */
     W = 64;
