@@ -951,3 +951,8 @@ Why: above 238 Mbit between the two budgets (20 Mbit/s with a 40 s GOP) the budg
 ### 6.x (#2343) T20 / T21 / T30 / T31 CPU-drawn OSD lines and bitmaps at the frame edge (2026-12-26, review O-40; standing beyond-vendor OK 2026-12-22)
 What (`src/t31/openimp_t31_osd_draw.h`): a negative coordinate is clipped to 0 (stock: to the right edge, width - 1); a diagonal of 2 or more pixels width is drawn as one band (stock: a row of stamps); a bitmap over the frame edge is clipped (stock reads it with the clipped width as row length, which shears it).
 Why: the stock result is a wrong picture. Inside the frame, and for lines of width 1, both are the same. Test: tests/t31 osd_draw_test.
+
+### 6.x (#2438) T21 / T23 H.264 mean motion 0x5007c from signed sums (T21, T23, 2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: the motion start of a P picture is the vendor's quotient (0x500e8 by the low, 0x500ec by the high half of 0x500f0 of the last picture, 12 bits each), but the two sums are divided as signed numbers. For sums >= 0 the word is the vendor word.
+Vendor: libimp T21 1.0.33 (`h264_api_enc` 0x957d4, 0x957e4) and T23 1.3.0 (0xc5038, 0xc5048) use `divu`: a sum of -3 over 3 blocks gives 0x554 instead of 0xfff (-1).
+Why: a T21 camera returns small negative sums already in a still scene. One frozen picture panned in 8 directions, FIXQP 30, 640x350, the same 23 P pictures per direction: 28970 bytes with 0 (OpenIMP before), 32839 with the vendor word, 27896 with the signed word; luma PSNR 43.1 / 43.1 / 43.2 dB. On the T23 (sc1a4t camera) the registers gave 0 in every sampled picture, the stream does not depend on it. Test: tests/t30 t21_stock_list_test mean_motion.

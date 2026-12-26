@@ -240,7 +240,7 @@ static int t21_emit_motion_estimation(T21DescriptorWriter *writer,
                 (config->mb_width < 51u || config->mb_height < 39u) ? 0u :
                 vendor_me ? 0x08080303u : 0x88080303u);
 #endif
-    MOTION_EMIT(0x5007c, 0);
+    MOTION_EMIT(0x5007c, config->mean_motion);
     /* bits 14..21: the ring wrap row of the reference (vendor T23 lists:
      * the 0xb0000 byte again; 0xff = none); bits 9/10: ctx[54]/ctx[52],
      * clear in the vendor T23 */
@@ -393,6 +393,24 @@ uint32_t T21_HelixScratchLayout(uint32_t mb_width, uint32_t mb_height,
         offsets[i] = offset;
     }
     return offsets[3] + 4096u;
+}
+
+/* h264_api_enc T23 1.3.0 0xc3b1c..0xc3b3c + 0xc5034..0xc5058, T21 1.0.33
+ * 0x94888..0x948a8 + 0x957d0..0x957f4: each sum by its half of the count
+ * word, both 0 when one half is 0; H264E_T21_SliceInit (T23 0x284b4, T21
+ * 0x1e6ac) packs 12 bits of each.  Beyond the vendor: the sums are signed
+ * (T21 camera, still scene: small negative ones), the vendor divides them
+ * with divu, so -3 / 3 becomes 0x554 instead of 0xfff.  Same pictures panned
+ * at fixed QP: vendor words +13 % P bytes against 0, signed ones -4 %. */
+uint32_t T21_H264_MeanMotion(uint32_t counts, uint32_t sum0, uint32_t sum1)
+{
+    uint32_t n0 = counts & 0xffffu;
+    uint32_t n1 = counts >> 16;
+
+    if (!n0 || !n1)
+        return 0;
+    return ((uint32_t)((int32_t)sum1 / (int32_t)n1) & 0xfffu) << 16 |
+           ((uint32_t)((int32_t)sum0 / (int32_t)n0) & 0xfffu);
 }
 
 int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,

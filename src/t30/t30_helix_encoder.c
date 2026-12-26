@@ -1615,6 +1615,33 @@ static int t30_frame_readable(const IMPFrameInfo *frame)
     return frame->phyAddr != 0;
 }
 
+#if defined(HELIX_T21_SYNTAX)
+/* T21: the T23 controller revision (OPENIMP_T21_EPRC=23, an A/B aid) is
+ * only built in with -DOPENIMP_T21_EPRC_AB=1 (build-t21.sh
+ * OPENIMP_T21_EPRC_AB=1); otherwise the T21 revision is the only one and
+ * the link drops eprc.c's controller (about 30 KiB). */
+#if defined(PLATFORM_T23)
+#define HELIX_EPRC_IS_T21(enc) 0
+#elif defined(OPENIMP_T21_EPRC_AB) && OPENIMP_T21_EPRC_AB
+#define HELIX_EPRC_IS_T21(enc) ((enc)->eprc_t21)
+#else
+#define HELIX_EPRC_IS_T21(enc) ((void)(enc), 1)
+#endif
+
+/* 0x5007c: FRAME_END keeps 0x500f0 / 0x500e8 / 0x500ec of a picture in the
+ * controller state +172 / +176 / +180 (T23 1.3.0 0xca1ac, T21 1.0.33
+ * 0x9a0e0), h264_api_enc reads them for the next one (#2438). */
+static uint32_t helix_mean_motion(const T30HelixEncoder *encoder)
+{
+    const uint8_t *state = encoder->eprc.p +
+                           (HELIX_EPRC_IS_T21(encoder) ? 336 : 352);
+    uint32_t v[3];
+
+    memcpy(v, state + 172, sizeof(v));
+    return T21_H264_MeanMotion(v[0], v[1], v[2]);
+}
+#endif
+
 static void t30_fill_slice(T30HelixEncoder *encoder,
                            const IMPFrameInfo *frame, uint32_t qp,
                            int idr, unsigned int output_index)
@@ -1779,6 +1806,7 @@ static void t30_fill_slice(T30HelixEncoder *encoder,
         slice->ctrl_set = 1;
         slice->ctrl[0] = encoder->eprc_ctrl[0];
         slice->ctrl[1] = encoder->eprc_ctrl[1];
+        slice->mean_motion = helix_mean_motion(encoder);
     }
     if (encoder->eprc_on && encoder->mbrc_on) {
         slice->mbrc = 1;
@@ -2282,18 +2310,6 @@ static void t23_rc_stats(T30HelixEncoder *encoder, uint32_t qp, int idr,
 #define HELIX_I264E_QUALITY_LVL 4u
 #define HELIX_I264E_FRM_STEP    3u
 #define HELIX_I264E_GOP_STEP    15u
-
-/* T21: the T23 controller revision (OPENIMP_T21_EPRC=23, an A/B aid) is
- * only built in with -DOPENIMP_T21_EPRC_AB=1 (build-t21.sh
- * OPENIMP_T21_EPRC_AB=1); otherwise the T21 revision is the only one and
- * the link drops eprc.c's controller (about 30 KiB). */
-#if defined(PLATFORM_T23)
-#define HELIX_EPRC_IS_T21(enc) 0
-#elif defined(OPENIMP_T21_EPRC_AB) && OPENIMP_T21_EPRC_AB
-#define HELIX_EPRC_IS_T21(enc) ((enc)->eprc_t21)
-#else
-#define HELIX_EPRC_IS_T21(enc) ((void)(enc), 1)
-#endif
 
 /* Which rate-control modes run the OEM picture rate controller (src/eprc),
  * and which revision.

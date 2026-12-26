@@ -262,9 +262,37 @@ static void size_rules(void)
             }
 }
 
+/* 0x5007c from the statistics of the last picture (#2438).  "vendor":
+ * FRAME_END, h264_api_enc and SliceInit of T21 1.0.33 and T23 1.3.0 (same
+ * results) under unicorn with these registers.  Ours is the same word for
+ * sums >= 0; the vendor divides a negative sum as an unsigned one. */
+static void mean_motion(void)
+{
+    static const struct { uint32_t counts, sum0, sum1, vendor, word; } v[] = {
+        { 0, 0, 0, 0, 0 },
+        { 0x00100020u, 1000, 2000, 0x007d001fu, 0x007d001fu },
+        { 0x00100000u, 1000, 2000, 0, 0 },
+        { 0x00000020u, 1000, 2000, 0, 0 },
+        { 0x0e100e10u, 0x12345u, 0x54321u, 0x005f0014u, 0x005f0014u },
+        { 0x00010001u, 0x80000000u, 5, 0x00050000u, 0x00050000u },
+        { 0x00030007u, 0xffffffffu, 0xffffffffu, 0x05550924u, 0 },
+        { 0x00030002u, 0xfffffffbu, 0xfffffff7u, 0x05520ffdu, 0x0ffd0ffeu },
+        { 0x00030003u, 0xfffffffdu, 3, 0x00010554u, 0x00010fffu },
+    };
+    unsigned int k;
+
+    for (k = 0; k < sizeof(v) / sizeof(v[0]); k++) {
+        if ((int32_t)v[k].sum0 >= 0 && (int32_t)v[k].sum1 >= 0)
+            assert(v[k].word == v[k].vendor);
+        assert(T21_H264_MeanMotion(v[k].counts, v[k].sum0, v[k].sum1) ==
+               v[k].word);
+    }
+}
+
 int main(void)
 {
     h264_cabac_init();
+    mean_motion();
 #if defined(PLATFORM_T23)
     compare("fixtures/t23_stock_I.txt", 0, 1280, 720);
     compare("fixtures/t23_stock_P.txt", 1, 1280, 720);

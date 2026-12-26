@@ -368,6 +368,25 @@ static uint32_t list_mbrc[8];
 static uint32_t list_ctrl[2];       /* 0x400c0, 0x400c4 */
 #endif
 
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+/* #2438: the three motion statistics registers of picture n (counts, sum0,
+ * sum1), and 0x5007c of the last P list */
+static int motion_regs_on;
+static uint32_t list_5007c;
+static unsigned int motion_runs;
+
+static uint32_t motion_reg(uint32_t reg, uint32_t n)
+{
+    return reg == 0x500f0u ? 0x00200010u + n :
+           reg == 0x500e8u ? 0x700u * n : 0x900u * n;
+}
+
+static uint32_t motion_word(uint32_t n)
+{
+    return (0x900u * n / 0x20u) << 16 | (0x700u * n / (0x10u + n));
+}
+#endif
+
 int __wrap_ioctl(int fd, unsigned long request, ...)
 {
     FakeChannel *channel;
@@ -393,6 +412,8 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
         assert(reg[0] >= 0x13200000u && reg[0] < 0x13300000u &&
                !(reg[0] & 3u) && reg[2] == 0u);
         reg[1] = reg[0] * 2654435761u >> 7;
+        if (motion_regs_on && reg[0] >= 0x132500e8u && reg[0] <= 0x132500f0u)
+            reg[1] = motion_reg(reg[0] & 0xfffffu, runs - motion_runs);
         reg_reads++;
         return 0;
     }
@@ -526,6 +547,8 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
                 list_mbrc[0] = w[i];
             else if (reg == 0x400c0u || reg == 0x400c4u)
                 list_ctrl[(reg - 0x400c0u) / 4u] = w[i];
+            else if (reg == 0x5007cu)
+                list_5007c = w[i];
             else if (reg >= 0x40078u && reg <= 0x40090u)
                 list_mbrc[1u + (reg - 0x40078u) / 4u] = w[i];
         }
@@ -2224,6 +2247,48 @@ static void test_eprc(void)
         pictures = runs - pictures;
         assert(pictures >= 20u);
         assert(reg_reads - reads == (k < 3u || k == 4u ? 25u * pictures : 0u));
+        OpenIMP_T30_HelixDestroy(encoder);
+    }
+    unsetenv("OPENIMP_T21_EPRC");
+}
+
+/* A P picture carries the mean motion of the picture before it (IDR or P) in
+ * 0x5007c, the GOP controller (no statistics) 0 (#2438). */
+static void test_mean_motion(void)
+{
+    unsigned int k, frame, checked;
+
+    for (k = 0; k < 2u; k++) {
+        HWEncoderParams params;
+        T30HelixEncoder *encoder = NULL;
+        PictureInfo info;
+
+        setenv("OPENIMP_T21_EPRC", k ? "0" : "1", 1);
+        memset(&params, 0, sizeof(params));
+        params.width = 640;
+        params.height = 360;
+        params.fps_num = 15;
+        params.fps_den = 1;
+        params.gop_length = 5;
+        params.rc_mode = HW_RC_MODE_FIXQP;
+        params.bitrate = 500000;
+        params.qp = 30;
+        params.min_qp = 20;
+        params.max_qp = 51;
+        assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+        motion_regs_on = 1;
+        motion_runs = runs;
+        checked = 0;
+        for (frame = 0; frame < 9u; frame++) {
+            assert(encode(encoder, &info) == 0);
+            assert(runs - motion_runs == frame + 1u);  /* nothing coded again */
+            if (info.idr)
+                continue;
+            assert(list_5007c == (k ? 0u : motion_word(frame)));
+            checked++;
+        }
+        assert(checked == 7u);
+        motion_regs_on = 0;
         OpenIMP_T30_HelixDestroy(encoder);
     }
     unsetenv("OPENIMP_T21_EPRC");
@@ -3961,6 +4026,7 @@ int main(int argc, char **argv)
 #if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
     test_t21_pps_rewrite();
     test_eprc();
+    test_mean_motion();
     test_eprc_runtime_hskip();
     test_t21_hskip();
     test_eprc_mbrc();
