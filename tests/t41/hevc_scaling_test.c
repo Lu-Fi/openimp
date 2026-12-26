@@ -6,26 +6,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "alcodec/EncHwScalingList.h"
 #include "t40/t40_ep1.h"
 
 #include <stdlib.h>
 #include <sys/mman.h>
-
-int32_t AL_AVC_GenerateHwScalingList(void *scaling, void *scratch);
-int32_t AL_HEVC_GenerateHwScalingList(void *scaling, void *scratch);
-int32_t AL_HEVC_WriteEncHwScalingListT41(void *scaling, void *scratch,
-                                         uint32_t *output);
-
-/* EncHwScalingList.c asserts through the vendor's __assert(..., &_gp);
- * the host test supplies both (no <assert.h>: glibc declares __assert) */
-char _gp;
-int32_t __assert(const char *expr, const char *file, int32_t line,
-                 const char *fn, void *gp)
-{
-    (void)gp;
-    fprintf(stderr, "%s:%d %s: %s\n", file, (int)line, fn, expr);
-    abort();
-}
 
 #define CHECK(x) do { if (!(x)) { \
     fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #x); \

@@ -12,23 +12,27 @@
 
 #include "t40/t40_vendor_cmd.h"
 #include "t40/t40_ep1.h"
+#include "alcodec/EncHwScalingList.h"
 
 /* t40_ep1.c's scaling-list helpers live in the alcodec objects */
-int32_t AL_AVC_GenerateHwScalingList(void *s, void *t) { (void)s; (void)t; return 0; }
-int32_t AL_AVC_WriteEncHwScalingList(void *s, void *t, uint32_t *o)
-{ (void)s; (void)t; (void)o; return 0; }
-int32_t AL_AVC_WriteEncHwScalingListT41(void *s, void *t, uint32_t *o)
-{ (void)s; (void)t; (void)o; return 0; }
+void AL_AVC_GenerateHwScalingList(const void *s, void *t) { (void)s; (void)t; }
+void AL_AVC_WriteEncHwScalingList(const void *s, const void *t,
+    uint32_t *o)
+{ (void)s; (void)t; (void)o; }
+void AL_AVC_WriteEncHwScalingListT41(const void *s, const void *t,
+    uint32_t *o)
+{ (void)s; (void)t; (void)o; }
 
 /* HEVC: keep the scaling-list block the EP1 init hands to the generator and
  * mark the output position of the table writer. */
 static uint8_t hevc_scl[0x5c0];
 static int hevc_gen_calls;
 static uint8_t *hevc_write_out;
-int32_t AL_HEVC_GenerateHwScalingList(void *s, void *t)
-{ (void)t; memcpy(hevc_scl, s, sizeof(hevc_scl)); ++hevc_gen_calls; return 6; }
-int32_t AL_HEVC_WriteEncHwScalingList(void *s, void *t, uint32_t *o)
-{ (void)s; (void)t; hevc_write_out = (uint8_t *)o; return 0; }
+void AL_HEVC_GenerateHwScalingList(const void *s, void *t)
+{ (void)t; memcpy(hevc_scl, s, sizeof(hevc_scl)); ++hevc_gen_calls; }
+void AL_HEVC_WriteEncHwScalingList(const void *s, const void *t,
+    uint32_t *o)
+{ (void)s; (void)t; hevc_write_out = (uint8_t *)o; }
 
 
 static int failures;
