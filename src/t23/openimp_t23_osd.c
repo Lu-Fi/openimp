@@ -29,6 +29,7 @@
 #include "t23/openimp_t23_osd_abi.h"
 #include "t23/openimp_t23_osd_pack.h"
 #include "t23/openimp_t23_osd_ipu.h"
+#include "t23/openimp_t23_osd_place.h"
 
 #if defined(PLATFORM_T32)
 /* T32/T33 2.x: the vendor 2.2.0 hands the IPU src_w = x1 - x0 + 1
@@ -489,36 +490,58 @@ static void fill_box(T23Frame *f, int x0, int y0, int x1, int y1,
         f->band_y1 = (uint32_t)y1 + 1u;
 }
 
+/* corners or end points of a line-type region in a frame of w x h, with the
+ * group attributes (openimp_t23_osd_place.h); -1: not drawn */
+static int line_box(const IMPOSDRgnAttr *a, const IMPOSDGrpRgnAttr *g, uint32_t w, uint32_t h,
+                    struct t23_osd_box *b)
+{
+    int len = (int)a->data.lineRectData.linelength;
+
+    if (a->type == OSD_REG_HORIZONTAL_LINE) {
+        if (len <= 0)
+            len = a->rect.p1.x - a->rect.p0.x + 1;
+        b->x0 = a->line.p0.x;
+        b->y0 = b->y1 = a->line.p0.y;
+        b->x1 = b->x0 + len - 1;
+    } else if (a->type == OSD_REG_VERTICAL_LINE) {
+        if (len <= 0)
+            len = a->rect.p1.y - a->rect.p0.y + 1;
+        b->x0 = b->x1 = a->line.p0.x;
+        b->y0 = a->line.p0.y;
+        b->y1 = b->y0 + len - 1;
+    } else {
+        b->x0 = a->rect.p0.x;
+        b->y0 = a->rect.p0.y;
+        b->x1 = a->rect.p1.x;
+        b->y1 = a->rect.p1.y;
+    }
+    return t23_osd_place_plain(g) ? 0 : t23_osd_place_line(a, g, (int)w, (int)h, b);
+}
+
 static void draw_line_region(T23Frame *f, const struct t23_osd_region *r,
                              const IMPOSDGrpRgnAttr *g)
 {
     const IMPOSDRgnAttr *a = &r->attr;
     int lw = (int)a->data.lineRectData.linewidth;
-    int len = (int)a->data.lineRectData.linelength;
     int corner = (int)a->data.lineRectData.rectlinelength;
-    int x0 = a->rect.p0.x, y0 = a->rect.p0.y;
-    int x1 = a->rect.p1.x, y1 = a->rect.p1.y;
+    struct t23_osd_box b;
+    int x0, y0, x1, y1;
     uint8_t Y = r->line_y, U = r->line_u, V = r->line_v;
 
-    (void)g;
-    if (!r->line_visible)
+    if (!r->line_visible || line_box(a, g, f->w, f->h, &b) != 0)
         return;
+    x0 = b.x0;
+    y0 = b.y0;
+    x1 = b.x1;
+    y1 = b.y1;
     if (lw <= 0)
         lw = 1;
     switch (a->type) {
     case OSD_REG_HORIZONTAL_LINE:
-        x0 = a->line.p0.x;
-        y0 = a->line.p0.y;
-        if (len <= 0)
-            len = a->rect.p1.x - a->rect.p0.x + 1;
-        fill_box(f, x0, y0, x0 + len - 1, y0 + lw - 1, Y, U, V);
+        fill_box(f, x0, y0, x1, y0 + lw - 1, Y, U, V);
         break;
     case OSD_REG_VERTICAL_LINE:
-        x0 = a->line.p0.x;
-        y0 = a->line.p0.y;
-        if (len <= 0)
-            len = a->rect.p1.y - a->rect.p0.y + 1;
-        fill_box(f, x0, y0, x0 + lw - 1, y0 + len - 1, Y, U, V);
+        fill_box(f, x0, y0, x0 + lw - 1, y1, Y, U, V);
         break;
     case OSD_REG_RECT:
 #if defined(PLATFORM_T32)
@@ -716,20 +739,20 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
                 b = a + r->attr.mosaicAttr.mosaic_height;
             } else if (r->attr.type != OSD_REG_PIC && r->attr.type != OSD_REG_PIC_RMEM &&
                        r->attr.type != OSD_REG_COVER && r->attr.type != OSD_REG_BITMAP) {
-                /* lines: the plain rectangle plus the line width */
+                /* lines: the drawn corners plus the line width; horizontal /
+                 * vertical lines start at line.p0, which the rectangle need
+                 * not cover (O-16) */
                 int32_t lw = (int32_t)r->attr.data.lineRectData.linewidth;
+                struct t23_osd_box l;
 
-                a = (r->attr.rect.p0.y < r->attr.rect.p1.y ? r->attr.rect.p0.y : r->attr.rect.p1.y) - lw;
-                b = (r->attr.rect.p0.y > r->attr.rect.p1.y ? r->attr.rect.p0.y : r->attr.rect.p1.y) + lw + 1;
-                /* horizontal / vertical lines start at line.p0, which the
-                 * rectangle need not cover (draw_line_region, O-16) */
+                if (line_box(&r->attr, g, width, height, &l) != 0)
+                    continue;
                 if (r->attr.type == OSD_REG_HORIZONTAL_LINE || r->attr.type == OSD_REG_VERTICAL_LINE) {
-                    int32_t len = (int32_t)r->attr.data.lineRectData.linelength;
-
-                    if (len <= 0)
-                        len = r->attr.rect.p1.y - r->attr.rect.p0.y + 1;
-                    a = r->attr.line.p0.y;
-                    b = a + (r->attr.type == OSD_REG_VERTICAL_LINE ? len : lw > 0 ? lw : 1);
+                    a = l.y0;
+                    b = r->attr.type == OSD_REG_VERTICAL_LINE ? l.y1 + 1 : a + (lw > 0 ? lw : 1);
+                } else {
+                    a = (l.y0 < l.y1 ? l.y0 : l.y1) - lw;
+                    b = (l.y0 > l.y1 ? l.y0 : l.y1) + lw + 1;
                 }
             } else {
                 a = (int32_t)((float)r->attr.rect.p0.y * sy) + g->offPos.y;
@@ -838,6 +861,54 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
 }
 #endif
 
+/*
+ * Where the IPU draws a cover, picture or bitmap region: its rectangle, or
+ * the place the group attributes give (openimp_t23_osd_place.h).  -1: not
+ * drawn.
+ *
+ * The IPU has one word for the width and the line pitch of a picture.  The
+ * vendor puts the scaled / clamped width there, which shears a picture that
+ * is scaled or hangs over the frame edge (and reads behind it with a scale
+ * above 1).  Here a picture keeps its own width and pitch: it is never
+ * scaled, only its height is limited to the vendor's box (beyond vendor).
+ */
+static int area_box(const struct t23_osd_region *r, const IMPOSDGrpRgnAttr *g, uint32_t width,
+                    uint32_t height, struct t23_osd_box *b)
+{
+    const IMPOSDRgnAttr *a = &r->attr;
+    uint32_t w, h;
+
+    if (!t23_osd_place_plain(g)) {
+        if (t23_osd_place_area(a, g, (int)width, (int)height, b) != 0)
+            return -1;
+        if (!T23_OSD_PLACE_FIXED(a->type)) {
+            if (a->type == OSD_REG_COVER)
+                return 0;
+            if (rect_size(a, &w, &h) != 0)
+                return -1;
+#if defined(PLATFORM_T23)
+            /* the T23 jz_ipu_v13 does not cut a picture at the right edge */
+            if (r->pic_pitch > width)
+                return -1;
+            if ((uint32_t)b->x0 + r->pic_pitch > width)
+                b->x0 = (int)(width - r->pic_pitch);
+#endif
+            b->x1 = b->x0 + (int)w - 1;
+            if ((uint32_t)(b->y1 - b->y0) >= h)
+                b->y1 = b->y0 + (int)h - 1;
+            return 0;
+        }
+    }
+    if (rect_size(a, &w, &h) != 0 || a->rect.p0.x < 0 || a->rect.p0.y < 0 ||
+        (uint32_t)a->rect.p0.x + w > width || (uint32_t)a->rect.p0.y + h > height)
+        return -1;
+    b->x0 = a->rect.p0.x;
+    b->y0 = a->rect.p0.y;
+    b->x1 = a->rect.p1.x;
+    b->y1 = a->rect.p1.y;
+    return 0;
+}
+
 static void osd_apply_draw(int group, void *frame)
 {
     const uint8_t *fi = frame;
@@ -886,14 +957,11 @@ static void osd_apply_draw(int group, void *frame)
     /* 1. IPU: covers and pictures, sorted by layer, four per request */
     for (i = 0; i < T23_OSD_REGIONS; i++) {
         const struct t23_osd_region *r = osd_regions[i];
-        uint32_t w, h;
+        struct t23_osd_box b;
         int j;
 
         if (!r || !(r->registered & (1u << group)) || !r->grp[group].show ||
-            !region_draws_ipu(r) || rect_size(&r->attr, &w, &h) != 0 ||
-            r->attr.rect.p0.x < 0 || r->attr.rect.p0.y < 0 ||
-            (uint32_t)r->attr.rect.p0.x + w > width ||
-            (uint32_t)r->attr.rect.p0.y + h > height)
+            !region_draws_ipu(r) || area_box(r, &r->grp[group], width, height, &b) != 0)
             continue;
         for (j = count; j > 0 &&
              osd_regions[order[j - 1]]->grp[group].layer >
@@ -926,14 +994,16 @@ static void osd_apply_draw(int group, void *frame)
             struct t23_ipu_osd_ch *c = &p.ch[k];
             int global = g->gAlphaEn > 0;
             uint32_t alpha = global ? (uint32_t)g->fgAlhpa & 0xffu : 0xffu;
-            uint32_t w = 0, h = 0;
+            struct t23_osd_box b;
 
-            rect_size(&r->attr, &w, &h);
+            (void)area_box(r, g, width, height, &b);
             c->fmt = T23_IPU_FMT_BGRA_8888;
-            c->pos_x = (uint32_t)r->attr.rect.p0.x;
-            c->pos_y = (uint32_t)r->attr.rect.p0.y;
-            c->src_w = w;
-            c->src_h = h;
+            c->pos_x = (uint32_t)b.x0;
+            c->pos_y = (uint32_t)b.y0;
+            c->src_w = (uint32_t)(b.x1 - b.x0) + 1u;
+            c->src_h = (uint32_t)(b.y1 - b.y0) + 1u;
+            band_y0[i + k] = c->pos_y;
+            band_y1[i + k] = c->pos_y + c->src_h;
 #if defined(PLATFORM_T32)
             /*
              * Vendor libimp 2.2.0 (osd.c OSD_Draw_Layer_Cover_Pic_RectLine,
@@ -976,7 +1046,6 @@ static void osd_apply_draw(int group, void *frame)
                 c->src_w = r->pic_pitch;
             }
             (void)alpha;
-            (void)width;
 #else
             if (r->attr.type == OSD_REG_COVER) {
                 /* stock _ipu_set_osdx_mask */
@@ -998,7 +1067,7 @@ static void osd_apply_draw(int group, void *frame)
                  * picture at the right frame edge moves left so the
                  * transparent padding stays inside the frame */
                 c->src_w = r->pic_pitch;
-                if (c->pos_x + c->src_w > width)
+                if (c->pos_x + c->src_w > width && (uint32_t)b.x1 < width)
                     c->pos_x = width - c->src_w;
             }
 #endif
@@ -1014,10 +1083,6 @@ static void osd_apply_draw(int group, void *frame)
             }
             ipu_log_event(ev);
         }
-    }
-    for (i = 0; i < count; i++) {
-        band_y0[i] = (uint32_t)osd_regions[order[i]]->attr.rect.p0.y;
-        band_y1[i] = (uint32_t)osd_regions[order[i]]->attr.rect.p1.y + 1u;
     }
     /* The IPU wrote the frame behind the CPU cache; drop stale lines of the
      * blended bands before anything reads or draws them with the CPU. */

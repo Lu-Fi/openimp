@@ -555,3 +555,10 @@ fs-pool: mempool_ledger_test.c alloc_form_test.c fs_pool_test.c $(PROJECT_DIR)/s
 		$(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread \
 		-o "$(PROJECT_DIR)/build/tests/t41-fs-pool-test"
 	"$(PROJECT_DIR)/build/tests/t41-fs-pool-test"
+
+# OSD group attributes offPos / scalex / scaley vs vendor 1.2.5 (#2441)
+OSD_PLACE_SOC := t41
+OSD_PLACE_LIB := 1.2.5
+OSD_PLACE_DEFS := -DPLATFORM_T41
+include $(PROJECT_DIR)/tests/osd_place.mk
+check: osd-place
