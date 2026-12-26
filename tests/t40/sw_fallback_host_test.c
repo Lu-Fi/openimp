@@ -1,11 +1,11 @@
 /*
  * #2283 (E1a-04): after a failed hardware encoder start (T31/T40/T41 AVPU,
  * T23 Helix worker init) every video Process must fail with ENODEV, as the
- * vendor does. Before the fix T31/T23 took HW_Encoder_Encode_Software,
- * which writes a synthetic grey Baseline stream and returns 0.
+ * vendor does. Before the fix T31/T23 took a software H.264 stub that wrote
+ * a synthetic grey Baseline stream and returned 0 (removed with #2413).
  *
  * Builds the real src/t40/codec-t40.c for the host with the PLATFORM_* of
- * the Makefile target; the software encoder entry is a counting stub.
+ * the Makefile target.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -20,16 +20,6 @@ int openimp_log_level = 0;
 void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
 {
     (void)prio; (void)tag; (void)fmt;
-}
-
-static int sw_calls;
-int HW_Encoder_Encode_Software(HWFrameBuffer *frame, HWStreamBuffer *stream,
-                               uint32_t codec_type)
-{
-    (void)frame; (void)stream; (void)codec_type;
-    sw_calls++;
-    errno = 0;
-    return -1;      /* keep the old code off the (unset) stream FIFO */
 }
 
 /* T23: the header's worker stubs (OPENIMP_T23_HELIX_BRIDGE unset) make
@@ -67,11 +57,6 @@ int main(void)
                    "(want -1 ENODEV)\n", i, ret, errno);
             fails++;
         }
-    }
-    if (sw_calls) {
-        printf("FAIL: software video stub ran %d times (grey stream)\n",
-               sw_calls);
-        fails++;
     }
     if (fails)
         return 1;
