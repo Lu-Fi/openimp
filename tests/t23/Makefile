@@ -20,6 +20,8 @@ HELIX_DESCRIPTOR := $(BUILD)/t23-helix-descriptor-test
 HELIX_STREAM := $(BUILD)/t23-helix-stream-test
 RMEM_LAYOUT := $(BUILD)/t23-rmem-layout-test
 OSD_PACK := $(BUILD)/t23-osd-pack-test
+# OSD / IVS review findings (#2342): System_Exit, codes, bounds, ISP OSD
+REVIEW2342 := $(BUILD)/t23-review2342-test
 JPEGDEC_CLI := $(BUILD)/t23-jpegdec-cli
 AUDIO_ABI := $(BUILD)/t23-audio-abi-test
 P2_ROI := $(BUILD)/t23-p2-roi-test
@@ -55,7 +57,7 @@ HELIX_INCLUDES := -DPLATFORM_T23 '-D_Static_assert(c,m)=' -Wno-unused-result \
 check: $(ISP_TUNING_TEST_BIN) $(ACODEC_TEST_BIN) $(ZERO_COPY_TEST_BIN) \
 	$(FAKE_HELIXD_BIN) $(IVS_DIGEST_T31) $(IVS_DIGEST_T23) \
 	$(IVS_FRAMEWORK) $(IVS_MOVE_V2) $(JPEG_QL) $(HELIX_DESCRIPTOR) $(HELIX_STREAM) \
-	$(RMEM_LAYOUT) $(OSD_PACK) $(AUDIO_ABI) $(P2_ROI) $(JPEGDEC_CLI) $(FRAMELOSS) $(P2_MULTISECTION) $(IVDC) $(IVDC_PACE) $(ENC_RATE) $(FAIR_LOCK)
+	$(RMEM_LAYOUT) $(OSD_PACK) $(REVIEW2342) $(AUDIO_ABI) $(P2_ROI) $(JPEGDEC_CLI) $(FRAMELOSS) $(P2_MULTISECTION) $(IVDC) $(IVDC_PACE) $(ENC_RATE) $(FAIR_LOCK)
 	$(P2_ROI)
 	sh check_capture_ts.sh
 	$(P2_MULTISECTION)
@@ -65,6 +67,7 @@ check: $(ISP_TUNING_TEST_BIN) $(ACODEC_TEST_BIN) $(ZERO_COPY_TEST_BIN) \
 	$(HELIX_DESCRIPTOR)
 	$(RMEM_LAYOUT)
 	$(OSD_PACK)
+	$(REVIEW2342)
 	$(AUDIO_ABI)
 	$(MAKE) hevc-policy
 	$(HELIX_STREAM) encode $(BUILD)/t23-helix.h264 $(BUILD)/t23-helix.ref
@@ -220,6 +223,17 @@ $(HELIX_STREAM): helix_stream_test.c $(HELIX_NATIVE_SOURCES) \
 
 # Reserved-memory layout with the native encoder: OpenIMP's arena and the
 # real encoder buffer sizes through timps' idle/re-enable cycles.
+REVIEW2342_SRC := $(PROJECT_DIR)/src/t40/openimp_p0.c $(PROJECT_DIR)/src/t23/openimp_t23_osd.c \
+	$(PROJECT_DIR)/src/t23/openimp_t23_isp_osd.c $(IVS_SRC)/openimp_t31_ivs.c \
+	$(IVS_SRC)/openimp_t31_ivs_move.c $(IVS_SRC)/openimp_ivs_move_v2.c \
+	$(PROJECT_DIR)/src/core/imp_log_emit.c
+$(REVIEW2342): review2342_test.c $(REVIEW2342_SRC) $(IVS_DEPS) $(IVS_SRC)/openimp_t31_ivs.h \
+	$(PROJECT_DIR)/src/t23/openimp_t23_osd_abi.h $(PROJECT_DIR)/src/t23/openimp_t23_osd_ipu.h
+	mkdir -p "$(dir $@)"
+	$(CC) $(CFLAGS) -D_GNU_SOURCE $(HELIX_INCLUDES) -I$(IVS_SRC) -fno-pie -no-pie -o $@ \
+		review2342_test.c $(REVIEW2342_SRC) -pthread \
+		-Wl,--wrap=clock_gettime -Wl,--unresolved-symbols=ignore-all
+
 $(OSD_PACK): osd_pack_test.c $(PROJECT_DIR)/src/t23/openimp_t23_osd_pack.h \
 	$(PROJECT_DIR)/src/t23/openimp_t23_osd_abi.h
 	@mkdir -p $(BUILD)
@@ -255,7 +269,7 @@ hevc-policy: hevc_policy_test.c $(PROJECT_DIR)/src/t40/p2_hevc_policy.h
 	done
 
 clean:
-	rm -f $(HELIX_DESCRIPTOR) $(HELIX_STREAM) $(RMEM_LAYOUT) $(OSD_PACK) $(AUDIO_ABI) $(JPEGDEC_CLI) $(BUILD)/t23-helix.h264 \
+	rm -f $(HELIX_DESCRIPTOR) $(HELIX_STREAM) $(RMEM_LAYOUT) $(OSD_PACK) $(REVIEW2342) $(AUDIO_ABI) $(JPEGDEC_CLI) $(BUILD)/t23-helix.h264 \
 		$(BUILD)/t23-helix.ref $(BUILD)/t23-helix.nv12
 	rm -f $(ISP_TUNING_TEST_BIN) $(ACODEC_TEST_BIN) $(DEVICE_TEST_BIN) \
 		$(ZERO_COPY_TEST_BIN) $(FAKE_HELIXD_BIN) $(IVS_DIGEST_T31) \
