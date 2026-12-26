@@ -15849,6 +15849,7 @@ static int t40_recover_timeout(ALAvpuContext *ctx)
  * channel stops submitting and Process fails, instead of hammering a
  * wedged core. */
 #define T41_COMPLETION_TIMEOUT_MS 2000u
+#define T41_GETSTREAM_TIMEOUT_MS 1900u  /* GetStream waits 20 x 100 ms */
 #define T41_MAX_COMPLETION_TIMEOUTS 3u
 
 static uint64_t t41_monotonic_ms(void)
@@ -15860,8 +15861,11 @@ static uint64_t t41_monotonic_ms(void)
 }
 
 /* Reset the core under this channel's stuck command, drop its pending
- * commands and give the lease back. Caller checked that ctx owns the lease. */
-static void t41_reset_stuck_core(AL_CodecEncode *enc)
+ * commands and give the lease back. Caller checked that ctx owns the lease.
+ * With min_age_ms the IRQ thread may still complete the command: under its
+ * locks a command of ctx must be on the core that long, or nothing is done.
+ * Returns the number of commands dropped. */
+static int t41_reset_stuck_core(AL_CodecEncode *enc, uint32_t min_age_ms)
 {
     ALAvpuContext *ctx = &enc->avpu;
     int buf_idx = -1;
@@ -15870,6 +15874,14 @@ static void t41_reset_stuck_core(AL_CodecEncode *enc)
     pthread_mutex_lock(&g_tseries_irq_host_lock);
     if (ctx->irq_mutex)
         pthread_mutex_lock((pthread_mutex_t *)ctx->irq_mutex);
+    if (min_age_ms &&
+        (g_tseries_irq_owner != ctx || !avpu_pending_peek(ctx, NULL, NULL) ||
+         t41_monotonic_ms() - ctx->t41_submit_ms < min_age_ms)) {
+        if (ctx->irq_mutex)
+            pthread_mutex_unlock((pthread_mutex_t *)ctx->irq_mutex);
+        pthread_mutex_unlock(&g_tseries_irq_host_lock);
+        return 0;
+    }
     avpu_t41_reset_core(ctx->fd, 0);
     avpu_write_reg(ctx->fd, AVPU_INTERRUPT, AVPU_IRQ_CLEAR_MASK);
     while (avpu_complete_next_stream(ctx, &buf_idx, NULL)) {
@@ -15891,6 +15903,7 @@ static void t41_reset_stuck_core(AL_CodecEncode *enc)
                 T41_MAX_COMPLETION_TIMEOUTS, dropped,
                 ctx->t41_timeouts >= T41_MAX_COMPLETION_TIMEOUTS
                     ? ", channel stopped" : ", next frame IDR");
+    return dropped;
 }
 
 static int t41_owns_core(ALAvpuContext *ctx)
@@ -15912,7 +15925,7 @@ static void t41_check_completion_timeout(AL_CodecEncode *enc)
     if (!t41_owns_core(ctx) || !codec_avpu_active(enc) || ctx->fd < 0 ||
         t41_monotonic_ms() - ctx->t41_submit_ms < T41_COMPLETION_TIMEOUT_MS)
         return;
-    t41_reset_stuck_core(enc);
+    (void)t41_reset_stuck_core(enc, 0u);
 }
 
 /* #2284: Destroy of the channel whose own command is stuck. Nobody calls
@@ -15926,7 +15939,7 @@ static int t41_destroy_recover(AL_CodecEncode *enc)
 
     if (!t41_owns_core(ctx) || !codec_avpu_active(enc) || ctx->fd < 0)
         return 0;
-    t41_reset_stuck_core(enc);
+    (void)t41_reset_stuck_core(enc, 0u);
     return 1;
 }
 #endif
@@ -16150,6 +16163,13 @@ int AL_Codec_Encode_GetStream(void *codec, void **stream, void **user_data) {
         }
 #if defined(AVPU_T40_NATIVE)
         if (t40_recover_timeout(ctx) > 0) {
+            errno = ENODATA;    /* picture lost, take the next one */
+            return 1;
+        }
+#elif defined(PLATFORM_T41)
+        /* #2513: reset here. Left to the next Process of this channel, every
+         * channel first waited for the lease as well (6 s without picture). */
+        if (t41_reset_stuck_core(enc, T41_GETSTREAM_TIMEOUT_MS) > 0) {
             errno = ENODATA;    /* picture lost, take the next one */
             return 1;
         }

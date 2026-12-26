@@ -620,3 +620,13 @@ unwritten-frame: unwritten_frame_test.c $(PROJECT_DIR)/src/t40/openimp_p1.c $(PR
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src unwritten_frame_test.c $(PROJECT_DIR)/src/openimp_profile.c \
 		-pthread -Wl,--unresolved-symbols=ignore-all -o "$(PROJECT_DIR)/build/tests/t41-unwritten-frame-test"
 	"$(PROJECT_DIR)/build/tests/t41-unwritten-frame-test"
+
+# #2513: a command that never completes is given up in GetStream after 2 s
+.PHONY: t41-hang
+check: t41-hang
+t41-hang:
+	mkdir -p "$(PROJECT_DIR)/build/tests"
+	$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_T41 \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src t41_hang_test.c $(PROJECT_DIR)/src/fifo.c $(PROJECT_DIR)/src/t40/t41_stream_layout.c $(PROJECT_DIR)/src/openimp_profile.c -pthread \
+		-Wl,--unresolved-symbols=ignore-all -o "$(PROJECT_DIR)/build/tests/t41-hang-test"
+	timeout 60 "$(PROJECT_DIR)/build/tests/t41-hang-test"

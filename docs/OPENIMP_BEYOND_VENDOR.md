@@ -1193,3 +1193,6 @@ Test: `tests/t41` rate control test with `traces/rc_cbr_gopn.trc`.
 
 ### 6.x (#2328) T32 / T33: a bind to FrameSource or OSD output 1 / 2 gets frames on its own (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - The vendor modules fill as many outputs as they have receivers, from output 0 on (T32 2.2.0 `on_framesource_group_data_update` 0x2b6c, `osd_update` 0x2d58), so a single receiver on output 1 never gets a picture although `IMP_System_Bind` answered 0. In OpenIMP every bound receiver gets every frame, on any output. A second source for the same destination is still refused with -1.
+
+### 6.x (#2513) T41: a hanging encoder command costs 2 s on every channel (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- When the encoder core does not report a picture within 2 s, OpenIMP resets the core, gives that one picture up and goes on with an IDR; the other channels get the core at the same moment. Measured on the T41 with one command withheld: 2.0 s without pictures on both H.264 channels (6.1 s before). After three such timeouts in a row the channel stops, as before.
