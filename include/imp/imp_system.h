@@ -84,17 +84,22 @@ int IMP_System_RebaseTimeStamp(int64_t basets);
  */
 int IMP_System_GetBindbyDest(IMPCell *dstCell, IMPCell *srcCell);
 
+#if !defined(PLATFORM_T20) && !defined(PLATFORM_T21) && !defined(PLATFORM_T30)
 /**
  * Request a named memory pool from reserved media memory.
  */
 int IMP_System_MemPoolRequest(int poolId, size_t size, const char *name);
+#endif
 
+#if defined(PLATFORM_T31) || defined(PLATFORM_T32) || defined(PLATFORM_T41)
 /**
  * Free a previously requested memory pool.
  */
 int IMP_System_MemPoolFree(int poolId);
+#endif
 
 #if defined(PLATFORM_T32)
+#if !defined(PLATFORM_T33)
 /*
  * T32 2.x client rmem buffer pools (vendor imp_system.h of SDK 2.0.0).
  * alignsize: non-zero multiple of 16; poolID: the handle CreatePool gives;
@@ -110,6 +115,7 @@ int32_t IMP_Buf_Free(uint32_t poolID, void *addr);
 uint32_t IMP_Buf_Vaddr2Paddr(void *vaddr);
 void *IMP_Buf_Paddr2Vaddr(uint32_t paddr);
 #endif
+#endif
 
 /**
  * Read a 32-bit hardware register
@@ -120,16 +126,6 @@ uint32_t IMP_System_ReadReg32(uint32_t addr);
  * Write a 32-bit hardware register
  */
 void IMP_System_WriteReg32(uint32_t addr, uint32_t val);
-
-/**
- * Translate physical address to virtual address
- */
-void *IMP_System_PhysToVirt(uint32_t phys_addr);
-
-/**
- * Translate virtual address to physical address
- */
-uint32_t IMP_System_VirtToPhys(void *virt_addr);
 
 #ifdef __cplusplus
 }

@@ -1494,6 +1494,7 @@ int IMP_Encoder_RequestIDR(int encChn);
  */
 int IMP_Encoder_FlushStream(int encChn);
 
+#if !defined(PLATFORM_T20) && !defined(PLATFORM_T21) && !defined(PLATFORM_T23) && !defined(PLATFORM_T30)
 /**
  * Set default parameters
  * 
@@ -1514,6 +1515,7 @@ int IMP_Encoder_SetDefaultParam(IMPEncoderChnAttr *attr, IMPEncoderProfile profi
                                  IMPEncoderRcMode rcMode, int width, int height,
                                  int fpsNum, int fpsDen, int gopLen, int maxSameSceneCnt,
                                  int quality, int bitrate);
+#endif
 
 /**
  * Get channel attributes
@@ -1524,6 +1526,7 @@ int IMP_Encoder_SetDefaultParam(IMPEncoderChnAttr *attr, IMPEncoderProfile profi
  */
 int IMP_Encoder_GetChnAttr(int encChn, OPENIMP_ABI_CONST IMPEncoderChnAttr *attr);
 
+#if !defined(PLATFORM_T32)
 /**
  * Set JPEG quality
  * 
@@ -1542,7 +1545,9 @@ int IMP_Encoder_GetJpegeQl(int encChn, IMPEncoderJpegeQl *attr);
  * @return 0 on success, negative on error
  */
 int IMP_Encoder_SetbufshareChn(int encChn, int shareChn);
+#endif
 
+#if defined(PLATFORM_T41)
 /**
  * Shared AVPU bitstream buffer (T41 only)
  *
@@ -1554,7 +1559,9 @@ int IMP_Encoder_SetbufshareChn(int encChn, int shareChn);
  *         cannot be allocated
  */
 int IMP_Encoder_SetAvpuBsShare(bool enAvpuBs, uint32_t avpuBsSize);
+#endif
 
+#if !defined(PLATFORM_T41)
 /**
  * Enable/disable fisheye (T31)
  * 
@@ -1563,6 +1570,7 @@ int IMP_Encoder_SetAvpuBsShare(bool enAvpuBs, uint32_t avpuBsSize);
  * @return 0 on success, negative on error
  */
 int IMP_Encoder_SetFisheyeEnableStatus(int encChn, int enable);
+#endif
 
 /**
  * Get encoder file descriptor
@@ -1572,6 +1580,7 @@ int IMP_Encoder_SetFisheyeEnableStatus(int encChn, int enable);
  */
 int IMP_Encoder_GetFd(int encChn);
 
+#if !defined(PLATFORM_T32)
 /**
  * Set channel QP (Quantization Parameter)
  *
@@ -1598,6 +1607,7 @@ int IMP_Encoder_SetChnGopLength(int encChn, int gopLength);
  * @return 0 on success, negative on error
  */
 int IMP_Encoder_SetChnEntropyMode(int encChn, IMPEncoderEntropyMode mode);
+#endif
 
 /**
  * Set maximum stream count
@@ -1608,6 +1618,7 @@ int IMP_Encoder_SetChnEntropyMode(int encChn, IMPEncoderEntropyMode mode);
  */
 int IMP_Encoder_SetMaxStreamCnt(int encChn, int cnt);
 
+#if !defined(PLATFORM_T32)
 /**
  * Set stream buffer size
  *
@@ -1618,8 +1629,11 @@ int IMP_Encoder_SetMaxStreamCnt(int encChn, int cnt);
 int IMP_Encoder_SetStreamBufSize(int encChn, uint32_t size);
 
 int IMP_Encoder_PollingModuleStream(uint32_t *encChnBitmap, uint32_t timeoutMsec);
+#endif
 int IMP_Encoder_SetChnResizeMode(int encChn, int en);
+#if !defined(PLATFORM_T32)
 int IMP_Encoder_GetChnEvalInfo(int encChn, void *info);
+#endif
 
 #if defined(PLATFORM_T32)
 /* T32 2.2.0 / T33 2.0.2.1 types and calls of the vendor header that the
@@ -1846,8 +1860,10 @@ int IMP_Encoder_GetMotionQuality(int encChn,
                                  IMPEncoderMotionQuality *pstMotionQuality);
 #endif /* PLATFORM_T32 */
 
+#if !defined(PLATFORM_T32)
 /* Additional encoder functions (raptor-hal parity) */
 int IMP_Encoder_GetStreamBufSize(int encChn, uint32_t *size);
+#endif
 int IMP_Encoder_GetMaxStreamCnt(int encChn, int *cnt);
 int IMP_Encoder_SetChnFrmRate(int encChn, const IMPEncoderFrmRate *rate);
 int IMP_Encoder_GetChnFrmRate(int encChn, IMPEncoderFrmRate *rate);
@@ -1891,22 +1907,26 @@ int IMP_Encoder_GetH265TransCfg(int encChn,
 int IMP_Encoder_SetQpgMode(int encChn, const IMPEncoderQpgMode *mode);
 int IMP_Encoder_GetQpgMode(int encChn, IMPEncoderQpgMode *mode);
 #endif
-int IMP_Encoder_SetChnRcAttr(int encChn, void *rcAttr);
-int IMP_Encoder_GetChnRcAttr(int encChn, void *rcAttr);
 int IMP_Encoder_SetChnAttrRcMode(int encChn, OPENIMP_ABI_CONST IMPEncoderAttrRcMode *rcMode);
 int IMP_Encoder_GetChnAttrRcMode(int encChn, IMPEncoderAttrRcMode *rcMode);
+#if !defined(PLATFORM_T32)
 int IMP_Encoder_GetChnGopAttr(int encChn, IMPEncoderGopAttr *gopAttr);
 int IMP_Encoder_SetChnGopAttr(int encChn, OPENIMP_ABI_CONST IMPEncoderGopAttr *gopAttr);
+#endif
 int IMP_Encoder_SetChnBitRate(int encChn, int bitrate, int bitrateMax);
 int IMP_Encoder_SetPool(int encChn, int poolId);
 int IMP_Encoder_GetPool(int encChn);
+#if defined(PLATFORM_T31) || defined(PLATFORM_T32)
 int IMP_Encoder_ClearPoolId(int encChn);
+#endif
 int IMP_Encoder_SetChnQpBounds(int encChn, int minQp, int maxQp);
 int IMP_Encoder_SetChnQpBoundsPerFrame(int encChn, int minQpI, int maxQpI,
                                       int minQpP, int maxQpP);
 int IMP_Encoder_SetChnMaxPictureSize(int encChn, uint32_t maxPictureSizeI,
                                     uint32_t maxPictureSizeP);
+#if !defined(PLATFORM_T32)
 int IMP_Encoder_SetChnQpIPDelta(int encChn, int delta);
+#endif
 #if defined(PLATFORM_T32)
 /* T32 (vendor 2.x): JPEG quality as jpegQp 0..98 (higher = better),
  * stream buffer size for JPEG channels created afterwards */
@@ -1921,11 +1941,15 @@ int IMP_Encoder_GetChnEncType(int encChn, IMPPayloadType *encType);
 int IMP_Encoder_GetChnEncType(int encChn, IMPEncoderEncType *encType);
 #endif
 #if defined(PLATFORM_T31)
+#if !defined(PLATFORM_T32)
 int IMP_Encoder_GetChnAveBitrate(int encChn, IMPEncoderStream *stream,
                                  int frames, double *bitrate);
+#endif
 #else
+#if !defined(PLATFORM_T32)
 int IMP_Encoder_GetChnAveBitrate(int encChn, IMPEncoderStream *stream,
                                  int frames, int *bitrate);
+#endif
 #endif
 
 #if defined(PLATFORM_T23)
@@ -1974,7 +1998,9 @@ int IMP_Encoder_GetChnFrmUsedMode(int encChn, IMPEncoderAttrFrmUsed *attr);
 int IMP_Encoder_GetGOPSize(int encChn, IMPEncoderGOPSizeCfg *cfg);
 int IMP_Encoder_SetChangeRef(int encChn, int bEnable);
 int IMP_Encoder_GetChangeRef(int encChn, int *bEnable);
+#if !defined(PLATFORM_T41)
 int IMP_Encoder_SetFisheyeEnableStatus(int encChn, int enable);
+#endif
 int IMP_Encoder_GetFisheyeEnableStatus(int encChn, int *enable);
 int IMP_Encoder_Setframelossthd(int encChn, uint32_t framelossthd);
 int IMP_Encoder_Getframelossthd(int encChn, uint32_t *framelossthd);
@@ -2069,7 +2095,9 @@ int IMP_Encoder_GetChnFrmUsedMode(int encChn, IMPEncoderAttrFrmUsed *attr);
 int IMP_Encoder_GetGOPSize(int encChn, IMPEncoderGOPSizeCfg *cfg);
 int IMP_Encoder_SetChangeRef(int encChn, int bEnable);
 int IMP_Encoder_GetChangeRef(int encChn, int *bEnable);
+#if !defined(PLATFORM_T41)
 int IMP_Encoder_SetFisheyeEnableStatus(int encChn, int enable);
+#endif
 int IMP_Encoder_GetFisheyeEnableStatus(int encChn, int *enable);
 int IMP_Encoder_SetPoolSize(int size);
 int IMP_Encoder_SetChnRcTrigLevel(int encChn, float level, int mode);
