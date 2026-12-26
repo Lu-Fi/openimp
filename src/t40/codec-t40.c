@@ -15150,16 +15150,12 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
     } else {
         /* Software fallback */
         uint32_t codec_type = (*(uint32_t*)(enc->codec_param + 0x20) >> 24) & 0xffu;
-        int force_idr;
         HWFrameBuffer hw_frame;
 
-        /* The software H.264 stub writes a grey Baseline 3.1 picture whose
-         * P slices are non-reference yet advance frame_num, so decoders
-         * report "reference frames (0+2) exceeds max (1)".  It can only be
-         * reached after the hardware setup failed (T31/T40/T41 AVPU, e.g.
-         * rmem exhausted; T23 Helix worker init): report that failure on
-         * every picture, as the vendor does, instead of a grey stream that
-         * looks like a working encoder (#2283). */
+        /* There is no software video encoder.  Video comes here only after
+         * the hardware setup failed (T31/T40/T41 AVPU, e.g. rmem exhausted;
+         * T23 Helix worker init): report that failure on every picture, as
+         * the vendor does (#2283). */
         if (codec_type != IMP_ENC_TYPE_JPEG) {
             static unsigned int sw_video_refusals;
             unsigned int n = __sync_add_and_fetch(&sw_video_refusals, 1);
@@ -15174,7 +15170,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
             errno = ENODEV;
             return -1;
         }
-        force_idr = __sync_lock_test_and_set(&enc->force_next_idr, 0);
+        __sync_lock_release(&enc->force_next_idr);   /* JPEG has no IDR */
 
         /* reserved[] carries AVPU user_data when explicitly populated.
          * Keeping software descriptors zeroed makes GetStream use its
@@ -15209,36 +15205,22 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
             hw_frame.virt_addr = 0;
         }
 #endif
-        if (force_idr) {
-            LOG_CODEC("Process: channel=%d forcing next SW frame to IDR", enc->channel_id - 1);
-            HW_Encoder_RequestIDR();
-        }
         { static unsigned int sw_count = 0; unsigned int c = __sync_add_and_fetch(&sw_count, 1);
           if (c <= 5 || (c % 50) == 0)
             LOG_CODEC("Process: SW encode frame %ux%u codec_type=%u [#%u]", width, height, codec_type, c);
         }
         if (
 #if defined(PLATFORM_T40) && !defined(PLATFORM_T41)
-            (codec_type == IMP_ENC_TYPE_JPEG
-                ? t40_encode_jpeg(enc, &hw_frame, hw_stream)
-                : HW_Encoder_Encode_Software(&hw_frame, hw_stream, codec_type)) < 0
+            t40_encode_jpeg(enc, &hw_frame, hw_stream) < 0
 #elif defined(PLATFORM_T31)
-            (codec_type == IMP_ENC_TYPE_JPEG
-                ? t31_encode_jpeg(enc, &hw_frame, hw_stream)
-                : HW_Encoder_Encode_Software(&hw_frame, hw_stream, codec_type)) < 0
+            t31_encode_jpeg(enc, &hw_frame, hw_stream) < 0
 #elif defined(PLATFORM_T23) || defined(PLATFORM_T30)
-            (codec_type == IMP_ENC_TYPE_JPEG
-                ? codec_encode_jpeg_ql(enc, &hw_frame, hw_stream)
-                : HW_Encoder_Encode_Software(&hw_frame, hw_stream, codec_type)) < 0
+            codec_encode_jpeg_ql(enc, &hw_frame, hw_stream) < 0
 #elif defined(PLATFORM_T41) || defined(PLATFORM_T21)
-            (codec_type == IMP_ENC_TYPE_JPEG
-                ? codec_encode_jpeg_t41(enc, &hw_frame, hw_stream)
-                : HW_Encoder_Encode_Software(&hw_frame, hw_stream, codec_type)) < 0
+            codec_encode_jpeg_t41(enc, &hw_frame, hw_stream) < 0
 #else
-            (codec_type == IMP_ENC_TYPE_JPEG
-                ? HW_Encoder_Encode_NV12_JPEG(&hw_frame, hw_stream,
-                                              codec_jpeg_quality(enc))
-                : HW_Encoder_Encode_Software(&hw_frame, hw_stream, codec_type)) < 0
+            HW_Encoder_Encode_NV12_JPEG(&hw_frame, hw_stream,
+                                         codec_jpeg_quality(enc)) < 0
 #endif
         ) {
             LOG_CODEC("Process: software encoding failed");

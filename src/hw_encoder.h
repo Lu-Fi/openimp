@@ -230,16 +230,6 @@ int HW_Encoder_ReleaseStream(int fd, HWStreamBuffer *stream);
  */
 int HW_Encoder_SetParams(int fd, HWEncoderParams *params);
 
-/**
- * Software fallback encoder (simple simulation)
- * Used when hardware encoder is not available
- * @param frame Frame buffer
- * @param stream Stream buffer (output)
- * @param codec_type Codec type (H264/H265/JPEG)
- * @return 0 on success, -1 on failure
- */
-int HW_Encoder_Encode_Software(HWFrameBuffer *frame, HWStreamBuffer *stream, uint32_t codec_type);
-
 /* OPENIMP_SW_JPEG=0 leaves the software baseline JPEG encoder out of the
  * library (the Helix SoCs build it out by default: their JPEG runs on the
  * VPU, src/t30/helix_jpeg.c, and the stock libimp has no software path
@@ -268,11 +258,6 @@ int HW_Encoder_Encode_NV12_JPEG_Tables(HWFrameBuffer *frame,
 #define HW_JPEG_EP1_SIZE 0x790u
 int HW_Encoder_BuildJpegEp1(uint8_t *ep1, size_t size, uint32_t quality);
 #endif /* OPENIMP_SW_JPEG */
-
-/**
- * Request IDR frame on next encode (software encoder)
- */
-void HW_Encoder_RequestIDR(void);
 
 #ifdef __cplusplus
 }
