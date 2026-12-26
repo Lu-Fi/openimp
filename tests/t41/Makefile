@@ -64,10 +64,12 @@ GOP1_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-gop1-glue-test
 IVDC_CREATE_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-ivdc-create-test
 POLL0_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-poll-nolimit-test
 POLL0_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-poll-nolimit-test
-.PHONY: check clean poll-nolimit rawvic rawrow p3-controls p3-ao-mute p3-gain audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts osd-rgnattr
+GETFD_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-getfd-restart-test
+GETFD_T40_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-getfd-restart-test
+.PHONY: check clean poll-nolimit getfd-restart rawvic rawrow p3-controls p3-ao-mute p3-gain audio-ext fs-inject isp-osd bin-path fs-pool osd-luma osd-ts osd-rgnattr
 
 check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) $(PUSH_TEST_BIN) $(PUSH_T40_TEST_BIN) \
-	$(CODES_TEST_BIN) $(CODES_T40_TEST_BIN) $(GOP1_TEST_BIN) $(IVDC_CREATE_TEST_BIN) $(POLL0_TEST_BIN) $(POLL0_T40_TEST_BIN)
+	$(CODES_TEST_BIN) $(CODES_T40_TEST_BIN) $(GOP1_TEST_BIN) $(IVDC_CREATE_TEST_BIN) $(POLL0_TEST_BIN) $(POLL0_T40_TEST_BIN) $(GETFD_TEST_BIN) $(GETFD_T40_TEST_BIN)
 	$(YUV_TEST_BIN)
 	$(YUV_T40_TEST_BIN)
 	$(CODES_TEST_BIN)
@@ -76,6 +78,8 @@ check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) 
 	$(IVDC_CREATE_TEST_BIN)
 	$(POLL0_TEST_BIN)
 	$(POLL0_T40_TEST_BIN)
+	$(GETFD_TEST_BIN)
+	$(GETFD_T40_TEST_BIN)
 	$(PUSH_TEST_BIN)
 	$(PUSH_T40_TEST_BIN)
 	$(MAKE) audio-ext
@@ -477,6 +481,20 @@ $(POLL0_T40_TEST_BIN): poll_nolimit_test.c $(YUV_DEPS)
 poll-nolimit: $(POLL0_TEST_BIN) $(POLL0_T40_TEST_BIN)
 	$(POLL0_TEST_BIN)
 	$(POLL0_T40_TEST_BIN)
+
+# #2527: GetFd / Query in a second thread during StopRecvPic .. DestroyChn
+$(GETFD_TEST_BIN): ../t30/getfd_restart_test.c $(YUV_DEPS)
+	mkdir -p "$(dir $@)"
+	$(CC) $(YUV_FLAGS) -DPLATFORM_T41 -I. '-DGETFD_STUBS="yuv_encode_test.c"' ../t30/getfd_restart_test.c \
+		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(PROJECT_DIR)/src/hw_encoder.c \
+		$(PROJECT_DIR)/src/t40/openimp_t41_ivdc.c $(YUV_LIBS) -o $@
+$(GETFD_T40_TEST_BIN): ../t30/getfd_restart_test.c $(YUV_DEPS)
+	mkdir -p "$(dir $@)"
+	$(CC) $(YUV_FLAGS) -DPLATFORM_T40 -I. '-DGETFD_STUBS="yuv_encode_test.c"' ../t30/getfd_restart_test.c \
+		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(YUV_LIBS) -o $@
+getfd-restart: $(GETFD_TEST_BIN) $(GETFD_T40_TEST_BIN)
+	$(GETFD_TEST_BIN)
+	$(GETFD_T40_TEST_BIN)
 
 # #1283: T41/T40 push model (Encoder-N thread encodes, PollingStream waits)
 PUSH_DEPS := push_self_test.c $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c \

@@ -387,6 +387,8 @@ typedef struct {
     int evt_rd;
     int evt_wr;
     int evt_signaled;
+    int evt_stopping;               /* p2_fd_stop joins the pump; GetFd waits */
+    int evt_block;                  /* DestroyChn runs; GetFd waits */
     int pump_run;                   /* atomic */
     pthread_t pump;
     pthread_cond_t jpeg_frame_ready;
@@ -4265,18 +4267,23 @@ static void *p2_fd_pump(void *arg)
 }
 
 /* Ends the pump of IMP_Encoder_GetFd and closes its pipe (without
- * ch->lock: the pump polls the channel). */
+ * ch->lock: the pump polls the channel).  #2527: GetFd waits until the old
+ * pump is gone (evt_stopping); a new one set pump_run again and the join
+ * below never returned. */
 static void p2_fd_stop(P2EncoderChannel *ch)
 {
     pthread_t pump;
     int rd, wr;
 
     pthread_mutex_lock(&ch->lock);
+    while (ch->evt_stopping)
+        pthread_cond_wait(&ch->poll_idle, &ch->lock);
     if (!ch->evt_open) {
         pthread_mutex_unlock(&ch->lock);
         return;
     }
     ch->evt_open = 0;
+    ch->evt_stopping = 1;
     pump = ch->pump;
     rd = ch->evt_rd;
     wr = ch->evt_wr;
@@ -4287,6 +4294,8 @@ static void p2_fd_stop(P2EncoderChannel *ch)
     close(wr);
     pthread_mutex_lock(&ch->lock);
     ch->evt_signaled = 0;
+    ch->evt_stopping = 0;
+    pthread_cond_broadcast(&ch->poll_idle);
     pthread_mutex_unlock(&ch->lock);
 }
 
@@ -4421,7 +4430,7 @@ static void p2_record_clear(P2EncoderChannel *ch, int channel)
 #endif
 }
 
-static int p2_destroy_chn(int channel)
+static int p2_destroy_run(int channel)
 {
     P2EncoderChannel *ch;
 #if defined(PLATFORM_T40)
@@ -4532,6 +4541,24 @@ again:
     return 0;
 }
 
+/* #2527: no GetFd starts a new pump between the end of the old one and
+ * created = 0; it waits and then finds no channel. */
+static int p2_destroy_chn(int channel)
+{
+    P2EncoderChannel *ch = &p2_channels[channel];
+    int ret;
+
+    pthread_mutex_lock(&ch->lock);
+    ch->evt_block++;
+    pthread_mutex_unlock(&ch->lock);
+    ret = p2_destroy_run(channel);
+    pthread_mutex_lock(&ch->lock);
+    ch->evt_block--;
+    pthread_cond_broadcast(&ch->poll_idle);
+    pthread_mutex_unlock(&ch->lock);
+    return ret;
+}
+
 int IMP_Encoder_RegisterChn(int group, int channel)
 {
     P2EncoderChannel *ch;
@@ -4583,10 +4610,12 @@ int IMP_Encoder_UnRegisterChn(int channel)
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
     if (ch->evt_open && !ch->receiving) {
-        /* GetFd's pump ends here; a stream it encoded ahead that nobody
-         * took is dropped (libimp releases its stream queue too) */
+        /* a stream GetFd's pump encoded ahead that nobody took is dropped
+         * (libimp releases its stream queue too).  The fd stays: vendor
+         * CreateChn opens it, DestroyChn closes it, UnRegisterChn does
+         * neither (T31 1.1.6 eventfd 0x848e8, close 0x868b8; T21 1.0.33
+         * 0x43214 / 0x44c7c; T40 1.3.1 0x69b70 / 0x6b438). */
         pthread_mutex_unlock(&ch->lock);
-        p2_fd_stop(ch);
         (void)p2_drop_unread_stream(ch, NULL);
         pthread_mutex_lock(&ch->lock);
     }
@@ -11503,6 +11532,8 @@ int IMP_Encoder_GetFd(int channel)
     EncoderInit();
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
+    while (ch->evt_stopping || ch->evt_block)
+        pthread_cond_wait(&ch->poll_idle, &ch->lock);
     if (!ch->created) {
         pthread_mutex_unlock(&ch->lock);
         IMP_LOG_LIMITED(LOG_ERR, "Encoder",
