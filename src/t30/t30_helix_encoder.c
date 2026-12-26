@@ -475,6 +475,10 @@ struct T30HelixEncoder {
 #if defined(PLATFORM_T20)
     int bs_short_logged;        /* #2297: no rmem for w x h x 2 (logged) */
 #endif
+#if defined(HELIX_T21_SYNTAX)
+    uint8_t source_padded;      /* the picture in hand has its lines below
+                                 * the visible height filled (#2439) */
+#endif
 #if !defined(PLATFORM_T23)
     uint32_t failures;          /* consecutive failed pictures */
     uint32_t input_rejects;     /* frames refused for their size */
@@ -1799,6 +1803,7 @@ static void t30_fill_slice(T30HelixEncoder *encoder,
     memcpy(slice->scratch_offset, encoder->scratch_offset,
            sizeof(slice->scratch_offset));
     slice->bitstream_kib = encoder->bitstream_kib;
+    slice->source_padded = encoder->source_padded;
 #if defined(PLATFORM_T23)
     slice->bsf_stop = (uint8_t)(encoder->bsf_stop != 0);
 #endif
@@ -3983,7 +3988,6 @@ fail:
     return -1;
 }
 
-#if !defined(PLATFORM_T23)
 /* The VPU encodes whole macroblocks, so a 1080-line picture is coded as
  * 1088 lines and the decoder crops the last eight.  The T20/T21/T30 ISP
  * frame channel lays NV12 out with the chroma plane at the
@@ -3994,8 +3998,11 @@ fail:
  * row (chroma DC transform across the 8x8 block, deblocking, P_Skip and
  * motion compensation from the padded reference), which shows as a
  * flickering green stripe at the bottom.  Replicate the last visible luma
- * and chroma rows into the padding, as the H.264 cropping model expects. */
-static void t30_pad_input_rows(const T30HelixEncoder *encoder,
+ * and chroma rows into the padding, as the H.264 cropping model expects.
+ * Returns 1 when the padding was written.  T21 / T23: with the crop flag of
+ * the vendor list the VPU itself repeats line 7 of the last macroblock row
+ * over lines 8..15, which is right for 1080 lines only (#2439). */
+static int t30_pad_input_rows(const T30HelixEncoder *encoder,
                                const IMPFrameInfo *frame)
 {
     uint32_t width = encoder->params.width;
@@ -4009,7 +4016,7 @@ static void t30_pad_input_rows(const T30HelixEncoder *encoder,
     if (height >= aligned_height || !frame->virAddr ||
         (uint64_t)frame->size <
             (uint64_t)width * aligned_height * 3u / 2u)
-        return;
+        return 0;
     luma = (uint8_t *)(uintptr_t)frame->virAddr;
     chroma = luma + width * aligned_height;
     /* the source rows were written by DMA; drop stale cache lines
@@ -4027,8 +4034,8 @@ static void t30_pad_input_rows(const T30HelixEncoder *encoder,
     (void)DMA_RmemFlushCache(chroma + width * chroma_height,
                              width * (aligned_height / 2u - chroma_height),
                              1);
+    return 1;
 }
-#endif
 
 #if defined(HELIX_T21_SYNTAX)
 /* OPENIMP_REF_SHARE_DEBUG=1: the ring registers of the first command
@@ -4863,6 +4870,9 @@ static int t30_helix_encode_job(T30HelixEncoder *encoder,
 
     if (!encoder || !frame || !stream_out || !t30_frame_readable(frame))
         return -1;
+#if defined(HELIX_T21_SYNTAX)
+    encoder->source_padded = 0;
+#endif
     /* Nothing below commits encoder state until the access unit exists: a
      * failed picture leaves a requested IDR, the GOP position and the
      * reference chain exactly as they were. */
@@ -4904,6 +4914,9 @@ static int t30_helix_encode_job(T30HelixEncoder *encoder,
         IMP_LOG_ERR("Encoder", "T23 Helix: input flush failed");
         return -1;
     }
+    /* 1080 lines: the VPU pads (vendor crop flag) */
+    if ((encoder->params.height & 15u) != 8u)
+        encoder->source_padded = (uint8_t)t30_pad_input_rows(encoder, frame);
     }
 #else
     /* The VPU reads the picture by physical address: refuse a frame that
@@ -4920,7 +4933,11 @@ static int t30_helix_encode_job(T30HelixEncoder *encoder,
                         encoder->params.height);
         return -1;
     }
-    t30_pad_input_rows(encoder, frame);
+#if defined(HELIX_T21_SYNTAX)
+    encoder->source_padded = (uint8_t)t30_pad_input_rows(encoder, frame);
+#else
+    (void)t30_pad_input_rows(encoder, frame);
+#endif
 #if defined(PLATFORM_T30)
     t30_black_start_picture(encoder, frame);
 #endif

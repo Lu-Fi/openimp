@@ -374,6 +374,7 @@ static uint32_t list_ctrl[2];       /* 0x400c0, 0x400c4 */
 static int motion_regs_on;
 static uint32_t list_5007c;
 static unsigned int motion_runs;
+static uint32_t list_40000;
 
 static uint32_t motion_reg(uint32_t reg, uint32_t n)
 {
@@ -547,6 +548,8 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
                 list_mbrc[0] = w[i];
             else if (reg == 0x400c0u || reg == 0x400c4u)
                 list_ctrl[(reg - 0x400c0u) / 4u] = w[i];
+            else if (reg == 0x40000u)
+                list_40000 = w[i];
             else if (reg == 0x5007cu)
                 list_5007c = w[i];
             else if (reg >= 0x40078u && reg <= 0x40090u)
@@ -2071,6 +2074,12 @@ static void check_bottom_padding(uint32_t width, uint32_t height)
     assert(stream);
     test_release_stream(stream);
     assert(!memcmp(buffer, expected, size));
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+    /* the VPU repeats line 7 of the last macroblock row (0x40000 bit 7) only
+     * where no visible line follows it (#2439) */
+    assert((list_40000 & 0x80u) ==
+           (height % 16u >= 1u && height % 16u <= 8u ? 0x80u : 0u));
+#endif
     for (i = 0; i < (size_t)width * (aligned / 2u); i++)
         assert(chroma[i] == ((i & 1u) ? 0xa5u : 0x5au));
     /* the padding the CPU wrote is written back before the VPU runs */
@@ -2085,6 +2094,10 @@ static void check_bottom_padding(uint32_t width, uint32_t height)
     frame.timeStamp++;
     if (OpenIMP_T30_HelixEncode(encoder, &frame, &stream) == 0) {
         test_release_stream(stream);
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+        /* nothing written below the picture: the VPU pads, as the vendor */
+        assert((list_40000 & 0x80u) == (height % 16u ? 0x80u : 0u));
+#endif
     }
     for (i = (size_t)width * height; i < (size_t)width * aligned; i++)
         assert(aligned == height || buffer[i] == 0u);
@@ -2160,6 +2173,9 @@ static void test_bottom_padding(void)
     check_bottom_padding(1920, 1080);
     check_bottom_padding(640, 360);
     check_bottom_padding(1280, 720);
+    check_bottom_padding(640, 350);
+    check_bottom_padding(480, 270);
+    check_bottom_padding(320, 180);
 }
 
 /* Consecutive failures are counted for the caller's limit and reset by a
