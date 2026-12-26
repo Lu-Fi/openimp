@@ -592,3 +592,8 @@ $(eval $(call isp_mask_clip,t31,-DPLATFORM_T31,isp/isp_tseries.c,check-main,repo
 # pictures and OSD calls do not wait for the IPU job of another picture (#2457)
 $(eval $(call osd_lock,t31,-DPLATFORM_T31))
 check: osd-lock-t31
+
+# #2495: GetStream packs per section
+PACK_SECTIONS_SOC := T31
+include ../t40/pack_sections.mk
+check: pack-sections

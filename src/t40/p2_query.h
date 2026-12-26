@@ -4,8 +4,10 @@
  * block of the channel record: `registered` (RegisterChn), `leftPics`
  * (frames waiting for the encoder, refreshed after every encoded picture),
  * `leftStreamFrames` (streams still queued, sampled in GetStream),
- * `work_done` (1 when idle, 0 while a picture is encoded); the vendor never
- * writes `leftStreamBytes` or `curPacks` (always 0).  OpenIMP encodes on
+ * `work_done` (1 when idle, 0 while a picture is encoded), `curPacks` (packs
+ * of the last coded picture, update_one_frmstrm 0x6882c, channel +0x118;
+ * filled by the caller, #2495) and `leftStreamBytes` (channel +0x364 less the
+ * length of the picture; 0 here).  OpenIMP encodes on
  * demand in PollingStream/GetStream (no input queue, at most one finished
  * stream), so: leftPics 0, leftStreamFrames 1 while a finished stream waits
  * for GetStream (live instead of the vendor's GetStream-time sample),

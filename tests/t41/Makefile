@@ -583,6 +583,11 @@ OSD_PLACE_DEFS := -DPLATFORM_T41
 include $(PROJECT_DIR)/tests/osd_place.mk
 check: osd-place
 
+# #2495: GetStream packs per section
+PACK_SECTIONS_SOC := T41
+include ../t40/pack_sections.mk
+check: pack-sections
+
 # covers over the frame edges (#2447)
 include $(PROJECT_DIR)/tests/osd_cover.mk
 $(eval $(call osd_cover,t41,t41/vendor-1.2.5-osd-edge.txt,-DPLATFORM_T41,t23/openimp_t23_osd.c))
