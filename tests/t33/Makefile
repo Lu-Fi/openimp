@@ -184,3 +184,6 @@ check: osd-place
 include $(PROJECT_DIR)/tests/osd_cover.mk
 $(eval $(call osd_cover,t33,t33/vendor-2.0.2.1-osd-edge.txt,-DPLATFORM_T32 -DPLATFORM_T33,t23/openimp_t23_osd.c t32/openimp_t33_osd_sw.c))
 check: osd-cover-t33
+
+$(eval $(call osd_lock,t33,-DOSD_T23 -DPLATFORM_T32 -DPLATFORM_T33,t32/openimp_t33_osd_sw.c))
+check: osd-lock-t33
