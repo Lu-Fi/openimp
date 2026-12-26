@@ -6,6 +6,7 @@
 #include "eprc/eprc.h"
 
 #include <stdint.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -246,6 +247,74 @@ static int mbrc_call(const char *line, int t21)
     return mbrc_slice_hash(slice) != (uint32_t)v[19] ? 1 : 0;
 }
 
+/* VBR 20 Mbit/s, GOP 1000 at 25 fps, a busy scene that can use the rate: the
+ * GOP budget overflowed in 32 bits and the channel ran at 8.7 Mbit/s (#2444) */
+static int long_gop_check(int t21)
+{
+    static uint8_t slice[EPRC_SLICE_SIZE];
+    Eprc rc;
+    EprcParams p;
+    double bits = 0;
+    int i;
+
+    memset(&rc, 0, sizeof(rc));
+    memset(&p, 0, sizeof(p));
+    memset(slice, 0, sizeof(slice));
+    p.width = 1920;
+    p.height = 1080;
+    p.rc_mode = EPRC_MODE_VBR;
+    p.gop = 1000;
+    p.fps_num = 25;
+    p.fps_den = 1;
+    p.min_qp = 15;
+    p.max_qp = 45;
+    p.bitrate = p.max_bitrate = 20000;
+    p.frm_qp_step = 3;
+    p.gop_qp_step = 15;
+    p.static_time = 2;
+    p.change_pos = 80;
+    p.quality = 4;
+    p.init_qp = -1;
+    if ((t21 ? EPRC21_Init(&rc, &p, slice) : EPRC_Init(&rc, &p, slice)) != 0)
+        return 1;
+    for (i = 0; i < 5000; i++) {
+        uint32_t regs[EPRC_STAT_REGS], n;
+        EprcFrameIn in;
+        EprcPicture pic;
+        int k;
+
+        memset(&in, 0, sizeof(in));
+        memset(&pic, 0, sizeof(pic));
+        in.frames_since_idr = (uint32_t)i % 1000u;
+        for (k = 0; k < EPRC_STAT_REGS; k++)
+            regs[k] = 918u;
+        regs[12] = 816u;
+        regs[13] = regs[14] = 3672u;
+        regs[20] = 7464960u;
+        regs[21] = 1866240u;
+        regs[23] = 3672u << 16 | 3672u;
+        if (t21)
+            EPRC21_FrameStart(&rc, &in, &pic);
+        else
+            EPRC_FrameStart(&rc, &in, &pic);
+        n = (uint32_t)((in.frames_since_idr ? 1870000.0 : 3300000.0) * pow(2.0, (26 - (int)pic.qp) / 6.0)) + 20000u;
+        regs[15] = (uint32_t)(30000000.0 * pow(2.0, ((int)pic.qp - 26) / 12.0));
+        if (t21)
+            EPRC21_FrameEndEx(&rc, n / 8u, regs, &pic, 0);
+        else
+            EPRC_FrameEndEx(&rc, n / 8u, regs, &pic, 0);
+        if (i >= 2000)
+            bits += n;
+    }
+    if (t21)
+        EPRC21_Free(&rc);
+    else
+        EPRC_Free(&rc);
+    bits = bits / 3000.0 * 25.0 / 1000.0; /* kbit/s */
+    printf("eprc%s long GOP: %.0f of 20000 kbit/s\n", t21 ? " (T21)" : "", bits);
+    return bits < 14000.0 || bits > 24000.0;
+}
+
 int main(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "eprc_vectors.txt";
@@ -447,6 +516,10 @@ int main(int argc, char **argv)
            t21 ? " (T21)" : "", checked, failed);
     if (qp_down_check(t21)) {
         fprintf(stderr, "eprc qp_down_max check failed\n");
+        return 1;
+    }
+    if (long_gop_check(t21)) {
+        fprintf(stderr, "eprc long GOP check failed\n");
         return 1;
     }
     return failed ? 1 : 0;

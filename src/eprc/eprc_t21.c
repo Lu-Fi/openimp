@@ -1124,7 +1124,9 @@ report:
             else if (a2 >= 10)
                 a2 = 9;
 c1aa0:
-            S32(308) = (S32(316) - S32(320)) * a2 / 10 + S32(320);
+            /* 64 bits: a 32-bit product (OEM mul) overflows above 238 Mbit
+             * between the budgets, 20 Mbit/s with a 40 s GOP (#2444) */
+            S32(308) = (int32_t)((int64_t)(S32(316) - S32(320)) * a2 / 10) + S32(320);
         }
         t0 = S32(308);
         {
