@@ -12,7 +12,18 @@
  *    negative number stored in 16 bits);
  *  - nothing visible: the block is sent disabled, with a warning;
  *  - no size known yet (channel not created): as given, and cut when the
- *    channel is enabled (isp_mask_channel_on()).
+ *    channel is enabled (OpenIMP_ISP_MaskChannelOn()).
+ *
+ * A mask stays until the application takes it away (#2456): the ISP reset of a
+ * sensor restart clears the mask registers of T23, so the masks kept here go
+ * out again after EnableSensor / EnableTuning, or when a channel starts.  T23
+ * programs a mask at the end of a frame: OpenIMP_ISP_MaskDropFrame() keeps the
+ * first frames of a channel with masks away from every reader.
+ *
+ * Second sensor: only T23 has FrameSource channels for it (3 per input).  T32
+ * and T33 have three channels in all, the T41 driver takes masks of input 0
+ * only, and the T40 / T41 library starts one sensor: their blocks of other
+ * inputs go out as given, there is no picture size to cut them to.
  */
 #ifndef OPENIMP_ISP_MASK_H
 #define OPENIMP_ISP_MASK_H
@@ -29,6 +40,9 @@ extern int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h) __attribu
 void OpenIMP_ISP_MaskChannelOn(int chn);
 /* called by IMP_ISP_Open: the driver starts without masks */
 void OpenIMP_ISP_MaskReset(void);
+/* called after IMP_ISP_EnableSensor (restart 1: the driver may have lost the
+ * masks of input num) and IMP_ISP_EnableTuning (restart 0, num -1 = all) */
+void OpenIMP_ISP_MaskSensorOn(int num, int restart);
 
 static pthread_mutex_t isp_mask_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -82,7 +96,7 @@ static inline void isp_mask_clip_block(int chn, int block, uint8_t *en, uint8_t 
 #define ISP_MASK_BLK 24
 #endif
 struct isp_mask_slot {
-    uint8_t set, raw[ISP_MASK_BLK], sent[ISP_MASK_BLK];
+    uint8_t set, stale, raw[ISP_MASK_BLK], sent[ISP_MASK_BLK];     /* stale: the driver may not have it */
 };
 static struct isp_mask_slot isp_mask_slots[ISP_MASK_BLOCKS][3][4];
 static uint8_t isp_mask_out[ISP_MASK_BLK] __attribute__((aligned(4)));     /* what goes to the driver */
@@ -115,6 +129,7 @@ static void isp_mask_keep(int num, const uint8_t *raw, const uint8_t *sent)
         return;
     s = &isp_mask_slots[num][raw[0]][raw[1]];
     s->set = 1;
+    s->stale = 0;
     memcpy(s->raw, raw, ISP_MASK_BLK);
     memcpy(s->sent, sent, ISP_MASK_BLK);
 }
@@ -136,26 +151,90 @@ static int isp_mask_block_set(int num, void *blk)
     return ret;
 }
 
+/* called with isp_mask_lock held; a slot that cannot be sent stays stale */
+static void isp_mask_resend(int num, int b, int quiet)
+{
+    struct isp_mask_slot *s = &isp_mask_slots[num][b / 4][b % 4];
+    uint8_t *out = isp_mask_out;
+
+    if (!s->set)
+        return;
+    memcpy(out, s->raw, ISP_MASK_BLK);
+    isp_mask_cut(num, out);
+    if (!s->stale && memcmp(out, s->sent, ISP_MASK_BLK) == 0)
+        return;
+    if (isp_mask_ioctl(num, out) == 0) {
+        memcpy(s->sent, out, ISP_MASK_BLK);
+        s->stale = 0;
+    } else if (!quiet) {
+        IMP_LOG(LOG_ERR, "IMP-ISP", "ISP mask input %d channel %d block %d not taken by the driver", num, b / 4, b % 4);
+    }
+}
+
+#if defined(PLATFORM_T23)
+/* The driver writes a mask at frame done, or one frame later while a mirror
+ * change is pending: up to two frames of a starting channel come without it. */
+#define ISP_MASK_DROP 2
+static uint8_t isp_mask_drop[3 * ISP_MASK_BLOCKS];
+
+static void isp_mask_arm_drop(int chn)
+{
+    int b;
+
+    if (chn < 0 || chn >= 3 * ISP_MASK_BLOCKS)
+        return;
+    __atomic_store_n(&isp_mask_drop[chn], 0, __ATOMIC_RELAXED);
+    for (b = 0; b < 4; b++) {
+        struct isp_mask_slot *s = &isp_mask_slots[chn / 3][chn % 3][b];
+
+        if (s->set && s->raw[2] == 1)
+            __atomic_store_n(&isp_mask_drop[chn], ISP_MASK_DROP, __ATOMIC_RELAXED);
+    }
+}
+
+/* capture thread of the channel, one call per frame: 1 = nobody may see it */
+int OpenIMP_ISP_MaskDropFrame(int chn);
+int OpenIMP_ISP_MaskDropFrame(int chn)
+{
+    uint8_t n;
+
+    if (chn < 0 || chn >= 3 * ISP_MASK_BLOCKS)
+        return 0;
+    n = __atomic_load_n(&isp_mask_drop[chn], __ATOMIC_RELAXED);
+    return n && __atomic_compare_exchange_n(&isp_mask_drop[chn], &n, n - 1, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
+#else
+static void isp_mask_arm_drop(int chn) { (void)chn; }
+#endif
+
 void OpenIMP_ISP_MaskChannelOn(int chn)
 {
     int num, b;
 
     pthread_mutex_lock(&isp_mask_lock);
     for (num = 0; num < ISP_MASK_BLOCKS; num++)
-        for (b = 0; b < 12; b++) {
-            struct isp_mask_slot *s = &isp_mask_slots[num][b / 4][b % 4];
-            uint8_t *out = isp_mask_out;
+        for (b = 0; b < 12; b++)
+            if (isp_mask_fs_channel(num, b / 4) == chn)
+                isp_mask_resend(num, b, 0);
+    isp_mask_arm_drop(chn);
+    pthread_mutex_unlock(&isp_mask_lock);
+}
 
-            if (!s->set || isp_mask_fs_channel(num, b / 4) != chn)
-                continue;
-            memcpy(out, s->raw, ISP_MASK_BLK);
-            isp_mask_cut(num, out);
-            if (memcmp(out, s->sent, ISP_MASK_BLK) == 0)
-                continue;
-            if (isp_mask_ioctl(num, out) == 0)
-                memcpy(s->sent, out, ISP_MASK_BLK);
-            else
-                IMP_LOG(LOG_ERR, "IMP-ISP", "ISP mask channel %d block %d refused by the driver", chn, b % 4);
+void OpenIMP_ISP_MaskSensorOn(int num, int restart)
+{
+    int n, b;
+
+    pthread_mutex_lock(&isp_mask_lock);
+    for (n = 0; n < ISP_MASK_BLOCKS; n++)
+        for (b = 0; b < 12 && (num < 0 || num == n); b++) {
+            struct isp_mask_slot *s = &isp_mask_slots[n][b / 4][b % 4];
+
+            if (restart && s->raw[2] == 1)
+                s->stale = 1;
+            if (s->stale)
+                isp_mask_resend(n, b, 1);       /* tuning may still be off */
+            if (restart && b % 4 == 0)
+                isp_mask_arm_drop(isp_mask_fs_channel(n, b / 4));
         }
     pthread_mutex_unlock(&isp_mask_lock);
 }

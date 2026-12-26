@@ -253,6 +253,7 @@ static int t32_version_ok(const T32IocDriverVersion *v)
 }
 
 extern void OpenIMP_ISP_MaskReset(void) __attribute__((weak));    /* openimp_isp_mask.h */
+extern void OpenIMP_ISP_MaskSensorOn(int num, int restart) __attribute__((weak));
 
 int IMP_ISP_Open(void)
 {
@@ -510,6 +511,8 @@ int IMP_ISP_EnableSensor(IMPVI_NUM num, IMPSensorInfo *info)
     if (rc == 0)
         t32.sensor_enabled = 1;
     pthread_mutex_unlock(&t32.lock);
+    if (rc == 0 && OpenIMP_ISP_MaskSensorOn)
+        OpenIMP_ISP_MaskSensorOn((int)num, 1);  /* the masks of the application (#2456) */
     return rc < 0 ? -1 : 0;
 }
 

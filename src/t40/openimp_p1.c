@@ -602,6 +602,7 @@ static int release_capture_queue(struct openimp_fs_channel *chn)
 }
 
 extern void OpenIMP_ISP_MaskReset(void) __attribute__((weak));    /* openimp_isp_mask.h */
+extern void OpenIMP_ISP_MaskSensorOn(int num, int restart) __attribute__((weak));
 
 int IMP_ISP_Open(void)
 {
@@ -873,6 +874,8 @@ int IMP_ISP_EnableSensor(IMPVI_NUM num, IMPSensorInfo *info)
     if (result == 0)
         p1.sensor_enabled = 1;
     unlock_p1();
+    if (result == 0 && OpenIMP_ISP_MaskSensorOn)
+        OpenIMP_ISP_MaskSensorOn((int)num, 1);  /* the masks of the application (#2456) */
     return result;
 }
 
@@ -1001,6 +1004,8 @@ int IMP_ISP_EnableTuning(void)
     unlock_p1();
     if (OpenIMP_P3_TuningEnabledFps)
         OpenIMP_P3_TuningEnabledFps();      /* vendor: set_framesource_fps (#962) */
+    if (OpenIMP_ISP_MaskSensorOn)
+        OpenIMP_ISP_MaskSensorOn(-1, 0);
     return 0;
 }
 
