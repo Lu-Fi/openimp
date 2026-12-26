@@ -35,6 +35,7 @@
 #include "fifo.h"
 #include "hw_encoder.h"
 #include "t40/avpu_avc_profile.h"
+#include "t40/avpu_avc_splice.h"
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
 #include "codec_rc_helix.h"
 #endif
@@ -2800,6 +2801,7 @@ static void avpu_stage_stream_prefix(uint8_t *stream, uint32_t prefix_size)
      * payload.  Keep the ordinary copy at stream[0] for the final Annex-B
      * access unit, and mirror it here for the hardware submit.  Completion
      * compacts only the payload back behind stream[0]'s prefix.
+     * CAVLC: Enc2 writes the header tail itself from the splice word.
      */
     memcpy(stream + payload_offset - prefix_size, stream, prefix_size);
 }
@@ -2927,14 +2929,14 @@ static int avpu_generate_slice_header_rbsp(uint8_t *rbsp, const ALAvpuContext *c
     if (ctx->entropy_mode) {
         while ((bp % 8) != 0)
             bs_write_bit(rbsp, &bp, 1);
-    } else {
-        bs_trailing_bits(rbsp, &bp);
     }
+    /* CAVLC: the slice data continues at the next bit, no stop bit; the
+     * unaligned tail goes to Enc2 (avpu_avc_splice.h). */
 #else
     bs_trailing_bits(rbsp, &bp);
 #endif
 
-    return bp / 8;
+    return (bp + 7) / 8;
 }
 
 #if defined(PLATFORM_T40) || defined(PLATFORM_T31)
@@ -4119,6 +4121,15 @@ static uint32_t avpu_prewrite_stream_headers(ALAvpuContext *ctx, int buf_idx, in
     ctx->slice_header_nal_bytes = is_idr ? 10u : pos;
     ctx->slice_header_prefix_bits = 8u;
     ctx->slice_header_splice_word = 0u;
+    if (!ctx->codec_hevc && !ctx->entropy_mode) {
+        AvpuAvcSplice splice;
+
+        if (!avpu_avc_cavlc_splice(buf, pos, slice_bits, &splice))
+            return 0u;
+        pos = splice.prefix_end;
+        ctx->slice_header_prefix_bits = splice.bits;
+        ctx->slice_header_splice_word = splice.word;
+    }
     ctx->stream_header_offset = pos;
     ctx->stream_header_offset_by_buf[buf_idx] = pos;
 #if defined(PLATFORM_T31)
@@ -5190,6 +5201,9 @@ static int avpu_t41_fill_command(ALAvpuContext *ctx, void *slot,
         params.avc_no_high_tools =
             avpu_avc_high_tools((uint32_t)ctx->profile) ? 0u : 1u;
         params.avc_cavlc = ctx->entropy_mode ? 0u : 1u;
+        params.avc_splice = params.avc_cavlc
+            ? avpu_avc_cavlc_t41_word(ctx->slice_header_prefix_bits,
+                                      ctx->slice_header_splice_word) : 0u;
     }
 
     if (openimp_t41_build_command(slot, ctx->cl_entry_size, &params) != 0)
@@ -6195,6 +6209,9 @@ static void fill_cmd_regs_enc1(const ALAvpuContext* ctx, uint32_t* cmd,
         if (ctx->codec_hevc)
             avpu_t40_hevc_fill_cmd(ctx, cmd, is_idr);
 #endif
+        if (!ctx->codec_hevc && !ctx->entropy_mode)
+            avpu_avc_cavlc_enc2_words(cmd, ctx->slice_header_prefix_bits,
+                                      ctx->slice_header_splice_word);
     }
 #endif
 }
@@ -10318,18 +10335,6 @@ static void avpu_sync_runtime_encode_state(AL_CodecEncode *enc)
          * Baseline/CAVLC. */
         if (avpu_avc_profile_coherency(profile_idc, &avc_profile,
                                        &avc_entropy)) {
-            if (!avc_entropy) {
-                static int cavlc_warned;
-
-                if (!__sync_lock_test_and_set(&cavlc_warned, 1))
-                    IMP_LOG_WARN("Codec", "H.264 %s/CAVLC is not supported yet (#2248): "
-                                 "encoded as %s/CABAC\n",
-                                 profile_idc == 66u ? "Baseline" :
-                                 profile_idc == 77u ? "Main" : "High",
-                                 profile_idc == 66u ? "High" :
-                                 profile_idc == 77u ? "Main" : "High");
-                avpu_avc_cabac_fallback(&avc_profile, &avc_entropy);
-            }
             enc->avpu.profile = (int)avc_profile;
             enc->avpu.entropy_mode = avc_entropy;
         } else {

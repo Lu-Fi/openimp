@@ -383,6 +383,10 @@ int openimp_t41_build_command(void *slot, size_t slot_size,
     if (hevc && params->hevc_vendor && !params->is_idr)
         cmd[3] |= 0x00800000u;      /* vendor 1.2.6 HEVC P pictures */
     cmd[5] = lcu_count - 1u;
+    /* CAVLC header tail: SliceParamToCmdRegsEnc1 (1.2.5 0xe7c-0xeb0) packs
+     * it here as well; the core takes it from this word. */
+    if (!hevc && params->avc_cavlc)
+        cmd[6] = params->avc_splice;
 
     if (!params->is_idr) {
         cmd[8] = picture_word;
@@ -513,6 +517,8 @@ int openimp_t41_build_command(void *slot, size_t slot_size,
             entropy[1] &= ~0x00000400u;
         entropy[3] = cmd[34];
         entropy[4] = cmd[5];
+        if (params->avc_cavlc)
+            entropy[5] = params->avc_splice;
     }
     return 0;
 }

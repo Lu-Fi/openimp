@@ -75,6 +75,7 @@ static void test_avc_profile_bits(void)
     for (mode = 1u; mode <= 3u; ++mode) {
         params.avc_no_high_tools = (mode & 1u) ? 1u : 0u;
         params.avc_cavlc = (mode & 2u) ? 1u : 0u;
+        params.avc_splice = 0x16380407u; /* #2248: CAVLC only */
         assert(openimp_t41_build_command(other, sizeof(other), &params) == 0);
         for (i = 0; i < sizeof(high) / sizeof(high[0]); ++i) {
             uint32_t mask = 0u;
@@ -85,6 +86,11 @@ static void test_avc_profile_bits(void)
                 mask = 0x00000040u;
             if ((i == 3u || i == e1) && params.avc_cavlc)
                 mask = 0x00000400u;
+            if ((i == 6u || i == e1 + 4u) && params.avc_cavlc) {
+                assert((i == 6u || i == 0x814u / 4u) &&
+                       other[i] == 0x16380407u && high[i] == 0u);
+                continue;
+            }
             if (other[i] != (high[i] & ~mask)) {
                 fprintf(stderr, "profile mode %u word %zu: %08x, High %08x\n",
                         mode, i, other[i], high[i]);
