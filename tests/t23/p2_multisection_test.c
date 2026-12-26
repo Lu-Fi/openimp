@@ -197,6 +197,8 @@ uint32_t openimp_t23_enc_section_bytes(void) { return section_bytes; }
 
 static uint8_t joined[sizeof(au)];
 
+static uint32_t stream_bytes;           /* one stream buffer */
+
 /* one picture through GetStream/ReleaseStream; returns the stream count */
 static int run_picture(uint32_t expect_sections)
 {
@@ -214,6 +216,13 @@ static int run_picture(uint32_t expect_sections)
         }
         if (n == 0)
             seq = st.seq;
+        {   /* #2520: the buffer size less the last picture, its packs (vendor T23 1.3.0 0x4e538) */
+            IMPEncoderCHNStat q;
+
+            memset(&q, 0, sizeof(q));
+            CHECK(IMP_Encoder_Query(0, &q) == 0 && q.leftStreamBytes == stream_bytes - au_len);
+            CHECK(q.curPacks == st.packCount);
+        }
         CHECK(st.seq == seq);
         CHECK(st.packCount >= 1);
         for (i = 0; i < st.packCount; i++) {
@@ -242,6 +251,13 @@ static int run_picture(uint32_t expect_sections)
             continue;
         }
         CHECK(IMP_Encoder_ReleaseStream(0, &st) == 0);
+        {
+            IMPEncoderCHNStat q;
+
+            memset(&q, 0, sizeof(q));
+            CHECK(IMP_Encoder_Query(0, &q) == 0 && q.leftStreamBytes == stream_bytes - au_len);
+            CHECK(q.curPacks == st.packCount);
+        }
         break;
     }
     CHECK(n == (int)expect_sections);
@@ -275,7 +291,11 @@ int main(void)
     CHECK(IMP_Encoder_CreateGroup(0) == 0);
     section_bytes = 300u << 10;
     make_attr(&attr, 0);
+    attr.encAttr.picWidth = 1920;
+    attr.encAttr.picHeight = 1080;
     CHECK(IMP_Encoder_CreateChn(0, &attr) == 0);
+    /* #2520: the vendor's default stream buffer (multi-section mode 0x4e7d8, #2520), 1920x1080 */
+    CHECK(IMP_Encoder_GetStreamBufSize(0, &stream_bytes) == 0 && stream_bytes == 1920u * 1080u * 3u / 4u + 8320u);
     CHECK(IMP_Encoder_RegisterChn(0, 0) == 0);
     CHECK(IMP_Encoder_StartRecvPic(0) == 0);
 
@@ -303,6 +323,8 @@ int main(void)
      * pack only) */
     section_bytes = 0;
     CHECK(IMP_Encoder_CreateChn(0, &attr) == 0);
+    /* #2520: the vendor's default stream buffer (0x4f608-0x4e8b0, #2520), 1920x1080 */
+    CHECK(IMP_Encoder_GetStreamBufSize(0, &stream_bytes) == 0 && stream_bytes == 1920u * 1080u / 2u + 8320u);
     CHECK(IMP_Encoder_RegisterChn(0, 0) == 0);
     CHECK(IMP_Encoder_StartRecvPic(0) == 0);
     make_au(700u << 10, 1);

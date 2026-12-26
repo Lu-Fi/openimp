@@ -202,6 +202,27 @@ int main(void)
     CHECK(IMP_Encoder_CreateGroup(0) == 0);
     make_attr(&attr, 0);
     CHECK(IMP_Encoder_CreateChn(0, &attr) == 0);
+#if defined(PLATFORM_T20)
+    {
+        /* #2520: the default stream buffer of the vendor CreateChn (T20 3.12.0 0x44004), and Query before a picture */
+        uint32_t w = attr.encAttr.picWidth, h = attr.encAttr.picHeight, size = 0;
+        IMPEncoderCHNStat st;
+
+        memset(&st, 0xff, sizeof(st));
+        CHECK(IMP_Encoder_GetStreamBufSize(0, &size) == 0 && size == w * h * 3u / 2u + 0x1080u);
+        CHECK(IMP_Encoder_Query(0, &st) == 0 && st.leftStreamBytes == 0 && st.curPacks == 0);
+    }
+#else
+    {
+        /* #2520: the default stream buffer of the vendor CreateChn (T21 1.0.33 0x42b28), and Query before a picture */
+        uint32_t w = attr.encAttr.picWidth, h = attr.encAttr.picHeight, size = 0;
+        IMPEncoderCHNStat st;
+
+        memset(&st, 0xff, sizeof(st));
+        CHECK(IMP_Encoder_GetStreamBufSize(0, &size) == 0 && size == w * h * 3u / 2u / (w <= 800u && h <= 600u ? 2u : 3u) + 0x1080u);
+        CHECK(IMP_Encoder_Query(0, &st) == 0 && st.leftStreamBytes == 0 && st.curPacks == 0);
+    }
+#endif
 #if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
     /* #1000: the channel starts with the macroblock rate control on, as the
      * OEM T21 1.0.33 (OPENIMP_EPRC_MBRC unset); before, the IMP layer
@@ -214,7 +235,14 @@ int main(void)
     }
 #endif
     make_attr(&attr, 1);
+    attr.encAttr.bufSize = 0x54320;      /* #2520: a size in the attribute stays */
     CHECK(IMP_Encoder_CreateChn(1, &attr) == 0);
+    {
+        uint32_t size = 0;
+
+        CHECK(IMP_Encoder_GetStreamBufSize(1, &size) == 0 && size == 0x54320u);
+    }
+    attr.encAttr.bufSize = 0;
 
     /* IMP_Encoder_Get/SetChnCrop (vendor T21 1.0.33 / T20 3.12.0): multiples of 16 only (-1 also with enable 0), an uncreated channel
      * answers 0 and does nothing, a created H.264 channel takes the window inside the picture to the encoder */

@@ -1207,3 +1207,6 @@ Test: `tests/t41` rate control test with `traces/rc_cbr_gopn.trc`.
 - T23: a crop / scaler change of a running channel keeps the frame crop (`fcrop`) of the channel. Vendor sends zeros in these words of SET_FMT, which switches the frame crop off in the driver while `GetChnAttr` still reports it.
 
 Known limit, vendor-equal: on T23 a crop / scaler change of a running channel answers 0 but the picture changes only with the next `EnableChn` (vendor driver `tisp_channel_main_attr_set` stores the window, only `tisp_channel_start` loads it into the hardware). Use `IMP_ISP_Tuning_SetFrontCrop` for a live zoom, or disable and enable the channel.
+
+### 6.x (#2520) T10 - T30: `Query` never shows a negative `leftStreamBytes` (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- The vendor libraries (T20 3.12.0 0x43bc0, T21 1.0.33 0x424bc, T23 1.3.0, T30 1.0.5 0xaa7a4) subtract the picture from the stream buffer size without a check. OpenIMP's own stream buffers can be larger than `encAttr.bufSize`; for a picture above that size it gives 0, not a wrapped number. `IMP_Encoder_SetStreamBufSize` / `GetStreamBufSize` are not in these vendor libraries.

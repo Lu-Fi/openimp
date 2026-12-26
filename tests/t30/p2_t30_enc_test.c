@@ -256,6 +256,15 @@ int main(void)
     attr.rcAttr.attrHSkip.hSkipAttr.maxSameSceneCnt = 3;
     attr.rcAttr.attrHSkip.maxHSkipType = IMP_Encoder_STYPE_N4X;
     CHECK(IMP_Encoder_CreateChn(0, &attr) == 0);
+    {
+        /* #2520: the default stream buffer of the vendor CreateChn (T30 1.0.5 0xab2f0 / 0xac010), and Query before a picture */
+        uint32_t w = attr.encAttr.picWidth, h = attr.encAttr.picHeight, size = 0;
+        IMPEncoderCHNStat st;
+
+        memset(&st, 0xff, sizeof(st));
+        CHECK(IMP_Encoder_GetStreamBufSize(0, &size) == 0 && size == w * h * 3u / 2u / (w <= 800u && h <= 600u ? 2u : 3u) + 0x1080u);
+        CHECK(IMP_Encoder_Query(0, &st) == 0 && st.leftStreamBytes == 0 && st.curPacks == 0);
+    }
     /* E2-02: the SPS reference count follows maxHSkipType (i264e_validate_parameters param[184]) */
     CHECK(hs_max == (int)IMP_Encoder_STYPE_N4X);
     /* ---- HSkip (#24): T30 1.0.5 CreateChn hands hSkipAttr to i264e (channel_i264e_encoder_init), SetChnHSkip and
