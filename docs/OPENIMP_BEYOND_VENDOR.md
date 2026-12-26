@@ -1166,3 +1166,9 @@ The vendor library reports 0 in every pack (T31 1.1.6 and T41 1.2.6 read on came
 ### 6.x (#2260) T23: `SetChnCrop` counts at once, intra refresh can be switched off (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - `IMP_Encoder_SetChnCrop` asks for an IDR, so the new rectangle is in the next picture (as OpenIMP does on T10 to T30). Vendor T23 1.3.0 waits for the next IDR of the GOP (`i264e_idr_reconfig` 0x36004).
 - `IMP_Encoder_SetGDRCfg` with `enable` 0 ends the intra refresh. Vendor 0x580a4 ignores it: a channel with intra refresh keeps it until DestroyChn.
+
+### 6.x (#2329) T10 to T31, T40, T41: `IMP_System_Bind` / `UnBind` corner cases (2026-12-26; standing beyond-vendor OK 2026-12-22)
+The checks are vendor-equal (missing source, missing destination, output not below the source's count: -1). Three details are not:
+- A negative `outputID` is refused. Vendor (T31 1.1.6 `system_bind` 0x1c0f0, signed `slt`) accepts it and hands out a slot in front of the output table.
+- `UnBind` of a bound pair whose module was destroyed takes the bind out and answers 0. Vendor answers -1; there the observer goes with the module.
+- A second source for one destination is stored and answers 0 as the vendor does, but the consumer and `GetBindbyDest` keep the first source until it is unbound. In the vendor library (`add_observer`, T31 0x1a920) `GetBindbyDest` names the last one and both sources feed the destination.

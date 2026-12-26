@@ -1256,6 +1256,20 @@ int IMP_IVS_CreateGroup(int group)
     return 0;
 }
 
+/* IMP_System_Bind asks whether the group exists (core/openimp_cell.h) */
+int OpenIMP_IVS_GroupCreated(int group);
+int OpenIMP_IVS_GroupCreated(int group)
+{
+    int created;
+
+    if (!ivs_valid_group(group))
+        return 0;
+    pthread_mutex_lock(&ivs_lock);
+    created = ivs_groups[group];
+    pthread_mutex_unlock(&ivs_lock);
+    return created;
+}
+
 int IMP_IVS_DestroyGroup(int group)
 {
     int i;

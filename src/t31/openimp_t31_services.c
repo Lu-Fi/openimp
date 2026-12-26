@@ -1253,6 +1253,20 @@ int IMP_OSD_CreateGroup(int group)
     return 0;
 }
 
+/* IMP_System_Bind asks whether the group exists (core/openimp_cell.h) */
+int OpenIMP_OSD_GroupCreated(int group);
+int OpenIMP_OSD_GroupCreated(int group)
+{
+    int created;
+
+    if (!valid_osd_group(group))
+        return 0;
+    pthread_mutex_lock(&osd_lock);
+    created = osd_groups[group].created;
+    pthread_mutex_unlock(&osd_lock);
+    return created;
+}
+
 /* Vendor (T31 1.1.6 0xc1f2c, T30 1.0.5 0xfd718, T21 1.0.33 0x7a01c, T20 3.12.0
  * 0x819e0): 0 also with registered regions, -1 without the group; the started
  * flag stays. */

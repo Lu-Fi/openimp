@@ -352,6 +352,66 @@ static void down(void)
     IMP_Encoder_DestroyGroup(0);
 }
 
+/* the owners of the other cells (#2329) */
+static int fs_made = 1, osd_made, ivs_made;     /* bit per channel / group */
+int OpenIMP_FS_ChannelCreated(int c) { return c >= 0 && c < 5 && (fs_made >> c & 1); }
+int OpenIMP_OSD_GroupCreated(int g) { return g >= 0 && g < 4 && (osd_made >> g & 1); }
+int OpenIMP_IVS_GroupCreated(int g) { return g >= 0 && g < 2 && (ivs_made >> g & 1); }
+
+static int bind3(int sd, int sg, int so, int dd, int dg)
+{
+    IMPCell s = { sd, sg, so }, d = { dd, dg, 0 };
+
+    return IMP_System_Bind(&s, &d);
+}
+
+static int unbind2(int sd, int sg, int dd, int dg)
+{
+    IMPCell s = { sd, sg, 0 }, d = { dd, dg, 0 };
+
+    return IMP_System_UnBind(&s, &d);
+}
+
+/* #2329: vendor system_bind (T31 1.1.6 0x1bfe0) answers -1 for a missing
+ * source or destination and for an output the source does not have; the refused
+ * pair must not be in the table. */
+static void bind_checks(void)
+{
+    IMPCell enc = { DEV_ID_ENC, 0, 0 }, got;
+
+    CHECK(bind3(DEV_ID_FS, 0, 0, DEV_ID_ENC, 0) == -1, "bind before CreateGroup");
+    CHECK(IMP_System_GetBindbyDest(&enc, &got) == -1, "refused pair is stored");
+    CHECK(IMP_Encoder_CreateGroup(0) == 0, "group");
+    CHECK(bind3(DEV_ID_FS, 1, 0, DEV_ID_ENC, 0) == -1, "channel not created");
+    CHECK(bind3(DEV_ID_FS, -1, 0, DEV_ID_ENC, 0) == -1, "channel -1");
+    CHECK(bind3(DEV_ID_FS, 0, 0, DEV_ID_ENC, P2_MAX_GROUPS) == -1, "group out of range");
+    CHECK(bind3(DEV_ID_FS, 0, 0, DEV_ID_OSD, 0) == -1, "OSD group not created");
+    CHECK(bind3(DEV_ID_FS, 0, 0, DEV_ID_IVS, 0) == -1, "IVS group not created");
+    CHECK(bind3(17, 0, 0, DEV_ID_ENC, 0) == -1, "no such device");
+    CHECK(bind3(DEV_ID_FS, 0, 0, 2, 0) == -1, "device without modules");
+    CHECK(bind3(DEV_ID_FS, 0, 3, DEV_ID_ENC, 0) == -1, "output 3");
+    CHECK(bind3(DEV_ID_FS, 0, -1, DEV_ID_ENC, 0) == -1, "output -1");
+    CHECK(IMP_System_GetBindbyDest(&enc, &got) == -1, "a refused pair is stored");
+    osd_made = ivs_made = 1;
+    /* prudynt: motion on output 1; raptor: FS -> IVS -> OSD -> ENC */
+    CHECK(bind3(DEV_ID_FS, 0, 1, DEV_ID_IVS, 0) == 0, "FS output 1 -> IVS");
+    CHECK(bind3(DEV_ID_IVS, 0, 0, DEV_ID_OSD, 0) == 0, "IVS -> OSD");
+    CHECK(bind3(DEV_ID_IVS, 0, 1, DEV_ID_OSD, 0) == -1, "IVS has one output");
+    CHECK(bind3(DEV_ID_OSD, 0, 2, DEV_ID_ENC, 0) == 0, "OSD output 2 -> ENC");
+    CHECK(bind3(DEV_ID_OSD, 0, 2, DEV_ID_ENC, 0) == 0, "the same bind again");
+    CHECK(bind3(DEV_ID_ENC, 0, 1, DEV_ID_OSD, 0) == -1, "ENC has one output");
+    /* a bound pair is taken out also after its modules are gone */
+    osd_made = 0;
+    CHECK(unbind2(DEV_ID_OSD, 0, DEV_ID_ENC, 0) == 0, "unbind after DestroyGroup");
+    CHECK(unbind2(DEV_ID_OSD, 0, DEV_ID_ENC, 0) == -1, "unbound pair, no module");
+    CHECK(unbind2(DEV_ID_IVS, 0, DEV_ID_OSD, 0) == 0, "unbind IVS -> OSD");
+    CHECK(unbind2(DEV_ID_FS, 0, DEV_ID_IVS, 0) == 0, "unbind FS -> IVS");
+    CHECK(unbind2(DEV_ID_FS, 1, DEV_ID_ENC, 0) == -1, "unbound pair, no channel");
+    CHECK(unbind2(DEV_ID_FS, 0, DEV_ID_ENC, 0) == 0, "unbound pair, both there");
+    ivs_made = 0;
+    IMP_Encoder_DestroyGroup(0);
+}
+
 /* #2345: the vendor looks both modules up by device + group (outputID is not
  * read) and answers 0 for an unbound pair of existing modules (T31 1.1.6
  * system_unbind, system_get_bind_src). */
@@ -552,6 +612,7 @@ int main(void)
 {
     int n;
 
+    bind_checks();
     bind_rules();
     for (n = 0; n < 3; n++)
         teardown_race(n);

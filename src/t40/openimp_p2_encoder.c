@@ -115,6 +115,7 @@ extern int OpenIMP_HelixJpeg_AvailableNoWait(void);
 #define P2_FRAME_WAIT_SLICE_US 20000u
 #endif
 #include "t40/p2_fps_mask.h"   /* #962: vendor keep mask, every SoC */
+#include "core/openimp_cell.h" /* #2329 */
 #include "t40/p2_fps_ratio.h"  /* frame rate -> FrameRate/ClkRatio */
 #if defined(PLATFORM_T23)
 #include "t23/t23_enc_rate.h"   /* #986: encoder rate = min(sensor, output) */
@@ -2942,6 +2943,40 @@ int EncoderExit(void)
     return 0;
 }
 
+/* outputs of a cell, 0 = no such module; not with p2_state_lock held (#2329) */
+static int p2_cell_outputs(const IMPCell *cell)
+{
+    int created;
+
+    if (cell->deviceID != DEV_ID_ENC)
+        return openimp_cell_outputs(cell);
+    if (cell->groupID < 0 || cell->groupID >= P2_MAX_GROUPS)
+        return 0;
+    pthread_mutex_lock(&p2_state_lock);
+    created = p2_groups[cell->groupID];
+    pthread_mutex_unlock(&p2_state_lock);
+    return created ? OPENIMP_CELL_OUT_ENC : 0;
+}
+
+/* vendor system_bind: -1 for a missing source, a missing destination and an
+ * output the source does not have (T31 1.1.6 0x1c228, 0x1c1b0, 0x1c144) */
+static int p2_bind_refused(const IMPCell *source, const IMPCell *destination)
+{
+    int outputs = p2_cell_outputs(source);
+    const char *what = !outputs ? "src channel" :
+                       !p2_cell_outputs(destination) ? "dst channel" :
+                       source->outputID < 0 || source->outputID >= outputs ?
+                       "src output" : NULL;
+
+    if (!what)
+        return 0;
+    IMP_LOG_LIMITED(LOG_ERR, "System", "IMP_System_Bind: invalid %s (%d.%d.%d -> %d.%d.%d)",
+                    what, source->deviceID, source->groupID, source->outputID,
+                    destination->deviceID, destination->groupID,
+                    destination->outputID);
+    return -1;
+}
+
 int IMP_System_Bind(IMPCell *source, IMPCell *destination)
 {
     int i;
@@ -2949,6 +2984,8 @@ int IMP_System_Bind(IMPCell *source, IMPCell *destination)
     if (!source || !destination)
         return -1;
     EncoderInit();
+    if (p2_bind_refused(source, destination) != 0)
+        return -1;
     pthread_mutex_lock(&p2_state_lock);
     for (i = 0; i < P2_MAX_BINDS; i++) {
         if (p2_binds[i].active &&
@@ -2977,7 +3014,7 @@ int IMP_System_Bind(IMPCell *source, IMPCell *destination)
 
 int IMP_System_UnBind(IMPCell *source, IMPCell *destination)
 {
-    int i, ret = 0;
+    int i;
 
     if (!source || !destination)
         return -1;
@@ -2991,15 +3028,10 @@ int IMP_System_UnBind(IMPCell *source, IMPCell *destination)
             return 0;
         }
     }
-    /* Not bound: the vendor answers 0 as long as both modules exist
-     * (system_unbind ignores the UnBindObserverFromSubject result). Only
-     * encoder groups are known here; the others: #2329. */
-    if (destination->deviceID == DEV_ID_ENC &&
-        (destination->groupID < 0 || destination->groupID >= P2_MAX_GROUPS ||
-         !p2_groups[destination->groupID]))
-        ret = -1;
     pthread_mutex_unlock(&p2_state_lock);
-    return ret;
+    /* Not bound: the vendor answers 0 as long as both modules exist
+     * (system_unbind ignores the UnBindObserverFromSubject result). */
+    return p2_cell_outputs(source) && p2_cell_outputs(destination) ? 0 : -1;
 }
 
 int IMP_System_GetBindbyDest(IMPCell *destination, IMPCell *source)
