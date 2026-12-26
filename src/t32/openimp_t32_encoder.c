@@ -190,6 +190,7 @@ struct t32_h264 {                       /* H.264 / H.265 channel state */
 
 struct t32_enc_chn {
     int created, registered, recv, quit;
+    int up;                             /* built and not in DestroyChn: only then an API call finds it (chn_get) */
     int grp;
     int waiters;                        /* threads in wait_ready_locked (DestroyChn waits for them to leave) */
     unsigned stop_gen;                  /* bumped by StopRecvPic / UnRegisterChn: releases the waiters (#2267) */
@@ -401,9 +402,10 @@ static void t33_bs_put(struct t32_enc_chn *e)
     e->avc.bs_engine = 0;
 }
 
+/* a channel CreateChn still builds or DestroyChn takes down is `created` (the number is taken) but not found here */
 static struct t32_enc_chn *chn_get(int n)
 {
-    return n >= 0 && n < T32_ENC_CHNS && enc_chn[n].created ? &enc_chn[n] : NULL;
+    return n >= 0 && n < T32_ENC_CHNS && enc_chn[n].up ? &enc_chn[n] : NULL;
 }
 
 /* #2266 (review E3-21 / P13): the channel look-up of the API calls, enc_lock held.  Vendor T33 2.0.2.1 /
@@ -2549,6 +2551,9 @@ int IMP_Encoder_CreateChn(int encChn, IMPEncoderCHNAttr *attr)
     if (pthread_create(&e->thread, NULL, enc_thread, e) != 0)
         goto fail_thread;
     e->thread_up = 1;
+    pthread_mutex_lock(&enc_lock);
+    e->up = 1;                          /* the API calls find it from here on */
+    pthread_mutex_unlock(&enc_lock);
     if (e->h264) {
         IMP_LOG_INFO(TAG, "chn %d: %s %ux%u QP I %d P %d GOP %u, %d stream buffers of %u bytes, "
                      "%u KiB sections, vpu channel %u", encChn, e->hevc ? "H.265" : "H.264", attr->encAttr.picWidth,
@@ -2633,6 +2638,7 @@ int IMP_Encoder_DestroyChn(int encChn)
         pthread_mutex_unlock(&enc_lock);
         return rc;
     }
+    e->up = 0;                          /* no other call may take the channel now, a second DestroyChn neither */
     chn_stop_locked(e);
     e->registered = 0;
     e->quit = 1;
