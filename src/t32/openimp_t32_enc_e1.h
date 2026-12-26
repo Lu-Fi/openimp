@@ -26,6 +26,8 @@ int OpenIMP_T33_EncPadOn(int encChn);               /* #99: pad frames on (the T
 int OpenIMP_T32_E1AtIdr(int encChn, T32Vui *vui);
 void OpenIMP_T32_E1AutoVui(int encChn, int hevc);   /* IMP_Encoder_SetAutoVui, per frame (#930) */
 size_t OpenIMP_T32_E1Sei(int encChn, int hevc, uint8_t *out, size_t cap);
+/* @n of them back: the picture they were written into was lost */
+void OpenIMP_T32_E1SeiBack(int encChn, unsigned n);
 int OpenIMP_T32_E1RoiTake(int encChn, uint8_t rec[16][9]);
 /* #977: 1 when SetChnMapRoi gave a new map not yet taken (@take: mark it taken);
  * @map / @size: the channel's map copy (NULL / 0: none); T32 and T33 (#99) */

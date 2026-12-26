@@ -207,6 +207,7 @@ struct t32_enc_chn {
     uint32_t bs_size;
     struct t32_encq q;                  /* slot states + FIFO of coded streams (openimp_t32_encq.h) */
     uint32_t seq;
+    unsigned sei_taken;                 /* user-data entries in the picture being coded */
     int pending, busy;                  /* a frame of the group is waiting / in work */
     uint64_t rate_acc;                  /* frame-rate drop */
     int rate_due;                       /* the drop let a frame through, not coded yet */
@@ -475,7 +476,10 @@ static void e1_at_idr(struct t32_enc_chn *e)
 
 static size_t e1_sei(struct t32_enc_chn *e, uint8_t *out, size_t cap)
 {
-    return OpenIMP_T32_E1Sei(chn_no(e), e->hevc, out, cap);
+    size_t n = OpenIMP_T32_E1Sei(chn_no(e), e->hevc, out, cap);
+
+    e->sei_taken += n != 0;
+    return n;
 }
 
 static int jpeg_qp_of(int qp)
@@ -1134,6 +1138,14 @@ static void rc_picture_lost(struct t32_enc_chn *e)
         t32_rc_end(&e->avc.rc, e->avc.bs_bytes, NULL, 0);
 }
 
+/* a picture that got no stream: its user data go out with the next one (#2337, E3-05) */
+static void picture_lost(struct t32_enc_chn *e, int idr)
+{
+    rc_picture_lost(e);
+    e->avc.idr_req |= idr;              /* a lost IDR comes again with the next picture */
+    OpenIMP_T32_E1SeiBack(chn_no(e), e->sei_taken);
+}
+
 #ifdef PLATFORM_T33
 /*
  * HERA v1.6 (#391): the compressed reconstruction area (data per plane, then
@@ -1300,6 +1312,7 @@ static int h264_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
     T32H264Slice sl;
     T32E1Gdr g;
 
+    e->sei_taken = 0;
     /* intra refresh (#784): the encode loop's per-picture fields, then the
      * picture type as i264e_decide_slice_type_and_rd decides it */
     OpenIMP_T32_E1AutoVui(chn_no(e), 0);
@@ -1382,8 +1395,7 @@ static int h264_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
 #endif
     if (!n) {
         IMP_LOG_ERR(TAG, "HERA list: %ux%u qp %d refused", w, h, p.qp);
-        rc_picture_lost(e);
-        a->idr_req |= idr;              /* a lost IDR comes again with the next picture */
+        picture_lost(e, idr);
         return -1;
     }
 
@@ -1413,8 +1425,7 @@ static int h264_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
     at += (uint32_t)t32_h264_slice_head(&a->seq, &sl, out + at, &esc);
 
     if (hera_run_shared(e, n, out, cap, &at, &esc, hera_stat_regs, T32_HERA_STATS) != 0) {
-        rc_picture_lost(e);
-        a->idr_req |= idr;
+        picture_lost(e, idr);
         return -1;
     }
     /* FRAME_END: the slice's size and the statistics the engine left; after
@@ -1594,6 +1605,7 @@ static int h265_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
     T32H265Slice sl;
     T32E1Gdr g;
 
+    e->sei_taken = 0;
     /* intra refresh (#784): as H.264 (the vendor H.265 loop 0xdf48c fills the
      * same fields; no periodic IDR while GDR runs) */
     OpenIMP_T32_E1AutoVui(chn_no(e), 1);
@@ -1666,8 +1678,7 @@ static int h265_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
 #endif
     if (!n) {
         IMP_LOG_ERR(TAG, "HERA H.265 list: %ux%u qp %d refused", w, h, p.qp);
-        rc_picture_lost(e);
-        a->idr_req |= idr;
+        picture_lost(e, idr);
         return -1;
     }
 
@@ -1698,8 +1709,7 @@ static int h265_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
     i = at;
     at += (uint32_t)t32_h265_slice_head(&a->seq5, &sl, out + at, &esc);
     if (hera_run_shared(e, n, out, cap, &at, &esc, hera5_stat_regs, T32_HERA5_STATS) != 0) {
-        rc_picture_lost(e);
-        a->idr_req |= idr;
+        picture_lost(e, idr);
         return -1;
     }
     /* rcEnd: the slice's size, the 38 statistics the engine left and after

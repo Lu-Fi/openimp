@@ -271,6 +271,23 @@ size_t OpenIMP_T32_E1Sei(int encChn, int hevc, uint8_t *out, size_t cap)
     return n + t32_h264_escape(out + n, raw, (size_t)(p - raw), &esc);
 }
 
+/* the last @n entries E1Sei gave out went into a picture that was lost: they are the next ones again (#2337).  Their
+ * bytes are intact while the queue has room; when InsertUserData filled it meanwhile the oldest ones are gone. */
+void OpenIMP_T32_E1SeiBack(int encChn, unsigned n)
+{
+    struct t32_e1 *x;
+
+    if (encChn < 0 || encChn >= T32_E1_CHNS)
+        return;
+    pthread_mutex_lock(&e1_lock);
+    x = &E1;
+    for (; n && x->ud_n < x->ud_cnt; n--) {
+        x->ud_head = (x->ud_head + T32_E1_UD_MAX - 1u) % T32_E1_UD_MAX;
+        x->ud_n++;
+    }
+    pthread_mutex_unlock(&e1_lock);
+}
+
 /* ---- VUI (GOP: openimp_t32_encoder.c) ---------------------------------------------------------- */
 
 /*
