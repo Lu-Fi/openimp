@@ -112,6 +112,7 @@ struct T30RadixEncoder {
     uint32_t ud_len[T30_RADIX_USER_DATA_MAX_CNT];
     uint8_t ud_data[T30_RADIX_USER_DATA_MAX_CNT][T30_RADIX_USER_DATA_MAX_SIZE];
     uint32_t failures;
+    uint32_t input_rejects;
     uint32_t reg_errors;
 };
 
@@ -231,6 +232,25 @@ static void radix_channel(const HWEncoderParams *hp, T30HevcChannel *ch)
     ch->bitrate = hp->bitrate / 1000u;
 }
 
+/* One descriptor for the process, never closed, as in t30_helix_encoder.c
+ * (t30_vpu_fd): on a kernel without our soc_vpu patch close() releases the
+ * VPUs picked by the closing thread's id, also one an H.264 or JPEG job is
+ * running on, and the next request can hang.  Channels are requested and
+ * released per encoder. */
+static int radix_vpu_fd(void)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static int shared = -1;
+    int fd;
+
+    pthread_mutex_lock(&lock);
+    if (shared < 0)
+        shared = open("/dev/soc_vpu", O_RDWR | O_SYNC | O_CLOEXEC);
+    fd = shared;
+    pthread_mutex_unlock(&lock);
+    return fd;
+}
+
 int OpenIMP_T30_RadixCreate(T30RadixEncoder **encoder_out,
                             const HWEncoderParams *params)
 {
@@ -276,7 +296,7 @@ int OpenIMP_T30_RadixCreate(T30RadixEncoder **encoder_out,
         goto fail;
     EPRC30_SetQpMap(&e->rc, e->qpmap, (uint32_t)(uintptr_t)e->qpmap);
 
-    e->fd = open("/dev/soc_vpu", O_RDWR | O_SYNC | O_CLOEXEC);
+    e->fd = radix_vpu_fd();
     if (e->fd < 0) {
         LOG_CODEC("T30 Radix: /dev/soc_vpu: %s", strerror(errno));
         goto fail;
@@ -316,13 +336,10 @@ void OpenIMP_T30_RadixDestroy(T30RadixEncoder *e)
 
     if (!e)
         return;
-    if (e->fd >= 0) {
-        if (e->channel.clist) {
-            e->channel.vlist = 0;
-            e->channel.workphase = RADIX_CHANNEL_CLOSE;
-            (void)ioctl(e->fd, RADIX_CHANNEL_RELEASE, &e->channel);
-        }
-        close(e->fd);
+    if (e->fd >= 0 && e->channel.clist) {
+        e->channel.vlist = 0;
+        e->channel.workphase = RADIX_CHANNEL_CLOSE;
+        (void)ioctl(e->fd, RADIX_CHANNEL_RELEASE, &e->channel);
     }
     for (i = 0; i < 2u; i++)
         radix_dma_release(&e->pic[i].dma);
@@ -688,7 +705,11 @@ int OpenIMP_T30_RadixEncode(T30RadixEncoder *e, const IMPFrameInfo *frame,
     w16 = (e->width + 15u) & ~15u;
     h16 = (e->height + 15u) & ~15u;
     if (frame->size && frame->size < w16 * e->height + w16 * e->height / 2u) {
-        e->failures++;
+        /* the source's fault, not the encoder's (as t30_helix_encoder.c):
+         * not a failure that ends in a new encoder */
+        if (e->input_rejects++ < 5u)
+            IMP_LOG_ERR("Encoder", "T30 Radix: rejecting a %u-byte frame for "
+                        "%ux%u NV12", frame->size, e->width, e->height);
         return -1;
     }
     /* decTypeAndRef: an IDR every GOP, or on request */
