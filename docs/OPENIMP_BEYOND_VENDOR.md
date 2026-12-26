@@ -1179,3 +1179,8 @@ The checks are vendor-equal (missing source, missing destination, output not bel
 - A negative `outputID` is refused. Vendor (T31 1.1.6 `system_bind` 0x1c0f0, signed `slt`) accepts it and hands out a slot in front of the output table.
 - `UnBind` of a bound pair whose module was destroyed takes the bind out and answers 0. Vendor answers -1; there the observer goes with the module.
 - A second source for one destination is stored and answers 0 as the vendor does, but the consumer and `GetBindbyDest` keep the first source until it is unbound. In the vendor library (`add_observer`, T31 0x1a920) `GetBindbyDest` names the last one and both sources feed the destination.
+
+### 6.x (#2515) T31 / T40 / T41: the encoder also runs with buffers outside the reserved memory (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- Vendor: every encoder buffer comes from `IMP_Alloc`, `CreateChn` fails when the reserved memory is full; the T31 1.1.6, T40 1.3.1 and T41 1.2.6 libraries never use `GET_DMA_MMAP`. OpenIMP takes the buffer from the AVPU driver (`dma_mmap_coherent`, uncached) and encodes from it; reads of a stream in such a buffer are slower.
+- OpenIMP takes the buffers with the first picture, not at `CreateChn` (except with `IMP_Encoder_SetPool`). When neither memory has room, the channel gives no picture, an error line names the missing buffers, and the next picture tries again.
+- Test: `make -C tests/t40 coherent-reuse`.

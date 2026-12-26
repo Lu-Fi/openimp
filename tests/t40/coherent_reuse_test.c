@@ -10,6 +10,11 @@
  * driver: buffers by id; the vendor driver never frees one. With the
  * argument "free" the driver has FREE_DMA_MMAP: every unmapped buffer goes
  * back at once, also the id 0 one that some kernels cannot map.
+ *
+ * #2515: a coherent buffer works in place of an rmem one: the rmem driver
+ * refuses to sync it, so the codec must not ask it (T41 refused every picture
+ * with ITM or EP3 there), and the stream address is its own mapping, not the
+ * FrameSource alias of rmem (T41 crashed).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -37,6 +42,14 @@ int openimp_log_level = 0;
 void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
 {
     (void)prio; (void)tag; (void)fmt;
+}
+
+static int rmem_syncs;
+int DMA_RmemFlushCache(void *address, uint32_t length, int direction)
+{
+    (void)address; (void)length; (void)direction;
+    rmem_syncs++;
+    return -1;      /* as the drivers for an address outside rmem */
 }
 
 #define MAXB 256
@@ -130,6 +143,43 @@ static void end_session(AvpuDMABuf *b)
         avpu_release_dma_buf(&b[i]);
 }
 
+static void use_cases(int fd)
+{
+    AvpuDMABuf b, rmem;
+    int maps;
+
+    memset(&b, 0, sizeof(b));
+    CHECK(avpu_alloc_mmap(fd, 0x1000, &b) == 0);
+    maps = live_maps;
+    rmem_syncs = 0;
+    CHECK(avpu_flush_dma_buf(fd, "itm", &b, 0x1000) == 0);
+    CHECK(avpu_flush_cache(fd, (char *)b.map + 0xfff, 1, 0) == 0);
+    CHECK(rmem_syncs == 0);
+    /* an rmem buffer still goes to the driver, and its error comes back */
+    memset(&rmem, 0, sizeof(rmem));
+    rmem.map = &rmem;
+    rmem.from_rmem = 1;
+    CHECK(avpu_flush_dma_buf(fd, "itm", &rmem, 16) == -1);
+    CHECK(avpu_flush_cache(fd, (char *)b.map + 0x1000, 1, 0) == -1);
+    CHECK(rmem_syncs == 2);
+    CHECK(avpu_remap_uncached(&b, 0x1000) == NULL && live_maps == maps);
+#if defined(PLATFORM_T41)
+    {
+        static ALAvpuContext ctx;
+
+        ctx.stream_public_alias_valid[0] = 1;
+        ctx.stream_public_alias_delta[0] = 0x1000u;
+        ctx.stream_bufs[0] = rmem;
+        ctx.stream_bufs[0].phy_addr = 0x06000000u;
+        CHECK(avpu_t41_public_address(&ctx, 0) == 0x06001000u);
+        ctx.stream_bufs[0] = b;
+        CHECK(avpu_t41_public_address(&ctx, 0) == (uint32_t)(uintptr_t)b.map);
+    }
+#endif
+    avpu_release_dma_buf(&b);
+    CHECK(g_avpu_coh_maps == NULL);
+}
+
 static int free_ioctl_cases(void)
 {
     AvpuDMABuf b[9], x;
@@ -137,6 +187,7 @@ static int free_ioctl_cases(void)
     int fd = AL_DevicePool_Open("/dev/null");
 
     has_free = reject_off0 = 1;
+    use_cases(fd);
     for (int cycle = 0; cycle < 20; cycle++) {
         session(fd, 1, b);
         CHECK(live_bufs == 9 && live_maps == 9);
@@ -175,6 +226,8 @@ int main(int argc, char **argv)
     keeper = AL_DevicePool_Open("/dev/null"); /* e.g. the T31 hardware JPEG */
     fd = AL_DevicePool_Open("/dev/null");
     CHECK(keeper >= 0 && fd == keeper);
+    use_cases(fd);
+    kbuf_n = kernel_allocs = live_maps = g_avpu_coh_free_n = 0;
     session(fd, 1, b);
     first = kernel_allocs;
     CHECK(first == 9);

@@ -695,6 +695,61 @@ struct avpu_flush_info { unsigned int addr; unsigned int len; unsigned int dir; 
  * Uses the RMEM fd (not AVPU fd) and the rmem-mapped virtual address. */
 #define RMEM_FLUSH_IOCTL 0xc00c7200
 struct rmem_flush_info_codec { unsigned int addr; unsigned int size; unsigned int dir; };
+
+/* #2515: live GET_DMA_MMAP mappings. dma_mmap_coherent() maps them uncached
+ * and they are outside rmem, so the rmem driver cannot sync them (it returned
+ * -1 and T41 then refused every picture). */
+struct avpu_coh_map {
+    struct avpu_coh_map *next;
+    uintptr_t start;
+    size_t size;
+};
+static struct avpu_coh_map *g_avpu_coh_maps;
+static pthread_mutex_t g_avpu_coh_map_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int avpu_coh_map_add(void *map, size_t size)
+{
+    struct avpu_coh_map *m = malloc(sizeof(*m));
+
+    if (!m)
+        return -1;
+    m->start = (uintptr_t)map;
+    m->size = size;
+    pthread_mutex_lock(&g_avpu_coh_map_lock);
+    m->next = g_avpu_coh_maps;
+    __atomic_store_n(&g_avpu_coh_maps, m, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_avpu_coh_map_lock);
+    return 0;
+}
+
+static void avpu_coh_map_del(void *map)
+{
+    struct avpu_coh_map **at, *m;
+
+    pthread_mutex_lock(&g_avpu_coh_map_lock);
+    for (at = &g_avpu_coh_maps; (m = *at) != NULL; at = &m->next)
+        if (m->start == (uintptr_t)map) {
+            *at = m->next;
+            free(m);
+            break;
+        }
+    pthread_mutex_unlock(&g_avpu_coh_map_lock);
+}
+
+static int avpu_coh_mapped(const void *addr)
+{
+    struct avpu_coh_map *m;
+
+    if (!__atomic_load_n(&g_avpu_coh_maps, __ATOMIC_ACQUIRE))
+        return 0;       /* the normal case: everything is in rmem */
+    pthread_mutex_lock(&g_avpu_coh_map_lock);
+    for (m = g_avpu_coh_maps; m; m = m->next)
+        if ((uintptr_t)addr - m->start < m->size)
+            break;
+    pthread_mutex_unlock(&g_avpu_coh_map_lock);
+    return m != NULL;
+}
+
 static int avpu_flush_cache_internal(int fd, void *virt_addr,
                                      unsigned int size, unsigned int dir,
                                      OpenIMPProfileStage site)
@@ -704,6 +759,10 @@ static int avpu_flush_cache_internal(int fd, void *virt_addr,
 
     (void)fd; /* OEM uses rmem_fd, not avpu_fd */
     if (!virt_addr || size == 0) return -1;
+    if (avpu_coh_mapped(virt_addr)) {
+        __sync_synchronize();   /* uncached: only drain the write buffer */
+        return 0;
+    }
 #if defined(PLATFORM_T41)
     /* T41's rmem implementation rejects or stalls on short cache ranges.
      * The OEM always asks it to operate on a 1 MiB window, including for
@@ -919,6 +978,10 @@ static int avpu_coh_take(int fd, unsigned int gen, size_t size,
             break;
         map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
                    (off_t)g_avpu_coh_free[best].off);
+        if (map != MAP_FAILED && avpu_coh_map_add(map, size) != 0) {
+            munmap(map, size);
+            break;      /* no heap: the entry stays */
+        }
         if (map != MAP_FAILED) {
             out->phy_addr = g_avpu_coh_free[best].phys;
             out->mmap_off = g_avpu_coh_free[best].off;
@@ -1010,6 +1073,12 @@ static int avpu_alloc_mmap(int fd, size_t size, AvpuDMABuf* out)
         return -1;
     }
 
+    if (avpu_coh_map_add(map, size) != 0) {
+        munmap(map, size);
+        if (avpu_coh_free(fd, gen, info.fd) != 0)
+            avpu_coh_put(gen, info.fd, info.phy_addr, size);
+        return -1;
+    }
     out->phy_addr = info.phy_addr;
     out->mmap_off = info.fd;
     out->dmabuf_fd = -1;
@@ -1205,6 +1274,7 @@ static void avpu_release_dma_buf(AvpuDMABuf *buf)
         buf->uncached_map = NULL;
     }
     if (!buf->from_rmem && buf->map && buf->map != MAP_FAILED) {
+        avpu_coh_map_del(buf->map);
         munmap(buf->map, buf->size);
         buf->map = NULL;
         /* #2290: munmap does not free a GET_DMA_MMAP buffer */
@@ -1230,9 +1300,14 @@ static void avpu_release_dma_buf(AvpuDMABuf *buf)
 /* Re-map a DMA buffer as UNCACHED via /dev/mem.
  * The rmem cached mapping's cache flush is broken on T31.
  * /dev/mem with MAP_SHARED + O_SYNC gives an uncached mapping on MIPS. */
-static void *avpu_remap_uncached(uint32_t phys_addr, size_t size)
+static void *avpu_remap_uncached(const AvpuDMABuf *buf, size_t size)
 {
-    int fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+    uint32_t phys_addr = buf->phy_addr;
+    int fd;
+
+    if (avpu_coh_mapped(buf->map))
+        return NULL;    /* its map is uncached already */
+    fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
     if (fd < 0) {
         LOG_CODEC("AVPU: /dev/mem open failed: %s", strerror(errno));
         return NULL;
@@ -11073,6 +11148,27 @@ static void *avpu_hw_stream_get_user_data(const HWStreamBuffer *hw_stream)
     return (void *)bits;
 }
 
+#if defined(PLATFORM_T41)
+/* The address the application reads the stream at: the FrameSource mapping of
+ * the rmem page when the source frame gave the distance to it, else our own.
+ * #2515: a coherent stream buffer is not in that mapping. */
+static uint32_t avpu_t41_public_address(const ALAvpuContext *ctx, int buf_idx)
+{
+    const AvpuDMABuf *buf = &ctx->stream_bufs[buf_idx];
+
+    if (!getenv("OPENIMP_T41_STREAM_COPY_MODE") &&
+        ctx->stream_public_alias_valid[buf_idx] &&
+        !avpu_coh_mapped(buf->map)) {
+        uint64_t alias = (uint64_t)buf->phy_addr +
+            (uint64_t)ctx->stream_public_alias_delta[buf_idx];
+
+        if (alias <= UINT32_MAX)
+            return (uint32_t)alias;
+    }
+    return (uint32_t)(uintptr_t)buf->map;
+}
+#endif
+
 static int avpu_queue_completed_stream(ALAvpuContext *ctx, int buf_idx, void *user_data,
                                        const char *source, uint32_t *frame_size_out,
                                        int *flush_ret_out)
@@ -11141,15 +11237,7 @@ static int avpu_queue_completed_stream(ALAvpuContext *ctx, int buf_idx, void *us
             ctx->stream_public_copy[buf_idx];
 #endif
 #if defined(PLATFORM_T41)
-    if (!getenv("OPENIMP_T41_STREAM_COPY_MODE") &&
-        ctx->stream_public_alias_valid[buf_idx]) {
-        uint64_t public_alias = (uint64_t)phys_addr +
-            (uint64_t)ctx->stream_public_alias_delta[buf_idx];
-
-        if (public_alias <= UINT32_MAX) {
-            virt_addr = (uint32_t)public_alias;
-        }
-    }
+    virt_addr = avpu_t41_public_address(ctx, buf_idx);
 #endif
 #if defined(PLATFORM_T41)
     if (ctx->stream_bufs[buf_idx].shared) {
@@ -14026,7 +14114,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                  * remain on the OEM-style cached mapping.
                                  */
                                 tmp.uncached_map =
-                                    avpu_remap_uncached(tmp.phy_addr, tmp.size);
+                                    avpu_remap_uncached(&tmp, tmp.size);
 #endif
                                 enc->avpu.stream_bufs[filled] = tmp;
                                 enc->avpu.stream_in_hw[filled] = 0;
@@ -14089,11 +14177,11 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                         if (command_publish == 0)
                                             enc->avpu.cl_ring.uncached_map =
                                                 avpu_remap_uncached(
-                                                    phys, cl_bytes);
+                                                    &enc->avpu.cl_ring, cl_bytes);
                                         if (submit_publish == 0)
                                             enc->avpu.cl_submit_ring.uncached_map =
                                                 avpu_remap_uncached(
-                                                    submit_phys, cl_bytes);
+                                                    &enc->avpu.cl_submit_ring, cl_bytes);
 
                                         LOG_CODEC(
                                             "AVPU: T31 command rings use uncached mappings command=%p submit=%p publish=%d/%d",
@@ -14121,7 +14209,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                             if (initial_publish == 0)
                                                 enc->avpu.cl_submit_ring.uncached_map =
                                                     avpu_remap_uncached(
-                                                        submit_phys, cl_bytes);
+                                                        &enc->avpu.cl_submit_ring, cl_bytes);
                                             if (enc->avpu.cl_submit_ring.uncached_map) {
                                                 LOG_CODEC("AVPU: T41 submit command/status ring uses coherent uncached mapping %p",
                                                           enc->avpu.cl_submit_ring.uncached_map);
@@ -14317,7 +14405,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                     (!uncached_ep3 || uncached_ep3[0] != '0'))
                                     enc->avpu.rec_trace_buf.uncached_map =
                                         avpu_remap_uncached(
-                                            enc->avpu.rec_trace_buf.phy_addr,
+                                            &enc->avpu.rec_trace_buf,
                                             enc->avpu.rec_trace_buf.size);
                                 openimp_t41_hwrc_level_init(
                                     &enc->avpu.t41_hwrc_level);
@@ -14411,7 +14499,18 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                             if (!required_dma_ok) {
                                 int i;
 
-                                LOG_CODEC("AVPU: refusing partial DMA layout");
+                                static unsigned int refused;
+
+                                /* tried again with every picture */
+                                if (__sync_fetch_and_add(&refused, 1u) % 250u == 0u)
+                                    IMP_LOG_ERR("Codec", "AVPU: no memory for the encoder buffers of a %ux%u channel (stream %d of %d, cl %d, interm %d, rec %d, ref %d, ep3 %d), no pictures\n",
+                                                width, height,
+                                                enc->avpu.stream_bufs_used,
+                                                enc->avpu.stream_buf_count, cl_ok,
+                                                enc->avpu.interm_buf.map != NULL,
+                                                enc->avpu.rec_buf.map != NULL,
+                                                enc->avpu.ref_buf.map != NULL,
+                                                enc->avpu.rec_trace_buf.map != NULL);
 #if defined(PLATFORM_T41) || defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
                                 avpu_t41_irq_host_put(&enc->avpu);
 #endif
