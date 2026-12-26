@@ -17,6 +17,7 @@
 
 static FILE *out;
 #define NCU_SEQ_OUT out
+int t30_ncu_par104_download(const uint8_t *pb, int32_t param_1);
 #include "../../tools/t30_ncu/ncu_oracle_seq.h"
 
 static uint32_t shadow[0x2000 / 4];
@@ -93,6 +94,26 @@ static int run_mode(const char *dir, uint32_t mode, int l105)
     return ok ? 0 : 1;
 }
 
+/* I-62: a bin with a zero block size (1.0.4: the nine words at 0x3f4 or 0x914) is refused, no SIGFPE */
+static int run_zero_divisor(void)
+{
+    static const uint32_t off[2] = { 0x3f4, 0x914 };
+    static uint32_t bin[0x1548 / 4];
+    int i, bad = 0;
+
+    out = fopen("/dev/null", "w");
+    if (out == NULL)
+        return 1;
+    for (i = 0; i < 2; i++) {
+        ncu_synth_bin(bin, 1, 1);
+        bad += t30_ncu_par104_download((const uint8_t *)&bin[1], 1024) != 0;
+        memset((uint8_t *)&bin[1] + off[i], 0, 36);
+        bad += t30_ncu_par104_download((const uint8_t *)&bin[1], 1024) != -1;
+    }
+    fclose(out);
+    return bad;
+}
+
 int main(void)
 {
     char dir[] = "/tmp/ncu_test.XXXXXX";
@@ -108,6 +129,7 @@ int main(void)
     fails += run_mode(dir, 1, 1);
     fails += run_mode(dir, 0, 1);
     rmdir(dir);
+    fails += run_zero_divisor();
     /* layout probe: wrong sizes are not taken for an NCU bin */
     if (t30_ncu_bin_probe("/nonexistent/ncu_x.bin", &m) != T30_NCU_BIN_NONE)
         fails++;
