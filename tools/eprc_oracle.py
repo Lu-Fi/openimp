@@ -620,6 +620,10 @@ def main():
     if len(sys.argv) > 4 and sys.argv[2] == '--random':
         scenarios = random_scenarios(int(sys.argv[3]), int(sys.argv[4]))
         frames = int(sys.argv[5]) if len(sys.argv) > 5 else 150
+    elif len(sys.argv) > 3 and sys.argv[2] == '--sc':
+        # explicit scenarios: --sc "18 numbers;18 numbers" [FRAMES]
+        scenarios = [tuple(int(x) for x in t.split()) for t in sys.argv[3].split(';')]
+        frames = int(sys.argv[4]) if len(sys.argv) > 4 else frames
     elif len(sys.argv) > 2 and sys.argv[2] == '--extended':
         # T21: no param[52]; the picture type decision is only run on T23
         # (the T21 rule is the same, 0x2bfd4)

@@ -8,6 +8,7 @@
  * back: the module keeps its own pointers in Eprc.
  */
 #include "eprc.h"
+#include "eprc_gop1.h"
 #include "eprc_internal.h"
 
 #include <math.h>
@@ -605,6 +606,7 @@ int EPRC_Init(Eprc *rc, const EprcParams *params, uint8_t *slice)
 
     memset(rc, 0, sizeof(*rc));
     rc->qp_down_max = params->qp_down_max;
+    eprc_gop1_init(&rc->gop1, params);
     rc->prev_type = -1;
     rc->e = rc->e_store;
     /* The controller divides by these (the OEM traps on a zero divisor;
@@ -1575,6 +1577,10 @@ clamp_qp:                                            /* 0xc938c */
 
         SS8(68) = (int8_t)(q > AS8(59) ? AS8(59) : q);
     }
+    /* OpenIMP extra (gop1_rc, 0 = OEM); a QP forced by the caller stays */
+    if (AS8(336) == -1)
+        SS8(68) = (int8_t)eprc_gop1_start(&rc->gop1, S32(28) == 2, SS8(68),
+                                          AS8(61) > AS8(60) ? AS8(61) : AS8(60), AS8(59));
 
 fields:                                              /* 0xc8414 */
     EPTR(S, 6780, (uintptr_t)EU32(E, 1616));
@@ -2143,6 +2149,8 @@ int EPRC_FrameEndEx(Eprc *rc, uint32_t bytes,
     memcpy(E + 404, regs + 16, 16);
     rc->prev_type = rc->cur_type;
     rc->prev_qp = EU8(E, 1600);
+    eprc_gop1_end(&rc->gop1, rc->cur_type == 2, rc->prev_qp, bits,
+                  EU32(E, 104));
     eprc_frame_end(rc);
     return 0;
 }

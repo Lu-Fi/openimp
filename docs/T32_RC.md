@@ -177,6 +177,10 @@ IDR (fps +0x2a4/+0x2a8, keyint +0x2c, parameter sets) and runs `i264e_ratecontro
 `tools/eprc_t33_gop_oracle.py` runs the vendor's under unicorn (CreateChn, then random `SetChnFrmRate` /
 `SetGOPSize` between pictures), `tests/t32/gop33_test.c`: 300 scenarios, 26403 pictures, 5128 sends equal. Under one
 second the vendor sends GOP 0 and `i264e_ratecontrol_start` divides by it (trap); OpenIMP keeps the GOP.
+GOP length 1 (#2445): the glue makes whole seconds of it (GOP 25 at 25 fps, T33 2.0.2.1 the same at 0xda7d0), so
+only a channel at 1 fps codes every picture as an IDR. The controller regulates that case: T32 H.264 and H.265 equal to
+vendor 2.2.0 under unicorn (CBR and VBR, 500 to 20000 kbit/s). A simulation that feeds IDR pictures only at 25 fps shows
+a constant QP on the T33, but no channel does that.
 
 ## QEMU (`-M ingenic-t32`, no RC statistics / motion search in the HERA model)
 

@@ -4,6 +4,7 @@
  * same from the T21 1.0.33 library, checked against the T21 revision
  * (eprc_t21.c) with "eprc-test eprc_t21_vectors.txt t21". */
 #include "eprc/eprc.h"
+#include "gop1_check.h"
 
 #include <stdint.h>
 #include <math.h>
@@ -315,6 +316,47 @@ static int long_gop_check(int t21)
     return bits < 14000.0 || bits > 24000.0;
 }
 
+/* the controller of gop1_check.h */
+static Eprc g1_rc;
+static EprcPicture g1_pic;
+static uint8_t g1_slice[EPRC_SLICE_SIZE];
+
+#define GOP1_CTL(sfx, name, INIT, START, END, FREE)                             \
+static int g1_open##sfx(const EprcParams *p)                                    \
+{                                                                               \
+    memset(g1_slice, 0, sizeof(g1_slice));                                      \
+    return INIT(&g1_rc, p, g1_slice);                                           \
+}                                                                               \
+static int g1_start##sfx(uint32_t since)                                        \
+{                                                                               \
+    EprcFrameIn in;                                                             \
+                                                                                \
+    memset(&in, 0, sizeof(in));                                                 \
+    in.frames_since_idr = since;                                                \
+    START(&g1_rc, &in, &g1_pic);                                                \
+    return g1_pic.qp;                                                           \
+}                                                                               \
+static int g1_end##sfx(uint32_t bytes, uint32_t frame, int *qp)                 \
+{                                                                               \
+    uint32_t regs[EPRC_STAT_REGS];                                              \
+    int r;                                                                      \
+                                                                                \
+    statistics(frame, regs);                                                    \
+    r = END(&g1_rc, bytes, regs, &g1_pic);                                      \
+    if (r == 1)                                                                 \
+        *qp = g1_pic.qp;                                                        \
+    return r;                                                                   \
+}                                                                               \
+static void g1_close##sfx(void)                                                 \
+{                                                                               \
+    FREE(&g1_rc);                                                               \
+}                                                                               \
+static const Gop1Ctl g1_ctl##sfx = { name, 0, g1_open##sfx, g1_start##sfx,      \
+                                     g1_end##sfx, g1_close##sfx }
+
+GOP1_CTL(23, "T23", EPRC_Init, EPRC_FrameStart, EPRC_FrameEnd, EPRC_Free);
+GOP1_CTL(21, "T21", EPRC21_Init, EPRC21_FrameStart, EPRC21_FrameEnd, EPRC21_Free);
+
 int main(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "eprc_vectors.txt";
@@ -520,6 +562,10 @@ int main(int argc, char **argv)
     }
     if (long_gop_check(t21)) {
         fprintf(stderr, "eprc long GOP check failed\n");
+        return 1;
+    }
+    if (gop1_check(t21 ? &g1_ctl21 : &g1_ctl23)) {
+        fprintf(stderr, "eprc GOP 1 check failed\n");
         return 1;
     }
     return failed ? 1 : 0;

@@ -12,6 +12,7 @@
  * on the old controller, which is then re-initialised from its QP clipped
  * to the new range and starts the picture again. */
 #include "eprc/eprc.h"
+#include "gop1_check.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -109,6 +110,51 @@ static void mbrc_words(const uint8_t *b, int p_slice, const int32_t *tgt,
     got[22] = crc32((const uint8_t *)(m.bu_fresh ? tgt : zero),
                     m.bu_on ? 4u * m.bu_n : 0u);
 }
+
+/* the controller of gop1_check.h */
+static Eprc30 g1_rc;
+static EprcPicture g1_pic;
+static uint8_t g1_slice[0x1204], *g1_map;  /* the H.265 parameter block */
+
+static int g1_open(const EprcParams *p)
+{
+    memset(g1_slice, 0, sizeof(g1_slice));
+    if (EPRC30_Init(&g1_rc, p, g1_slice) != 0)
+        return -1;
+    if (p->codec) {
+        g1_map = calloc(1, EPRC30_QpMapSize(&g1_rc));
+        EPRC30_SetQpMap(&g1_rc, g1_map, 0);
+    }
+    return 0;
+}
+
+static int g1_start(uint32_t since)
+{
+    EPRC30_FrameStart(&g1_rc, since == 0, &g1_pic);
+    return g1_pic.qp;
+}
+
+static int g1_end(uint32_t bytes, uint32_t frame, int *qp)
+{
+    uint32_t regs[EPRC30_STAT_REGS], cmpx = real_statistics(frame, 1920, 1080, regs);
+    int r = EPRC30_FrameEnd(&g1_rc, bytes, regs, cmpx, &g1_pic, 1);
+
+    if (r == 1)
+        *qp = g1_pic.qp;
+    return r;
+}
+
+static void g1_close(void)
+{
+    EPRC30_Free(&g1_rc);
+    free(g1_map);
+    g1_map = NULL;
+}
+
+static const Gop1Ctl g1_ctl[2] = {
+    { "T30 H.264", 0, g1_open, g1_start, g1_end, g1_close },
+    { "T30 H.265", 1, g1_open, g1_start, g1_end, g1_close },
+};
 
 int main(int argc, char **argv)
 {
@@ -435,5 +481,7 @@ int main(int argc, char **argv)
         EPRC30_Free(&rc);
     fclose(f);
     printf("%s: %d scenarios, %ld decisions, %ld differ\n", path, scenario + 1, checked, failed);
+    if (strstr(path, "gop1") && gop1_check(&g1_ctl[strstr(path, "h265") != NULL]))
+        return 1;
     return failed ? 1 : 0;
 }

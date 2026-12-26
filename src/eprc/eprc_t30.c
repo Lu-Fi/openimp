@@ -21,6 +21,7 @@
 #pragma GCC optimize("wrapv")
 #endif
 #include "eprc.h"
+#include "eprc_gop1.h"
 #include "eprc_internal.h"
 
 #include <math.h>
@@ -715,6 +716,7 @@ int EPRC30_Init(Eprc30 *rc, const EprcParams *params, uint8_t *slice)
     memset(rc, 0, sizeof(*rc));
     if (!params->gop || !params->fps_num || !params->fps_den)
         return -1;
+    eprc_gop1_init(&rc->gop1, params);
     if (params->codec)
         e30_setup_e_h265(rc->e, params);
     else
@@ -734,6 +736,7 @@ int EPRC30_Reinit(Eprc30 *rc, const EprcParams *params)
         EU16(rc->e, 0) != (uint16_t)params->width ||
         EU16(rc->e, 2) != (uint16_t)params->height)
         return -1;
+    eprc_gop1_init(&rc->gop1, params);
     if (params->codec)
         e30_setup_e_h265(rc->e, params);
     else
@@ -2003,6 +2006,9 @@ minmax:
         S8(80) = A8(64);
     else if (AS8(63) < q)
         S8(80) = A8(63);
+    /* OpenIMP extra (gop1_rc, 0 = OEM) */
+    S8(80) = (uint8_t)eprc_gop1_start(&rc->gop1, S32(40) == 2, SS8(80),
+                                      AS8(65) > AS8(64) ? AS8(65) : AS8(64), AS8(63));
 store_pos:
     EI32(e, 540) = S32(52);
     EU8(e, 552) = S8(80);
@@ -2704,6 +2710,8 @@ int EPRC30_FrameEnd(Eprc30 *rc, uint32_t bytes,
         pic->qp = EU8(e, 552);
         return 1;
     }
+    eprc_gop1_end(&rc->gop1, EI32(e, 544) == 2, EU8(e, 552), bytes << 3,
+                  EU32(e, 100));
     if (EU32(e, 12) == 1) {
         /* I265eRatectrl::rcEnd (0x6e9bc): the 19 Radix registers in the
          * order of the io list (E+0x8c's frame +0xd44) */
