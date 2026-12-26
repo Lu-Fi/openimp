@@ -1127,3 +1127,7 @@ What (`src/isp/openimp_isp_mask_t31.h`, `isp_mask_send` in `src/isp/isp_tseries.
 - `IMP_ISP_Tuning_GetMask` returns the masks as set, cut to the picture (#2453).
 - Vertical flip in the MSCA is taken to work like the mirror; on the camera measured the sensor does the vertical flip.
 Test: `tests/t31` `isp-mask-crop`. Camera: T31 .21, 18 runs, main and sub stream with different crops, 0 px deviation in every frame with masks.
+
+### 6.x (#2344) T21 / T23, T32 / T33 QVBR: a huge GOP length does not crash (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: `EPRC_Init` / `EPRC21_Init` limit the GOP length to 65535 before the arrays are made, and the helix encoder (T10 to T30 H.264) codes an IDR after 65535 pictures at the latest (44 minutes at 25 fps).
+Vendor: runs with 0xffff too (T23 1.3.0 VIDEO_CFG 0x9f30, 0xa468, 0x9ac4; T21 1.0.33 0x8ee4, 0x9188), but sizes the arrays from the raw value before that (T23 0x8040): from 2^30 on it writes outside the block and crashes. Its IDR distance for such a value was not compared. Test: tests/eprc `huge_gop_check`.
