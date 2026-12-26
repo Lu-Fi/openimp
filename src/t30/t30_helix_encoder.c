@@ -709,7 +709,8 @@ static void t30_chroma_qp_idr(T30HelixEncoder *encoder)
         offset = 0;
 #endif
 #if !defined(PLATFORM_T21)
-    /* T30: the register of its command list is not known, keep 0 */
+    /* T30 1.0.5 H264E_T30_SliceInit (0x366d0): 0x40120 comes from a slice
+     * byte (+218) that the library only ever sets to 0; keep 0 */
     offset = 0;
 #endif
 #if defined(PLATFORM_T20)

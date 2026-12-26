@@ -328,7 +328,8 @@ int IMP_Encoder_YuvSetCrop(void *h, IMPEncoderCropCfg *cfg)
     pic_w = encoder->native ? encoder->width : encoder->bridge.width;
     pic_h = encoder->native ? encoder->height : encoder->bridge.height;
     if (((cfg->x | cfg->y | cfg->w | cfg->h) & 1u) ||
-        cfg->x + cfg->w > pic_w || cfg->y + cfg->h > pic_h)
+        cfg->x > pic_w || cfg->w > pic_w - cfg->x ||
+        cfg->y > pic_h || cfg->h > pic_h - cfg->y)      /* no uint32 wrap */
         return -1;
     aligned_w = (pic_w + 15u) & ~15u;
     aligned_h = (pic_h + 15u) & ~15u;
