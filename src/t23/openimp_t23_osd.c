@@ -546,31 +546,42 @@ static void fill_box(T23Frame *f, int x0, int y0, int x1, int y1,
 }
 
 /* corners or end points of a line-type region in a frame of w x h, with the
- * group attributes (openimp_t23_osd_place.h); -1: not drawn */
+ * group attributes (openimp_t23_osd_place.h); -1: not drawn.
+ * Horizontal / vertical line: T40 / T41 line.p0 and linelength (T41 1.2.5
+ * osd.c.o 0x15f0-0x19d4), T23 / T32 / T33 from rect.p0 to rect.p1 like a slash,
+ * line and linelength are not read (T23 1.3.0 osd_draw_line 0x144, #2448). */
 static int line_box(const IMPOSDRgnAttr *a, const IMPOSDGrpRgnAttr *g, uint32_t w, uint32_t h,
                     struct t23_osd_box *b)
 {
-    int len = (int)a->data.lineRectData.linelength;
+    b->x0 = a->rect.p0.x;
+    b->y0 = a->rect.p0.y;
+    b->x1 = a->rect.p1.x;
+    b->y1 = a->rect.p1.y;
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    if (a->type == OSD_REG_HORIZONTAL_LINE || a->type == OSD_REG_VERTICAL_LINE) {
+        int len = (int)a->data.lineRectData.linelength;
 
-    if (a->type == OSD_REG_HORIZONTAL_LINE) {
         if (len <= 0)
-            len = a->rect.p1.x - a->rect.p0.x + 1;
-        b->x0 = a->line.p0.x;
-        b->y0 = b->y1 = a->line.p0.y;
-        b->x1 = b->x0 + len - 1;
-    } else if (a->type == OSD_REG_VERTICAL_LINE) {
-        if (len <= 0)
-            len = a->rect.p1.y - a->rect.p0.y + 1;
+            len = a->type == OSD_REG_HORIZONTAL_LINE ? a->rect.p1.x - a->rect.p0.x + 1
+                                                     : a->rect.p1.y - a->rect.p0.y + 1;
         b->x0 = b->x1 = a->line.p0.x;
-        b->y0 = a->line.p0.y;
-        b->y1 = b->y0 + len - 1;
-    } else {
-        b->x0 = a->rect.p0.x;
-        b->y0 = a->rect.p0.y;
-        b->x1 = a->rect.p1.x;
-        b->y1 = a->rect.p1.y;
-    }
-    return t23_osd_place_plain(g) ? 0 : t23_osd_place_line(a, g, (int)w, (int)h, b);
+        b->y0 = b->y1 = a->line.p0.y;
+        if (a->type == OSD_REG_HORIZONTAL_LINE)
+            b->x1 += len - 1;
+        else
+            b->y1 += len - 1;
+    } else
+#endif
+    if (a->type != OSD_REG_RECT && a->type != OSD_REG_FOUR_CORNER_RECT && b->x0 == b->x1 && b->y0 == b->y1)
+        return -1;                  /* vendor osd_draw_line: equal points draw nothing */
+    if (!t23_osd_place_plain(g) && t23_osd_place_line(a, g, (int)w, (int)h, b) != 0)
+        return -1;
+#if !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
+    if ((a->type == OSD_REG_HORIZONTAL_LINE && b->y0 == b->y1) ||
+        (a->type == OSD_REG_VERTICAL_LINE && b->x0 == b->x1))
+        t23_osd_sort(b);
+#endif
+    return 0;
 }
 
 static void draw_line_region(T23Frame *f, const struct t23_osd_region *r,
@@ -580,7 +591,7 @@ static void draw_line_region(T23Frame *f, const struct t23_osd_region *r,
     int lw = (int)a->data.lineRectData.linewidth;
     int corner = (int)a->data.lineRectData.rectlinelength;
     struct t23_osd_box b;
-    int x0, y0, x1, y1;
+    int x0, y0, x1, y1, type = (int)a->type;
     uint8_t Y = r->line_y, U = r->line_u, V = r->line_v;
 
     if (!r->line_visible || line_box(a, g, f->w, f->h, &b) != 0)
@@ -591,7 +602,10 @@ static void draw_line_region(T23Frame *f, const struct t23_osd_region *r,
     y1 = b.y1;
     if (lw <= 0)
         lw = 1;
-    switch (a->type) {
+    /* a line type whose rectangle is not flat is a slash (vendor) */
+    if ((type == OSD_REG_HORIZONTAL_LINE && y0 != y1) || (type == OSD_REG_VERTICAL_LINE && x0 != x1))
+        type = OSD_REG_SLASH;
+    switch (type) {
     case OSD_REG_HORIZONTAL_LINE:
         fill_box(f, x0, y0, x1, y0 + lw - 1, Y, U, V);
         break;
@@ -628,14 +642,16 @@ static void draw_line_region(T23Frame *f, const struct t23_osd_region *r,
         /* p0 to p1, Bresenham with a square pen */
         int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
         int dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
-        int err = dx + dy, steps = 0;
+        int err = dx + dy, steps = 0, e2;
 
         for (;;) {
             fill_box(f, x0, y0, x0 + lw - 1, y0 + lw - 1, Y, U, V);
             if ((x0 == x1 && y0 == y1) || ++steps > 8192)
                 break;
-            if (2 * err >= dy) { err += dy; x0 += sx; }
-            if (2 * err <= dx) { err += dx; y0 += sy; }
+            /* both tests on the error of this step (#2448) */
+            e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x0 += sx; }
+            if (e2 <= dx) { err += dx; y0 += sy; }
         }
         break;
     }
@@ -825,15 +841,14 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
                 b = a + r->attr.mosaicAttr.mosaic_height;
             } else if (r->attr.type != OSD_REG_PIC && r->attr.type != OSD_REG_PIC_RMEM &&
                        r->attr.type != OSD_REG_COVER && r->attr.type != OSD_REG_BITMAP) {
-                /* lines: the drawn corners plus the line width; horizontal /
-                 * vertical lines start at line.p0, which the rectangle need
-                 * not cover (O-16) */
+                /* lines: the drawn corners plus the line width (O-16) */
                 int32_t lw = (int32_t)r->attr.data.lineRectData.linewidth;
                 struct t23_osd_box l;
 
                 if (line_box(&r->attr, g, width, height, &l) != 0)
                     continue;
-                if (r->attr.type == OSD_REG_HORIZONTAL_LINE || r->attr.type == OSD_REG_VERTICAL_LINE) {
+                if ((r->attr.type == OSD_REG_HORIZONTAL_LINE && l.y0 == l.y1) ||
+                    (r->attr.type == OSD_REG_VERTICAL_LINE && l.x0 == l.x1)) {
                     a = l.y0;
                     b = r->attr.type == OSD_REG_VERTICAL_LINE ? l.y1 + 1 : a + (lw > 0 ? lw : 1);
                 } else {

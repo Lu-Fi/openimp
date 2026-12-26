@@ -10,9 +10,13 @@ is read from the path you pass.
 
     tools/osd_place_oracle.py TOOLPREFIX LIBIMP.A {t23|t32|t33|t40|t41} SEED COUNT
     tools/osd_place_oracle.py TOOLPREFIX LIBIMP.A {t20|t21|t23|t30|t31|t32|t33|t40|t41} SEED COUNT edge
+    tools/osd_place_oracle.py TOOLPREFIX LIBIMP.A {t23|t32|t33|t40|t41} SEED COUNT line
 
 `edge` (#2447): covers and pictures with plain group attributes whose corners
 are past the frame edges or swapped (T10 3.12.0 has the osd.c.o of T20).
+`line` (#2448): horizontal / vertical lines and slashes with plain group
+attributes and a line.p0 / linelength that do not belong to the rectangle:
+KIND x0 y0 x1 y1 line.p0.x line.p0.y linelength 0 = RESULT
 
 Line: KIND x0 y0 x1 y1 offx offy sx sy = RESULT   (sx / sy as float bits)
   KIND    IMPOsdRgnType: 1 / 2 horizontal / vertical line, 3 rectangle, 4 four
@@ -121,7 +125,7 @@ class Osd:
             p = self.words(uc.reg_read(UC_MIPS_REG_A0), 14)
             self.log.append(('D',) + p[5:9])
 
-    def run(self, kind, x0, y0, x1, y1, ox, oy, sx, sy):
+    def run(self, kind, x0, y0, x1, y1, ox, oy, sx, sy, line=None):
         uc, c = self.uc, self.c
         uc.mem_write(OSD, bytes(0x4000) if c['lst'] < 0x4000 else bytes(0xa000))
         self.w32(OSD + c['lst'], NODE)
@@ -141,6 +145,8 @@ class Osd:
         else:
             ln = x1 - x0 + 1 if kind == 1 else y1 - y0 + 1
             self.w32(r + 28, fmt, 0xffffffff, 1, ln, 0)
+            if line:
+                self.w32(r + 20, line[0], line[1], fmt, 0xffffffff, 1, line[2], 0)
         uc.mem_write(FRAME, bytes(0x400))
         self.w32(FRAME + 8, W, H, 0)
         self.w32(FRAME + 0x18, VIRT, VIRT)
@@ -187,6 +193,17 @@ def edge(osd, soc, rnd, count):
         print('%d %d %d %d %d %d %d %08x %08x = %s' % (a + (osd.run(*a),)))
 
 
+def lines(osd, rnd, count):
+    for i in range(count):
+        k = (1, 2, 9)[i % 3]
+        x0, y0 = rnd.randrange(0, W), rnd.randrange(0, H)
+        x1, y1 = rnd.randrange(0, W), rnd.randrange(0, H)
+        if i % 7:                   # else a horizontal / vertical type with a sloping rectangle
+            x1, y1 = (x1, y0) if k == 1 else (x0, y1) if k == 2 else (x1, y1)
+        a, line = (k, x0, y0, x1, y1), (rnd.randrange(0, W // 2), rnd.randrange(0, H // 2), rnd.randrange(2, 120))
+        print('%d %d %d %d %d %d %d %x 0 = %s' % (a + line + (osd.run(*a, 0, 0, fbits(1.0), fbits(1.0), line=line),)))
+
+
 def main():
     pre, lib, soc, seed, count = sys.argv[1:4] + [int(v) for v in sys.argv[4:6]]
     rnd = random.Random('%s-%d' % (soc, seed))
@@ -195,6 +212,10 @@ def main():
     if sys.argv[6:] == ['edge']:
         print('# tools/osd_place_oracle.py %s %d %d edge, frame %dx%d' % (soc, seed, count, W, H))
         edge(osd, soc, rnd, count)
+        return
+    if sys.argv[6:] == ['line']:
+        print('# tools/osd_place_oracle.py %s %d %d line, frame %dx%d' % (soc, seed, count, W, H))
+        lines(osd, rnd, count)
         return
     kinds = {'t23': (1, 2, 3, 5, 6, 7, 9), 't32': (1, 2, 3, 5, 6, 7, 9), 't33': (1, 2, 3, 9)}.get(
         soc, (1, 2, 3, 4, 5, 6, 7, 9))

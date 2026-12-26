@@ -9,7 +9,8 @@
  *    the IPU jobs and frames of PLAIN_CASES random regions, value from the
  *    code before the change.  Covers, pictures and bitmaps only when they are
  *    inside the frame: at its edges they changed with #2447
- *    (tests/osd_cover_test.c).
+ *    (tests/osd_cover_test.c).  No slashes: they end at p1 since #2448.
+ * 3. Horizontal / vertical lines and slashes against the vendor (argv[2]).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -45,15 +46,15 @@ int IMP_OSD_Start(int group);
 #define SIZE (W * H * 3 / 2)
 #define PLAIN_CASES 4000
 #if defined(PLATFORM_T33)
-#define PLAIN_HASH 0x77dc6588u
+#define PLAIN_HASH 0xc79d449au
 #elif defined(PLATFORM_T32)
-#define PLAIN_HASH 0xbc163f71u
+#define PLAIN_HASH 0xfe5472ffu
 #elif defined(PLATFORM_T40)
-#define PLAIN_HASH 0x1dfeedc6u
+#define PLAIN_HASH 0xdbd9896du
 #elif defined(PLATFORM_T41)
-#define PLAIN_HASH 0x1dfeedc6u
+#define PLAIN_HASH 0xdbd9896du
 #else
-#define PLAIN_HASH 0x1dfeedc6u
+#define PLAIN_HASH 0x9f285480u
 #endif
 
 #define FAKE_FD 977
@@ -142,6 +143,9 @@ static void draw(IMPOSDRgnAttr *a, IMPOSDGrpRgnAttr *g)
     openimp_t23_osd_apply(0, fi);
     IMP_OSD_DestroyRgn(h);
 }
+
+static int lo(int a, int b) { return a < b ? a : b; }
+static int hi(int a, int b) { return a > b ? a : b; }
 
 /* bounding box and number of the drawn luma pixels */
 static int box(int b[4])
@@ -358,6 +362,63 @@ static int vectors(const char *path)
     return cases;
 }
 
+/* #2448: lines and slashes with plain group attributes and a line.p0 /
+ * linelength that do not belong to the rectangle */
+static int line_vectors(const char *path)
+{
+    char line[200], res;
+    FILE *f = fopen(path, "r");
+    int cases = 0;
+
+    if (!f) {
+        perror(path);
+        exit(1);
+    }
+    while (fgets(line, sizeof(line), f)) {
+        int kind, r[4], lx, ly, v[4] = { 0, 0, 0, 0 }, n = 0, b[4], e[4], drawn, i, major;
+        unsigned int len, zero;
+        IMPOSDGrpRgnAttr g;
+        IMPOSDRgnAttr a;
+
+        if (line[0] == '#')
+            continue;
+        if (sscanf(line, "%d %d %d %d %d %d %d %x %x = %c %d %d %d %d %d", &kind, &r[0], &r[1], &r[2], &r[3], &lx,
+                   &ly, &len, &zero, &res, &v[0], &v[1], &v[2], &v[3], &n) < 10) {
+            fprintf(stderr, "FAIL vector line: %s", line);
+            exit(1);
+        }
+        set_region(&a, kind, r[0], r[1], r[2], r[3], 1, (int)len);
+        a.line.p0.x = lx;
+        a.line.p0.y = ly;
+        memset(&g, 0, sizeof(g));
+        g.show = 1;
+        draw(&a, &g);
+        drawn = box(b);
+        cases++;
+        if (res == '-') {           /* equal points */
+            i = drawn == 0;
+        } else if (res == 'D') {    /* T40 / T41 drawbox */
+            e[0] = v[0];
+            e[1] = v[1];
+            e[2] = lo(v[0] + (v[2] ? v[2] - 1 : 0), W - 1);
+            e[3] = lo(v[1] + (v[3] ? v[3] - 1 : 0), H - 1);
+            i = near(b, e, 0);
+        } else {
+            /* the whole way from rect.p0 to rect.p1 and no further; the
+             * vendor leaves p1 or its last step out */
+            major = abs(r[2] - r[0]) > abs(r[3] - r[1]) ? abs(r[2] - r[0]) : abs(r[3] - r[1]);
+            i = b[0] == lo(r[0], r[2]) && b[1] == lo(r[1], r[3]) && b[2] == hi(r[0], r[2]) &&
+                b[3] == hi(r[1], r[3]) && near(b, v, 1) && drawn == major + 1 && frame[r[1] * W + r[0]] &&
+                frame[r[3] * W + r[2]];
+        }
+        if (!i && failures++ < 12)
+            fprintf(stderr, "FAIL line: %s     ours: %d pixels (%d,%d)-(%d,%d)\n", line, drawn, b[0], b[1], b[2],
+                    b[3]);
+    }
+    fclose(f);
+    return cases;
+}
+
 static uint32_t rnd_state = 1;
 static int rnd(int lo, int hi)
 {
@@ -405,6 +466,13 @@ static void plain(void)
         if ((k == OSD_REG_COVER || k == OSD_REG_PIC || k == OSD_REG_BITMAP) &&
             (x0 < 0 || y0 < 0 || x0 >= x1 || y0 >= y1 || x1 >= W || y1 >= H))
             continue;
+        if (k == OSD_REG_SLASH)
+            continue;
+#if !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
+        /* the rectangle and not line.p0 / linelength since #2448 */
+        if (k == OSD_REG_HORIZONTAL_LINE || k == OSD_REG_VERTICAL_LINE)
+            continue;
+#endif
         inside += k == OSD_REG_COVER;
         draw(&a, &g);
         h = fnv(h, &jobs, sizeof(jobs));
@@ -478,9 +546,9 @@ static void odd_values(void)
 
 int main(int argc, char **argv)
 {
-    int cases;
+    int cases, line_cases;
 
-    if (argc != 2)
+    if (argc != 3)
         return 2;
     frame = fake_rmem_map(SIZE);
     picture = fake_rmem_map(4 * (W + 40) * (H + 40));
@@ -489,12 +557,13 @@ int main(int argc, char **argv)
     IMP_OSD_CreateGroup(0);
     IMP_OSD_Start(0);
     cases = vectors(argv[1]);
+    line_cases = line_vectors(argv[2]);
     plain();
     odd_values();
     if (failures) {
         fprintf(stderr, "osd place: %d failures\n", failures);
         return 1;
     }
-    printf("osd place: %d vendor cases, plain attributes unchanged\n", cases);
-    return cases ? 0 : 1;
+    printf("osd place: %d vendor cases, %d lines, plain attributes unchanged\n", cases, line_cases);
+    return cases && line_cases ? 0 : 1;
 }

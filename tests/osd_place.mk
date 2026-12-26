@@ -9,7 +9,8 @@ OSD_PLACE_ALL := $(PROJECT_DIR)/tests/t23/osd_place_test.c $(PROJECT_DIR)/src/t2
 
 .PHONY: osd-place
 osd-place: $(OSD_PLACE_BIN)
-	$(OSD_PLACE_BIN) $(PROJECT_DIR)/tests/$(OSD_PLACE_SOC)/vendor-$(OSD_PLACE_LIB)-osd-place.txt
+	$(OSD_PLACE_BIN) $(PROJECT_DIR)/tests/$(OSD_PLACE_SOC)/vendor-$(OSD_PLACE_LIB)-osd-place.txt \
+		$(PROJECT_DIR)/tests/$(OSD_PLACE_SOC)/vendor-$(OSD_PLACE_LIB)-osd-line.txt
 
 $(OSD_PLACE_BIN): $(OSD_PLACE_ALL) $(PROJECT_DIR)/src/t23/openimp_t23_osd_place.h \
 	$(PROJECT_DIR)/src/t23/openimp_t23_osd_abi.h $(PROJECT_DIR)/src/t23/openimp_t23_osd_ipu.h

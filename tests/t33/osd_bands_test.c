@@ -74,9 +74,15 @@ static void line_case(const char *name, int type, int y, int len, int lw, int ro
     top.data.lineRectData.linewidth = 2;
     a = top;
     a.type = type;
-    memset(&a.rect, 0, sizeof(a.rect));     /* the line alone says where */
-    a.line.p0.x = 40;
-    a.line.p0.y = y;
+    /* the rectangle says where (#2448), line.p0 is not read */
+    a.rect.p0.x = a.rect.p1.x = 40;
+    a.rect.p0.y = a.rect.p1.y = y;
+    if (type == OSD_REG_HORIZONTAL_LINE)
+        a.rect.p1.x += len - 1;
+    else
+        a.rect.p1.y += len - 1;
+    a.line.p0.x = 1;
+    a.line.p0.y = 220;
     a.data.lineRectData.linewidth = (uint32_t)lw;
     a.data.lineRectData.linelength = (uint32_t)len;
     h0 = IMP_OSD_CreateRgn(&top);

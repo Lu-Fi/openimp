@@ -988,3 +988,6 @@ What (`src/t23/openimp_osd_clip.h`, used by `openimp_t23_osd.c`, `openimp_t31_se
 - **Log:** one warning per region when a shown cover or mosaic is not in the picture; again after it was drawn or set (64, then every 1000th).
 
 Why: a mask that is silently missing shows what the user wanted hidden. Not changed: regions inside the frame, and pictures over the edge on T10 / T20 / T21 / T30 / T31 (not drawn, logged; there the IPU driver cannot cut them). Test: `osd-cover-*` in tests/t23, t30 (T20, T21, T30), t31, t32, t33, t40, t41.
+
+### 6.x (#2448) T23 / T32 / T33 / T40 / T41: OSD lines and slashes include their end point (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`draw_line_region`, `src/t23/openimp_t23_osd.c`): a line or slash is drawn from `rect.p0` up to and including `rect.p1`. The vendor `osd_draw_line` (T23 1.3.0 0x144) leaves the last step out: a slash (257,194)-(287,220) ends at (286,219), a horizontal line to x = 300 at 299. Coordinates outside the frame are cut per pixel, the vendor moves the end points to the edge, which changes the slope. Why: the end point is part of the line the application asked for (inclusive corners as in every other region type). Test: `osd-place` in tests/t23, t32, t33, t40, t41 (vendor-*-osd-line.txt).
