@@ -8,6 +8,8 @@
  * The T21 main-channel P lists of that recording mix words of two pictures
  * (0x5006c and 0xb0014 name different references), so only the sub P list
  * is kept.
+ * fixtures/t23_noring_*.txt: libimp 1.3.0 rate control + SliceInit under
+ * emulation, shared reference ring off (tools/t23_noring_list.py, #2429).
  * One "vdma_word=value" per pair, in list order.
  *
  * Inputs that are free choices of a picture (buffer addresses, QP, vpu
@@ -64,6 +66,11 @@ static void compare(const char *path, int p, uint32_t w, uint32_t h)
     size_t pairs = 0;
     size_t i;
     int bad = 0;
+#if defined(PLATFORM_T23)
+    /* see size_rules() */
+    uint32_t vendor = (h - 1u) << 16 | (w - 1u);
+    uint32_t window = (((h + 7u) & ~7u) - 1u) << 16 | (((w + 7u) & ~7u) - 1u);
+#endif
 
     load_stock(path);
     memset(&c, 0, sizeof(c));
@@ -115,6 +122,12 @@ static void compare(const char *path, int p, uint32_t w, uint32_t h)
     if (pairs != stock_pairs)
         printf("%s: %zu pairs, vendor %zu\n", path, pairs, stock_pairs);
     for (i = 0; i < pairs && i < stock_pairs; i++) {
+#if defined(PLATFORM_T23)
+        if ((stock[i * 2u + 1u] & 0xffffcu) == 0x50060u) {
+            assert(stock[i * 2u] == vendor);
+            stock[i * 2u] = window;
+        }
+#endif
         if (ours[i * 2u + 1u] == stock[i * 2u + 1u] &&
             ours[i * 2u] == stock[i * 2u])
             continue;
@@ -127,7 +140,6 @@ static void compare(const char *path, int p, uint32_t w, uint32_t h)
     assert(pairs == stock_pairs && bad == 0);
 }
 
-#if !defined(PLATFORM_T23)
 static uint32_t word(size_t pairs, uint32_t reg)
 {
     size_t i;
@@ -139,6 +151,32 @@ static uint32_t word(size_t pairs, uint32_t reg)
     return 0;
 }
 
+#if defined(PLATFORM_T23)
+/* The size rules of the T23 list, the same with and without the ring
+ * (#2429): 1.3.0 rate control and SliceInit under unicorn with these sizes.
+ * The window differs from the vendor on purpose where a side is no multiple
+ * of 8 (vendor: side - 1, there the VPU stalls on the first P picture). */
+static void size_rules(void)
+{
+    static const struct { uint16_t w, h; uint32_t window, fsc, emc; } v[] = {
+        { 64, 64, 0x003f003fu, 0, 0x00040303u },
+        { 320, 180, 0x00b7013fu, 0, 0x00040b13u },
+        { 320, 240, 0x00ef013fu, 0, 0x00040e13u },
+        { 480, 270, 0x010f01dfu, 0, 0x0004101du },
+        { 528, 288, 0x011f020fu, 0, 0x00041120u },
+        { 544, 288, 0x011f021fu, 0, 0x00001121u },
+        { 636, 356, 0x0167027fu, 0, 0x00001627u },
+        { 640, 350, 0x015f027fu, 0, 0x00001527u },
+        { 640, 360, 0x0167027fu, 0, 0x00001627u },
+        { 800, 624, 0x026f031fu, 0, 0x00002631u },
+        { 816, 608, 0x025f032fu, 0, 0x00002532u },
+        { 816, 609, 0x0267032fu, 0x08080303u, 0x00002632u },
+        { 640, 1920, 0x077f027fu, 0, 0x00007727u },
+        { 1920, 608, 0x025f077fu, 0, 0x00002577u },
+        { 1920, 1080, 0x0437077fu, 0x08080303u, 0x00004377u },
+        { 2304, 1296, 0x050f08ffu, 0x08080303u, 0x0000508fu },
+    };
+#else
 /* The size rules of the T21 P list (#2426).  Expected words: the 1.0.33
  * rate control and H264E_T21_SliceInit run under unicorn with these sizes
  * (tools/eprc_oracle.py Sim). */
@@ -161,6 +199,7 @@ static void size_rules(void)
         { 1920, 1080, 0x043f077fu, 0x88080303u },
         { 1920, 1088, 0x043f077fu, 0x88080303u },
     };
+#endif
     static h264_cabac_t cabac;
     unsigned int k, p, ring;
 
@@ -199,8 +238,19 @@ static void size_rules(void)
                     assert(word(pairs, 0x50060) == v[k].window);
                     assert(word(pairs, 0x5004c) == v[k].fsc);
                 }
+#if defined(PLATFORM_T23)
+                if (p) {
+                    assert(word(pairs, 0x50040) == 0x871f5008u);
+                    assert(word(pairs, 0x50048) == 0x02000200u);
+                    assert(word(pairs, 0x50000) == 0x547fd9b1u);
+                }
+                assert(word(pairs, 0x30000) == v[k].emc);
+                assert(word(pairs, 0xb0000) ==
+                       (p ? 0x0002ff63u : 0x0002ff21u));
+#else
                 assert(word(pairs, 0xb0000) ==
                        (p ? 0x0002ffffu : 0x0002ffbdu));
+#endif
                 assert(word(pairs, 0x60014) == (ring ? 0x6000000u : 0u));
                 assert(word(pairs, 0x60018) == (ring ? 0x6400000u : 0u));
                 /* the visible size stays in the loop-filter registers */
@@ -208,7 +258,6 @@ static void size_rules(void)
                        ((v[k].h - 1u) << 16 | (v[k].w - 1u)));
             }
 }
-#endif
 
 int main(void)
 {
@@ -217,10 +266,14 @@ int main(void)
     compare("fixtures/t23_stock_I.txt", 0, 1280, 720);
     compare("fixtures/t23_stock_P.txt", 1, 1280, 720);
     compare("fixtures/t23_stock_sub_P.txt", 1, 640, 360);
+    compare("fixtures/t23_noring_320x180_I.txt", 0, 320, 180);
+    compare("fixtures/t23_noring_320x180_P.txt", 1, 320, 180);
+    compare("fixtures/t23_noring_2304x1296_I.txt", 0, 2304, 1296);
+    compare("fixtures/t23_noring_2304x1296_P.txt", 1, 2304, 1296);
 #else
     compare("fixtures/t21_stock_I.txt", 0, 1280, 720);
     compare("fixtures/t21_stock_sub_P.txt", 1, 640, 360);
-    size_rules();
 #endif
+    size_rules();
     return 0;
 }

@@ -1727,15 +1727,8 @@ static void t30_fill_slice(T30HelixEncoder *encoder,
         slice->reference_c = encoder->reference[encoder->reference_index].c;
 #endif
     }
-#if defined(PLATFORM_T23)
-    else {
-        /* An IDR does not predict, but the T21-family list still programs
-         * reference addresses into the VDMA/recon blocks.  Point them at
-         * the idle reconstruction buffer instead of physical address 0. */
-        slice->reference_y = encoder->reference[output_index ^ 1u].y;
-        slice->reference_c = encoder->reference[output_index ^ 1u].c;
-    }
-#endif
+    /* An IDR without the ring has reference address 0, like the vendor
+     * (T21 1.0.33 0x20420, T23 1.3.0 hwicodec 0x29218). */
     slice->output_y = encoder->reference[output_index].y;
     slice->output_c = encoder->reference[output_index].c;
 #if defined(HELIX_T21_SYNTAX)
@@ -3552,12 +3545,7 @@ static int t30_ref_share_alloc(T30HelixEncoder *encoder, const char *tag)
     env = getenv("OPENIMP_REF_SHARE_DEBUG");
     encoder->ref_share_debug = env && env[0] == '1';
     env = getenv("OPENIMP_REF_SHARE_FLAGS");
-    encoder->ring_flags = env ? (uint8_t)strtoul(env, NULL, 16) :
-#if defined(PLATFORM_T23)
-                          T21_RING_VENDOR_ME;
-#else
-                          0u;
-#endif
+    encoder->ring_flags = env ? (uint8_t)strtoul(env, NULL, 16) : 0u;
     env = getenv("OPENIMP_REF_SHARE_B0");
     encoder->ring_b0 = env ? (uint8_t)strtoul(env, NULL, 16) : 0u;
     IMP_LOG_INFO("Encoder", "Helix: reference sharing on (ring %uK instead "
