@@ -7,7 +7,9 @@
  *    must lie where the vendor puts them.
  * 2. offPos 0 with scale 0 or 1 draws what it drew before #2441: FNV-1a over
  *    the IPU jobs and frames of PLAIN_CASES random regions, value from the
- *    code before the change.
+ *    code before the change.  Covers, pictures and bitmaps only when they are
+ *    inside the frame: at its edges they changed with #2447
+ *    (tests/osd_cover_test.c).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -28,6 +30,9 @@
 #include "t23/openimp_t23_osd_place.h"
 #define HAVE_PLACE
 #endif
+#if __has_include("t23/openimp_osd_clip.h")
+#define HAVE_CLIP
+#endif
 
 int IMP_OSD_CreateGroup(int group);
 IMPRgnHandle IMP_OSD_CreateRgn(IMPOSDRgnAttr *attr);
@@ -40,15 +45,15 @@ int IMP_OSD_Start(int group);
 #define SIZE (W * H * 3 / 2)
 #define PLAIN_CASES 4000
 #if defined(PLATFORM_T33)
-#define PLAIN_HASH 0xefefc99fu
+#define PLAIN_HASH 0x77dc6588u
 #elif defined(PLATFORM_T32)
-#define PLAIN_HASH 0xeb3bd2d7u
+#define PLAIN_HASH 0xbc163f71u
 #elif defined(PLATFORM_T40)
-#define PLAIN_HASH 0xca215910u
+#define PLAIN_HASH 0x1dfeedc6u
 #elif defined(PLATFORM_T41)
-#define PLAIN_HASH 0xca215910u
+#define PLAIN_HASH 0x1dfeedc6u
 #else
-#define PLAIN_HASH 0xca215910u
+#define PLAIN_HASH 0x1dfeedc6u
 #endif
 
 #define FAKE_FD 977
@@ -196,8 +201,31 @@ static int check(int kind, const int r[4], const IMPOSDGrpRgnAttr *g, char res, 
 
     switch (kind) {
     case OSD_REG_COVER:
-        if (res != 'I')
+        if (res != 'I') {
+#if defined(HAVE_CLIP)
+            /* #2447: the vendor drops a cover of which one column or row is
+             * left (T23: would be, had it been moved), ours is drawn */
+            struct t23_osd_box l;
+            IMPOSDRgnAttr a;
+
+            set_region(&a, kind, r[0], r[1], r[2], r[3], 1, 0);
+            if (t23_osd_place_cover(&a, g, W, H, &l) != 0)
+                return drawn != 0 || jobs != 0;
+#if defined(PLATFORM_T23)
+            if (l.x0 != r[0] || l.y0 != r[1] || l.x1 != r[2] || l.y1 != r[3])
+                return 1;
+#else
+            if (l.x0 != l.x1 && l.y0 != l.y1)
+                return 1;
+#endif
+            if (!jobs)              /* T41: drawn by the CPU */
+                return b[0] != l.x0 || b[1] != l.y0 || b[2] != l.x1 || b[3] != l.y1;
+            return (int)c[3] != l.x0 || (int)c[4] != l.y0 || (int)c[5] != l.x1 - l.x0 + 1 ||
+                   (int)c[6] != l.y1 - l.y0 + 1;
+#else
             return jobs != 0;
+#endif
+        }
         return jobs != 1 || (int)c[3] != v[0] || (int)c[4] != v[1] || (int)c[5] != v[2] || (int)c[6] != v[3];
     case OSD_REG_PIC:
     case OSD_REG_BITMAP: {
@@ -352,7 +380,7 @@ static void plain(void)
 {
     static const int kinds[] = { 1, 2, 3, 4, 5, 6, 7, 9 };
     uint32_t h = 0x811c9dc5u;
-    int i;
+    int i, inside = 0;
 
     for (i = 0; i < PLAIN_CASES; i++) {
         int k = kinds[rnd(0, 8)], x0 = rnd(-20, W + 20), y0 = rnd(-20, H + 20);
@@ -374,12 +402,16 @@ static void plain(void)
         g.fgAlhpa = rnd(0, 256);
         g.scalex = s & 1 ? 1.0f : 0.0f;
         g.scaley = s & 2 ? 1.0f : 0.0f;
+        if ((k == OSD_REG_COVER || k == OSD_REG_PIC || k == OSD_REG_BITMAP) &&
+            (x0 < 0 || y0 < 0 || x0 >= x1 || y0 >= y1 || x1 >= W || y1 >= H))
+            continue;
+        inside += k == OSD_REG_COVER;
         draw(&a, &g);
         h = fnv(h, &jobs, sizeof(jobs));
         h = fnv(h, job, sizeof(job));
         h = fnv(h, frame, SIZE);
     }
-    if (h != PLAIN_HASH) {
+    if (inside < 100 || h != PLAIN_HASH) {
         fprintf(stderr, "FAIL plain attributes: 0x%08xu, before #2441 0x%08xu\n", h, PLAIN_HASH);
         failures++;
     }
@@ -391,6 +423,7 @@ static void odd_values(void)
     static const int v[] = { -0x7fffffff - 1, -100000, -5, 0, 7, 100000, 0x7fffffff };
     static const float s[] = { -3.0f, 1e-30f, 2.0f, 1e30f, -1e30f, 0.0f / 0.0f };
     static const int kinds[] = { 1, 2, 3, 4, 5, 6, 7, 9 };
+    uint32_t n;
     int i, b[4];
 
     for (i = 0; i < 20000; i++) {
@@ -413,8 +446,9 @@ static void odd_values(void)
         g.scalex = s[rnd(0, 6)];
         g.scaley = s[rnd(0, 6)];
         draw(&a, &g);
-        if (jobs && ((int)job[9] < 0 || (int)job[10] < 0 || job[9] >= W - 1 || job[10] >= H - 1 || job[11] < 2 ||
-                     job[12] < 2 || job[10] + job[12] > H)) {
+        n = k == OSD_REG_COVER ? 1 : 2;     /* a cover of one column or row is drawn */
+        if (jobs && ((int)job[9] < 0 || (int)job[10] < 0 || job[9] > W - n || job[10] > H - n || job[11] < n ||
+                     job[12] < n || job[10] + job[12] > H)) {
             fprintf(stderr, "FAIL odd values: kind %d job %d %d %u %u\n", k, (int)job[9], (int)job[10], job[11],
                     job[12]);
             failures++;

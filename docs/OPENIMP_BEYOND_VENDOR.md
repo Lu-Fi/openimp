@@ -970,3 +970,16 @@ What (`src/t23/openimp_t23_osd_place.h`, `area_box` in `openimp_t23_osd.c`), onl
 - **Scale 0 is 1.0 for the lines of T23 / T32 / T33 and the slash of T40 / T41** as for all other regions (vendor `osd_draw_line` T23 0x180-0x1e0: every point at 0,0).
 - **T40 / T41 horizontal / vertical line at the bottom / right edge:** moved in by 2 * (width + 1) as the vendor, but also right with a scale (the vendor scales the corrected coordinate again and misses the frame).
 Why: the vendor result is a wrong picture. Test: `osd-place` in tests/t23, t32, t33, t40, t41.
+
+### 6.x (#2447) all SoCs: a cover (privacy mask) is drawn wherever it is in the picture (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`src/t23/openimp_osd_clip.h`, used by `openimp_t23_osd.c`, `openimp_t31_services.c` and `openimp_t33_osd_sw.c`): the part of a cover that is in the frame is always drawn. Vendor behaviour, taken from the OSD update of each library with `tools/osd_place_oracle.py ... edge` (200 vectors per SoC, tests/t*/vendor-*-osd-edge.txt):
+- **Corner left of or above the frame:** T31 1.1.6, T23 1.3.0, T32 2.2.0, T40 1.3.1 and T41 1.2.5 draw nothing (unsigned compare of the smallest corner); T10 / T20 3.12.0, T21 1.0.33, T30 1.0.5 and T33 2.0.2.1 cut it, as we do.
+- **One column or row left (or a cover one pixel wide or high):** T21, T23, T31, T32, T33, T40 and T41 draw nothing.
+- **Right / bottom edge:** all vendor libraries draw. Those of T20, T23 and T31 hand the uncut size to an IPU driver that does not cut it; ours is cut to the frame.
+- **Cover next to the frame:** T20 and T30 mask the edge column or row although the cover is outside; ours is not drawn and logged.
+- **T23 with offPos:** the vendor leaves the cover at its rectangle, but drops it when the moved one would have one column or row left; ours stays drawn.
+- **T41, only the last column or row of the picture:** drawn by the CPU. The T41 IPU driver cuts at width - 1 / height - 1 and programs 100x100 pixels when nothing is left (`ingenic_ipu_v13.c` `_ipu_set_osd_chx_route`). Of a larger cover at the right edge that driver still leaves out the last column, as with the vendor library (#2451).
+- **Mosaic regions (T23, T32, T33, T40, T41) over the edge** are cut to the frame; the vendor refuses them (T23 1.3.0 0x1a98-0x1aac). `IMP_OSD_SetMosaic` itself still returns 0x80020040.
+- **Log:** one warning per region when a shown cover or mosaic is not in the picture; again after it was drawn or set (64, then every 1000th).
+
+Why: a mask that is silently missing shows what the user wanted hidden. Not changed: regions inside the frame, and pictures over the edge on T10 / T20 / T21 / T30 / T31 (not drawn, logged; there the IPU driver cannot cut them). Test: `osd-cover-*` in tests/t23, t30 (T20, T21, T30), t31, t32, t33, t40, t41.

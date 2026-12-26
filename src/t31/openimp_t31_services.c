@@ -24,6 +24,7 @@
 #if !defined(PLATFORM_T23)
 #include "openimp_t31_osd_abi.h"
 #include "openimp_t31_osd_draw.h"
+#include "t23/openimp_osd_clip.h"
 #endif
 #include "imp/imp_system.h"
 
@@ -92,6 +93,7 @@ struct t31_osd_region {
     uint8_t *mask;
     uint32_t mask_size;
     int mask_ok;
+    int cover_out;              /* t31_osd_cover_note() reported it */
 };
 
 static pthread_mutex_t osd_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -286,6 +288,24 @@ static void t31_osd_load_region(struct t31_osd_region *r)
     r->active = r->last = next;
 }
 
+/*
+ * A shown cover is a privacy mask: when it is not in the picture the
+ * application gets one warning (why != NULL), again after it was drawn in
+ * between or its attribute was set (#2447).  Called with osd_lock held.
+ */
+static void t31_osd_cover_note(struct t31_osd_region *r, const char *why, uint32_t w, uint32_t h)
+{
+    static unsigned int notes;
+
+    if (r->cover_out == (why != NULL))
+        return;
+    r->cover_out = why != NULL;
+    if (why && (notes++ < 64u || notes % 1000u == 0u))
+        IMP_LOG(LOG_WARNING, "OSD", "group %d region %d: cover (%d,%d)-(%d,%d) not drawn, %s (frame %ux%u)",
+                r->group, (int)(r - osd_regions), r->attr.rect.p0.x, r->attr.rect.p0.y, r->attr.rect.p1.x,
+                r->attr.rect.p1.y, why, w, h);
+}
+
 /* Draw one LINE/RECT/BITMAP region into the frame like stock libimp: opaque,
  * on the CPU, offPos added, clipped. Needs fmt MONOWHITE for LINE/RECT. */
 static void t31_osd_draw_cpu(struct osd_canvas *cv, const struct t31_osd_region *r)
@@ -446,7 +466,8 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
     uint32_t width, height, phys, virt, bg_h, fsize;
     struct t31_ipu_param p;
     int order[T31_OSD_REGIONS];
-    uint32_t band_y0[T31_OSD_REGIONS], band_y1[T31_OSD_REGIONS];
+    struct t23_osd_box box[T31_OSD_REGIONS];    /* of order[], inside the frame */
+    uint32_t pitch;
     int cpu_order[T31_OSD_REGIONS];
     int count = 0, cpu_count = 0, i;
     int ipu_enabled;
@@ -463,8 +484,11 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
     memcpy(&phys, fi + 0x18, 4);
     memcpy(&virt, fi + 0x1c, 4);
     memcpy(&fsize, fi + 0x14, 4);
-    if (!phys || !width || !height || (width & 15u))
+    if (!width || !height)
         return 0;
+    /* a width that is no multiple of 16 (a picture rotated to 1080 or 360,
+     * #2447): the lines are ALIGN16(width) apart, as in the vendor */
+    pitch = (width + 15u) & ~15u;
     bg_h = (height + 15u) & ~15u;
 
     pthread_mutex_lock(&osd_lock);
@@ -472,8 +496,20 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
         pthread_mutex_unlock(&osd_lock);
         return 0;
     }
+    if (!phys || ((width & 15u) && fsize && fsize < pitch * bg_h + pitch * ((height + 1u) / 2u))) {
+        for (i = 0; i < T31_OSD_REGIONS; i++) {
+            struct t31_osd_region *r = &osd_regions[i];
+
+            if (r->created && r->group == group && r->group_attr.show && r->attr.type == OSD_REG_COVER)
+                t31_osd_cover_note(r, phys ? "line pitch not supported" : "no bus address of the picture",
+                                   width, height);
+        }
+        pthread_mutex_unlock(&osd_lock);
+        return 0;
+    }
     for (i = 0; i < T31_OSD_REGIONS; i++) {
-        const struct t31_osd_region *r = &osd_regions[i];
+        struct t31_osd_region *r = &osd_regions[i];
+        struct t23_osd_box b;
         uint32_t w, h;
         int j;
 
@@ -488,8 +524,23 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
             cpu_count++;
             continue;
         }
-        if (!r->created || r->group != group || !r->group_attr.show ||
-            t31_osd_rect_size(&r->attr, &w, &h) != 0)
+        if (!r->created || r->group != group || !r->group_attr.show)
+            continue;
+        b.x0 = r->attr.rect.p0.x;
+        b.y0 = r->attr.rect.p0.y;
+        b.x1 = r->attr.rect.p1.x;
+        b.y1 = r->attr.rect.p1.y;
+        if (r->attr.type == OSD_REG_COVER) {
+            /* what of it is in the frame, corners in any order (#2447); this
+             * IPU driver does not cut at the edges */
+            if (osd_clip_box(&b, (int)width, (int)height) != 0) {
+                t31_osd_cover_note(r, "outside the frame", width, height);
+                continue;
+            }
+            t31_osd_cover_note(r, ipu_enabled ? NULL : "the IPU OSD is off", width, height);
+            goto draw;
+        }
+        if (t31_osd_rect_size(&r->attr, &w, &h) != 0)
             continue;
         if (r->attr.rect.p0.x < 0 || r->attr.rect.p0.y < 0 ||
             (uint32_t)r->attr.rect.p0.x + w > width ||
@@ -507,14 +558,16 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
             oob_count++;
             continue;
         }
-        if (!(r->attr.type == OSD_REG_COVER ||
-              ((r->attr.type == OSD_REG_PIC || r->attr.type == OSD_REG_PIC_RMEM) &&
-               r->active >= 0)))
+        if ((r->attr.type != OSD_REG_PIC && r->attr.type != OSD_REG_PIC_RMEM) || r->active < 0)
             continue;
+draw:
         for (j = count; j > 0 && osd_regions[order[j - 1]].group_attr.layer >
-                                  r->group_attr.layer; j--)
+                                  r->group_attr.layer; j--) {
             order[j] = order[j - 1];
+            box[j] = box[j - 1];
+        }
         order[j] = i;
+        box[j] = b;
         count++;
     }
     /* LINE/RECT/BITMAP first (stock order). The frame is cached rmem that
@@ -530,22 +583,22 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
      * rmem ioctl. Flushing only the drawn spans was measured on the host at
      * thousands of ioctls per frame for a full-frame RECT - slower. */
     if (cpu_count > 0 && virt &&
-        (!fsize || fsize >= width * bg_h + width * ((height + 1u) / 2u))) {
+        (!fsize || fsize >= pitch * bg_h + pitch * ((height + 1u) / 2u))) {
         struct osd_canvas cv;
 
-        osd_canvas_init(&cv, (uint8_t *)(uintptr_t)virt, width, height, width,
-                        (size_t)width * bg_h);
+        osd_canvas_init(&cv, (uint8_t *)(uintptr_t)virt, width, height, pitch,
+                        (size_t)pitch * bg_h);
         if (osd_canvas_valid(&cv)) {
             cv.dry = 1;
             for (i = 0; i < cpu_count; i++)
                 t31_osd_draw_cpu(&cv, &osd_regions[cpu_order[i]]);
             if (cv.ymin <= cv.ymax) {
                 uint32_t y0 = (uint32_t)cv.ymin, y1 = (uint32_t)cv.ymax + 1u;
-                void *yp = (void *)(uintptr_t)(virt + y0 * width);
-                void *uvp = (void *)(uintptr_t)(virt + width * bg_h +
-                                                (y0 / 2u) * width);
-                uint32_t ylen = (y1 - y0) * width;
-                uint32_t uvlen = ((y1 + 1u) / 2u - y0 / 2u) * width;
+                void *yp = (void *)(uintptr_t)(virt + y0 * pitch);
+                void *uvp = (void *)(uintptr_t)(virt + pitch * bg_h +
+                                                (y0 / 2u) * pitch);
+                uint32_t ylen = (y1 - y0) * pitch;
+                uint32_t uvlen = ((y1 + 1u) / 2u - y0 / 2u) * pitch;
 
                 DMA_RmemFlushCache(yp, ylen, 0 /* write back + invalidate */);
                 DMA_RmemFlushCache(uvp, uvlen, 0);
@@ -589,7 +642,7 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
         int n = count - i < 4 ? count - i : 4;
 
         memset(&p, 0, sizeof(p));
-        p.bg_w = width;
+        p.bg_w = pitch;
         p.bg_h = bg_h;
         p.bg_fmt = T31_IPU_FMT_NV12;
         p.out_fmt = T31_IPU_FMT_NV12;
@@ -600,14 +653,13 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
             struct t31_ipu_osd_ch *c = &p.ch[k];
             int global = g->gAlphaEn > 0;
             uint32_t alpha = global ? (uint32_t)g->fgAlhpa & 0xffu : 0xffu;
-            uint32_t w = 0, h = 0;
+            const struct t23_osd_box *b = &box[i + k];
 
-            t31_osd_rect_size(&r->attr, &w, &h);
             c->fmt = T31_IPU_FMT_BGRA_8888;
-            c->pos_x = (uint32_t)r->attr.rect.p0.x;
-            c->pos_y = (uint32_t)r->attr.rect.p0.y;
-            c->src_w = w;
-            c->src_h = h;
+            c->pos_x = (uint32_t)b->x0;
+            c->pos_y = (uint32_t)b->y0;
+            c->src_w = (uint32_t)(b->x1 - b->x0) + 1u;
+            c->src_h = (uint32_t)(b->y1 - b->y0) + 1u;
             if (r->attr.type == OSD_REG_COVER) {
                 /* stock _ipu_set_osdx_mask (verified constants) */
                 uint32_t word = r->cover_word, a = word >> 24;
@@ -631,7 +683,7 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
             struct osd_probe pr;
             int probing = osd_retry_active &&
                           osd_probe_begin(&pr, &osd_regions[order[i]], virt,
-                                          width, height);
+                                          pitch, height);
             int tries = 0;
 
             ipu_ret = ioctl(osd_ipu_fd, T31_IPU_START, &p);
@@ -694,10 +746,6 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
             osd_ipu_errors = 0;
         }
     }
-    for (i = 0; i < count; i++) {
-        band_y0[i] = (uint32_t)osd_regions[order[i]].attr.rect.p0.y;
-        band_y1[i] = (uint32_t)osd_regions[order[i]].attr.rect.p1.y + 1u;
-    }
     pthread_mutex_unlock(&osd_lock);
 
     /* The IPU wrote the frame behind the CPU cache; drop stale lines of the
@@ -709,14 +757,14 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
     if (ipu_enabled && count > 0 && virt &&
         !(flags & OPENIMP_T31_OSD_DMA_ONLY)) {
         for (i = 0; i < count; i++) {
-            uint32_t y0 = band_y0[i];
-            uint32_t y1 = band_y1[i];
+            uint32_t y0 = (uint32_t)box[i].y0;
+            uint32_t y1 = (uint32_t)box[i].y1 + 1u;
 
-            DMA_RmemFlushCache((void *)(uintptr_t)(virt + y0 * width),
-                               (y1 - y0) * width, 2 /* invalidate */);
-            DMA_RmemFlushCache((void *)(uintptr_t)(virt + width * bg_h +
-                                                   (y0 / 2u) * width),
-                               ((y1 + 1u) / 2u - y0 / 2u) * width, 2);
+            DMA_RmemFlushCache((void *)(uintptr_t)(virt + y0 * pitch),
+                               (y1 - y0) * pitch, 2 /* invalidate */);
+            DMA_RmemFlushCache((void *)(uintptr_t)(virt + pitch * bg_h +
+                                                   (y0 / 2u) * pitch),
+                               ((y1 + 1u) / 2u - y0 / 2u) * pitch, 2);
         }
     }
     return result;
@@ -1016,6 +1064,7 @@ int IMP_OSD_SetRgnAttr(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
         return t31_fail(ENOENT);
     }
     osd_regions[handle].attr = *attr;
+    osd_regions[handle].cover_out = 0;
     t31_osd_load_region(&osd_regions[handle]);
     pthread_mutex_unlock(&osd_lock);
     return 0;

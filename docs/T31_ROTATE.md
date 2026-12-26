@@ -95,8 +95,8 @@ and IVS bound to that channel also see the rotated picture.
   `enc_w`.
 - Unlike the vendor, the frame record's width and height are set to the
   rotated size. OpenIMP consumers that size themselves from the record then
-  see what they get: the JPEG fan-out copy, the IPU OSD (which needs a width
-  that is a multiple of 16), IVS, and SnapFrame.
+  see what they get: the JPEG fan-out copy, the IPU OSD (any width since #2447;
+  before, a width that is no multiple of 16 got no OSD), IVS, and SnapFrame.
 - `SetChnRotate` also takes effect on a running channel from the next
   frame. It rejects odd or zero sizes and modes above 3. The rotation is
   skipped, with one warning, if the capture record matches neither

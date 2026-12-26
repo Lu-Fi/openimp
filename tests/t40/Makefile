@@ -593,3 +593,8 @@ OSD_PLACE_LIB := 1.3.1
 OSD_PLACE_DEFS := -DPLATFORM_T40
 include $(PROJECT_DIR)/tests/osd_place.mk
 check: osd-place
+
+# covers over the frame edges (#2447)
+include $(PROJECT_DIR)/tests/osd_cover.mk
+$(eval $(call osd_cover,t40,t40/vendor-1.3.1-osd-edge.txt,-DPLATFORM_T40,t23/openimp_t23_osd.c))
+check: osd-cover-t40

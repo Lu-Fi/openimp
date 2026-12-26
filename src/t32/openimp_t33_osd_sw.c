@@ -5,6 +5,7 @@
  */
 #include <string.h>
 
+#include "t23/openimp_osd_clip.h"
 #include "t32/openimp_t33_osd_sw.h"
 
 #define T33_OSD_ERR_PARAM ((int)0x80020040)
@@ -269,28 +270,23 @@ int t33_osd_draw_pic(const T33OsdFrame *f, T33OsdRgn *r, T33OsdGrp *g)
 /* the cover of the vendor type-1 path (0x170d8c..0x171054, 0x1712f4..0x171450) */
 int t33_osd_draw_cover(const T33OsdFrame *f, T33OsdRgn *r, T33OsdGrp *g, uint32_t colour)
 {
-    int32_t x0, y0, x1, y1, a, b, c, d, y, k;
+    int32_t x0, y0, x1, y1, y, k;
     uint32_t stride, uv0, al = 255;
+    struct t23_osd_box b = { r->x0, r->y0, r->x1, r->y1 };
     uint8_t Y, U, V;
 
     if (g->scalex == 0.0f)
         g->scalex = 1.0f;
     if (g->scaley == 0.0f)
         g->scaley = 1.0f;
-    a = (int32_t)((float)r->x0 * g->scalex);
-    b = (int32_t)((float)r->x1 * g->scalex);
-    c = (int32_t)((float)r->y0 * g->scaley);
-    d = (int32_t)((float)r->y1 * g->scaley);
-    x0 = imax(imin(a, b) + g->offx, 0);
-    x1 = imax(imax(a, b) + g->offx, 0);
-    y0 = imax(imin(c, d) + g->offy, 0);
-    y1 = imax(imax(c, d) + g->offy, 0);
-    x0 = imin(x0, f->width - 1);
-    x1 = imin(x1, f->width - 1);
-    y0 = imin(y0, f->height - 1);
-    y1 = imin(y1, f->height - 1);
-    if (x0 == x1 || y0 == y1)
-        return T33_OSD_ERR_PARAM;       /* the vendor logs and draws nothing */
+    /* beyond vendor (#2447): one visible column or row is drawn too, the
+     * vendor logs and draws nothing (0x170d8c..) */
+    if (osd_clip_cover(&b, g->scalex, g->scaley, g->offx, g->offy, f->width, f->height) != 0)
+        return T33_OSD_ERR_PARAM;
+    x0 = b.x0;
+    y0 = b.y0;
+    x1 = b.x1;
+    y1 = b.y1;
     if (g->alpha_en > 0) {
         al = (uint8_t)g->fg_alpha;
         if (!al)
