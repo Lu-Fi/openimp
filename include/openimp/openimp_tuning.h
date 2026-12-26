@@ -34,7 +34,7 @@ typedef struct {
     uint8_t saturation;
     uint8_t sharpness;
     uint8_t hue;
-    uint8_t gain_feedback;
+    uint8_t gain_feedback;       /* worker on T21, T31 and T41; no effect on T23, T30 and T40 */
     uint8_t auto_white_balance;
     uint16_t red_gain;
     uint16_t blue_gain;

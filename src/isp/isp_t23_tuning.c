@@ -568,9 +568,8 @@ T23_MC_GET_PTR(GetAutoZoom, T23_CID_AUTO_ZOOM, T23F_NULLCHK)
 T23_MC_SET(SetScalerLv, T23_CID_SCALER_LV, void *, 0)
 /* The T23 module and the public IMPISPSENSORAttr both lay out 20 bytes
  * {hts, vts, fps, width, height} (vendor 1.3.0 imp_isp.h: not 12 bytes, see
- * include/imp/imp_isp.h), so copy the driver's reply through unchanged; go
- * through a local buffer only so a NULL caller pointer still makes the
- * driver call (T23F_NULLCHK semantics). */
+ * include/imp/imp_isp.h): the reply goes through unchanged, and only
+ * after a successful read.  NULL: -1 without a driver call. */
 int IMP_ISP_MultiCamera_Tuning_GetSensorAttr(int num, void *p)
 {
     uint32_t attr[5] = { 0 };
