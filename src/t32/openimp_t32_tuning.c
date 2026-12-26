@@ -173,6 +173,8 @@ static int32_t tun_pass(int num, int dir, uint32_t id, void *p)
 }
 
 /* ---- enable / disable ---------------------------------------------------- */
+void OpenIMP_ISP_MaskSensorOn(int num, int restart);    /* isp/openimp_isp_mask.h */
+
 int32_t IMP_ISP_EnableTuning(void)
 {
     uint32_t fps;
@@ -199,6 +201,7 @@ int32_t IMP_ISP_EnableTuning(void)
     for (i = 0; i < T32_VI_MAX; i++)
         if (OpenIMP_T32_SensorState(i) == 2 && tun_ioctl(i, T32_GET, ID_SENSOR_FPS, 0, &fps) == 0)
             IMP_LOG_DBG(TAG, "VI %d sensor fps %u/%u", i, fps >> 16, fps & 0xffff);
+    OpenIMP_ISP_MaskSensorOn(-1, 0);    /* masks that waited for tuning (#2456) */
     return 0;
 }
 

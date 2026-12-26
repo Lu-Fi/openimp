@@ -848,7 +848,7 @@ static unsigned char p3_mask_cache[4][P3_MASK_SIZE];
  * only input 0, whose channels are the FrameSource channels 0..2 */
 #include "../isp/openimp_isp_mask.h"
 static unsigned char p3_mask_sent[P3_MASK_SIZE];
-static int p3_mask_set;
+static int p3_mask_set[4], p3_mask_stale[4];    /* stale: the driver may not have them (#2456) */
 
 /* called with isp_mask_lock held */
 static int p3_mask_send(IMPVI_NUM num, unsigned char *raw, int changed_only)
@@ -863,17 +863,18 @@ static int p3_mask_send(IMPVI_NUM num, unsigned char *raw, int changed_only)
         return 0;
     if (p3_tuning_pointer(num, 0, TISP_CID_MASK, memcmp(out, raw, sizeof(out)) ? out : raw) != 0)
         return -6;
-    if (num == IMPVI_MAIN) {
+    if (num == IMPVI_MAIN)
         memcpy(p3_mask_sent, out, sizeof(out));
-        p3_mask_set = 1;
-    }
+    p3_mask_set[num] = 1;
+    p3_mask_stale[num] = 0;
     return 0;
 }
 
 void OpenIMP_ISP_MaskChannelOn(int chn)
 {
     pthread_mutex_lock(&isp_mask_lock);
-    if (chn >= 0 && chn < 3 && p3_mask_set && p3_mask_send(IMPVI_MAIN, p3_mask_cache[0], 1) != 0)
+    if (chn >= 0 && chn < 3 && p3_mask_set[0] &&
+        p3_mask_send(IMPVI_MAIN, p3_mask_cache[0], !p3_mask_stale[0]) != 0)
         IMP_LOG(LOG_ERR, "IMP-ISP", "ISP masks refused by the driver for the size of channel %d", chn);
     pthread_mutex_unlock(&isp_mask_lock);
 }
@@ -881,7 +882,23 @@ void OpenIMP_ISP_MaskChannelOn(int chn)
 void OpenIMP_ISP_MaskReset(void)
 {
     pthread_mutex_lock(&isp_mask_lock);
-    p3_mask_set = 0;
+    memset(p3_mask_set, 0, sizeof(p3_mask_set));
+    memset(p3_mask_stale, 0, sizeof(p3_mask_stale));
+    pthread_mutex_unlock(&isp_mask_lock);
+}
+
+void OpenIMP_ISP_MaskSensorOn(int num, int restart)
+{
+    int n;
+
+    pthread_mutex_lock(&isp_mask_lock);
+    for (n = 0; n < 4; n++) {
+        if (!p3_mask_set[n] || (num >= 0 && num != n))
+            continue;
+        p3_mask_stale[n] |= restart;
+        if (p3_mask_stale[n])
+            (void)p3_mask_send((IMPVI_NUM)n, p3_mask_cache[n], 0);     /* tuning off: at EnableTuning / EnableChn */
+    }
     pthread_mutex_unlock(&isp_mask_lock);
 }
 

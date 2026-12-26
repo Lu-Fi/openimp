@@ -170,6 +170,12 @@ static void kmsg_trace_impl(const char *fmt, ...);
 } while (0)
 
 extern void OpenIMP_ISP_MaskReset(void) __attribute__((weak));    /* openimp_isp_mask.h */
+extern void OpenIMP_ISP_MaskSensorOn(int num, int restart) __attribute__((weak));
+static void ts_mask_sensor_on(int num, int restart)
+{
+    if (OpenIMP_ISP_MaskSensorOn)
+        OpenIMP_ISP_MaskSensorOn(num, restart);
+}
 
 int IMP_ISP_Open(void)
 {
@@ -4835,7 +4841,7 @@ int IMP_ISP_Tuning_SetScalerLv(void *scaler_level)
 
 /* the masks as the application gave them (colours in YUV) and as sent */
 static uint8_t isp_mask_raw[ISP_MASK_ATTR_SIZE], isp_mask_sent[ISP_MASK_ATTR_SIZE];
-static int isp_mask_set;
+static int isp_mask_set, isp_mask_stale;    /* stale: the driver may not have them (#2456) */
 
 /* called with isp_mask_lock held */
 static int isp_mask_send(uint8_t *raw)
@@ -4850,30 +4856,53 @@ static int isp_mask_send(uint8_t *raw)
 
             isp_mask_clip_block(c, b, blk, blk + 2);
         }
-    if (isp_mask_set && raw == isp_mask_raw && memcmp(out, isp_mask_sent, sizeof(out)) == 0)
+    if (isp_mask_set && !isp_mask_stale && raw == isp_mask_raw && memcmp(out, isp_mask_sent, sizeof(out)) == 0)
         return 0;
     ret = tseries_tuning_set_ptr(TISP_CID_MASK, memcmp(out, raw, sizeof(out)) ? out : raw);
-    if (ret == 0)
+    if (ret == 0) {
         memcpy(isp_mask_sent, out, sizeof(out));
+        isp_mask_stale = 0;
+    }
     return ret;
+}
+
+static int isp_mask_tuning_up(void)
+{
+    ISPDevice *isp;
+
+    return tseries_get_isp(&isp) == 0 && isp->tuning != NULL && isp->tuning_state == 2;
 }
 
 void OpenIMP_ISP_MaskChannelOn(int chn)
 {
-    ISPDevice *isp;
+    int up = isp_mask_tuning_up();
 
-    if (chn < 0 || chn > 2 || tseries_get_isp(&isp) != 0 || isp->tuning == NULL || isp->tuning_state != 2)
+    if (chn < 0 || chn > 2)
         return;
     pthread_mutex_lock(&isp_mask_lock);
-    if (isp_mask_set && isp_mask_send(isp_mask_raw) != 0)
-        IMP_LOG(LOG_ERR, "IMP-ISP", "ISP masks refused by the driver for the size of channel %d", chn);
+    if (isp_mask_set && (up || isp_mask_stale) && (!up || isp_mask_send(isp_mask_raw) != 0))
+        IMP_LOG(LOG_ERR, "IMP-ISP", "channel %d: ISP masks %s", chn, up ? "not taken by the driver" :
+                "not set again after the sensor restart, tuning is off");
+    pthread_mutex_unlock(&isp_mask_lock);
+}
+
+void OpenIMP_ISP_MaskSensorOn(int num, int restart)
+{
+    int up = isp_mask_tuning_up();
+
+    (void)num;
+    pthread_mutex_lock(&isp_mask_lock);
+    if (isp_mask_set && restart)
+        isp_mask_stale = 1;
+    if (isp_mask_set && isp_mask_stale && up)
+        (void)isp_mask_send(isp_mask_raw);      /* else: at EnableTuning / EnableChn */
     pthread_mutex_unlock(&isp_mask_lock);
 }
 
 void OpenIMP_ISP_MaskReset(void)
 {
     pthread_mutex_lock(&isp_mask_lock);
-    isp_mask_set = 0;
+    isp_mask_set = isp_mask_stale = 0;
     pthread_mutex_unlock(&isp_mask_lock);
 }
 #endif
@@ -6211,6 +6240,7 @@ int IMP_ISP_EnableSensor(void)
     tseries_t30_temper_alloc(isp);
 #endif
     isp->opened += 2;
+    ts_mask_sensor_on(0, 1);            /* the masks of the application (#2456) */
     return 0;
 }
 
@@ -6804,6 +6834,7 @@ int IMP_ISP_EnableTuning(void)
 #endif
     if (tseries_start_tuning_worker() != 0)
         kmsg_trace("libimp/ISP: failed to start gain/contrast tuning worker\n");
+    ts_mask_sensor_on(-1, 0);           /* masks that waited for tuning (#2456) */
     return 0;
 }
 
