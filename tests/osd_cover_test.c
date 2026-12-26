@@ -495,6 +495,17 @@ static void changes(void)
         run();
         if (warnings != 1)
             FAIL("mosaic outside: %d warnings", warnings);
+        /* above and below: no row of the frame is left to draw (#2480) */
+        m->x = 0;
+        for (x = 0; x < 2; x++) {
+            m->y = x ? H : -24;
+            IMP_OSD_SetRgnAttr(rgn, &a);
+            warnings = 0;
+            run();
+            run();
+            if (warnings != 1)
+                FAIL("mosaic at y = %d: %d warnings", m->y, warnings);
+        }
     }
 #endif
 }
