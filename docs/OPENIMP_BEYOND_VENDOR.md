@@ -1228,3 +1228,6 @@ Known difference (#2305): one lock covers the FrameSource and ISP front of T40 /
 
 ### 6.x (#2401) `SetCCMAttr`: a very small negative coefficient is 0, not -8.0 (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - The vendor library (T23 1.3.0 `IMP_ISP_MultiCamera_Tuning_SetCCMAttr` 0x7cddc-0x7cde4: `negu` / `andi 0x1fff` / `ori 0x2000`) turns a coefficient between -1/1024 and -0.00001 into 0x2000. The driver (`jz_isp_ccm_reg2par`: values from 0x2000 on minus 0x4000) reads that as -8192 = -8.0. OpenIMP writes 0. All other values are the same as in the vendor library.
+
+### 6.x (#2309) T30: sharpness follows a day / night switch (2026-12-26; standing beyond-vendor OK 2026-12-22)
+After `SetISPRunningMode` vendor 1.0.5 sends the four picture controls as `value | (mode + 1) << 8`. The T30 driver takes the low byte for contrast, brightness and saturation, but the whole word for sharpness, and `sharpening_strength` refuses the result (above 255), so the vendor's sharpness keeps the scaling of the old mode. OpenIMP sends the plain sharpness byte. A value the application never set is sent as the driver's value or 128 (as on T20 / T21); the vendor sends 0.

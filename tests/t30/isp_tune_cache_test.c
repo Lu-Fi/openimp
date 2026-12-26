@@ -27,6 +27,7 @@
 #include "isp/isp_tseries_dev.h"
 
 #define S_CTRL 0xc008561cUL
+#define G_CTRL 0xc008561bUL
 #define TUNING 0xc00c56c6UL
 
 int IMP_ISP_Tuning_GetAE_IT_MAX(uint32_t *it_max);
@@ -45,6 +46,10 @@ static int failures;
 
 static int n_set[4];            /* S_CTRL count per watched id */
 static const int32_t watched[4] = { 0x98e910, 0x98e90c, 0x98e912, 0x8000169 };
+#if defined(PLATFORM_T30)
+static int32_t seq[16][2];      /* running mode and picture controls in call order (#2309) */
+static int n_seq, log_seq, fail_mode;
+#endif
 static int fail_all;            /* every ioctl fails with -1 */
 
 int __wrap_ioctl(int fd, unsigned long req, ...)
@@ -61,6 +66,16 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
         errno = EINVAL;
         return -1;
     }
+    if (req == G_CTRL)
+        p[1] = 0;               /* the driver has no value yet */
+#if defined(PLATFORM_T30)
+    if (log_seq && n_seq < 16 && (req == S_CTRL || (req == TUNING && p[1] == 0x80000e1))) {
+        seq[n_seq][0] = req == S_CTRL ? p[0] : p[1];
+        seq[n_seq++][1] = req == S_CTRL ? p[1] : *(int32_t *)&p[2];
+        if (req == TUNING && fail_mode)
+            return -1;
+    }
+#endif
     if (req == S_CTRL) {
         for (i = 0; i < 4; i++)
             n_set[i] += p[0] == watched[i];
@@ -132,6 +147,43 @@ int main(void)
 #else
     CHECK(session() == 0, "EnableTuning 1");
     CHECK(IMP_ISP_Tuning_GetSensorAttr(&sa) == 0, "GetSensorAttr with tuning -> 0");
+#if defined(PLATFORM_T30)
+    /* #2309: 1.0.5 0xc9550..0xc9608: after 0x80000e1 contrast, brightness, saturation and sharpness again */
+    {
+        static const int32_t ids[4] = { 0x980901, 0x980900, 0x980902, 0x98091b };
+        int32_t val[4] = { 0x80, 0x80, 0x80, 0x80 };
+        int m, i;
+
+        for (m = 0; m < 2; m++) {   /* 0: night with the defaults of a new session, 1: day with set values */
+            int32_t mode = m ? IMPISP_RUNNING_MODE_DAY : IMPISP_RUNNING_MODE_NIGHT;
+
+            if (m) {
+                val[0] = 90; val[1] = 100; val[2] = 110; val[3] = 120;
+                CHECK(IMP_ISP_Tuning_SetContrast(90) == 0 && IMP_ISP_Tuning_SetBrightness(100) == 0 &&
+                      IMP_ISP_Tuning_SetSaturation(110) == 0 && IMP_ISP_Tuning_SetSharpness(120) == 0, "T30 set B/C/S/Sh");
+            }
+            n_seq = 0;
+            log_seq = 1;
+            CHECK(IMP_ISP_Tuning_SetISPRunningMode((IMPISPRunningMode)mode) == 0, "T30 SetISPRunningMode");
+            log_seq = 0;
+            CHECK(n_seq == 5 && seq[0][0] == 0x80000e1 && seq[0][1] == mode, "T30 running mode, then four controls");
+            for (i = 0; i < 4; i++) {
+                int32_t want = val[i] | (i < 3 ? (mode + 1) << 8 : 0);   /* sharpness: no high byte */
+
+                if (seq[i + 1][0] != ids[i] || seq[i + 1][1] != want) {
+                    printf("FAIL: T30 mode %d control %d: %#x = %#x, want %#x = %#x\n", mode, i,
+                           seq[i + 1][0], seq[i + 1][1], ids[i], want);
+                    failures++;
+                }
+            }
+        }
+        n_seq = 0;
+        log_seq = fail_mode = 1;
+        CHECK(IMP_ISP_Tuning_SetISPRunningMode(IMPISP_RUNNING_MODE_NIGHT) != 0 && n_seq == 1,
+              "T30 refused mode re-sends nothing");
+        log_seq = fail_mode = 0;
+    }
+#endif
     CHECK(IMP_ISP_Tuning_SetWDRAttr(IMPISP_TUNING_OPS_MODE_ENABLE) == 0, "SetWDRAttr 1");
 #if defined(PLATFORM_T20)
     {

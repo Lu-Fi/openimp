@@ -1796,14 +1796,19 @@ static __attribute__((unused)) int tseries_table_tuning_ratio(uint32_t table, ui
 
 #include "isp_t20_ccm_option.h"
 
-#if defined(PLATFORM_T21)
+#if defined(PLATFORM_T21) || defined(PLATFORM_T30)
 /*
- * T21 1.0.33 / T20 3.12.0 SetISPRunningMode: after 0x80000e1 succeeds the
+ * T21 1.0.33 / T20 3.12.0 / T30 1.0.5 (0xc9550..0xc9608) SetISPRunningMode: after 0x80000e1 succeeds the
  * vendor re-sends contrast, brightness, saturation and sharpness through
  * VIDIOC_S_CTRL as cached_byte | ((mode + 1) << 8), in that order, so the
  * driver switches those blocks to their day (0x100) or night (0x200)
  * parameter sets.  The cache is the tuning block bytes +8..+0xb (B/C/S/
  * sharpness), the same bytes Set/GetBrightness etc. maintain.
+ * T30: the driver scales the four values with the customer block of the
+ * current day/night set when they are written, so without this the picture
+ * keeps the scaling of the other mode (#2309).  It uses the low byte only,
+ * except for sharpness, where it takes the whole word and then refuses a
+ * result above 255 (sharpening_strength): send the plain byte there.
  */
 static void tseries_running_mode_reapply_bcs(ISPDevice *isp, uint32_t mode)
 {
@@ -1822,13 +1827,17 @@ static void tseries_running_mode_reapply_bcs(ISPDevice *isp, uint32_t mode)
     for (i = 0; i < sizeof(ctrls) / sizeof(ctrls[0]); i++) {
         uint8_t cached = *(uint8_t *)((char *)isp->tuning + ctrls[i].offset);
 
+#if defined(PLATFORM_T30)
+        if (ctrls[i].id == 0x98091b)
+            high = 0;
+#endif
         if (tseries_v4l2_set(ctrls[i].id, (int32_t)(cached | high)) < 0) {
             kmsg_trace("libimp/ISP: RunningMode %u S_CTRL %#x failed errno=%d\n",
                        mode, ctrls[i].id, errno);
         }
     }
 }
-#endif /* PLATFORM_T21 */
+#endif /* PLATFORM_T21 || PLATFORM_T30: running mode */
 
 /*
  * The T31 OEM EnableTuning path starts an isp_tuning_deamon and registers
@@ -2144,6 +2153,12 @@ int IMP_ISP_Tuning_SetISPRunningMode(IMPISPRunningMode mode)
         /* the driver loads the other day/night tables (calibration 109 sinter,
          * 132 temper) at the next frame end: drop the strength baseline and
          * scale the fresh tables again (#700) */
+        {
+            ISPDevice *isp;
+
+            if (tseries_get_isp(&isp) == 0 && isp->tuning != NULL)
+                tseries_running_mode_reapply_bcs(isp, (uint32_t)mode);
+        }
         if (mode != tseries_running_mode) {
             tseries_table_baseline_reset();
             tseries_t30_nr_reapply();
@@ -6792,7 +6807,7 @@ int IMP_ISP_EnableTuning(void)
     }
 #endif
     *(uint8_t *)((char *)tune + 9) = TSERIES_CUSTOM_CONTRAST;
-#if defined(PLATFORM_T21) /* T21 and T20 */
+#if defined(PLATFORM_T21) || defined(PLATFORM_T30) /* T21, T20 and T30 */
     {
         /* SetISPRunningMode re-sends the cached brightness, saturation and
          * sharpness bytes.  The vendor leaves them 0 until the app sets or
