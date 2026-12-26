@@ -68,6 +68,7 @@ static int tseries_t20_ccm_load(void)
     while (fgets(line, sizeof(line), f) != NULL) {
         char name[8];
         float m[9];
+        uint16_t q[9];
         char *hash = strchr(line, '#');
         int i, k;
 
@@ -84,10 +85,12 @@ static int tseries_t20_ccm_load(void)
         for (i = 0; i < 9; i++) {
             if (!(m[i] > -7.99f && m[i] < 7.99f))
                 break;
-            tseries_t20_ccm_val[k][i] = tseries_t20_ccm_q8(m[i]);
+            q[i] = tseries_t20_ccm_q8(m[i]);
         }
-        if (i == 9)
+        if (i == 9) {           /* a bad line leaves the values of an earlier good one */
+            memcpy(tseries_t20_ccm_val[k], q, sizeof(q));
             tseries_t20_ccm_mask |= 1u << k;
+        }
     }
     fclose(f);
     if (tseries_t20_ccm_mask == 0) {
