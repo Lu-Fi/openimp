@@ -5767,18 +5767,15 @@ static int p2_polling_entry(int channel, uint32_t timeout_ms)
 
 /* #2356 (review E1b-43): timeout 0 waits without a limit like the vendor
  * (T41 1.2.6 IMP_Encoder_PollingStream 0x8d78 beqz a1 -> 0x8db8 sem_wait,
- * T40 1.3.1 0x5c7c -> 0x5cbc, T31 1.1.6 0x6430 -> 0x6438); OpenIMP returned
- * at once.  As on T32/T33 (#2267) StopRecvPic, UnRegisterChn and DestroyChn
+ * T40 1.3.1 0x5c7c -> 0x5cbc, T31 1.1.6 0x6430 -> 0x6438; #2482: T10/T20
+ * 3.12.0 0x46b38 -> 0x46b40, T21 1.0.33 0x447c4 -> 0x44834, T23 1.3.0 0x51be4
+ * -> 0x51bf0, T30 1.0.5 0xaf7ac -> 0xaf7b8); OpenIMP returned at once.  As on T32/T33 (#2267) StopRecvPic, UnRegisterChn and DestroyChn
  * end the wait (-1, BEYOND_VENDOR): it runs in slices so that teardown,
  * which waits for every poll in progress, is never held up for long. */
-#if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
-#define P2_POLL0_NOLIMIT 1
 #define P2_POLL0_SLICE_MS 50u
-#endif
 
 int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
 {
-#if defined(P2_POLL0_NOLIMIT)
     P2EncoderChannel *ch;
     unsigned int gen;
     int ret;
@@ -5810,9 +5807,6 @@ int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
         if (ret != 0 && ret != -1)
             return -1;      /* UnRegisterChn / DestroyChn came in between */
     }
-#else
-    return p2_polling_entry(channel, timeout_ms);
-#endif
 }
 
 #if defined(PLATFORM_T20)

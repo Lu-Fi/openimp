@@ -491,7 +491,8 @@ static int drain_streams(int ch)
     int n = 0;
 
     memset(&st, 0, sizeof(st));
-    while (IMP_Encoder_PollingStream(ch, 0) == 0) {
+    /* 1 ms: timeout 0 waits without a limit (#2482) */
+    while (IMP_Encoder_PollingStream(ch, 1) == 0) {
         if (IMP_Encoder_ReleaseStream(ch, &st) != 0)
             break;
         n++;
