@@ -6685,6 +6685,7 @@ int IMP_ISP_EnableTuning(void)
 #endif
     if (tseries_start_tuning_worker() != 0)
         kmsg_trace("libimp/ISP: failed to start gain/contrast tuning worker\n");
+    ofp_tuning_enabled();
     ts_mask_sensor_on(-1, 0);           /* masks that waited for tuning (#2456) */
     return 0;
 }

@@ -115,9 +115,9 @@ FLICKER_GLUE_TEST := $(BUILD)/t20-flicker-glue-test
 flicker-glue-check: $(FLICKER_GLUE_TEST)
 	$(FLICKER_GLUE_TEST)
 
-$(FLICKER_GLUE_TEST): flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $(PROJECT_DIR)/src/isp/openimp_flicker_plus.h $(PROJECT_DIR)/src/isp/openimp_flicker_plus_glue.h
+$(FLICKER_GLUE_TEST): flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $(PROJECT_DIR)/src/isp/openimp_flicker_plus.h $(PROJECT_DIR)/src/isp/openimp_flicker_plus_glue.h $(PROJECT_DIR)/src/isp/isp_t20_ccm_option.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -fno-pie -no-pie \
 		"-D_Static_assert(a,b)=" -DPLATFORM_T20 -DPLATFORM_T21 -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
-		flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c \
+		flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $(PROJECT_DIR)/src/core/imp_log_emit.c \
 		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -lm -o $@

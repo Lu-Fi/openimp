@@ -41,9 +41,19 @@ static struct {
 	int pend;			/* the first frame of a pair is primed */
 	int auto_set;			/* AUTO switched the grid on */
 	int user_fixed;			/* the application set 50 / 60 Hz itself */
-	int in_auto;			/* our own SetAntiFlickerAttr call */
 	pthread_mutex_t lock;
 } ofp = { .mode = -1, .lock = PTHREAD_MUTEX_INITIALIZER };
+
+static __thread int ofp_in_auto;	/* our own SetAntiFlickerAttr call, in the tap thread */
+
+/* a number from the environment; not a number or outside lo..hi: the default */
+static double ofp_env_range(const char *name, double dflt, double lo, double hi)
+{
+	const char *v = getenv(name);
+	double d = v && *v ? atof(v) : dflt;
+
+	return d >= lo && d <= hi ? d : dflt;
+}
 
 static double ofp_env(const char *name, double dflt)
 {
@@ -90,11 +100,24 @@ static void ofp_profile(const IMPFrameInfo *f, float *prof)
 	}
 }
 
-static void ofp_auto_set(IMPISPAntiflickerAttr attr)
+static int ofp_auto_set(IMPISPAntiflickerAttr attr)
 {
-	ofp.in_auto = 1;
-	(void)IMP_ISP_Tuning_SetAntiFlickerAttr(attr);
-	ofp.in_auto = 0;
+	int ret;
+
+	ofp_in_auto = 1;
+	ret = IMP_ISP_Tuning_SetAntiFlickerAttr(attr);
+	ofp_in_auto = 0;
+	return ret;
+}
+
+/* EnableTuning: the driver starts from the bin again, the grid of the last session is gone */
+static void ofp_tuning_enabled(void)
+{
+	pthread_mutex_lock(&ofp.lock);
+	__atomic_store_n(&ofp.auto_set, 0, __ATOMIC_RELAXED);
+	__atomic_store_n(&ofp.user_fixed, 0, __ATOMIC_RELAXED);
+	ofp.latch_until_ms = ofp.release_ms = 0;
+	pthread_mutex_unlock(&ofp.lock);
 }
 
 /* tap: every captured frame of every channel (kernel_interface.c, VBMKernelDequeue) */
@@ -117,11 +140,11 @@ void openimp_flicker_plus_frame(int chn, void *frame)
 		if (ofp.mode < 0 || ofp.mode > 2)
 			ofp.mode = 0;
 		ofp_cfg_default(&ofp.cfg);
-		ofp.cfg.thr = (float)ofp_env("OPENIMP_FLICKER_PLUS_THR", 300) / 1000.0f;
-		ofp.cfg.amp_min = (float)ofp_env("OPENIMP_FLICKER_PLUS_AMP", 3) / 1000.0f;
-		ofp.vts_env = ofp_env("OPENIMP_FLICKER_PLUS_VTS", 0);
-		ofp.hold_s = ofp_env("OPENIMP_FLICKER_PLUS_HOLD", 60);
-		ofp.interval_ms = (unsigned)ofp_env("OPENIMP_FLICKER_PLUS_INTERVAL", 1000);
+		ofp.cfg.thr = (float)ofp_env_range("OPENIMP_FLICKER_PLUS_THR", 300, 1, 1000) / 1000.0f;
+		ofp.cfg.amp_min = (float)ofp_env_range("OPENIMP_FLICKER_PLUS_AMP", 3, 0.1, 1000) / 1000.0f;
+		ofp.vts_env = ofp_env_range("OPENIMP_FLICKER_PLUS_VTS", 0, 0, 65535);
+		ofp.hold_s = ofp_env_range("OPENIMP_FLICKER_PLUS_HOLD", 60, 0, 86400);
+		ofp.interval_ms = (unsigned)ofp_env_range("OPENIMP_FLICKER_PLUS_INTERVAL", 1000, 0, 3600000);
 		ofp.hold_mult = 1;
 		if (ofp.mode)
 			syslog(LOG_INFO, "libimp: oimp_flicker_plus mode %d (beyond vendor, option B)", ofp.mode);
@@ -212,13 +235,15 @@ void openimp_flicker_plus_frame(int chn, void *frame)
 			}
 			ofp.latch_until_ms = now + (uint64_t)(ofp.hold_s * 1000.0 * ofp.hold_mult);
 			if (!ofp.auto_set || lastd != ofp.st.decision) {
-				ofp_auto_set(ofp.st.decision == 50 ? IMPISP_ANTIFLICKER_50HZ : IMPISP_ANTIFLICKER_60HZ);
-				ofp.auto_set = 1;
+				/* refused (tuning off): the next analysis tries again */
+				ofp.auto_set = ofp_auto_set(ofp.st.decision == 50 ? IMPISP_ANTIFLICKER_50HZ :
+							    IMPISP_ANTIFLICKER_60HZ) == 0;
 			}
 		} else if (ofp.auto_set && now >= ofp.latch_until_ms) {
-			ofp_auto_set(IMPISP_ANTIFLICKER_DISABLE);
-			ofp.auto_set = 0;
-			ofp.release_ms = now;
+			if (ofp_auto_set(IMPISP_ANTIFLICKER_DISABLE) == 0) {
+				ofp.auto_set = 0;
+				ofp.release_ms = now;
+			}
 		}
 	}
 	ofp_state_file();
@@ -229,11 +254,12 @@ out:
 /* the application's own SetAntiFlickerAttr: 50 / 60 Hz fixes the setting, DISABLE frees it for AUTO */
 static void ofp_user_set(IMPISPAntiflickerAttr attr)
 {
-	if (ofp.in_auto)
+	if (ofp_in_auto)
 		return;
-	ofp.user_fixed = attr != IMPISP_ANTIFLICKER_DISABLE;
-	ofp.auto_set = 0;
+	__atomic_store_n(&ofp.user_fixed, attr != IMPISP_ANTIFLICKER_DISABLE, __ATOMIC_RELAXED);
+	__atomic_store_n(&ofp.auto_set, 0, __ATOMIC_RELAXED);
 }
 #else
 #define ofp_user_set(a) ((void)(a))
+#define ofp_tuning_enabled() ((void)0)
 #endif
