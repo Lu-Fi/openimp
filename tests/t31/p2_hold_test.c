@@ -329,6 +329,27 @@ static void down(void)
     IMP_Encoder_DestroyGroup(0);
 }
 
+/* #2345: the vendor looks both modules up by device + group (outputID is not
+ * read) and answers 0 for an unbound pair of existing modules (T31 1.1.6
+ * system_unbind, system_get_bind_src). */
+static void bind_rules(void)
+{
+    IMPCell fs = { DEV_ID_FS, 0, 0 }, enc = { DEV_ID_ENC, 0, 0 };
+    IMPCell enc7 = { DEV_ID_ENC, 0, 7 }, none = { DEV_ID_ENC, 5, 0 }, got;
+
+    CHECK(IMP_Encoder_CreateGroup(0) == 0, "bind: group");
+    CHECK(IMP_System_Bind(&fs, &enc) == 0, "bind");
+    memset(&got, 0xff, sizeof(got));
+    CHECK(IMP_System_GetBindbyDest(&enc7, &got) == 0, "bind source, other outputID");
+    CHECK(got.deviceID == DEV_ID_FS && got.groupID == 0 && got.outputID == 0,
+          "bind source cell");
+    CHECK(IMP_System_UnBind(&fs, &enc7) == 0, "unbind, other outputID");
+    CHECK(IMP_System_GetBindbyDest(&enc, &got) == -1, "gone after unbind");
+    CHECK(IMP_System_UnBind(&fs, &enc) == 0, "second unbind");
+    CHECK(IMP_System_UnBind(&fs, &none) == -1, "unbind of a missing group");
+    IMP_Encoder_DestroyGroup(0);
+}
+
 static int fetch(IMPEncoderStream *s)
 {
     if (IMP_Encoder_PollingStream(0, 100) != 0)
@@ -398,6 +419,7 @@ int main(void)
 {
     int n;
 
+    bind_rules();
     for (n = 0; n <= 3; n++) {
         IMPEncoderStream s[8];
         uint8_t first[8];

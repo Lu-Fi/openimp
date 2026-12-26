@@ -2416,6 +2416,21 @@ int IMP_System_Bind(IMPCell *srcCell, IMPCell *dstCell)
     return 0;
 }
 
+/* fs_lock held: a created FrameSource channel or a group with a sink */
+static int bind_module_exists(const IMPCell *c)
+{
+    int i;
+
+    if (c->deviceID == DEV_ID_FS)
+        return c->groupID >= 0 &&
+               ((c->groupID < T32_FS_CHANNELS && fs_chn[c->groupID].created) ||
+                inj_state_locked(c->groupID));
+    for (i = 0; i < T32_FS_MAX_SINKS; i++)
+        if (fs_sink[i].used && fs_sink[i].dev == (int)c->deviceID && fs_sink[i].grp == (int)c->groupID)
+            return 1;
+    return 0;
+}
+
 int IMP_System_UnBind(IMPCell *srcCell, IMPCell *dstCell)
 {
     int i, rc = -1;
@@ -2430,9 +2445,12 @@ int IMP_System_UnBind(IMPCell *srcCell, IMPCell *dstCell)
             memset(&fs_bind[i], 0, sizeof(fs_bind[i]));
             rc = 0;
         }
+    /* not bound: 0 as long as both modules exist (vendor 2.2.0 system_unbind, #2345) */
+    if (rc && bind_module_exists(srcCell) && bind_module_exists(dstCell))
+        rc = 0;
     pthread_mutex_unlock(&fs_lock);
     if (rc)
-        IMP_LOG_ERR(TAG, "UnBind: %d-%d -> %d-%d not bound", srcCell->deviceID,
+        IMP_LOG_ERR(TAG, "UnBind: %d-%d -> %d-%d: no such module", srcCell->deviceID,
                     srcCell->groupID, dstCell->deviceID, dstCell->groupID);
     return rc;
 }

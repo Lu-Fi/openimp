@@ -62,7 +62,7 @@ functions:
   System_UnBind:
     group: bind
     summary: Removes a bind.
-    returns: 0 on success; -1 for a NULL cell or when no such bind exists.
+    returns: 0 on success, also when the two cells are not bound; -1 for a NULL cell or a missing encoder group (T32, T33 - any missing module). `outputID` is not compared.
   System_GetBindbyDest:
     group: bind
     summary: Finds the source cell that feeds a destination cell.

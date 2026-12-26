@@ -2336,6 +2336,14 @@ static int p2_cell_equal(const IMPCell *a, const IMPCell *b)
            a->outputID == b->outputID;
 }
 
+/* A bound destination is device + group: the vendor system_unbind /
+ * system_get_bind_src look both modules up with get_module(device, group)
+ * and never read the outputID (T31 1.1.6 sys_core.c.o +0xa58, +0xbf0, #2345). */
+static int p2_cell_same_group(const IMPCell *a, const IMPCell *b)
+{
+    return a->deviceID == b->deviceID && a->groupID == b->groupID;
+}
+
 static int p2_find_source_channel(int encoder_group)
 {
     IMPCell cursor = { DEV_ID_ENC, encoder_group, 0 };
@@ -2349,7 +2357,7 @@ static int p2_find_source_channel(int encoder_group)
             return cursor.groupID;
         for (i = 0; i < P2_MAX_BINDS; i++) {
             if (p2_binds[i].active &&
-                p2_cell_equal(&p2_binds[i].destination, &cursor)) {
+                p2_cell_same_group(&p2_binds[i].destination, &cursor)) {
                 cursor = p2_binds[i].source;
                 found = 1;
                 break;
@@ -2378,7 +2386,7 @@ static int p2_find_osd_group(int encoder_group)
             break;
         for (i = 0; i < P2_MAX_BINDS; i++) {
             if (p2_binds[i].active &&
-                p2_cell_equal(&p2_binds[i].destination, &cursor)) {
+                p2_cell_same_group(&p2_binds[i].destination, &cursor)) {
                 cursor = p2_binds[i].source;
                 found = 1;
                 break;
@@ -2932,7 +2940,7 @@ int IMP_System_Bind(IMPCell *source, IMPCell *destination)
     for (i = 0; i < P2_MAX_BINDS; i++) {
         if (p2_binds[i].active &&
             p2_cell_equal(&p2_binds[i].source, source) &&
-            p2_cell_equal(&p2_binds[i].destination, destination)) {
+            p2_cell_same_group(&p2_binds[i].destination, destination)) {
             pthread_mutex_unlock(&p2_state_lock);
             return 0;
         }
@@ -2956,22 +2964,29 @@ int IMP_System_Bind(IMPCell *source, IMPCell *destination)
 
 int IMP_System_UnBind(IMPCell *source, IMPCell *destination)
 {
-    int i;
+    int i, ret = 0;
 
     if (!source || !destination)
         return -1;
     pthread_mutex_lock(&p2_state_lock);
     for (i = 0; i < P2_MAX_BINDS; i++) {
         if (p2_binds[i].active &&
-            p2_cell_equal(&p2_binds[i].source, source) &&
-            p2_cell_equal(&p2_binds[i].destination, destination)) {
+            p2_cell_same_group(&p2_binds[i].source, source) &&
+            p2_cell_same_group(&p2_binds[i].destination, destination)) {
             memset(&p2_binds[i], 0, sizeof(p2_binds[i]));
             pthread_mutex_unlock(&p2_state_lock);
             return 0;
         }
     }
+    /* Not bound: the vendor answers 0 as long as both modules exist
+     * (system_unbind ignores the UnBindObserverFromSubject result). Only
+     * encoder groups are known here; the others: #2329. */
+    if (destination->deviceID == DEV_ID_ENC &&
+        (destination->groupID < 0 || destination->groupID >= P2_MAX_GROUPS ||
+         !p2_groups[destination->groupID]))
+        ret = -1;
     pthread_mutex_unlock(&p2_state_lock);
-    return -1;
+    return ret;
 }
 
 int IMP_System_GetBindbyDest(IMPCell *destination, IMPCell *source)
@@ -2983,7 +2998,7 @@ int IMP_System_GetBindbyDest(IMPCell *destination, IMPCell *source)
     pthread_mutex_lock(&p2_state_lock);
     for (i = 0; i < P2_MAX_BINDS; i++) {
         if (p2_binds[i].active &&
-            p2_cell_equal(&p2_binds[i].destination, destination)) {
+            p2_cell_same_group(&p2_binds[i].destination, destination)) {
             *source = p2_binds[i].source;
             pthread_mutex_unlock(&p2_state_lock);
             return 0;
