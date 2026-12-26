@@ -393,7 +393,7 @@ irq-host:
 	mkdir -p $(PROJECT_DIR)/build/tests
 	$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_T40 \
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src irq_host_test.c -pthread \
-		-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-irq-host-test
+		-Wl,--wrap=pthread_create -Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-irq-host-test
 	timeout 60 $(PROJECT_DIR)/build/tests/t40-irq-host-test
 
 .PHONY: enc-settings
