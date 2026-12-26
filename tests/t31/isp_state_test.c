@@ -164,12 +164,39 @@ static void test_sensor_buffers(void)
 #endif
 }
 
+static void test_state(void)
+{
+#if defined(PLATFORM_T20)
+    const uint32_t off = 0x80045613u;           /* STREAMOFF */
+#else
+    const uint32_t off = 0x800456d3u;           /* DISABLE_LINKS */
+#endif
+
+    /* I-15: a second Enable or Disable does not shift the running state */
+    CHECK(IMP_ISP_AddSensor(&sensor) == 0);
+    CHECK(IMP_ISP_EnableSensor() == 0 && IMP_ISP_EnableSensor() == 0);
+    fail_req = off;
+    CHECK(IMP_ISP_DisableSensor() == -1);
+    CHECK(IMP_ISP_DelSensor(&sensor) == -1);    /* still running */
+    fail_req = 0;
+    CHECK(IMP_ISP_DisableSensor() == 0);
+    CHECK(IMP_ISP_DisableSensor() == 0);
+    CHECK(IMP_ISP_DelSensor(&sensor) == 0);
+    CHECK(gISP->opened == 1);
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     strcpy(sensor.name, "sc2336");
-    CHECK(IMP_ISP_Open() == 0);
+    /* I-10: a failed open leaves nothing behind that the next one takes for a device */
+    open_fails = 1;
+    CHECK(IMP_ISP_Open() == -1);
+    CHECK(IMP_ISP_Open() == -1);
+    open_fails = 0;
+    CHECK(IMP_ISP_Open() == 0 && gISP != NULL && gISP->fd >= 0);
     test_sensor_buffers();
+    test_state();
     if (failures)
         return 1;
     puts("isp_state_test: ok");

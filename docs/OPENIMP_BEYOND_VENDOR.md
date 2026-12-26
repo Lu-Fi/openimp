@@ -1059,3 +1059,8 @@ What (`src/isp/openimp_isp_mask.h`): a mask the application set stays until the 
 - **T23 first frames:** the driver writes a mask at the end of a frame, so the library keeps the first two frames of a channel with masks back (no encoder, IVS or GetFrame reader sees them; the stream starts 80 ms later at 25 fps). Not in direct (IVDC) mode, where the frame is never in memory. Driver side: #2460.
 - A mask changed while the stream runs takes effect one or two frames later, as before.
 T40 and T41: not measured. Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
+
+### 6.x (#2339) T10 to T31: ISP calls that fail say so, and leave no half-built state (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- `IMP_ISP_Open` that cannot open the device leaves nothing behind; the next call tries again. Vendor (T31 1.1.6 0x8c31c): keeps the object with fd -1 and answers 0 from then on.
+- A second `IMP_ISP_EnableSensor` or `IMP_ISP_DisableSensor` in a row does not shift the "sensor runs" state. Vendor: adds or subtracts 2 every time (T31 0x99194, 0x98bf0), so DelSensor is refused later.
+- T23 / T31 custom AE library: `IMP_ISP_Tuning_SetSensorFPS` from the handle callback cannot deadlock with `IMP_ISP_DisableSensor`.
