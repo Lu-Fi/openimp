@@ -109,25 +109,7 @@ static pthread_cond_t tseries_tuning_cond;
 static pthread_once_t tseries_tuning_cond_once = PTHREAD_ONCE_INIT;
 static clockid_t tseries_tuning_clock = CLOCK_REALTIME;
 static int32_t tseries_tuning_last_total_gain = -1;
-#if !defined(PLATFORM_T21)
-/* cache-only RawDRC and denoise attributes (T21/T20: driver, see below) */
-#if !defined(PLATFORM_T30)
-static IMPISPDrcAttr tseries_raw_drc = {
-    .mode = IMPISP_DRC_MANUAL,
-    .drc_strength = 128,
-    .slop_max = 128,
-    .slop_min = 128,
-    .black_level = 0,
-    .white_level = 0xfff,
-};
-#endif
-#if !defined(PLATFORM_T30)
-static IMPISPSinterDenoiseAttr tseries_sinter_dns = {
-    .enable = IMPISP_TUNING_OPS_MODE_ENABLE,
-    .type = IMPISP_TUNING_OPS_TYPE_AUTO,
-    .sinter_strength = 128,
-};
-#endif
+#if defined(PLATFORM_T30)
 static IMPISPTemperDenoiseAttr tseries_temper_dns = {
     .type = IMPISP_TEMPER_AUTO,
     .temper_strength = 128,
@@ -1441,31 +1423,16 @@ typedef struct TSeriesV4L2Ctrl {
     int32_t value;
 } TSeriesV4L2Ctrl;
 
-typedef struct TSeriesAlgoFunc {
-    void *priv;
-    void (*open)(void);
-    int (*close)(void *);
-    void *reserved0;
-    void *reserved1;
-} TSeriesAlgoFunc;
 
 #if !defined(PLATFORM_T23) /* T23: isp_t23_tuning.c */
 static uint32_t tseries_sensor_fps_num = 25;
 static uint32_t tseries_sensor_fps_den = 1;
 static IMPISPHVFLIP tseries_hvflip;
 static IMPISPRunningMode tseries_running_mode;
-static IMPISPTuningOpsMode tseries_custom_mode;
-static IMPISPTuningOpsMode tseries_drc_enable;
 static IMPISPAntiflickerAttr tseries_antiflicker_attr;
-static IMPISPModuleCtl tseries_module_ctl;
 static IMPISPFrontCrop tseries_front_crop;
-static IMPISPAETargetList tseries_ae_target_list;
 #endif /* !PLATFORM_T23 */
 #if !defined(PLATFORM_T23) && !defined(PLATFORM_T31) /* T23/T31: ts_algo_* (vendor custom algo flow) */
-static void *tseries_ae_func_tmp;
-static void *tseries_awb_func_tmp;
-static int32_t tseries_ae_algo_en;
-static int32_t tseries_awb_algo_en;
 #endif
 
 static int tseries_get_isp(ISPDevice **out);
@@ -1597,6 +1564,14 @@ static int tseries_tuning_get_wb_stats(int32_t subcmd, IMPISPWB *wb)
     return result;
 }
 #endif /* !PLATFORM_T23 */
+
+/* An export no vendor lib of this SoC has and no driver serves: say so instead of
+ * keeping the value and answering 0. */
+static __attribute__((unused)) int tseries_unsupported(void)
+{
+    errno = ENOTSUP;
+    return -1;
+}
 
 static int tseries_tuning_set_ptr(int32_t subcmd, void *ptr)
 {
@@ -3557,20 +3532,17 @@ int IMP_ISP_Tuning_GetRawDRC(IMPISPDrcAttr *attribute)
     return result;
 }
 #else
+/* T23 / T31: not in the vendor libs (T31: IMP_ISP_Tuning_SetDRC_Strength / EnableDRC) */
 int IMP_ISP_Tuning_SetRawDRC(IMPISPDrcAttr *attribute)
 {
-    if (!attribute || attribute->mode > IMPISP_DRC_DISABLE)
-        return -1;
-    tseries_raw_drc = *attribute;
-    return 0;
+    (void)attribute;
+    return tseries_unsupported();
 }
 
 int IMP_ISP_Tuning_GetRawDRC(IMPISPDrcAttr *attribute)
 {
-    if (!attribute)
-        return -1;
-    *attribute = tseries_raw_drc;
-    return 0;
+    (void)attribute;
+    return tseries_unsupported();
 }
 #endif
 
@@ -3643,23 +3615,18 @@ int IMP_ISP_Tuning_GetSinterDnsAttr(IMPISPSinterDenoiseAttr *attribute)
     return result;
 }
 #else
-/* T23/T31: no SinterDnsAttr export in the vendor libs (T23 1.1.0-1.3.0, T31
- * 1.1.5-1.1.6): an OpenIMP-only cache API, unchanged by #2308. */
+/* T23/T31: no SinterDnsAttr / TemperDnsAttr export in the vendor libs (T23 1.1.0-1.3.0, T31
+ * 1.1.5-1.1.6); the strength calls are SetSinterStrength / SetTemperStrength. */
 int IMP_ISP_Tuning_SetSinterDnsAttr(IMPISPSinterDenoiseAttr *attribute)
 {
-    if (!attribute || attribute->enable > IMPISP_TUNING_OPS_MODE_ENABLE ||
-        attribute->type >= IMPISP_TUNING_OPS_TYPE_BUTT)
-        return -1;
-    tseries_sinter_dns = *attribute;
-    return 0;
+    (void)attribute;
+    return tseries_unsupported();
 }
 
 int IMP_ISP_Tuning_GetSinterDnsAttr(IMPISPSinterDenoiseAttr *attribute)
 {
-    if (!attribute)
-        return -1;
-    *attribute = tseries_sinter_dns;
-    return 0;
+    (void)attribute;
+    return tseries_unsupported();
 }
 #endif
 
@@ -3723,18 +3690,14 @@ int IMP_ISP_Tuning_SetTemperDnsCtl(IMPISPTemperDenoiseAttr *attribute)
 #else
 int IMP_ISP_Tuning_SetTemperDnsAttr(IMPISPTemperDenoiseAttr *attribute)
 {
-    if (!attribute || attribute->type > IMPISP_TEMPER_MANUAL)
-        return -1;
-    tseries_temper_dns = *attribute;
-    return 0;
+    (void)attribute;
+    return tseries_unsupported();
 }
 
 int IMP_ISP_Tuning_GetTemperDnsAttr(IMPISPTemperDenoiseAttr *attribute)
 {
-    if (!attribute)
-        return -1;
-    *attribute = tseries_temper_dns;
-    return 0;
+    (void)attribute;
+    return tseries_unsupported();
 }
 #endif
 #endif /* PLATFORM_T21 && !PLATFORM_T20 */
@@ -4097,7 +4060,12 @@ int IMP_ISP_Tuning_GetAeHist(void *hist)
 
 int IMP_ISP_Tuning_GetAeHist_Origin(void *hist)
 {
+#if defined(PLATFORM_T31)
     return tseries_tuning_get_ptr(TISP_CID_AE_HIST_ORIGIN, hist);
+#else   /* 0x800002f is the AE minimum (T21) or the AE zone table (T10/T20) */
+    (void)hist;
+    return tseries_unsupported();
+#endif
 }
 
 int IMP_ISP_Tuning_SetAwbWeight(void *weight)
@@ -4223,16 +4191,10 @@ int IMP_ISP_Tuning_SetModuleControl(IMPISPModuleCtl *ispmodule)
     /* vendor T31 1.1.6 and T21 1.0.33: the pointer goes to tuning
      * 0x80000e2 (bypass bits; the T21 bit names differ, the key is
      * passed through) */
-    if (tseries_tuning_set_ptr(TISP_CID_MODULE_CONTROL, ispmodule) != 0) {
-#if defined(PLATFORM_T31)
-        return -1;
+    return tseries_tuning_set_ptr(TISP_CID_MODULE_CONTROL, ispmodule);
+#else
+    return tseries_unsupported();
 #endif
-        /* the open T21 driver has no handler for 0x80000e2: keep the value
-         * in the cache like before instead of failing */
-    }
-#endif
-    tseries_module_ctl = *ispmodule;
-    return 0;
 }
 
 int IMP_ISP_Tuning_GetModuleControl(IMPISPModuleCtl *ispmodule)
@@ -4243,8 +4205,7 @@ int IMP_ISP_Tuning_GetModuleControl(IMPISPModuleCtl *ispmodule)
 #if defined(PLATFORM_T31) || (defined(PLATFORM_T21) && !defined(PLATFORM_T20))
     return tseries_tuning_get_ptr(TISP_CID_MODULE_CONTROL, ispmodule);
 #else
-    *ispmodule = tseries_module_ctl;
-    return 0;
+    return tseries_unsupported();
 #endif
 }
 
@@ -4267,6 +4228,8 @@ int IMP_ISP_Tuning_SetFrontCrop(IMPISPFrontCrop *ispfrontcrop)
             return -1;
         }
     }
+#else
+    return tseries_unsupported();
 #endif
     tseries_front_crop = *ispfrontcrop;
     return 0;
@@ -4292,9 +4255,11 @@ int IMP_ISP_Tuning_GetFrontCrop(IMPISPFrontCrop *ispfrontcrop)
             return 0;
         }
     }
-#endif
     *ispfrontcrop = tseries_front_crop;
     return 0;
+#else
+    return tseries_unsupported();
+#endif
 #endif
 }
 
@@ -4328,12 +4293,10 @@ int IMP_ISP_Tuning_SetAeTargetList(IMPISPAETargetList *at_list)
     }
 #if defined(PLATFORM_T31)
     /* vendor 1.1.6: tuning 0x8000038, ten target words by pointer */
-    if (tseries_tuning_set_ptr(TISP_CID_AE_TARGET_LIST, at_list) != 0) {
-        return -1;
-    }
+    return tseries_tuning_set_ptr(TISP_CID_AE_TARGET_LIST, at_list);
+#else
+    return tseries_unsupported();
 #endif
-    tseries_ae_target_list = *at_list;
-    return 0;
 }
 
 int IMP_ISP_Tuning_GetAeTargetList(IMPISPAETargetList *at_list)
@@ -4344,8 +4307,7 @@ int IMP_ISP_Tuning_GetAeTargetList(IMPISPAETargetList *at_list)
 #if defined(PLATFORM_T31)
     return tseries_tuning_get_ptr(TISP_CID_AE_TARGET_LIST, at_list);
 #else
-    *at_list = tseries_ae_target_list;
-    return 0;
+    return tseries_unsupported();
 #endif
 }
 
@@ -4364,9 +4326,11 @@ int IMP_ISP_Tuning_SetISPCustomMode(IMPISPTuningOpsMode mode)
     if (ioctl(isp->tuning_fd, TISP_VIDIOC_TUNING, &req) != 0) {
         return -1;
     }
-#endif
-    tseries_custom_mode = mode;
     return 0;
+#else
+    (void)mode;
+    return tseries_unsupported();
+#endif
 }
 
 int IMP_ISP_Tuning_GetISPCustomMode(IMPISPTuningOpsMode *mode)
@@ -4382,11 +4346,12 @@ int IMP_ISP_Tuning_GetISPCustomMode(IMPISPTuningOpsMode *mode)
         if (tseries_tuning_get_val(TISP_CID_CUSTOM_MODE, &value) != 0) {
             return -1;
         }
-        tseries_custom_mode = (IMPISPTuningOpsMode)value;
+        *mode = (IMPISPTuningOpsMode)value;
+        return 0;
     }
+#else
+    return tseries_unsupported();
 #endif
-    *mode = tseries_custom_mode;
-    return 0;
 }
 
 int IMP_ISP_Tuning_EnableDRC(IMPISPTuningOpsMode mode)
@@ -4394,14 +4359,20 @@ int IMP_ISP_Tuning_EnableDRC(IMPISPTuningOpsMode mode)
 #if defined(PLATFORM_T31)
     /* vendor 1.1.6: tuning 0x80000a3 with the mode inline
      * (tisp_s_adr_enable: 1 runs ADR, 0 bypasses it) */
-    if (tseries_tuning_set_val(TISP_CID_ENABLE_DRC, (int32_t)mode) != 0) {
-        return -1;
-    }
+    return tseries_tuning_set_val(TISP_CID_ENABLE_DRC, (int32_t)mode);
+#else
+    (void)mode;
+    return tseries_unsupported();
 #endif
-    tseries_drc_enable = mode;
-    return 0;
 }
 
+#if defined(PLATFORM_T30)
+int IMP_ISP_Tuning_GetAeLuma(int *luma)
+{
+    (void)luma;         /* no such call in 1.0.5; the T30 driver refuses 0x8000033 */
+    return tseries_unsupported();
+}
+#else
 int IMP_ISP_Tuning_GetAeLuma(int *luma)
 {
     int32_t value = 0;
@@ -4415,6 +4386,7 @@ int IMP_ISP_Tuning_GetAeLuma(int *luma)
     *luma = value;
     return result;
 }
+#endif
 
 int IMP_ISP_Tuning_SetHVFLIP(IMPISPHVFLIP hvflip)
 {
@@ -5591,7 +5563,7 @@ int IMP_ISP_SetFixedContraster(void *attr)
 int IMP_ISP_SetFixedContraster(int mode)
 {
     (void)mode;
-    return 0;
+    return tseries_unsupported();
 }
 #endif
 
@@ -5908,115 +5880,14 @@ void tseries_algo_notify_fps(void)
 }
 
 #else /* !(T23 || T31): T20 / T21 / T30 builds (T40 / T41 / T33: src/t40/openimp_p1_algo.c, ioctl 0xc0045425 with a buffer) */
-int IMP_ISP_SetAeAlgoFunc(void *func)
-{
-    if (func == NULL) {
-        return -1;
-    }
-
-    if (tseries_ae_func_tmp != NULL) {
-        free(tseries_ae_func_tmp);
-    }
-
-    tseries_ae_func_tmp = malloc(sizeof(TSeriesAlgoFunc));
-    if (tseries_ae_func_tmp == NULL) {
-        return -1;
-    }
-
-    memcpy(tseries_ae_func_tmp, func, sizeof(TSeriesAlgoFunc));
-    tseries_ae_algo_en = 1;
-    return 0;
-}
-
-int IMP_ISP_SetAeAlgoFunc_internal(void *func)
-{
-    ISPDevice *isp;
-
-    if (func == NULL) {
-        return -1;
-    }
-
-    if (tseries_get_isp(&isp) != 0 || isp->opened >= 2) {
-        return -1;
-    }
-
-    if (ioctl(isp->fd, TISP_VIDIOC_OPEN_AE_ALGO, func) != 0) {
-        return -1;
-    }
-
-    return IMP_ISP_SetAeAlgoFunc(func);
-}
-
-int IMP_ISP_SetAeAlgoFunc_close(void)
-{
-    ISPDevice *isp;
-
-    if (tseries_get_isp(&isp) != 0) {
-        return -1;
-    }
-
-    tseries_ae_algo_en = 0;
-    if (ioctl(isp->fd, TISP_VIDIOC_CLOSE_AE_ALGO, 0) != 0) {
-        return -1;
-    }
-
-    return 0;
-}
-
-int IMP_ISP_SetAwbAlgoFunc(void *func)
-{
-    if (func == NULL) {
-        return -1;
-    }
-
-    if (tseries_awb_func_tmp != NULL) {
-        free(tseries_awb_func_tmp);
-    }
-
-    tseries_awb_func_tmp = malloc(sizeof(TSeriesAlgoFunc));
-    if (tseries_awb_func_tmp == NULL) {
-        return -1;
-    }
-
-    memcpy(tseries_awb_func_tmp, func, sizeof(TSeriesAlgoFunc));
-    tseries_awb_algo_en = 1;
-    return 0;
-}
-
-int IMP_ISP_SetAwbAlgoFunc_internal(void *func)
-{
-    ISPDevice *isp;
-
-    if (func == NULL) {
-        return -1;
-    }
-
-    if (tseries_get_isp(&isp) != 0 || isp->opened >= 2) {
-        return -1;
-    }
-
-    if (ioctl(isp->fd, TISP_VIDIOC_OPEN_AWB_ALGO, 0) != 0) {
-        return -1;
-    }
-
-    return IMP_ISP_SetAwbAlgoFunc(func);
-}
-
-int IMP_ISP_SetAwbAlgoFunc_close(void)
-{
-    ISPDevice *isp;
-
-    if (tseries_get_isp(&isp) != 0) {
-        return -1;
-    }
-
-    tseries_awb_algo_en = 0;
-    if (ioctl(isp->fd, TISP_VIDIOC_CLOSE_AWB_ALGO, 0) != 0) {
-        return -1;
-    }
-
-    return 0;
-}
+/* No vendor lib of these SoCs has the custom AE / AWB calls, no driver has the ioctls. */
+#define TSERIES_NO_ALGO(name, args) int name args { return tseries_unsupported(); }
+TSERIES_NO_ALGO(IMP_ISP_SetAeAlgoFunc, (void *func __attribute__((unused))))
+TSERIES_NO_ALGO(IMP_ISP_SetAeAlgoFunc_internal, (void *func __attribute__((unused))))
+TSERIES_NO_ALGO(IMP_ISP_SetAeAlgoFunc_close, (void))
+TSERIES_NO_ALGO(IMP_ISP_SetAwbAlgoFunc, (void *func __attribute__((unused))))
+TSERIES_NO_ALGO(IMP_ISP_SetAwbAlgoFunc_internal, (void *func __attribute__((unused))))
+TSERIES_NO_ALGO(IMP_ISP_SetAwbAlgoFunc_close, (void))
 #endif /* T23 || T31 custom algo */
 
 #if defined(PLATFORM_T30)
@@ -6319,14 +6190,6 @@ int IMP_ISP_EnableSensor(void)
         IMP_ISP_SetAeAlgoFunc_internal(NULL);
     if (ts_algo_awb.pending)
         IMP_ISP_SetAwbAlgoFunc_internal(NULL);
-#else
-    if (tseries_ae_algo_en != 0 && tseries_ae_func_tmp != NULL) {
-        IMP_ISP_SetAeAlgoFunc_internal(tseries_ae_func_tmp);
-    }
-
-    if (tseries_awb_algo_en != 0 && tseries_awb_func_tmp != NULL) {
-        IMP_ISP_SetAwbAlgoFunc_internal(tseries_awb_func_tmp);
-    }
 #endif
 
 #if defined(PLATFORM_T20)
@@ -6431,14 +6294,6 @@ int IMP_ISP_DisableSensor(void)
         IMP_ISP_SetAeAlgoFunc_close();
     if (ts_algo_awb.pending)
         IMP_ISP_SetAwbAlgoFunc_close();
-#else
-    if (tseries_ae_algo_en != 0) {
-        IMP_ISP_SetAeAlgoFunc_close();
-    }
-
-    if (tseries_awb_algo_en != 0) {
-        IMP_ISP_SetAwbAlgoFunc_close();
-    }
 #endif
 
     if (ioctl(isp->fd, TISP_VIDIOC_DISABLE_LINKS, 0) != 0) {
