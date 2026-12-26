@@ -55,6 +55,9 @@
 #include "vbm_dq_step.h"
 #include "framesource/nv12_compact.h"
 #include "isp/openimp_isp_mask_size.h"
+#if defined(PLATFORM_T31)
+#include "isp/openimp_isp_mask_t31.h"
+#endif
 #include "imp_log_int.h"
 #include "video_drop.h"
 #include "vbm_delay.h"
@@ -2480,6 +2483,56 @@ int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
 
 extern void OpenIMP_ISP_MaskChannelOn(int chn) __attribute__((weak));
 
+#if defined(PLATFORM_T31)
+/* #2488: what the driver made of the format; known from SET_FMT until the
+ * channel is closed.  The tuning side reads it without g_fs_lock. */
+static struct fs_isp_window g_fs_isp_win[3];
+static pthread_mutex_t g_fs_isp_win_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void fs_isp_window_store(int chn, const fs_format_t *f)
+{
+    struct fs_isp_window w = { 0 };
+
+    if (chn < 0 || chn > 2)
+        return;
+    if (f) {
+        const int pic[2] = { f->width, f->height }, scl[2] = { f->scaler_outwidth, f->scaler_outheight };
+        const int org[2] = { f->crop_x, f->crop_y }, crop[2] = { f->crop_width, f->crop_height };
+
+        fs_isp_window_set(&w, pic, f->scaler_enable != 0, scl, f->crop_enable != 0, org, crop);
+    }
+    pthread_mutex_lock(&g_fs_isp_win_lock);
+    g_fs_isp_win[chn] = w;
+    pthread_mutex_unlock(&g_fs_isp_win_lock);
+}
+
+void OpenIMP_FS_IspWindow(int chn, struct fs_isp_window *w);
+void OpenIMP_FS_IspWindow(int chn, struct fs_isp_window *w)
+{
+    memset(w, 0, sizeof(*w));
+    if (chn < 0 || chn > 2)
+        return;
+    pthread_mutex_lock(&g_fs_isp_win_lock);
+    *w = g_fs_isp_win[chn];
+    pthread_mutex_unlock(&g_fs_isp_win_lock);
+}
+
+/* IMP_ISP_Tuning_SetAutoZoom: same picture size, another crop */
+void OpenIMP_FS_IspWindowZoom(int chn, int crop_on, int left, int top);
+void OpenIMP_FS_IspWindowZoom(int chn, int crop_on, int left, int top)
+{
+    struct fs_isp_window *w;
+
+    if (chn < 0 || chn > 2)
+        return;
+    pthread_mutex_lock(&g_fs_isp_win_lock);
+    w = &g_fs_isp_win[chn];
+    if (w->known)
+        fs_isp_window_zoom(w, crop_on, left, top);
+    pthread_mutex_unlock(&g_fs_isp_win_lock);
+}
+#endif
+
 int IMP_FrameSource_EnableChn(int chnNum)
 {
     FsChnCtx *ctx;
@@ -2509,9 +2562,11 @@ int IMP_FrameSource_EnableChn(int chnNum)
 
     fs_bind_trace("libimp/FSB: EnableChn enter ch=%d gFrameSource=%p ra=%p\n",
                   chnNum, gFrameSource, fs_retaddr());
+#if !defined(PLATFORM_T31)      /* T31: after SET_FMT */
     /* ISP masks set before the picture size was known, or for another size (#2453) */
     if (OpenIMP_ISP_MaskChannelOn)
         OpenIMP_ISP_MaskChannelOn(chnNum);
+#endif
 
     FS_LOCK();
     if (fs_chan_get_state(chnNum) == 2) {
@@ -2600,6 +2655,13 @@ int IMP_FrameSource_EnableChn(int chnNum)
     fs_trace("libimp/FS: enable set-format-ok ch=%d fd=%d sizeimage=%d\n",
              chnNum, ctx->fd, fmt.sizeimage);
     kernel_sizeimage = fmt.sizeimage;
+#if defined(PLATFORM_T31)
+    /* ISP masks (#2453, #2488): their place depends on the crop the driver
+     * took, and it turns them in the frame of its last format */
+    fs_isp_window_store(chnNum, &fmt);
+    if (OpenIMP_ISP_MaskChannelOn)
+        OpenIMP_ISP_MaskChannelOn(chnNum);
+#endif
 
     memset(vbm_fmt, 0, sizeof(vbm_fmt));
     memcpy(vbm_fmt + 0x00, &ctx->attr.picWidth, sizeof(int));
@@ -2937,6 +2999,9 @@ static void fs_close_chn_fd(int chn, FsChnCtx *ctx)
 
     if (fd < 0)
         return;
+#if defined(PLATFORM_T31)
+    fs_isp_window_store(chn, NULL);
+#endif
     *(int32_t *)(fs_channel_base(chn) + 0x1c4) = -1;
     ctx->fd = -1;
     VBMWaitReleases(chn);

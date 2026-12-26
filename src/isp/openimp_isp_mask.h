@@ -20,6 +20,9 @@
  * programs a mask at the end of a frame: OpenIMP_ISP_MaskDropFrame() keeps the
  * first frames of a channel with masks away from every reader.
  *
+ * T31: the window sent is converted from the picture to the mask unit, see
+ * openimp_isp_mask_t31.h (#2488).
+ *
  * Second sensor: only T23 has FrameSource channels for it (3 per input).  T32
  * and T33 have three channels in all, the T41 driver takes masks of input 0
  * only, and the T40 / T41 library starts one sensor: their blocks of other
