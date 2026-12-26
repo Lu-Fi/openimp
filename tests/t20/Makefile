@@ -71,7 +71,7 @@ $(DECODER_TEST): decoder_test.c $(PROJECT_DIR)/src/t23/openimp_t23_decoder.c $(P
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -fno-pie -no-pie "-D_Static_assert(a,b)=" -DPLATFORM_T21 \
 		-DOPENIMP_DECODER_SW_ONLY -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		decoder_test.c $(PROJECT_DIR)/src/t23/openimp_t23_decoder.c $(PROJECT_DIR)/src/t23/openimp_t23_jpegdec.c \
-		-lpthread -o $@
+		-lpthread -Wl,--wrap=clock_gettime,--wrap=t23_jpeg_decode -o $@
 
 # software JPEG decoder under a guard-page allocator (#2326: refused SOF sampling layouts, no heap over-read)
 jpegdec-guard-check: $(JPEGDEC_GUARD_TEST)

@@ -27,6 +27,7 @@
 #include <imp/imp_common.h>
 
 #include "imp_log_int.h"
+#include "openimp_mono_cond.h"
 #include "t23/openimp_t23_jpegdec.h"
 
 /* OPENIMP_DECODER_SW_ONLY (T10/T20/T21 builds, host test): software decoder
@@ -86,21 +87,24 @@ static struct {
     int depth;
     uint64_t order;
     pthread_mutex_t lock;
-    pthread_cond_t cond;
+    pthread_cond_t cond;            /* CLOCK_MONOTONIC, dec_init_once */
+    int busy;                       /* decodes running outside the lock */
 } dec = {
     .lock = PTHREAD_MUTEX_INITIALIZER,
-    .cond = PTHREAD_COND_INITIALIZER,
 };
 
-static void deadline_after(struct timespec *ts, uint32_t ms)
+static pthread_once_t dec_once = PTHREAD_ONCE_INIT;
+
+static void dec_init_once(void)
 {
-    clock_gettime(CLOCK_REALTIME, ts);
-    ts->tv_sec += ms / 1000u;
-    ts->tv_nsec += (long)(ms % 1000u) * 1000000l;
-    if (ts->tv_nsec >= 1000000000l) {
-        ts->tv_sec++;
-        ts->tv_nsec -= 1000000000l;
-    }
+    openimp_cond_init_mono(&dec.cond);
+}
+
+/* dec.lock held: a decode outside the lock is over */
+static void decode_done(void)
+{
+    dec.busy--;
+    pthread_cond_broadcast(&dec.cond);
 }
 
 int IMP_Decoder_CreateChn(int chn, const T23DecoderChnAttr *attr)
@@ -117,8 +121,9 @@ int IMP_Decoder_CreateChn(int chn, const T23DecoderChnAttr *attr)
         IMP_LOG_ERR("Decoder", "only JPEG to YUV420P/NV12/NV21 is supported");
         return -1;
     }
+    pthread_once(&dec_once, dec_init_once);
     pthread_mutex_lock(&dec.lock);
-    if (dec.created) {
+    if (dec.created || dec.busy) {  /* busy: DestroyChn is not done yet */
         pthread_mutex_unlock(&dec.lock);
         return -1;
     }
@@ -160,6 +165,11 @@ int IMP_Decoder_DestroyChn(int chn)
     dec.created = 0;
     dec.receiving = 0;
     pthread_cond_broadcast(&dec.cond);
+    /* a decode of another thread still uses the slot, the attributes and
+     * the bridge; busy counts this call too, so that no CreateChn gets in */
+    dec.busy++;
+    while (dec.busy > 1)
+        pthread_cond_wait(&dec.cond, &dec.lock);
     /* the worker returns every frame it still holds when it exits */
 #ifndef OPENIMP_DECODER_SW_ONLY
     if (!dec.sw)
@@ -168,6 +178,7 @@ int IMP_Decoder_DestroyChn(int chn)
     for (int i = 0; i < T23_DEC_SLOTS; i++)
         free(dec.slots[i].copy);
     memset(dec.slots, 0, sizeof(dec.slots));
+    dec.busy--;
     pthread_mutex_unlock(&dec.lock);
     return 0;
 }
@@ -255,7 +266,8 @@ int IMP_Decoder_SendStreamTimeout(int chn, T23DecoderStream *stream,
 
     if (chn != 0 || !stream || !stream->p_payload || stream->i_payload <= 0)
         return -1;
-    deadline_after(&deadline, timeout_ms);
+    pthread_once(&dec_once, dec_init_once);
+    openimp_deadline_mono(&deadline, timeout_ms * 1000ull);
     pthread_mutex_lock(&dec.lock);
     /* the OEM waits up to the timeout for a free picture buffer */
     while (dec.created && !(slot = free_slot()) && wait == 0)
@@ -265,6 +277,7 @@ int IMP_Decoder_SendStreamTimeout(int chn, T23DecoderStream *stream,
         return -1;
     }
     slot->state = SLOT_HELD;        /* reserved while decoding */
+    dec.busy++;
     pthread_mutex_unlock(&dec.lock);
 
 #ifndef OPENIMP_DECODER_SW_ONLY
@@ -280,11 +293,18 @@ int IMP_Decoder_SendStreamTimeout(int chn, T23DecoderStream *stream,
                             dec.attr.maxHeight, &pic, &w, &h) != 0) {
             pthread_mutex_lock(&dec.lock);
             slot->state = SLOT_FREE;
-            pthread_cond_broadcast(&dec.cond);
+            decode_done();
             pthread_mutex_unlock(&dec.lock);
             return -1;
         }
         pthread_mutex_lock(&dec.lock);
+        if (!dec.created) {         /* DestroyChn waits for us */
+            free(pic);
+            slot->state = SLOT_FREE;
+            decode_done();
+            pthread_mutex_unlock(&dec.lock);
+            return -1;
+        }
         slot->handle = 0;
         memset(&slot->frame, 0, sizeof(slot->frame));
         slot->frame.width = w;
@@ -296,7 +316,7 @@ int IMP_Decoder_SendStreamTimeout(int chn, T23DecoderStream *stream,
         slot->copy = pic;
         slot->order = ++dec.order;
         slot->state = SLOT_READY;
-        pthread_cond_broadcast(&dec.cond);
+        decode_done();
         pthread_mutex_unlock(&dec.lock);
         return 0;
     }
@@ -308,7 +328,7 @@ int IMP_Decoder_SendStreamTimeout(int chn, T23DecoderStream *stream,
                                 &handle) != 0) {
         pthread_mutex_lock(&dec.lock);
         slot->state = SLOT_FREE;
-        pthread_cond_broadcast(&dec.cond);
+        decode_done();
         pthread_mutex_unlock(&dec.lock);
         return -1;
     }
@@ -318,16 +338,16 @@ int IMP_Decoder_SendStreamTimeout(int chn, T23DecoderStream *stream,
     slot->frame = frame;
     slot->frame.timeStamp = stream->timeStamp;
     slot->copy = NULL;
-    if (expose_frame(slot) != 0) {
+    if (!dec.created || expose_frame(slot) != 0) {
         (void)OpenIMP_T23_HelixDecoderRelease(&dec.bridge, handle);
         slot->state = SLOT_FREE;
-        pthread_cond_broadcast(&dec.cond);
+        decode_done();
         pthread_mutex_unlock(&dec.lock);
         return -1;
     }
     slot->order = ++dec.order;
     slot->state = SLOT_READY;
-    pthread_cond_broadcast(&dec.cond);
+    decode_done();
     pthread_mutex_unlock(&dec.lock);
 #endif
     return 0;
@@ -353,7 +373,8 @@ int IMP_Decoder_PollingFrame(int chn, uint32_t timeout_ms)
 
     if (chn != 0)
         return -1;
-    deadline_after(&deadline, timeout_ms);
+    pthread_once(&dec_once, dec_init_once);
+    openimp_deadline_mono(&deadline, timeout_ms * 1000ull);
     pthread_mutex_lock(&dec.lock);
     while (dec.created && !oldest_ready() && wait == 0)
         wait = pthread_cond_timedwait(&dec.cond, &dec.lock, &deadline);
