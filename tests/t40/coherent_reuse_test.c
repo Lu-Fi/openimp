@@ -37,7 +37,7 @@ void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
     (void)prio; (void)tag; (void)fmt;
 }
 
-#define MAXB 64
+#define MAXB 256
 static size_t kbuf_size[MAXB];     /* kernel buffers of the open file */
 static int kbuf_n, kernel_allocs, live_maps, fail_next_mmap;
 
@@ -148,6 +148,40 @@ int main(void)
         CHECK(avpu_alloc_mmap(fd, 0x300000, &x) == 0);
         CHECK(kernel_allocs == before + 1);
         avpu_release_dma_buf(&x);
+    }
+    CHECK(live_maps == 0);
+    /* #2413: more parked buffers than the old table held (48), none lost */
+    {
+        static AvpuDMABuf many[120];
+        int before, i;
+
+        for (i = 0; i < 120; i++)
+            CHECK(avpu_alloc_mmap(fd, 0x1000, &many[i]) == 0);
+        before = kernel_allocs;
+        for (i = 0; i < 120; i++)
+            avpu_release_dma_buf(&many[i]);
+        for (i = 0; i < 120; i++)
+            CHECK(avpu_alloc_mmap(fd, 0x1000, &many[i]) == 0);
+        CHECK(kernel_allocs == before);
+        for (i = 0; i < 120; i++)
+            avpu_release_dma_buf(&many[i]);
+        /* a descriptor that is not in the pool does not empty the table */
+        CHECK(avpu_coh_take(fd + 1000, 0, 0x1000, &x) == -1);
+        CHECK(avpu_alloc_mmap(fd, 0x1000, &x) == 0);
+        CHECK(kernel_allocs == before);
+        avpu_release_dma_buf(&x);
+        /* restarts with growing sizes: one new buffer per larger size, and
+         * the smaller ones still serve later */
+        for (i = 0; i < 30; i++) {
+            CHECK(avpu_alloc_mmap(fd, 0x400000 + i * 0x1000, &x) == 0);
+            avpu_release_dma_buf(&x);
+        }
+        CHECK(kernel_allocs == before + 30);
+        for (i = 0; i < 30; i++)
+            CHECK(avpu_alloc_mmap(fd, 0x400000 + i * 0x1000, &many[i]) == 0);
+        CHECK(kernel_allocs == before + 30);
+        for (i = 0; i < 30; i++)
+            avpu_release_dma_buf(&many[i]);
     }
     CHECK(live_maps == 0);
     /* last pool user closes: the driver frees everything, ids restart */
