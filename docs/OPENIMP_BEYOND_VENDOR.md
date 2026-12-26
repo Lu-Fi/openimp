@@ -362,7 +362,8 @@ reports the pool's physical range (diagnostics). How a streamer uses it: request
 fragmenting rmem (the purpose the vendor document gives). Evidence: host `tests/t41/mempool_ledger_test.c`,
 `fs_pool_test.c`; QEMU T41 and cam .34 (libimp-only swap) apitest case `fspool`: 3 cycles, frames inside the pool,
 rmem in use unchanged after the cycles, 64 KB pool refused at EnableChn; sys/fs/enc areas PASS 158 FAIL 0.
-`IMP_Encoder_SetPool` still records the id only.
+`IMP_Encoder_SetPool` (T40 / T41, #2454) takes the encoder buffers of a channel from its pool like the vendor; the pool
+release above unbinds encoder channels too. T32 / T33 still record the id only.
 
 ## 6. Robustness (open-tx-isp and OpenIMP)
 

@@ -46,12 +46,14 @@ P3_UNSUPPORTED(IMP_ISP_Tuning_ShowOsdRgn)
 
 /* IMP_System_MemPoolRequest: a real pool carved out of rmem
  * (src/t40/openimp_p2_dma.c, vendor T40 1.3.1 / T41 Jz_mempool);
- * IMP_FrameSource_SetPool binds the buffers of a channel to it.  A bad id, a
+ * IMP_FrameSource_SetPool / IMP_Encoder_SetPool bind the buffers of a
+ * channel to it.  A bad id, a
  * zero size and a second request for the same id fail. */
 #define P3_MEMPOOLS 32
 extern int IMP_MemPool_InitPool(int pool_id, uint32_t size, const char *name);
 extern int OpenIMP_P2_PoolRelease(int pool_id);
 extern void OpenIMP_P1_PoolReleased(int pool_id);
+extern void OpenIMP_P2_EncPoolReleased(int pool_id);
 
 int IMP_System_MemPoolRequest(int poolId, size_t size, const char *name)
 {
@@ -68,5 +70,6 @@ int IMP_System_MemPoolFree(int poolId)
     if (OpenIMP_P2_PoolRelease(poolId) != 0)
         return -1;
     OpenIMP_P1_PoolReleased(poolId);
+    OpenIMP_P2_EncPoolReleased(poolId);
     return 0;
 }

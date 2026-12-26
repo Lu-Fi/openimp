@@ -642,7 +642,7 @@ uintptr_t IMP_PoolAlloc(int pool_id, void *info_or_size, intptr_t size,
  * pool's address).  Nothing here runs unless an application creates a pool:
  * the default path is unchanged. */
 #define P2_MEMPOOLS 32
-#define P2_POOL_ALLOCS 16
+#define P2_POOL_ALLOCS 64      /* an encoder channel takes up to 22 */
 
 struct p2_mempool {
     int active;

@@ -9330,6 +9330,14 @@ struct AL_CodecEncode {
     T23FrameLoss frameloss;
     int frameloss_dropped;         /* the last Process dropped its picture */
 #endif
+#if defined(PLATFORM_T40)
+    /* IMP_Encoder_SetPool (#2454): pool id + 1 (0 = none) and the buffers
+     * taken at CreateChn for the session that starts with the first picture */
+#define AVPU_POOL_BUFS 24
+    int pool_ref;
+    AvpuDMABuf pool_buf[AVPU_POOL_BUFS];
+    const char *pool_tag[AVPU_POOL_BUFS];
+#endif
 };
 
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
@@ -11768,6 +11776,218 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
     return -1;
 }
 
+/* EP1 / WPP / EP2 / map / data areas of a channel's intermediate buffer:
+ * fills the interm_* sizes of ctx (codec_hevc and format_word set) and
+ * returns the size of the buffer. */
+static size_t avpu_interm_layout(ALAvpuContext *ctx, uint32_t width,
+                                 uint32_t height)
+{
+    size_t total;
+
+    ctx->interm_ep1_size = avpu_get_enc1_ep1_size();
+    ctx->interm_wpp_size = avpu_get_enc1_wpp_size(width, height);
+#if defined(PLATFORM_T40) && !defined(PLATFORM_T41)
+    /* T40 HEVC: one WPP entry per 32-line CTB row;
+     * the vendor places EP2 right behind it
+     * (cmd[0x23] = EP1 + 0x6400 + align128(4 * rows)). */
+    if (ctx->codec_hevc)
+        ctx->interm_wpp_size = avpu_align_up_u32(
+            ((height + 31u) >> 5) * 4u, 128u);
+#endif
+    ctx->interm_ep2_size = avpu_get_enc1_ep2_size(width, height);
+#if defined(PLATFORM_T41)
+    if (!ctx->codec_hevc &&
+        avpu_t41_roi_experimental()) {
+        /* vendor T41 AVC: header + 4 bytes per
+         * macroblock (the ROI QP table) */
+        uint32_t avc_ep2 = avpu_align_up_u32(
+            4u * (((width + 15u) >> 4) *
+                  ((height + 15u) >> 4)), 128u) + 0x40u;
+
+        if (avc_ep2 > ctx->interm_ep2_size)
+            ctx->interm_ep2_size = avc_ep2;
+    }
+#endif
+#if defined(PLATFORM_T31) || defined(PLATFORM_T40)
+    if (ctx->codec_hevc) {
+        /* AL_GetAllocSizeEP2(HEVC) =
+         * align128(8 * blk32x32) + 0x40, about twice
+         * the AVC size. */
+        uint32_t hevc_ep2 = avpu_align_up_u32(
+            ((width + 31u) >> 5) *
+            ((height + 31u) >> 5) * 8u, 128u) + 0x40u;
+
+        if (hevc_ep2 > ctx->interm_ep2_size)
+            ctx->interm_ep2_size = hevc_ep2;
+    }
+#endif
+#if defined(PLATFORM_T40) || defined(PLATFORM_T31)
+    /*
+     * The inline T-series AVC command consumes EP1,
+     * WPP and EP2 only. Compression-map/data storage
+     * belongs to the reconstructed-frame manager.
+     */
+    ctx->interm_map_size = 0u;
+    ctx->interm_data_size = 0u;
+#else
+    ctx->interm_map_size = avpu_get_enc1_comp_map_size(width, height);
+    ctx->interm_data_size = (uint32_t)avpu_get_enc1_comp_data_size(width, height,
+                                                                         ctx->format_word);
+#endif
+
+    total = (size_t)ctx->interm_ep1_size + (size_t)ctx->interm_wpp_size +
+            (size_t)ctx->interm_ep2_size + (size_t)ctx->interm_map_size +
+            (size_t)ctx->interm_data_size;
+#if defined(PLATFORM_T41)
+    total += 0x100u;
+#endif
+    return total;
+}
+
+/* Reconstruction (T40 / T31: and reference) buffer of a channel. */
+static size_t avpu_rec_buffer_size(const ALAvpuContext *ctx, uint32_t width,
+                                   uint32_t height)
+{
+#if defined(PLATFORM_T41)
+    return openimp_t41_reconstruction_manager_size_ctb(
+        width, height, avpu_t41_log2_ctb(ctx));
+#else
+    (void)ctx;
+    return avpu_get_enc1_frame_buf_size(width, height);
+#endif
+}
+
+#if defined(PLATFORM_T41)
+#define AVPU_CL_SLOT_BYTES OPENIMP_T41_CL_SLOT_SIZE
+#else
+#define AVPU_CL_SLOT_BYTES 0x200
+#endif
+#define AVPU_CL_SLOTS 0x13
+
+#if defined(PLATFORM_T40)
+/*
+ * IMP_Encoder_SetPool (#2454), vendor T40 1.3.1 / T41 1.2.5:
+ * AL_Codec_Encode_Create reads the pool of the channel (T40 0x6ff48, T41
+ * 0x3a0a4) and hands its allocator to AL_Encoder_Create and to the stream
+ * buffer pool, so the EP1, command list, EP3, reference, intermediate and
+ * stream buffers of a bound channel come from the pool at CreateChn, all of
+ * them or none; there is no way back to the common memory.
+ * Our session starts with the first picture: the buffers are taken at
+ * CreateChn here and handed to the session by tag.
+ */
+static void avpu_pool_release_reserved(AL_CodecEncode *enc)
+{
+    unsigned int i;
+
+    for (i = 0; i < AVPU_POOL_BUFS; ++i)
+        if (enc->pool_buf[i].map)
+            avpu_release_dma_buf(&enc->pool_buf[i]);
+}
+
+static int avpu_alloc_pool(int pool_id, size_t size, const char *tag,
+                           AvpuDMABuf *out)
+{
+    IMPDMABufferInfo info;
+
+    if (DMA_PoolAllocDescriptor(pool_id, &info, (int)size, tag) != 0)
+        return -1;
+    memset(out, 0, sizeof(*out));
+    out->phy_addr = info.phys_addr;
+    out->dmabuf_fd = -1;
+    out->map = (void *)(uintptr_t)info.virt_addr;
+    out->size = size;
+    out->from_rmem = 1;
+    return 0;
+}
+
+int AL_Codec_Encode_SetPool(void *codec, int pool_id)
+{
+    AL_CodecEncode *enc = codec;
+    ALAvpuContext *ctx;
+    uint32_t width, height;
+    size_t rec, cl = (size_t)AVPU_CL_SLOT_BYTES * AVPU_CL_SLOTS;
+    unsigned int n = 0;
+    int streams, i, failed = 0;
+
+    if (!enc || pool_id < 0)
+        return -1;
+    /* our JPEG channels have no media memory of their own */
+    if (codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_JPEG)
+        return 0;
+    ctx = calloc(1, sizeof(*ctx));
+    if (!ctx)
+        return -1;
+    width = codec_param_read_input_width(enc->codec_param);
+    height = codec_param_read_input_height(enc->codec_param);
+    ctx->codec_hevc =
+        codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_HEVC;
+    ctx->format_word = *(uint32_t *)(enc->codec_param + 0x10);
+    streams = enc->stream_buf_count;
+#if defined(PLATFORM_T41)
+    /* the shared bitstream buffer is not the channel's (vendor
+     * AL_sBufPool_Init) */
+    if (AL_Codec_Encode_BsShareSize() >= (uint32_t)enc->stream_buf_size)
+        streams = 0;
+#endif
+#define POOL_TAKE(bytes, name) do { \
+        if (!failed && avpu_alloc_pool(pool_id, (bytes), (name), \
+                                       &enc->pool_buf[n]) == 0) \
+            enc->pool_tag[n++] = (name); \
+        else \
+            failed = 1; \
+    } while (0)
+    for (i = 0; i < streams && i < 16; ++i)
+        POOL_TAKE((size_t)enc->stream_buf_size, "AVPU_STRM");
+    POOL_TAKE(cl, "AVPU_CL");
+    POOL_TAKE(cl, "AVPU_CL_SUBMIT");
+    POOL_TAKE(avpu_interm_layout(ctx, width, height), "AVPU_ITM");
+    rec = avpu_rec_buffer_size(ctx, width, height);
+    POOL_TAKE(rec, "AVPU_REC");
+#if defined(PLATFORM_T41)
+    POOL_TAKE(OPENIMP_T41_EP3_RING_SIZE, "AVPU_EP3");
+#else
+    POOL_TAKE(rec, "AVPU_REF");
+    POOL_TAKE(AVPU_T40_EP3_SLOT_SIZE * AVPU_T40_EP3_SLOT_COUNT, "AVPU_EP3");
+#endif
+#undef POOL_TAKE
+    free(ctx);
+    if (failed) {
+        avpu_pool_release_reserved(enc);
+        return -1;
+    }
+    enc->pool_ref = pool_id + 1;
+    return 0;
+}
+
+/* A buffer of the starting session: the one taken at CreateChn, else a new
+ * one of the pool; without a pool as before. */
+static int avpu_alloc_channel(AL_CodecEncode *enc, int fd, size_t size,
+                              const char *tag, AvpuDMABuf *out)
+{
+    unsigned int i;
+
+    if (!enc->pool_ref)
+        return avpu_alloc_encoder(fd, size, tag, out);
+    for (i = 0; i < AVPU_POOL_BUFS; ++i) {
+        AvpuDMABuf *buf = &enc->pool_buf[i];
+
+        if (!buf->map || strcmp(enc->pool_tag[i], tag))
+            continue;
+        if (buf->size >= size) {
+            *out = *buf;
+            out->size = size;
+            memset(buf, 0, sizeof(*buf));
+            return 0;
+        }
+        avpu_release_dma_buf(buf);
+    }
+    return avpu_alloc_pool(enc->pool_ref - 1, size, tag, out);
+}
+#else
+#define avpu_alloc_channel(enc, fd, size, tag, out) \
+    avpu_alloc_encoder(fd, size, tag, out)
+#endif
+
 /**
  * AL_Codec_Encode_Destroy - based on decompilation at 0x7a180
  * Destroys a codec encoder instance
@@ -12041,6 +12261,9 @@ static int al_codec_encode_destroy_impl(void *codec) {
         enc->avpu.stream_header_shadow = NULL;
 
     }
+#if defined(PLATFORM_T40)
+    avpu_pool_release_reserved(enc);    /* no picture was encoded */
+#endif
     if (enc->hw_encoder_fd >= 0) {
         HW_Encoder_Deinit(enc->hw_encoder_fd);
         enc->hw_encoder_fd = -1;
@@ -13640,7 +13863,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                 continue;
                             }
 #endif
-                            if (avpu_alloc_encoder(fd, (size_t)enc->avpu.stream_buf_size, "AVPU_STRM", &tmp) == 0) {
+                            if (avpu_alloc_channel(enc, fd, (size_t)enc->avpu.stream_buf_size, "AVPU_STRM", &tmp) == 0) {
 #if defined(PLATFORM_T31)
                                 /*
                                  * Header/payload compaction happens after
@@ -13682,16 +13905,12 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                         /* Allocate command-list rings via IMP_Alloc.  T41's
                          * command/status pair occupies one 4 KiB slot, with
                          * the status half at +0x5c0; T31/T40 use 512 bytes. */
-#if defined(PLATFORM_T41)
-                        enc->avpu.cl_entry_size = OPENIMP_T41_CL_SLOT_SIZE;
-#else
-                        enc->avpu.cl_entry_size = 0x200;
-#endif
-                        enc->avpu.cl_count = 0x13;
+                        enc->avpu.cl_entry_size = AVPU_CL_SLOT_BYTES;
+                        enc->avpu.cl_count = AVPU_CL_SLOTS;
                         size_t cl_bytes = enc->avpu.cl_entry_size * enc->avpu.cl_count;
                         int cl_ok = 0;
-                        if (avpu_alloc_encoder(fd, cl_bytes, "AVPU_CL", &enc->avpu.cl_ring) == 0) {
-                            if (avpu_alloc_encoder(fd, cl_bytes, "AVPU_CL_SUBMIT", &enc->avpu.cl_submit_ring) == 0) {
+                        if (avpu_alloc_channel(enc, fd, cl_bytes, "AVPU_CL", &enc->avpu.cl_ring) == 0) {
+                            if (avpu_alloc_channel(enc, fd, cl_bytes, "AVPU_CL_SUBMIT", &enc->avpu.cl_submit_ring) == 0) {
                                 cl_ok = 1;
                                 void *virt = enc->avpu.cl_ring.map;
                                 void *submit_virt = enc->avpu.cl_submit_ring.map;
@@ -13786,15 +14005,8 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                              * so the late Enc1 command words never point past the end of
                              * a plain raster-only buffer. */
                             size_t nv12_sz = avpu_get_nv12_frame_size(width, height);
-                            size_t aux_frame_sz;
-#if defined(PLATFORM_T41)
-                            aux_frame_sz =
-                                openimp_t41_reconstruction_manager_size_ctb(
-                                    width, height,
-                                    avpu_t41_log2_ctb(&enc->avpu));
-#else
-                            aux_frame_sz = avpu_get_enc1_frame_buf_size(width, height);
-#endif
+                            size_t aux_frame_sz = avpu_rec_buffer_size(
+                                &enc->avpu, width, height);
                             size_t aux_alloc_sz = aux_frame_sz;
 
                             memset(&enc->avpu.rec_buf, 0, sizeof(AvpuDMABuf));
@@ -13807,68 +14019,11 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                             enc->avpu.rec_trace_buf.dmabuf_fd = -1;
                             enc->avpu.ref_trace_buf.dmabuf_fd = -1;
                             enc->avpu.interm_buf.dmabuf_fd = -1;
-                            enc->avpu.interm_ep1_size = avpu_get_enc1_ep1_size();
-                            enc->avpu.interm_wpp_size = avpu_get_enc1_wpp_size(width, height);
-#if defined(PLATFORM_T40) && !defined(PLATFORM_T41)
-                            /* T40 HEVC: one WPP entry per 32-line CTB row;
-                             * the vendor places EP2 right behind it
-                             * (cmd[0x23] = EP1 + 0x6400 + align128(4 * rows)). */
-                            if (enc->avpu.codec_hevc)
-                                enc->avpu.interm_wpp_size = avpu_align_up_u32(
-                                    ((height + 31u) >> 5) * 4u, 128u);
-#endif
-                            enc->avpu.interm_ep2_size = avpu_get_enc1_ep2_size(width, height);
-#if defined(PLATFORM_T41)
-                            if (!enc->avpu.codec_hevc &&
-                                avpu_t41_roi_experimental()) {
-                                /* vendor T41 AVC: header + 4 bytes per
-                                 * macroblock (the ROI QP table) */
-                                uint32_t avc_ep2 = avpu_align_up_u32(
-                                    4u * (((width + 15u) >> 4) *
-                                          ((height + 15u) >> 4)), 128u) + 0x40u;
-
-                                if (avc_ep2 > enc->avpu.interm_ep2_size)
-                                    enc->avpu.interm_ep2_size = avc_ep2;
-                            }
-#endif
-#if defined(PLATFORM_T31) || defined(PLATFORM_T40)
-                            if (enc->avpu.codec_hevc) {
-                                /* AL_GetAllocSizeEP2(HEVC) =
-                                 * align128(8 * blk32x32) + 0x40, about twice
-                                 * the AVC size. */
-                                uint32_t hevc_ep2 = avpu_align_up_u32(
-                                    ((width + 31u) >> 5) *
-                                    ((height + 31u) >> 5) * 8u, 128u) + 0x40u;
-
-                                if (hevc_ep2 > enc->avpu.interm_ep2_size)
-                                    enc->avpu.interm_ep2_size = hevc_ep2;
-                            }
-#endif
-#if defined(PLATFORM_T40) || defined(PLATFORM_T31)
-                            /*
-                             * The inline T-series AVC command consumes EP1,
-                             * WPP and EP2 only. Compression-map/data storage
-                             * belongs to the reconstructed-frame manager.
-                             */
-                            enc->avpu.interm_map_size = 0u;
-                            enc->avpu.interm_data_size = 0u;
-#else
-                            enc->avpu.interm_map_size = avpu_get_enc1_comp_map_size(width, height);
-                            enc->avpu.interm_data_size = (uint32_t)avpu_get_enc1_comp_data_size(width, height,
-                                                                                                 enc->avpu.format_word);
-#endif
-
                             {
-                                size_t interm_total_sz = (size_t)enc->avpu.interm_ep1_size
-                                                       + (size_t)enc->avpu.interm_wpp_size
-                                                       + (size_t)enc->avpu.interm_ep2_size
-                                                       + (size_t)enc->avpu.interm_map_size
-                                                       + (size_t)enc->avpu.interm_data_size;
-#if defined(PLATFORM_T41)
-                                interm_total_sz += 0x100u;
-#endif
+                                size_t interm_total_sz = avpu_interm_layout(
+                                    &enc->avpu, width, height);
 
-                                if (avpu_alloc_encoder(fd, interm_total_sz, "AVPU_ITM", &enc->avpu.interm_buf) == 0) {
+                                if (avpu_alloc_channel(enc, fd, interm_total_sz, "AVPU_ITM", &enc->avpu.interm_buf) == 0) {
 #if !defined(PLATFORM_T41)
                                     int use_fixqp_lda = 0;
 #if defined(PLATFORM_T31)
@@ -13955,7 +14110,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                 }
                             }
 
-                            if (avpu_alloc_encoder(fd, aux_alloc_sz, "AVPU_REC", &enc->avpu.rec_buf) == 0) {
+                            if (avpu_alloc_channel(enc, fd, aux_alloc_sz, "AVPU_REC", &enc->avpu.rec_buf) == 0) {
                                 /* Do NOT memset — rec_buf is AVPU output (reconstruction),
                                  * and zeroing 3MB of uncached DMA memory can stall/hang
                                  * the AXI bus on cold boot. */
@@ -13969,7 +14124,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                             }
 
 #if !defined(PLATFORM_T41)
-                            if (avpu_alloc_encoder(fd, aux_alloc_sz, "AVPU_REF", &enc->avpu.ref_buf) == 0) {
+                            if (avpu_alloc_channel(enc, fd, aux_alloc_sz, "AVPU_REF", &enc->avpu.ref_buf) == 0) {
                                 /* Do NOT memset — ref_buf content is irrelevant for the
                                  * first IDR frame (intra-only), and subsequent frames will
                                  * have valid reconstruction data copied in by the AVPU. */
@@ -13989,7 +14144,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                              * 0x1420-byte per-core image in three 0x1500-byte
                              * picture-class slots. Keep this separate from
                              * reconstruction storage, matching OEM ownership. */
-                            if (avpu_alloc_encoder(fd, OPENIMP_T41_EP3_RING_SIZE,
+                            if (avpu_alloc_channel(enc, fd, OPENIMP_T41_EP3_RING_SIZE,
                                                    "AVPU_EP3", &enc->avpu.rec_trace_buf) == 0) {
                                 OpenIMPT41HwrcBudget ep3_budget;
                                 size_t ep3_initialized;
@@ -14028,7 +14183,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                             /* The old trace-shadow allocations were based on a
                              * false interpretation of cmd[0x2d].  It is really
                              * the three-slot EP3 HW-rate-control ring. */
-                            if (avpu_alloc_encoder(fd,
+                            if (avpu_alloc_channel(enc, fd,
                                                    AVPU_T40_EP3_SLOT_SIZE * AVPU_T40_EP3_SLOT_COUNT,
                                                    "AVPU_EP3", &enc->avpu.rec_trace_buf) == 0) {
                                 size_t ep3_initialized = avpu_t40_init_ep3_ring(&enc->avpu);
@@ -14043,12 +14198,12 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                 LOG_CODEC("AVPU: WARNING - failed to allocate EP3 ring");
                             }
 #else
-                            if (avpu_alloc_encoder(fd, aux_alloc_sz, "AVPU_TRC_REC", &enc->avpu.rec_trace_buf) == 0) {
+                            if (avpu_alloc_channel(enc, fd, aux_alloc_sz, "AVPU_TRC_REC", &enc->avpu.rec_trace_buf) == 0) {
                                 LOG_CODEC("AVPU: rec_trace_buf phys=0x%08x size=%zu", enc->avpu.rec_trace_buf.phy_addr, aux_frame_sz);
                             } else {
                                 LOG_CODEC("AVPU: WARNING - failed to allocate rec_trace_buf (%zu bytes)", aux_frame_sz);
                             }
-                            if (avpu_alloc_encoder(fd, aux_alloc_sz, "AVPU_TRC_REF", &enc->avpu.ref_trace_buf) == 0) {
+                            if (avpu_alloc_channel(enc, fd, aux_alloc_sz, "AVPU_TRC_REF", &enc->avpu.ref_trace_buf) == 0) {
                                 LOG_CODEC("AVPU: ref_trace_buf phys=0x%08x size=%zu", enc->avpu.ref_trace_buf.phy_addr, aux_frame_sz);
                             } else {
                                 LOG_CODEC("AVPU: WARNING - failed to allocate ref_trace_buf (%zu bytes)", aux_frame_sz);
@@ -14056,6 +14211,9 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
 #endif
 
                             avpu_log_dma_layout(&enc->avpu);
+#if defined(PLATFORM_T40)
+                            avpu_pool_release_reserved(enc);    /* a changed count */
+#endif
                         }
 
                         /* Never let a partial allocator result reach the AVPU.

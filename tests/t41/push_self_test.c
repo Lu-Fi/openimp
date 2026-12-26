@@ -169,6 +169,11 @@ STUB1(AL_Codec_Encode_SetEntropyMode, int)
 STUB1(AL_Codec_Encode_SetGopLength, int)
 int AL_Codec_Encode_SetJpegQuality(void *c, int q) { (void)c; (void)q; return 0; }
 int AL_Codec_Encode_SetQp(void *c, void *a) { (void)c; (void)a; return 0; }
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/* #2454: no channel has a pool here (enc_pool_test.c covers it) */
+void *IMP_MemPool_GetById(int id) { (void)id; return NULL; }
+int AL_Codec_Encode_SetPool(void *codec, int id) { (void)codec; (void)id; return -1; }
+#endif
 STUB1(AL_Codec_Encode_SetStreamBufferCount, int)
 #if defined(PLATFORM_T41)
 int AL_Codec_Encode_SetAvpuBsShare(int enable, uint32_t size) { (void)enable; (void)size; return 0; }
