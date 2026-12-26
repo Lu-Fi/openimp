@@ -1234,3 +1234,12 @@ After `SetISPRunningMode` vendor 1.0.5 sends the four picture controls as `value
 
 ### 6.x (#2245) T30 / T31: DMIC disable calls end during a stalled read (2026-12-26; standing beyond-vendor OK 2026-12-22)
 The oss2 driver (`xb_snd_dsp.c` `dsp_ioctl_dmic_stream`) waits for DMIC data without a time limit and restarts the wait on a signal. OpenIMP waits 2 s plus two frame times for the read, then sends `SNDCTL_EXT_DISABLE_DMIC_STREAM`, which finishes it (`dsp_ioctl_disable_dmic_stream`). `EnableChn` switches the stream on again. When another `/dev/dsp` user keeps the pipe running, the read stays pending: the calls return 0, the buffers of the read stay allocated, and `EnableChn` / `SetPubAttr` answer -1 until it has ended. `DisableAec` / `DisableAecRefFrame` keep the reference buffer and the AEC handle for such a read.
+
+### 6.x (#2254) T10 / T20 / T30 H.264: `max_num_ref_frames` stays 1 with GOP length 1 (2026-12-26; standing beyond-vendor OK 2026-12-22)
+The vendor encoder writes 0 for a GOP length of 1 (T30 1.0.5 `i264e_sps_init` 0x437ec-0x437f4, 0x43780). OpenIMP writes 1. The value is an upper limit, so an all-IDR stream is valid with both and decodes the same (`pic_order_cnt_type` 2: no output delay). With 1 the parameter set also fits when the application sets a longer GOP while the channel runs.
+
+### 6.x (#2422) T41 `uMaxSameSenceCnt` above 1: P pictures between the IDRs (T41, 2026-12-26; standing beyond-vendor OK 2026-12-22)
+The vendor library (1.2.5 / 1.2.6) codes an IDR every `uGopLength * uMaxSameSenceCnt` pictures and an I picture that is no IDR every `uGopLength` pictures. OpenIMP codes the same IDR distance with P pictures in between. An I picture that is no IDR is no entry point for a client, and a P picture of the same quality is smaller. `GetChnGopAttr` gives the GOP length as the vendor does. An application that wants an I picture every `uGopLength` sets `uMaxSameSenceCnt` 1. The vendor frame types are read from the binary, not measured on a camera.
+
+### 6.x (#2234) T31 / T40 / T41: the encoder interrupt thread goes on after an error (2026-12-26; standing beyond-vendor OK 2026-12-22)
+One thread waits for the interrupts of all channels. When `AL_CMD_IP_WAIT_IRQ` fails it tries again every 10 ms, so that one failed call does not stop every channel. T40: a channel that cannot start or join this thread fails the encoder setup and tries again with the next picture, because T40 has no polling.

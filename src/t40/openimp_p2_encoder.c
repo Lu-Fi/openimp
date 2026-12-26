@@ -2503,9 +2503,10 @@ static uint32_t p2_t41_create_distance(const IMPEncoderCHNAttr *attr)
 
 /* GOP a run-time setter leaves in effect (SetChnGopAttr / SetChnGopLength,
  * #475): a changed length takes the one-second-added glue, an unchanged one
- * the first-picture glue; then the ValidateGopParam rounding */
+ * the first-picture glue; then the ValidateGopParam rounding.  readback: the
+ * length GetChnGopAttr gives from the next picture on (#2422) */
 static uint32_t p2_t41_set_distance(const P2EncoderChannel *ch, uint32_t length,
-                                    uint32_t same_scene)
+                                    uint32_t same_scene, uint32_t *readback)
 {
     uint32_t num = ch->attr.rcAttr.outFrmRate.frmRateNum;
     uint32_t den = ch->attr.rcAttr.outFrmRate.frmRateDen;
@@ -2516,6 +2517,7 @@ static uint32_t p2_t41_set_distance(const P2EncoderChannel *ch, uint32_t length,
         ? t41_vendor_set_gop(length, num, den)
         : t41_vendor_start_gop(length, num, den, num, den);
 
+    *readback = t41_vendor_codec_length(g, same_scene, num, den);
     return t41_vendor_codec_distance(g, same_scene, num, den);
 }
 #endif
@@ -3953,10 +3955,14 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     ch->attr = *attr;
 #if defined(PLATFORM_T41)
     /* vendor T41 1.2.6: the attribute reads back as given until the first
-     * picture; then it reads the IDR distance (#475) */
+     * picture; then it reads the validated length (#475, #2422) */
     ch->rb_hold = 0;
     if (p2_attr_codec_type(attr) != IMP_ENC_TYPE_JPEG) {
-        uint32_t d = p2_t41_create_distance(attr);
+        uint32_t num = attr->rcAttr.outFrmRate.frmRateNum;
+        uint32_t den = attr->rcAttr.outFrmRate.frmRateDen;
+        uint32_t d = t41_vendor_codec_length(
+            t41_vendor_start_gop(attr->gopAttr.uGopLength, num, den, num, den),
+            attr->gopAttr.uMaxSameSenceCnt, num, den);
 
         if (d != attr->gopAttr.uGopLength) {
             p2_t41_rb_hold(channel);
@@ -9287,6 +9293,7 @@ static int p2_locked_SetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
     {
         int err = p2_t41_chn_check(channel);
         IMPEncoderGopAttr eff;
+        uint32_t length;
 
         if (err)
             return err;
@@ -9315,9 +9322,10 @@ static int p2_locked_SetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
         /* T41 glue (#475): the GOP in effect is the IDR distance */
         eff = *gop;
         eff.gopLength = (uint16_t)p2_t41_set_distance(
-            &p2_channels[channel], gop->uGopLength, gop->uMaxSameSenceCnt);
+            &p2_channels[channel], gop->uGopLength, gop->uMaxSameSenceCnt,
+            &length);
         p2_channels[channel].attr.gopAttr = *gop;
-        p2_channels[channel].attr.gopAttr.uGopLength = eff.gopLength;
+        p2_channels[channel].attr.gopAttr.uGopLength = (uint16_t)length;
         return AL_Codec_Encode_SetGopParam(p2_channels[channel].codec, &eff) ?
             -1 : 0;
     }
@@ -9407,6 +9415,7 @@ static int p2_locked_SetChnGopLength(int channel, int length)
     {
         int err = p2_t41_chn_check(channel);
         IMPEncoderGopAttr eff;
+        uint32_t readback;
 
         if (err)
             return err;
@@ -9417,9 +9426,12 @@ static int p2_locked_SetChnGopLength(int channel, int length)
         p2_t4x_gop_restart_if(&p2_channels[channel], (uint32_t)length,
                               eff.uMaxSameSenceCnt);
         eff.gopLength = (uint16_t)p2_t41_set_distance(
-            &p2_channels[channel], (uint32_t)length, eff.uMaxSameSenceCnt);
-        eff.uGopLength = eff.gopLength;     /* T41 glue (#475) */
+            &p2_channels[channel], (uint32_t)length, eff.uMaxSameSenceCnt,
+            &readback);
+        /* gopLength is the same field as uGopLength: the codec gets the IDR
+         * distance, the attribute the length (T41 glue, #475, #2422) */
         p2_channels[channel].attr.gopAttr = eff;
+        p2_channels[channel].attr.gopAttr.uGopLength = (uint16_t)readback;
         return AL_Codec_Encode_SetGopParam(p2_channels[channel].codec, &eff) ?
             -1 : 0;
     }
