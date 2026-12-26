@@ -1,10 +1,10 @@
-/* Motion v2 (beyond vendor, opt-in), see openimp_ivs_move_v2.h and
+/* Motion v2 (beyond vendor, on by default), see openimp_ivs_move_v2.h and
  * include/imp/openimp_ivs_move_ex.h.
  *
  * Per analysed frame:
  *   1. feed (capture thread): the luma is reduced to a grid of cells
  *      (8x8 pixels at 640x360, coarser for big frames so the grid stays at
- *      most 80x60); each cell value is the sum of 4x4 samples (0..4080).
+ *      most 80x60); each cell value is the sum of 2 rows of 8 samples (0..4080).
  *   2. run (IVS thread):
  *      - global brightness ratio g of the frame against the background:
  *        median of the per-cell ratios (histogram, cells that moved last
@@ -24,6 +24,7 @@
  * Integer arithmetic only. */
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "openimp_ivs_move_v2.h"
@@ -58,7 +59,7 @@ struct v2_track {
 
 struct IvsMoveV2 {
     OpenIMP_IVS_MoveConfigEx cfg;
-    uint32_t w, h, cs, step, off, gw, gh, ncell;
+    uint32_t w, h, cs, gw, gh, ncell;
     uint32_t interval, phase;
     uint16_t *cur;              /* fed cell sums */
     uint16_t *tex;              /* fed cell texture: sum |s[i] - s[i+1]| */
@@ -239,13 +240,18 @@ IvsMoveV2 *ivs_move_v2_create(uint32_t width, uint32_t height,
     v2->w = width;
     v2->h = height;
     v2->cs = cs;
-    v2->step = cs / 4;
-    v2->off = v2->step / 2;
     v2->gw = width / cs;
     v2->gh = height / cs;
     v2->ncell = v2->gw * v2->gh;
     v2->interval = interval ? interval : 1;
     v2->dump_fd = getenv("OPENIMP_MOTION_V2_DUMPFD") ? atoi(getenv("OPENIMP_MOTION_V2_DUMPFD")) : -1;
+    /* only a file or a pipe: a wrong number must not write into a socket */
+    if (v2->dump_fd >= 0) {
+        struct stat st;
+
+        if (fstat(v2->dump_fd, &st) != 0 || !(S_ISREG(st.st_mode) || S_ISFIFO(st.st_mode)))
+            v2->dump_fd = -1;
+    }
     v2->last_mode = -1;
     v2->next_id = 1;
     v2->cur = calloc(v2->ncell, sizeof(*v2->cur));
@@ -457,7 +463,7 @@ static int32_t v2_gain_ratio(IvsMoveV2 *v2)
                 near += hist[k];
         v2->g_dir = near * 256 / n;
     }
-    /* sums stay below 2^32: at most 80x60/3 cells of at most 65280 */
+    /* sums stay below 2^32: at most 80x60/5 cells of at most 65280 */
     for (c = 0; c < v2->ncell; c += V2_RATIO_STEP) {
         uint32_t r = ratio[c];
 
@@ -702,7 +708,7 @@ track:
 }
 
 /* Threshold scale (Q4) by the vendor sense of the most sensitive ROI:
- * sense 2 (timps default) = the configured thresholds, 0 = x2, 4 = x0.5. */
+ * sense 2 = the configured thresholds, 0 = x2, 4 = x0.5. */
 static const uint8_t v2_sense_scale[9] = { 32, 24, 16, 12, 8, 7, 6, 5, 4 };
 /* Vendor move: an ROI fires when more than T[sense] pixels of the 2:1
  * decimated, eroded difference remain. An object needs at least that area
@@ -797,7 +803,7 @@ void ivs_move_v2_run(IvsMoveV2 *v2, int isp_mode, uint32_t total_gain,
     /* A global brightness jump suppresses only when (nearly) the whole
      * picture follows it (lamp, AE step, IR): a camera pan shifts the
      * median too, but the cells scatter and real motion must not be held
-     * off (the 300-step pans of the Eufy were lost to this). */
+     * off (slow camera pans were lost to this). */
     if ((int64_t)(g > 4096 ? g - 4096 : 4096 - g) * 100 >
             (int64_t)cfg->jump_pct * 4096 && (v2->g_unif >= V2_UNIF_MIN || v2->g_dir >= V2_DIR_MIN))
         reason |= OPENIMP_MOVE_SUPP_LUMA;

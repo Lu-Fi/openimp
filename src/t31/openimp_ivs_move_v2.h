@@ -1,4 +1,4 @@
-/* Motion v2: opt-in background-model motion analysis for the IVS move
+/* Motion v2: background-model motion analysis for the IVS move
  * interface (beyond vendor), see include/imp/openimp_ivs_move_ex.h.
  *
  * Pure C, integer only (the T10..T23 cores have no FPU), no dependencies.
