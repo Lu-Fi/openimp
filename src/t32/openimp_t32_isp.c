@@ -170,6 +170,10 @@ int IMP_OSD_Init_ISP(void);
 void IMP_OSD_Exit_ISP(void);
 void OpenIMP_T32_IspOsdModule(int up);
 void OpenIMP_T32_TimeStampInit(void);
+/* src/t31/openimp_t31_ivs.c: the IVS groups and channels (O-05) */
+extern void openimp_t31_ivs_exit(void) __attribute__((weak));
+/* src/t23/openimp_t23_osd.c: the OSD groups and regions (O-18) */
+extern void openimp_t23_osd_exit(void) __attribute__((weak));
 
 int IMP_System_Init(void)
 {
@@ -196,6 +200,10 @@ int IMP_System_Init(void)
 
 int IMP_System_Exit(void)
 {
+    if (OpenIMP_T32_SystemInitDone() && openimp_t31_ivs_exit)
+        openimp_t31_ivs_exit();
+    if (OpenIMP_T32_SystemInitDone() && openimp_t23_osd_exit)
+        openimp_t23_osd_exit();
     pthread_mutex_lock(&t32.lock);
     if (t32.system_init) {
         OpenIMP_T32_IspOsdModule(0);

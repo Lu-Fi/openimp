@@ -241,6 +241,10 @@ extern void openimp_t31_osd_pool_reset(void) __attribute__((weak));
 /* src/t31/openimp_t31_services.c (T20 / T21 / T30 / T31 OSD): the whole OSD
  * context, like the stock OSDExit (#2327); absent on the other builds */
 extern void openimp_t31_osd_exit(void) __attribute__((weak));
+/* src/t23/openimp_t23_osd.c: the same on T23 / T40 / T41 (O-18) */
+extern void openimp_t23_osd_exit(void) __attribute__((weak));
+/* src/t31/openimp_t31_ivs.c: the IVS groups and channels (O-05) */
+extern void openimp_t31_ivs_exit(void) __attribute__((weak));
 #if defined(PLATFORM_T23) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
 /* src/t23/openimp_t23_isp_osd.c.  Stock T23 1.3.0 OSDInit (sys_funcs entry
  * "OSD", 0xa9c84) calls IMP_OSD_Init_ISP at 0xa9df4 and fails the system init
@@ -348,6 +352,8 @@ static void root_exit(enum openimp_root_id root)
         else if (openimp_t31_osd_pool_reset)
             openimp_t31_osd_pool_reset();
 #endif
+        if (openimp_t23_osd_exit)
+            openimp_t23_osd_exit();
 #if defined(PLATFORM_T23) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
         if (IMP_OSD_Exit_ISP)
             IMP_OSD_Exit_ISP();
@@ -442,6 +448,17 @@ int IMP_System_Exit(void)
     if (!state.initialized) {
         unlock_state();
         return 0;
+    }
+    /* without the state lock: this joins the IVS threads, whose handlers may
+     * call System functions (IMP_System_GetTimeStamp) */
+    if (openimp_t31_ivs_exit) {
+        unlock_state();
+        openimp_t31_ivs_exit();
+        lock_state();
+        if (!state.initialized) {
+            unlock_state();
+            return 0;
+        }
     }
     for (root = OPENIMP_ROOT_COUNT - 1; root >= 0; root--)
         root_exit((enum openimp_root_id)root);

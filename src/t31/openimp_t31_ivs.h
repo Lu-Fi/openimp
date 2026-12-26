@@ -17,4 +17,7 @@ int openimp_t31_ivs_source_active(int fs_chn);
  * that must not feed a frame into a busy channel. */
 int openimp_t31_ivs_channel_idle(int number);
 
+/* IMP_System_Exit: closes every channel and drops the groups. */
+void openimp_t31_ivs_exit(void);
+
 #endif
