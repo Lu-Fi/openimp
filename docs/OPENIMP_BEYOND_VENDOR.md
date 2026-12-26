@@ -1179,3 +1179,6 @@ The checks are vendor-equal (missing source, missing destination, output not bel
 - A negative `outputID` is refused. Vendor (T31 1.1.6 `system_bind` 0x1c0f0, signed `slt`) accepts it and hands out a slot in front of the output table.
 - `UnBind` of a bound pair whose module was destroyed takes the bind out and answers 0. Vendor answers -1; there the observer goes with the module.
 - A second source for one destination is stored and answers 0 as the vendor does, but the consumer and `GetBindbyDest` keep the first source until it is unbound. In the vendor library (`add_observer`, T31 0x1a920) `GetBindbyDest` names the last one and both sources feed the destination.
+
+### 6.x (#2513) T41: a hanging encoder command costs 2 s on every channel (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- When the encoder core does not report a picture within 2 s, OpenIMP resets the core, gives that one picture up and goes on with an IDR; the other channels get the core at the same moment. Measured on the T41 with one command withheld: 2.0 s without pictures on both H.264 channels (6.1 s before). After three such timeouts in a row the channel stops, as before.
