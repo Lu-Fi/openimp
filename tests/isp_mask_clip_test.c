@@ -1,0 +1,323 @@
+/*
+ * isp_mask_clip_test - the values IMP_ISP_Tuning_SetMask / SetMaskBlock hand
+ * to the driver (#2453).  One source for T31 (SetMask), T23 (both), T40
+ * (SetMask), T32 / T33 and T41 (SetMaskBlock).
+ *
+ * Every combination of corners in, on and past the edges of every channel: the
+ * window sent is the part inside the picture, a block with nothing inside is
+ * sent disabled, a block inside goes out as the caller's own bytes.  Then: mask
+ * set before the channel exists, size changed before the channel is enabled,
+ * a refused ioctl, and a new ISP session.
+ */
+#include <errno.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+#include "isp/isp_tseries_dev.h"
+ISPDevice *gISP;
+#else
+#include <imp/imp_common.h>
+#include <imp/imp_isp.h>
+#endif
+#if defined(PLATFORM_T32)
+int32_t IMP_ISP_EnableTuning(void);
+#endif
+
+/* new functions of #2453; weak so that the test builds (and fails) without */
+void OpenIMP_ISP_MaskChannelOn(int chn) __attribute__((weak));
+void OpenIMP_ISP_MaskReset(void) __attribute__((weak));
+int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h);
+
+#define FAKE_FD 977
+#if defined(PLATFORM_T31)
+#define WHOLE 1
+#define ATTR_SIZE 0xac
+#define STEP 14
+#define WIN 2
+#define EN 0
+int IMP_ISP_Tuning_SetMask(void *attr);
+#define SEND(p) IMP_ISP_Tuning_SetMask(p)
+#elif defined(PLATFORM_T23) && defined(TEST_WHOLE)
+#define WHOLE 1
+#define ATTR_SIZE (12 * 14 + 4)
+#define STEP 14
+#define WIN 2
+#define EN 0
+int IMP_ISP_Tuning_SetMask(void *attr);
+#define SEND(p) IMP_ISP_Tuning_SetMask(p)
+#elif defined(PLATFORM_T40)
+#define WHOLE 1
+#define ATTR_SIZE 288
+#define STEP 24
+#define WIN 2
+#define EN 0
+#define SEND(p) IMP_ISP_Tuning_SetMask(IMPVI_MAIN, (void *)(p))
+#else
+#define WHOLE 0
+#define WIN 4
+#define EN 2
+#if defined(PLATFORM_T23)
+#define ATTR_SIZE 20
+int IMP_ISP_Tuning_SetMaskBlock(void *attr);
+#define SEND(p) IMP_ISP_Tuning_SetMaskBlock(p)
+#else
+#define ATTR_SIZE 24
+#define SEND(p) IMP_ISP_Tuning_SetMaskBlock(IMPVI_MAIN, (void *)(p))
+#endif
+#endif
+
+static uint32_t size[3][2] = { { 1920, 1080 }, { 640, 360 }, { 320, 180 } };
+static int known = 1, calls, refuse, failures, warnings;
+/* what the driver has: enable, top, left, width, height per channel, block */
+static int have[3][4][5];
+static uint8_t attr[ATTR_SIZE] __attribute__((aligned(4))), given[ATTR_SIZE];
+static const void *payload;
+
+#define FAIL(...) do { if (failures++ < 12) { fprintf(stderr, "FAIL " __VA_ARGS__); fputc('\n', stderr); } } while (0)
+
+int openimp_log_level = 7;
+void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
+{
+    (void)prio; (void)tag;
+    warnings += strstr(fmt, "outside the picture") != NULL;
+}
+
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+int IMP_Log_Get_Option(void) { return 0; }
+void imp_log_fun(int level, int option, int type, ...) { (void)level; (void)option; (void)type; }
+#elif defined(PLATFORM_T32)
+int OpenIMP_T32_IspFd(void) { return FAKE_FD; }
+int OpenIMP_T32_SensorState(int vi) { (void)vi; return 0; }
+#endif
+
+int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
+{
+    if (!known || chn < 0 || chn > 2)
+        return -1;
+    *w = size[chn][0];
+    *h = size[chn][1];
+    return 0;
+}
+
+static void take(int *to, const uint8_t *en, const uint8_t *win)
+{
+    uint16_t v[4];
+    int i;
+
+    memcpy(v, win, sizeof(v));
+    to[0] = *en;
+    for (i = 0; i < 4; i++)
+        to[i + 1] = v[i];
+}
+
+static int driver(uint32_t cid, const uint8_t *p)
+{
+    calls++;
+    payload = p;
+    if (refuse)
+        return -1;
+#if defined(PLATFORM_T23)
+    /* the re-check of a whole attribute uses the block call */
+    if (cid == 0x8000183) {
+        take(have[p[0]][p[1]], p + 2, p + 4);
+        return 0;
+    }
+#endif
+    (void)cid;
+#if WHOLE
+    for (int i = 0; i < 12; i++)
+        take(have[i / 4][i % 4], p + i * STEP + EN, p + i * STEP + WIN);
+#else
+    take(have[p[0]][p[1]], p + EN, p + WIN);
+#endif
+    return 0;
+}
+
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+int OpenIMP_P1_TuningIOCtl(uint32_t command, void *argument);
+int OpenIMP_P1_TuningIOCtl(uint32_t command, void *argument)
+{
+    const struct {
+        int32_t vinum, direction, control;
+        uintptr_t payload;
+    } *r = argument;
+
+    (void)command;
+    return driver((uint32_t)r->control, (const uint8_t *)r->payload);
+}
+#else
+int __real_ioctl(int fd, unsigned long req, void *arg);
+int __wrap_ioctl(int fd, unsigned long req, void *arg)
+{
+    uint32_t w[4];
+
+    if (fd != FAKE_FD)
+        return __real_ioctl(fd, req, arg);
+    memcpy(w, arg, sizeof(w));
+#if defined(PLATFORM_T31)
+    {
+        const void *p;
+
+        memcpy(&p, (const uint8_t *)arg + 8, sizeof(p));
+        return driver(w[1], p);
+    }
+#elif defined(PLATFORM_T23)
+    return driver(w[1], (const uint8_t *)(uintptr_t)w[2]);
+#else
+    return w[2] == 0x08000074 ? driver(w[2], (const uint8_t *)(uintptr_t)w[3]) : 0;
+#endif
+}
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...)
+{
+    if (path && !strncmp(path, "/dev/", 5))
+        return FAKE_FD;
+    return __real_open(path, flags);
+}
+#endif
+
+static int set(int c, int b, int top, int left, int width, int height)
+{
+    uint16_t v[4] = { (uint16_t)top, (uint16_t)left, (uint16_t)width, (uint16_t)height };
+    uint8_t *p = attr;
+    int32_t yuv = 1;
+    int rc;
+
+    memset(attr, 0, sizeof(attr));
+#if WHOLE
+    p += (c * 4 + b) * STEP;
+#if STEP == 14
+    memcpy(attr + 12 * STEP, &yuv, 4);
+#else
+    memcpy(p + 12, &yuv, 4);
+#endif
+#else
+    p[0] = (uint8_t)c;
+    p[1] = (uint8_t)b;
+    memcpy(p + 12, &yuv, 4);
+#endif
+    p[EN] = 1;
+    memcpy(p + WIN, v, sizeof(v));
+    memcpy(given, attr, sizeof(attr));
+    rc = SEND(attr);
+    if (memcmp(given, attr, sizeof(attr)))
+        FAIL("the caller's struct was changed");
+    return rc;
+}
+
+/* the driver has the visible part of a0..a1 x b0..b1 (exclusive ends) */
+static void check(const char *what, int c, int b, int top, int left, int width, int height)
+{
+    const int *g = have[c][b];
+    int w = (int)size[c][0], h = (int)size[c][1];
+    int x0 = left < 0 ? 0 : left, y0 = top < 0 ? 0 : top;
+    int x1 = left + width > w ? w : left + width, y1 = top + height > h ? h : top + height;
+
+    if (x1 <= x0 || y1 <= y0) {
+        if (g[0])
+            FAIL("%s ch %d: %dx%d at %d,%d is outside, sent enabled %dx%d at %d,%d", what, c, width, height, left, top,
+                 g[3], g[4], g[2], g[1]);
+        return;
+    }
+    if (g[0] != 1 || g[1] != y0 || g[2] != x0 || g[3] != x1 - x0 || g[4] != y1 - y0)
+        FAIL("%s ch %d: %dx%d at %d,%d sent as en %d %dx%d at %d,%d", what, c, width, height, left, top, g[0], g[3],
+             g[4], g[2], g[1]);
+}
+
+int main(void)
+{
+    static const int off[] = { -300, -17, -1, 0, 1, 8, 100 }, past[] = { -300, -16, -2, -1, 0, 1, 16, 300 };
+    int c, i, j, k, l, n = 0;
+
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+    static uint8_t dev[4096] __attribute__((aligned(16))), tun[4096];
+    ISPDevice *d = (ISPDevice *)(void *)dev;
+
+    d->tuning = (void *)tun;
+    d->tuning_state = 2;
+    d->tuning_fd = FAKE_FD;
+    gISP = d;
+#elif defined(PLATFORM_T32)
+    if (IMP_ISP_EnableTuning() != 0) {
+        fprintf(stderr, "FAIL: tuning not enabled\n");
+        return 1;
+    }
+#endif
+    for (c = 0; c < 3; c++)
+        for (i = 0; i < 7; i++)
+            for (j = 0; j < 7; j++)
+                for (k = 0; k < 8; k++)
+                    for (l = 0; l < 8; l++) {
+                        int x0 = off[i], y0 = off[j], x1 = (int)size[c][0] + past[k], y1 = (int)size[c][1] + past[l];
+
+                        if (x1 <= x0 || y1 <= y0)
+                            continue;
+                        if (set(c, n % 4, y0, x0, x1 - x0, y1 - y0) != 0)
+                            FAIL("refused");
+                        check("edge", c, n % 4, y0, x0, x1 - x0, y1 - y0);
+                        n++;
+                    }
+    /* inside: the caller's own struct goes to the driver */
+    set(1, 2, 10, 20, 100, 50);
+    check("inside", 1, 2, 10, 20, 100, 50);
+    if (payload != attr)
+        FAIL("a block inside the picture is not passed on as given");
+    /* right of / below / left of the picture: off, said */
+    warnings = 0;
+    set(1, 2, 0, 640, 64, 64);
+    check("right of", 1, 2, 0, 640, 64, 64);
+    set(1, 2, 360, 0, 64, 64);
+    check("below", 1, 2, 360, 0, 64, 64);
+    set(1, 2, 0, -64, 64, 64);
+    check("left of", 1, 2, 0, -64, 64, 64);
+    if (warnings != 3)
+        FAIL("outside: %d warnings for 3 blocks", warnings);
+
+    if (!OpenIMP_ISP_MaskChannelOn || !OpenIMP_ISP_MaskReset) {
+        FAIL("masks are not looked at when a channel starts");
+        goto done;
+    }
+    /* set before the channel exists */
+    known = 0;
+    set(1, 0, 300, 600, 100, 100);
+    known = 1;
+    calls = 0;
+    OpenIMP_ISP_MaskChannelOn(1);
+    check("before the channel", 1, 0, 300, 600, 100, 100);
+    if (calls != 1)
+        FAIL("before the channel: %d ioctls", calls);
+    OpenIMP_ISP_MaskChannelOn(1);
+    if (calls != 1)
+        FAIL("nothing to change: %d ioctls", calls - 1);
+    /* smaller picture, then the old one again: the full mask is back */
+    size[1][0] = 320;
+    size[1][1] = 320;
+    OpenIMP_ISP_MaskChannelOn(1);
+    check("smaller", 1, 0, 300, 600, 100, 100);
+    size[1][0] = 1280;
+    size[1][1] = 720;
+    OpenIMP_ISP_MaskChannelOn(1);
+    check("larger", 1, 0, 300, 600, 100, 100);
+    /* a refused mask is not kept */
+    refuse = 1;
+    if (set(1, 0, 0, 0, 2000, 2000) == 0)
+        FAIL("refused by the driver, but 0 returned");
+    refuse = 0;
+    /* a new session starts without masks */
+    OpenIMP_ISP_MaskReset();
+    size[1][0] = 64;
+    calls = 0;
+    OpenIMP_ISP_MaskChannelOn(1);
+    if (calls)
+        FAIL("a mask of the last session was sent");
+done:
+    if (failures) {
+        fprintf(stderr, "isp mask clip: %d failures\n", failures);
+        return 1;
+    }
+    printf("isp mask clip: %d windows\n", n);
+    return 0;
+}

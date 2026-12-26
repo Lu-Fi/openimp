@@ -603,6 +603,8 @@ static int release_capture_queue(struct openimp_fs_channel *chn)
     return free_capture_buffers(chn);
 }
 
+extern void OpenIMP_ISP_MaskReset(void) __attribute__((weak));    /* openimp_isp_mask.h */
+
 int IMP_ISP_Open(void)
 {
     int fd;
@@ -613,6 +615,8 @@ int IMP_ISP_Open(void)
         unlock_p1();
         return 0;
     }
+    if (OpenIMP_ISP_MaskReset)
+        OpenIMP_ISP_MaskReset();
     fd = open("/dev/tx-isp", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         p1.last_errno = errno;
@@ -2564,6 +2568,31 @@ static int p1_ivdc_ring_arm(int channel, const struct openimp_fs_channel *chn)
 }
 #endif
 
+/* the picture the ISP writes for this channel, before any rotation in the
+ * library: the frame of the ISP mask coordinates (src/isp/openimp_isp_mask.h) */
+int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h);
+int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
+{
+    const IMPFSChnAttr *a;
+
+    if (chn < 0 || chn >= OPENIMP_FS_CHANNELS)
+        return -1;
+    lock_p1();
+    a = &p1.channels[chn].attr;
+    if (!p1.channels[chn].created) {
+        unlock_p1();
+        return -1;
+    }
+    *w = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outwidth > 0 ? a->scaler.outwidth
+                    : a->crop.enable && a->crop.width > 0 ? a->crop.width : a->picWidth);
+    *h = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outheight > 0 ? a->scaler.outheight
+                    : a->crop.enable && a->crop.height > 0 ? a->crop.height : a->picHeight);
+    unlock_p1();
+    return 0;
+}
+
+extern void OpenIMP_ISP_MaskChannelOn(int chn) __attribute__((weak));
+
 int IMP_FrameSource_EnableChn(int channel)
 {
     struct openimp_fs_channel *chn;
@@ -2584,6 +2613,9 @@ int IMP_FrameSource_EnableChn(int channel)
     /* "capture<n>": the T41 allocator keeps capture queues apart from the
      * long-lived buffers and names the channel in shortage reports. */
     snprintf(capture_tag, sizeof(capture_tag), "capture%d", channel);
+    /* ISP masks set before the picture size was known, or for another size (#2453) */
+    if (OpenIMP_ISP_MaskChannelOn)
+        OpenIMP_ISP_MaskChannelOn(channel);
     lock_p1();
     prepare_p1();
     chn = &p1.channels[channel];

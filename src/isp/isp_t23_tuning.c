@@ -1349,11 +1349,52 @@ static void t23_rgb_to_yuv(uint8_t *c)
 
 /* SetMask: an RGB mask (type 0) is converted to YUV in the caller's struct
  * first, as the stock library does. */
+static int t23_block_xfer(const char *fn, int num, int get, uint32_t cid, void *p, ISPDevice *isp);
+
+/* the part outside the picture is cut off before the driver sees it (#2453) */
+#define ISP_MASK_BLOCKS T23_VI_MAX
+#include "openimp_isp_mask.h"
+_Static_assert(sizeof(T23MaskBlockAttr) == ISP_MASK_BLK, "T23 mask block");
+static int isp_mask_ioctl(int num, void *blk)
+{
+    ISPDevice *isp = gISP;
+
+    if (isp == NULL || isp->tuning == NULL || isp->tuning_state != 2)
+        return -1;
+    return t23_block_xfer("IMP_ISP_Tuning_SetMaskBlock", num, 0, T23_CID_MASK_BLOCK, blk, isp);
+}
+
+/* SetMask as twelve blocks for the re-check when a channel starts */
+static void t23_mask_blocks(int num, const T23MaskAttr *raw, const T23MaskAttr *sent)
+{
+    for (unsigned c = 0; c < 12; c++) {
+        T23MaskBlockAttr k[2];
+        const T23MaskAttr *from[2] = { raw, sent };
+
+        memset(k, 0, sizeof(k));
+        for (unsigned i = 0; i < 2; i++) {
+            const T23MaskBlockPar *b = &from[i]->chn[c / 4][c % 4];
+
+            k[i].chx = (uint8_t)(c / 4);
+            k[i].pinum = (uint8_t)(c % 4);
+            k[i].mask_en = b->mask_en;
+            k[i].mask_pos_top = b->mask_pos_top;
+            k[i].mask_pos_left = b->mask_pos_left;
+            k[i].mask_width = b->mask_width;
+            k[i].mask_height = b->mask_height;
+            k[i].mask_type = 1;
+            memcpy(k[i].mask_value, b->mask_value, 3);
+        }
+        isp_mask_keep(num, (const uint8_t *)&k[0], (const uint8_t *)&k[1]);
+    }
+}
+
 int IMP_ISP_MultiCamera_Tuning_SetMask(int num, void *p)
 {
+    static T23MaskAttr out;         /* under isp_mask_lock */
     T23MaskAttr *mask = p;
     ISPDevice *isp;
-    uint32_t word = (uint32_t)(uintptr_t)p;
+    uint32_t word;
     int ret = t23_prologue(__func__, num, p, T23F_NULLCHK, &isp);
 
     if (ret)
@@ -1363,7 +1404,16 @@ int IMP_ISP_MultiCamera_Tuning_SetMask(int num, void *p)
             for (unsigned b = 0; b < 4; b++)
                 t23_rgb_to_yuv(mask->chn[c][b].mask_value);
     }
+    pthread_mutex_lock(&isp_mask_lock);
+    out = *mask;
+    for (unsigned c = 0; c < 12; c++)
+        isp_mask_clip_block(isp_mask_fs_channel(num, (int)(c / 4)), (int)(c % 4), &out.chn[c / 4][c % 4].mask_en,
+                            (uint8_t *)&out.chn[c / 4][c % 4].mask_pos_top);
+    word = (uint32_t)(uintptr_t)(memcmp(&out, mask, sizeof(out)) ? &out : mask);
     ret = t23_xfer(isp, num, 0, T23_CID_MASK, &word);
+    if (ret == 0)
+        t23_mask_blocks(num, mask, &out);
+    pthread_mutex_unlock(&isp_mask_lock);
     if (ret)
         T23_LOG_ERR(__func__, "%s(%d),ioctl failed!\n", __func__, __LINE__);
     return ret;
@@ -1397,7 +1447,7 @@ int IMP_ISP_MultiCamera_Tuning_SetMaskBlock(int num, void *p)
     idx = (unsigned)attr->chx * attr->pinum;
     if (idx < sizeof(t23_mask_block) / sizeof(t23_mask_block[0]))
         t23_mask_block[idx] = *attr;
-    return t23_block_xfer(__func__, num, 0, T23_CID_MASK_BLOCK, p, isp);
+    return isp_mask_block_set(num, p);
 }
 
 int IMP_ISP_MultiCamera_Tuning_GetMaskBlock(int num, void *p)

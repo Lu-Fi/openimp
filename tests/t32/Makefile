@@ -466,3 +466,6 @@ check-main: osd-cover-t32
 # and while the IPU fails (#2452)
 $(eval $(call osd_mask_ipu,t32,-DPLATFORM_T32,t23/openimp_t23_osd.c,on))
 check-main: osd-mask-ipu-t32
+# ISP masks over the picture edges (#2453)
+include $(PROJECT_DIR)/tests/isp_mask_clip.mk
+$(eval $(call isp_mask_clip,t32,-DPLATFORM_T32,t32/openimp_t32_tuning.c,check-main,$(T32_VUI_HEADERS)))

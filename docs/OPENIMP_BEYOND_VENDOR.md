@@ -996,3 +996,17 @@ What (`src/t23/openimp_osd_cover_cpu.h`, `openimp_t23_osd_ipu.h`, used by `openi
 - **Cost:** none with a working IPU; in the fallback one memset per mask line and the cache work of the mask's lines.
 
 Masks nothing can draw: the picture goes to the encoder without them, as with the vendor, and the log has one line at **error** level per region ("... not drawn, <reason>"): T23 / T41 channel in direct (IVDC) mode, which never has the picture in memory (use an ISP mask, `IMP_ISP_Tuning_SetMask` / `SetMaskBlock`); a picture with an unknown line pitch; a failed IPU and a picture without CPU address; an odd mosaic; `OPENIMP_T23_OSD=0`. Mosaics, lines and everything on T33 are CPU work and do not depend on the IPU. Test: `osd-mask-ipu-*`.
+
+### 6.x (#2453) T23 / T31 / T32 / T33 / T40 / T41: ISP masks are cut to the picture (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`src/isp/openimp_isp_mask.h`): the window of an ISP mask block is cut to the picture of its channel (scaler output, crop or picWidth x picHeight, before any rotation) before the ioctl; 0x8000 and more in the 16-bit position is a negative number. Nothing visible: the block is sent disabled, with a warning. The vendor libraries pass every window on as given, and the drivers write it unchecked. Measured (blocks of 200x200, old library with the open driver):
+
+| window | T31 (1920x1080) | T23 (1280x720) | now, both |
+|---|---|---|---|
+| over the right / bottom edge by 1 to 100 | drawn, cut by the hardware | drawn, cut by the hardware | drawn |
+| the same with the ISP mirror on | **missing**: left = width - w - left wraps in 16 bits | drawn | drawn |
+| at -50,-50 | **missing** | **missing** | the 150x150 in the picture |
+
+- Masks set before the channel was created, or for another size, are checked again and sent if needed in `IMP_FrameSource_EnableChn`; the application's own window is kept for that.
+- `IMP_ISP_Tuning_GetMask` / `GetMaskBlock` return the cut window.
+- Second sensor: cut on T23 (FrameSource channel 3 * input + channel); on T32, T33, T40 and T41 only input 0.
+Not measured on T32, T33, T40, T41. Test: `isp-mask-clip-*`.
