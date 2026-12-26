@@ -90,9 +90,9 @@ struct t31_osd_region {
     int created;
     int busy;                   /* an API call prepares new contents */
     unsigned int gen;           /* changes with the attribute */
-    int group;
+    unsigned int groups;        /* bit per group it is registered in (#2467) */
     IMPOSDRgnAttr attr;
-    IMPOSDGrpRgnAttr group_attr;
+    IMPOSDGrpRgnAttr group_attr[T31_OSD_GROUPS];
     /* PIC bitmaps live in rmem, written back once per update: the IPU reads
      * them in place, so a frame costs no copy and no cache flush. Updates
      * go to the inactive buffer and swap under osd_lock. */
@@ -101,7 +101,7 @@ struct t31_osd_region {
     int last;                   /* bitmap[] written last, -1 = none */
     uint32_t cover_word;        /* A,Y,U,V for COVER/LINE/RECT regions */
     struct t31_osd_mask *mask;  /* BITMAP, NULL = nothing to draw */
-    int cover_out;              /* t31_osd_cover_note() reported it */
+    unsigned int cover_out;     /* bit per group: t31_osd_cover_note() reported it */
 };
 
 /*
@@ -465,9 +465,9 @@ static void t31_osd_cover_note(struct osd_snap *r, int prio, const char *why, ui
     r->cover_out = why != NULL;
     pthread_mutex_lock(&osd_lock);
     /* the attribute set meanwhile: the next picture tells */
-    report = now->created && now->gen == r->gen && now->cover_out != r->cover_out;
+    report = now->created && now->gen == r->gen && (now->cover_out >> r->group & 1u) != (unsigned int)r->cover_out;
     if (report)
-        now->cover_out = r->cover_out;
+        now->cover_out ^= 1u << r->group;
     report = report && why && (notes++ < 64u || notes % 1000u == 0u);
     pthread_mutex_unlock(&osd_lock);
     if (report)
@@ -650,6 +650,12 @@ static int osd_probe_changed(const struct osd_probe *pr)
            pr->row[pr->px] != pr->before_px;
 }
 
+/* Called with osd_lock held. */
+static int osd_rgn_shown(const struct t31_osd_region *r, int group)
+{
+    return r->created && (r->groups >> group & 1u) && r->group_attr[group].show;
+}
+
 static unsigned int osd_count(unsigned int *n)
 {
     return __atomic_fetch_add(n, 1u, __ATOMIC_RELAXED);
@@ -677,7 +683,7 @@ static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, s
         n = 0;
         if (osd_groups[group].created && osd_groups[group].started)
             for (i = 0; i < osd_region_top; i++)
-                n += osd_regions[i].created && osd_regions[i].group == group && osd_regions[i].group_attr.show;
+                n += osd_rgn_shown(&osd_regions[i], group);
         if (!n) {
             pthread_mutex_unlock(&osd_lock);
             osd_snap_free(snap, few);
@@ -709,16 +715,16 @@ static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, s
         struct t31_osd_region *r = &osd_regions[i];
         struct osd_snap *c = &snap[n];
 
-        if (!r->created || r->group != group || !r->group_attr.show)
+        if (!osd_rgn_shown(r, group))
             continue;
         n++;
         c->handle = i;
         c->group = group;
         c->gen = r->gen;
         c->attr = r->attr;
-        c->group_attr = r->group_attr;
+        c->group_attr = r->group_attr[group];
         c->cover_word = r->cover_word;
-        c->cover_out = r->cover_out;
+        c->cover_out = r->cover_out >> group & 1u;
         c->active = r->active;
         c->bitmap_virt = NULL;
         c->bitmap_phys = 0;
@@ -1277,27 +1283,16 @@ int IMP_OSD_SetPoolSize(int size)
     return 0;
 }
 
-/* Called with osd_lock held. */
-static void t31_osd_unregister(struct t31_osd_region *r)
-{
-    r->group = -1;
-    memset(&r->group_attr, 0, sizeof(r->group_attr));
-}
-
+/* Vendor (T31 1.1.6 0xc1cf8, T30 1.0.5 0xfd4e4, T21 1.0.33 0x79de4, T20 3.12.0
+ * 0x817a8): the regions registered in the group stay, also over DestroyGroup.
+ * It sets their stored layer to 0 but leaves the list in its order; here the
+ * layer is the order, so it stays. */
 int IMP_OSD_CreateGroup(int group)
 {
-    int i;
-
     if (!valid_osd_group(group))
         return t31_fail(EINVAL);
     pthread_mutex_lock(&osd_lock);
-    if (!osd_groups[group].created) {
-        /* vendor (T31 1.1.6 0xc1cf8): the region list of a new group is empty */
-        for (i = 0; i < osd_region_top; i++)
-            if (osd_regions[i].created && osd_regions[i].group == group)
-                t31_osd_unregister(&osd_regions[i]);
-        osd_groups[group].created = 1;
-    }
+    osd_groups[group].created = 1;
     pthread_mutex_unlock(&osd_lock);
     pthread_mutex_lock(&osd_ipu_lock);
     t23_osd_ipu_rearm(&osd_ipu);
@@ -1350,7 +1345,6 @@ IMPRgnHandle IMP_OSD_CreateRgn(IMPOSDRgnAttr *attr)
     r = &osd_regions[handle];
     memset(r, 0, sizeof(*r));
     r->busy = 1;
-    r->group = -1;
     r->active = -1;
     r->last = -1;
     if (handle >= osd_region_top)
@@ -1372,11 +1366,12 @@ IMPRgnHandle IMP_OSD_CreateRgn(IMPOSDRgnAttr *attr)
 
 /* Vendor (T31 1.1.6 0xc297c, T30 1.0.5 0xfded0, T21 1.0.33 0x7a84c, T20 3.12.0
  * 0x8213c): a region that is still registered is left alone and a free handle
- * is ignored, both with 0.  Ours also frees a region whose group is gone. */
+ * is ignored, both with 0.  Ours also frees a region whose groups are all gone. */
 int IMP_OSD_DestroyRgn(IMPRgnHandle handle)
 {
     struct t31_osd_bitmap bitmap[2];
     struct t31_osd_region *r;
+    int group;
 
     if (!valid_osd_region(handle))
         return t31_fail(EINVAL);
@@ -1387,9 +1382,10 @@ int IMP_OSD_DestroyRgn(IMPRgnHandle handle)
             pthread_mutex_unlock(&osd_lock);
             return 0;
         }
-        if (r->group >= 0 && osd_groups[r->group].created) {
-            int group = r->group;
-
+        for (group = 0; group < T31_OSD_GROUPS; group++)
+            if ((r->groups >> group & 1u) && osd_groups[group].created)
+                break;
+        if (group < T31_OSD_GROUPS) {
             pthread_mutex_unlock(&osd_lock);
             IMP_LOG(LOG_WARNING, "OSD", "DestroyRgn: region %d is still registered in group %d and stays",
                     handle, group);
@@ -1407,45 +1403,67 @@ int IMP_OSD_DestroyRgn(IMPRgnHandle handle)
     return 0;
 }
 
+/* The region, if it is registered in the group (need_reg) or may be (!need_reg).
+ * Called with osd_lock held. */
+static struct t31_osd_region *t31_osd_in_group(IMPRgnHandle handle, int group, int need_reg)
+{
+    struct t31_osd_region *r = &osd_regions[handle];
+
+    if (!r->created || (need_reg && !(r->groups >> group & 1u))) {
+        errno = ENOENT;
+        return NULL;
+    }
+    return r;
+}
+
+/*
+ * Vendor (T31 1.1.6 0xc2bdc, T30 1.0.5 0xfe114, T21 1.0.33 0x7aa30, T20 3.12.0
+ * 0x82320): one entry per region and group (state +8, attribute +0xc) and a
+ * count per region: a region can be in every group, each with its own
+ * attribute (#2467).  The group need not exist yet.  -1 when the region is in
+ * this group already: the attribute stays (SetGrpRgnAttr changes it).
+ */
 int IMP_OSD_RegisterRgn(IMPRgnHandle handle, int group,
                         IMPOSDGrpRgnAttr *attr)
 {
+    struct t31_osd_region *r;
+
     if (!valid_osd_region(handle) || !valid_osd_group(group))
         return t31_fail(EINVAL);
     pthread_mutex_lock(&osd_lock);
-    if (!osd_regions[handle].created || !osd_groups[group].created) {
+    r = t31_osd_in_group(handle, group, 0);
+    if (!r || (r->groups >> group & 1u)) {
         pthread_mutex_unlock(&osd_lock);
-        return t31_fail(ENOENT);
+        if (r)
+            IMP_LOG(LOG_WARNING, "OSD", "RegisterRgn: region %d is in group %d already", handle, group);
+        return t31_fail(r ? EBUSY : ENOENT);
     }
-    if (osd_regions[handle].group >= 0 &&
-        osd_regions[handle].group != group &&
-        osd_groups[osd_regions[handle].group].created) {
-        pthread_mutex_unlock(&osd_lock);
-        return t31_fail(EBUSY);
-    }
-    osd_regions[handle].group = group;
+    r->groups |= 1u << group;
+    r->cover_out &= ~(1u << group);
     if (attr)
-        osd_regions[handle].group_attr = *attr;
+        r->group_attr[group] = *attr;
     else
-        memset(&osd_regions[handle].group_attr, 0,
-               sizeof(osd_regions[handle].group_attr));
+        memset(&r->group_attr[group], 0, sizeof(r->group_attr[group]));
     pthread_mutex_unlock(&osd_lock);
     return 0;
 }
 
+/* Vendor (T31 1.1.6 0xc2f18, T30 1.0.5 0xfe464, T21 1.0.33 0x7ad38, T20 3.12.0
+ * 0x82628): only this group, the others keep the region. */
 int IMP_OSD_UnRegisterRgn(IMPRgnHandle handle, int group)
 {
+    struct t31_osd_region *r;
+
     if (!valid_osd_region(handle) || !valid_osd_group(group))
         return t31_fail(EINVAL);
     pthread_mutex_lock(&osd_lock);
-    if (!osd_regions[handle].created ||
-        osd_regions[handle].group != group) {
-        pthread_mutex_unlock(&osd_lock);
-        return t31_fail(ENOENT);
+    r = t31_osd_in_group(handle, group, 1);
+    if (r) {
+        r->groups &= ~(1u << group);
+        memset(&r->group_attr[group], 0, sizeof(r->group_attr[group]));
     }
-    t31_osd_unregister(&osd_regions[handle]);
     pthread_mutex_unlock(&osd_lock);
-    return 0;
+    return r ? 0 : -1;
 }
 
 int IMP_OSD_SetRgnAttr(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
@@ -1487,33 +1505,31 @@ int IMP_OSD_GetRgnAttr(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
 int IMP_OSD_SetGrpRgnAttr(IMPRgnHandle handle, int group,
                            IMPOSDGrpRgnAttr *attr)
 {
+    struct t31_osd_region *r;
+
     if (!valid_osd_region(handle) || !valid_osd_group(group) || !attr)
         return t31_fail(EINVAL);
     pthread_mutex_lock(&osd_lock);
-    if (!osd_regions[handle].created ||
-        osd_regions[handle].group != group) {
-        pthread_mutex_unlock(&osd_lock);
-        return t31_fail(ENOENT);
-    }
-    osd_regions[handle].group_attr = *attr;
+    r = t31_osd_in_group(handle, group, 1);
+    if (r)
+        r->group_attr[group] = *attr;
     pthread_mutex_unlock(&osd_lock);
-    return 0;
+    return r ? 0 : -1;
 }
 
 int IMP_OSD_GetGrpRgnAttr(IMPRgnHandle handle, int group,
                            IMPOSDGrpRgnAttr *attr)
 {
+    struct t31_osd_region *r;
+
     if (!valid_osd_region(handle) || !valid_osd_group(group) || !attr)
         return t31_fail(EINVAL);
     pthread_mutex_lock(&osd_lock);
-    if (!osd_regions[handle].created ||
-        osd_regions[handle].group != group) {
-        pthread_mutex_unlock(&osd_lock);
-        return t31_fail(ENOENT);
-    }
-    *attr = osd_regions[handle].group_attr;
+    r = t31_osd_in_group(handle, group, 1);
+    if (r)
+        *attr = r->group_attr[group];
     pthread_mutex_unlock(&osd_lock);
-    return 0;
+    return r ? 0 : -1;
 }
 
 int IMP_OSD_UpdateRgnAttrData(IMPRgnHandle handle,
@@ -1526,17 +1542,16 @@ int IMP_OSD_UpdateRgnAttrData(IMPRgnHandle handle,
 
 int IMP_OSD_ShowRgn(IMPRgnHandle handle, int group, int show)
 {
+    struct t31_osd_region *r;
+
     if (!valid_osd_region(handle) || !valid_osd_group(group))
         return t31_fail(EINVAL);
     pthread_mutex_lock(&osd_lock);
-    if (!osd_regions[handle].created ||
-        osd_regions[handle].group != group) {
-        pthread_mutex_unlock(&osd_lock);
-        return t31_fail(ENOENT);
-    }
-    osd_regions[handle].group_attr.show = !!show;
+    r = t31_osd_in_group(handle, group, 1);
+    if (r)
+        r->group_attr[group].show = !!show;
     pthread_mutex_unlock(&osd_lock);
-    return 0;
+    return r ? 0 : -1;
 }
 
 /* Vendor Start / Stop (T31 1.1.6 0xc5c34, T30 1.0.5 0x10097c, T21 1.0.33

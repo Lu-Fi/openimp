@@ -1,11 +1,13 @@
 /* #2457: OSD of T10 / T20 / T21 / T30 / T31 (openimp_t31_services.c).
  *   api      512 handles and the vendor's return codes
+ *   groups   a region in several groups, each with its own attribute (#2467)
  *   parked   an IPU job of group 0 stands in the ioctl: OSD calls and the
  *            picture of group 1 do not wait for a lock (event based)
  *   pinned   the second bitmap update during one job waits for that job
  *   stress   covers move, bitmaps change, jobs fail and groups come and go
  *            while three threads draw: a mask is in every picture, complete, at
- *            one of its two places, and no bitmap is torn
+ *            one of its two places, and no bitmap is torn; the regions are in
+ *            two groups, one thread draws group 0, the other group 1
  * "--bench": hold time of the OSD lock with a 2 ms IPU job. */
 #include <errno.h>
 #include <pthread.h>
@@ -294,12 +296,13 @@ static void test_api(void)
     memset(pic[0], 0, SIZE);
     draw(1, 0);
     CHECK(pic[0][0] && pic[0][7 * W + 7]);
-    /* the group goes with its region registered; a new group is empty */
+    /* the group goes with its region registered: the new group has it (#2467) */
     CHECK(IMP_OSD_DestroyGroup(1) == 0 && IMP_OSD_CreateGroup(1) == 0);
     memset(pic[0], 0, SIZE);
     draw(1, 0);
-    CHECK(!pic[0][0]);
-    CHECK(IMP_OSD_UnRegisterRgn(h, 1) == -1 && IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) == -1);
+    CHECK(pic[0][0] && pic[0][7 * W + 7]);
+    CHECK(IMP_OSD_UnRegisterRgn(h, 1) == 0 && IMP_OSD_UnRegisterRgn(h, 1) == -1);
+    CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) == -1);
     CHECK(IMP_OSD_DestroyGroup(1) == 0 && !fd_open);
     /* more shown regions than the picture keeps on its stack */
     CHECK(IMP_OSD_CreateGroup(1) == 0);
@@ -318,6 +321,80 @@ static void test_api(void)
         CHECK(pic[0][i]);
     openimp_t31_osd_exit();
     CHECK(!fd_open && IMP_OSD_CreateRgn(NULL) == 0 && IMP_OSD_DestroyRgn(0) == 0);
+    openimp_t31_osd_exit();
+}
+
+static int pixel(int group, int x, int y)
+{
+    memset(pic[0], 0, SIZE);
+    draw(group, 0);
+    return pic[0][y * W + x];
+}
+
+/* #2467: what the vendor keeps per region AND group */
+static void test_groups(void)
+{
+    IMPOSDRgnAttr a = cover(0, 0), b = cover(4, 0);
+    IMPOSDGrpRgnAttr g, o;
+    int i, h, k;
+
+    memset(&g, 0, sizeof(g));
+    b.data.coverData.color = 0xff404040u;
+    h = IMP_OSD_CreateRgn(&a);
+    k = IMP_OSD_CreateRgn(&b);
+    CHECK(h == 0 && k == 1);
+    /* registered in all four, the groups may come later */
+    for (i = 0; i < 4; i++) {
+        if (i < 2)
+            CHECK(IMP_OSD_CreateGroup(i) == 0);
+        CHECK(IMP_OSD_Start(i) == 0);
+        g.show = i != 2;
+        g.layer = i & 1 ? 5 : 1;            /* above b in the odd groups */
+        g.bgAlhpa = 100 + i;
+        CHECK(IMP_OSD_RegisterRgn(h, i, &g) == 0);
+        g.show = 1;
+        g.layer = 3;
+        CHECK(IMP_OSD_RegisterRgn(k, i, &g) == 0);
+    }
+    CHECK(IMP_OSD_CreateGroup(2) == 0 && IMP_OSD_CreateGroup(3) == 0);
+    for (i = 0; i < 4; i++)
+        CHECK(IMP_OSD_GetGrpRgnAttr(h, i, &o) == 0 && o.bgAlhpa == 100 + i && o.layer == (i & 1 ? 5 : 1) &&
+              o.show == (i != 2));
+    CHECK(IMP_OSD_GetGrpRgnAttr(h, 4, &o) == -1);
+    /* in every picture, layer and show state of its group */
+    CHECK(pixel(0, 0, 0) == pixel(1, 0, 0) && pixel(3, 0, 0) == pixel(0, 0, 0) && pixel(0, 0, 0));
+    CHECK(!pixel(2, 0, 0) && pixel(2, 5, 0));
+    CHECK(pixel(0, 5, 0) == pixel(2, 5, 0) && pixel(1, 5, 0) != pixel(0, 5, 0));
+    CHECK(pixel(1, 5, 0) == pixel(1, 0, 0) && pixel(3, 5, 0) == pixel(1, 0, 0));
+    /* a second registration fails and changes nothing */
+    CHECK(IMP_OSD_RegisterRgn(h, 1, &g) == -1 && IMP_OSD_RegisterRgn(h, 1, NULL) == -1);
+    CHECK(IMP_OSD_GetGrpRgnAttr(h, 1, &o) == 0 && o.layer == 5 && o.show);
+    /* show and attribute of one group */
+    CHECK(IMP_OSD_ShowRgn(h, 1, 0) == 0 && !pixel(1, 0, 0) && pixel(0, 0, 0) && pixel(3, 0, 0));
+    CHECK(IMP_OSD_ShowRgn(h, 1, 1) == 0 && pixel(1, 0, 0));
+    o.layer = 0;
+    CHECK(IMP_OSD_SetGrpRgnAttr(h, 1, &o) == 0 && pixel(1, 5, 0) == pixel(0, 5, 0) && pixel(3, 5, 0) != pixel(0, 5, 0));
+    /* a new place counts in all */
+    a = cover(16, 16);
+    CHECK(IMP_OSD_SetRgnAttr(h, &a) == 0);
+    CHECK(!pixel(0, 0, 0) && !pixel(1, 0, 0) && pixel(0, 16, 16) && pixel(1, 16, 16) && pixel(3, 16, 16));
+    /* unregister: this group only; the region stays until the last one */
+    for (i = 0; i < 4; i++) {
+        CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) == 0 && pixel(3, 16, 16));
+        CHECK(IMP_OSD_UnRegisterRgn(h, i) == 0 && !pixel(i, 16, 16));
+        CHECK(IMP_OSD_UnRegisterRgn(h, i) == -1 && IMP_OSD_ShowRgn(h, i, 1) == -1);
+        CHECK(IMP_OSD_GetGrpRgnAttr(h, i, &o) == -1 && IMP_OSD_SetGrpRgnAttr(h, i, &o) == -1);
+        CHECK(pixel(i, 5, 0));
+    }
+    CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) == -1);
+    /* a new region with the handle is in no group */
+    CHECK(IMP_OSD_CreateRgn(&a) == h && IMP_OSD_UnRegisterRgn(h, 1) == -1 && IMP_OSD_DestroyRgn(h) == 0);
+    /* groups go before the region: it stays while one of them is left */
+    CHECK(IMP_OSD_DestroyGroup(0) == 0 && IMP_OSD_DestroyGroup(1) == 0 && IMP_OSD_DestroyGroup(2) == 0);
+    CHECK(IMP_OSD_DestroyRgn(k) == 0 && pixel(3, 5, 0) && !pixel(0, 5, 0));
+    CHECK(IMP_OSD_CreateGroup(0) == 0 && pixel(0, 5, 0));
+    CHECK(IMP_OSD_DestroyGroup(0) == 0 && IMP_OSD_DestroyGroup(3) == 0);
+    CHECK(IMP_OSD_DestroyRgn(k) == 0 && IMP_OSD_GetRgnAttr(k, &a) == -1 && !fd_open);
     openimp_t31_osd_exit();
 }
 
@@ -354,6 +431,11 @@ static void test_parked(void)
     CHECK(IMP_OSD_SetRgnAttr(h0, &a) == 0 && IMP_OSD_GetRgnAttr(h0, &a) == 0 && a.rect.p0.x == 16);
     CHECK(IMP_OSD_GetGrpRgnAttr(h0, 0, &g) == 0 && IMP_OSD_SetGrpRgnAttr(h0, 0, &g) == 0);
     CHECK(IMP_OSD_ShowRgn(h0, 0, 1) == 0);
+    /* the region of the job in a second group (#2467) */
+    CHECK(IMP_OSD_RegisterRgn(h0, 1, &g) == 0);
+    draw(1, 1);
+    CHECK(pic[1][16 * W + 16]);
+    CHECK(IMP_OSD_UnRegisterRgn(h0, 1) == 0);
     n = region(0, cover(32, 32));
     CHECK(IMP_OSD_UnRegisterRgn(n, 0) == 0 && IMP_OSD_DestroyRgn(n) == 0);
     CHECK(IMP_OSD_UnRegisterRgn(h1, 1) == 0 && IMP_OSD_DestroyRgn(h1) == 0);
@@ -428,6 +510,15 @@ static void test_pinned(void)
     openimp_t31_osd_exit();
 }
 
+/* in group 1 as well */
+static int both(int h)
+{
+    IMPOSDGrpRgnAttr g;
+
+    CHECK(IMP_OSD_GetGrpRgnAttr(h, 0, &g) == 0 && IMP_OSD_RegisterRgn(h, 1, &g) == 0);
+    return h;
+}
+
 static int stop, ready, mover, painter, shared_pic = 2;
 
 static int covered(const uint8_t *f, int x, int y)
@@ -448,7 +539,7 @@ static void *drawer(void *arg)
         int a, b;
 
         memset(pic[me], 0, SIZE);
-        draw(0, me);
+        draw(me, me);
         /* fixed mask, moving mask (whole at one place), untorn bitmap */
         CHECK(covered(pic[me], 0, 0) == 64);
         a = covered(pic[me], 8, 0);
@@ -513,8 +604,9 @@ static void *bitmaps(void *arg)
         a.rect.p0.x = a.rect.p0.y = 48;
         a.rect.p1.x = a.rect.p1.y = 55;
         a.data.bitmapData = px[0];
-        h = region(0, a);
-        CHECK(IMP_OSD_SetRgnAttr(h, &a) == 0 && IMP_OSD_UnRegisterRgn(h, 0) == 0 && IMP_OSD_DestroyRgn(h) == 0);
+        h = both(region(0, a));
+        CHECK(IMP_OSD_SetRgnAttr(h, &a) == 0 && IMP_OSD_ShowRgn(h, 1, 0) == 0);
+        CHECK(IMP_OSD_UnRegisterRgn(h, 0) == 0 && IMP_OSD_UnRegisterRgn(h, 1) == 0 && IMP_OSD_DestroyRgn(h) == 0);
         CHECK(IMP_OSD_CreateGroup(3) == 0 && IMP_OSD_DestroyGroup(3) == 0);
         sched_yield();
     }
@@ -531,15 +623,16 @@ static void test_stress(int failing)
     fail_every = failing ? 7 : 0;
     __atomic_store_n(&stop, 0, __ATOMIC_RELEASE);
     CHECK(IMP_OSD_CreateGroup(0) == 0 && IMP_OSD_Start(0) == 0);
-    (void)region(0, cover(0, 0));
-    mover = region(0, cover(8, 0));
+    CHECK(IMP_OSD_CreateGroup(1) == 0 && IMP_OSD_Start(1) == 0);
+    (void)both(region(0, cover(0, 0)));
+    mover = both(region(0, cover(8, 0)));
     memset(&a, 0, sizeof(a));
     a.type = OSD_REG_PIC;
     a.rect.p0.x = a.rect.p0.y = 16;
     a.rect.p1.x = a.rect.p1.y = 16 + BMP - 1;
     a.fmt = T31_OSD_PIX_BGRA;
     a.data.picData.pData = px;
-    painter = region(0, a);
+    painter = both(region(0, a));
     memset(pic[shared_pic], 0, SIZE);
     pthread_create(&u[0], NULL, moving, NULL);
     pthread_create(&u[1], NULL, bitmaps, NULL);
@@ -606,6 +699,8 @@ int main(int argc, char **argv)
     }
     if (!*only || !strcmp(only, "api"))
         test_api();
+    if (!*only || !strcmp(only, "groups"))
+        test_groups();
     if (!*only || !strcmp(only, "parked"))
         test_parked();
     if (!*only || !strcmp(only, "pinned"))
