@@ -41,6 +41,7 @@
 #include "t40/t41_snap.h"
 #include "t40/p1_i2d.h"
 #include "t40/openimp_t40_mask_hold.h"
+#include "isp/openimp_isp_mask_size.h"
 #include "openimp_testpattern_rt.h"
 #endif
 #include "openimp_fb_logic.h"
@@ -2644,10 +2645,7 @@ int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
         unlock_p1();
         return -1;
     }
-    *w = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outwidth > 0 ? a->scaler.outwidth
-                    : a->crop.enable && a->crop.width > 0 ? a->crop.width : a->picWidth);
-    *h = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outheight > 0 ? a->scaler.outheight
-                    : a->crop.enable && a->crop.height > 0 ? a->crop.height : a->picHeight);
+    FS_ISP_OUTPUT_SIZE(a, w, h);
     unlock_p1();
     return 0;
 }
