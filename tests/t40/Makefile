@@ -674,3 +674,13 @@ restart-dqbuf:
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src restart_dqbuf_test.c $(PROJECT_DIR)/src/openimp_profile.c \
 		-pthread -Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-restart-dqbuf-test
 	$(PROJECT_DIR)/build/tests/t40-restart-dqbuf-test
+
+.PHONY: t40-lost-irq
+# #2285 / #2292: IRQ without a writeback, lost IRQ, lost completion on T40
+t40-lost-irq:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	$(CC) -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -DPLATFORM_T40 \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src t40_lost_irq_test.c $(PROJECT_DIR)/src/fifo.c $(PROJECT_DIR)/src/t40/t40_stream_layout.c $(PROJECT_DIR)/src/openimp_profile.c -pthread \
+		-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-lost-irq-test
+	timeout 60 $(PROJECT_DIR)/build/tests/t40-lost-irq-test
+check: t40-lost-irq

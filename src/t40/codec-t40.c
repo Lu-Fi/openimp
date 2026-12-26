@@ -6650,6 +6650,29 @@ static int avpu_t31_payload_size_is_error_fill(uint32_t payload_size)
 }
 #endif
 
+#if defined(AVPU_T40_NATIVE)
+/* Entropy bytes the core wrote into the submitted command of buf_idx, 0 =
+ * not written back yet. The T40 core writes its status registers (0x8300..)
+ * into the submitted 512-byte command like T31; the builder leaves the word
+ * at +0x104 zero. Vendor 1.3.1: AL_EncCore_ReadStatusRegsEnc 0x545c4 hands
+ * the command to EntropyStatusRegsToSliceStatus 0x54d10 (lw 260, 30 bits).
+ * T40XP: equal to register 0x8304 on 980 of 980 AVC / HEVC pictures. */
+static uint32_t avpu_t40_written_size(ALAvpuContext *ctx, int buf_idx,
+                                      int invalidate)
+{
+    uint8_t *cl = avpu_cl_submit_entry_ptr(ctx,
+                                           ctx->stream_enc2_cl_idx[buf_idx]);
+
+    if (!cl)
+        return 0u;
+    if (invalidate && !ctx->cl_submit_ring.uncached_map)
+        avpu_flush_cache(ctx->fd, cl, (unsigned int)ctx->cl_entry_size,
+                         0 /* BIDIRECTIONAL */);
+    return *(const volatile uint32_t *)(const void *)(cl + 0x104u) &
+        0x3fffffffu;
+}
+#endif
+
 static int avpu_try_recover_sticky_completion(ALAvpuContext *ctx,
                                               unsigned int core_status,
                                               const char *source)
@@ -6745,6 +6768,17 @@ static int avpu_try_recover_sticky_completion(ALAvpuContext *ctx,
             AVPU_T31_PAYLOAD_OFFSET)
         return 0;
     ctx->t31_payload_size_by_buf[pending_buf_idx] = pending_payload_size;
+#endif
+
+#if defined(AVPU_T40_NATIVE)
+    {
+        int pending_buf_idx = -1;   /* #2285: status alone is no completion */
+
+        if (!avpu_pending_peek(ctx, &pending_buf_idx, NULL) ||
+            pending_buf_idx < 0 || pending_buf_idx >= 16 ||
+            avpu_t40_written_size(ctx, pending_buf_idx, 1) == 0u)
+            return 0;
+    }
 #endif
 
     LOG_CODEC("%s: recovering sticky completion core_status=0x%08x submitted=%u enc=%d cons=%d pending=%d last_irq=%d",
@@ -6996,7 +7030,7 @@ static void* fifo_dequeue(long *fifo, unsigned int timeout_ms)
  * IMPORTANT: This runs in the IRQ thread context (NOT interrupt context),
  * so it's safe to do blocking operations like malloc and FIFO operations.
  */
-#if defined(PLATFORM_T31) || defined(PLATFORM_T41)
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(AVPU_T40_NATIVE)
 static int avpu_is_enc1_running(int fd, int core, unsigned int *out_status);
 #endif
 
@@ -7201,6 +7235,35 @@ static void avpu_end_encoding_callback(void *user_data)
             else
                 t31_overflow_bytes = (uint32_t)ctx->stream_buf_size -
                     AVPU_T31_PAYLOAD_OFFSET;
+        }
+    }
+#endif
+
+#if defined(AVPU_T40_NATIVE)
+    /* #2285: the T31 / T41 stale-IRQ gate. Without this command's writeback
+     * the IRQ belongs to an older one (queued across a reset) or the
+     * writeback is late: wait briefly, then keep the pending entry; a real
+     * loss ends in the GetStream recovery. 0x8304 cannot tell, it still
+     * shows the picture before. A size seen only after waiting counts once
+     * the core is idle. */
+    if (ctx && have_pending && buf_idx >= 0 && buf_idx < 16) {
+        uint32_t written = avpu_t40_written_size(ctx, buf_idx, 0);
+
+        if (written == 0u) {
+            for (int poll = 0; written == 0u && poll < 10; ++poll) {
+                usleep(200);
+                written = avpu_t40_written_size(ctx, buf_idx, 1);
+            }
+            if (written == 0u || avpu_is_enc1_running(ctx->fd, 0, NULL)) {
+                static unsigned int t40_stale_irqs;
+                unsigned int n = __sync_add_and_fetch(&t40_stale_irqs, 1u);
+
+                if (n <= 5u || n % 100u == 0u)
+                    IMP_LOG_INFO("Codec", "%s: IRQ %d without finished writeback for buf=%d cl=%u, ignored [#%u]",
+                                 ctx->codec_hevc ? "HEVC" : "AVC",
+                                 ctx->last_irq_id, buf_idx, cl_idx, n);
+                return;
+            }
         }
     }
 #endif
@@ -15554,6 +15617,99 @@ static void t31_avc_recover_timeout(AL_CodecEncode *enc)
 }
 #endif
 
+#if defined(AVPU_T40_NATIVE)
+/* #2292: T40 hands the picture out in GetStream, so a lost completion is
+ * handled there. The caller serializes the core (p2 core lock) from Process
+ * to GetStream; g_t40_core_lock keeps Process and Destroy out here. */
+
+/* A finished command whose IRQ was lost: size written back, core idle. */
+static void t40_poll_completion(ALAvpuContext *ctx)
+{
+    int buf_idx = -1;
+
+    pthread_mutex_lock(&g_tseries_irq_host_lock);
+    if (g_tseries_irq_owner == ctx && ctx->irq_mutex) {
+        unsigned int drained_before = ctx->completions_drained;
+
+        pthread_mutex_lock((pthread_mutex_t *)ctx->irq_mutex);
+        if (avpu_pending_peek(ctx, &buf_idx, NULL) && buf_idx >= 0 &&
+            buf_idx < 16 && avpu_t40_written_size(ctx, buf_idx, 1) != 0u &&
+            !avpu_is_enc1_running(ctx->fd, 0, NULL))
+            avpu_end_encoding_callback(ctx);
+        pthread_mutex_unlock((pthread_mutex_t *)ctx->irq_mutex);
+        if (ctx->completions_drained != drained_before) {
+            g_tseries_irq_owner = NULL;
+            IMP_LOG_INFO("Codec", "%s: completion found without IRQ (writeback present)",
+                         ctx->codec_hevc ? "HEVC" : "AVC");
+        }
+    }
+    pthread_mutex_unlock(&g_tseries_irq_host_lock);
+}
+
+#define T40_COMPLETION_TIMEOUT_MS 1900u  /* GetStream waits 20 x 100 ms */
+
+static uint64_t t40_monotonic_ms(void)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
+
+/* No completion for the whole GetStream wait: stop the core if the command
+ * on it is ours, drop the pending pictures and go on with an IDR. Without
+ * this the next picture's IRQ completed the stale entry and every picture
+ * waited 2 s with the core lock held. Returns the number of pictures
+ * dropped (0: nothing submitted, completed just now, or submitted by another
+ * thread during the wait). */
+static int t40_recover_timeout(ALAvpuContext *ctx)
+{
+    unsigned int irq_mask = 0u;
+    int buf_idx = -1;
+    int dropped = 0;
+
+    pthread_mutex_lock(&g_t40_core_lock);
+    if (t40_monotonic_ms() - ctx->t40_submit_ms < T40_COMPLETION_TIMEOUT_MS) {
+        pthread_mutex_unlock(&g_t40_core_lock);
+        return 0;
+    }
+    pthread_mutex_lock(&g_tseries_irq_host_lock);
+    if (ctx->irq_mutex)
+        pthread_mutex_lock((pthread_mutex_t *)ctx->irq_mutex);
+    if (g_tseries_irq_owner == ctx && avpu_pending_peek(ctx, NULL, NULL)) {
+        /* armed once per session: put the mask back (as Destroy does) */
+        int mask_ret = avpu_read_reg_quiet(ctx->fd, AVPU_INTERRUPT_MASK,
+                                           &irq_mask);
+
+        avpu_write_reg(ctx->fd, AVPU_INTERRUPT_MASK, 0u);
+        avpu_write_reg(ctx->fd, AVPU_REG_CORE_RESET(0), 1u);
+        avpu_write_reg(ctx->fd, AVPU_REG_CORE_RESET(0), 2u);
+        avpu_write_reg(ctx->fd, AVPU_REG_CORE_RESET(0), 4u);
+        avpu_write_reg(ctx->fd, AVPU_INTERRUPT, AVPU_IRQ_CLEAR_MASK);
+        avpu_turn_off_gc(ctx->fd, 0);
+        if (mask_ret == 0)
+            avpu_write_reg(ctx->fd, AVPU_INTERRUPT_MASK, irq_mask);
+        g_tseries_irq_owner = NULL;
+    }
+    while (avpu_complete_next_stream(ctx, &buf_idx, NULL)) {
+        if (buf_idx >= 0)
+            avpu_mark_stream_buffer_released(ctx, buf_idx);
+        buf_idx = -1;
+        dropped++;
+    }
+    if (dropped)
+        ctx->reference_valid = 0;
+    if (ctx->irq_mutex)
+        pthread_mutex_unlock((pthread_mutex_t *)ctx->irq_mutex);
+    pthread_mutex_unlock(&g_tseries_irq_host_lock);
+    pthread_mutex_unlock(&g_t40_core_lock);
+    if (dropped)
+        IMP_LOG_ERR("Codec", "%s: completion timeout, core reset, %d command(s) dropped, next frame IDR",
+                    ctx->codec_hevc ? "HEVC" : "AVC", dropped);
+    return dropped;
+}
+#endif
+
 #if defined(PLATFORM_T41)
 /* Completion watchdog.  T41 holds the core lease from submit to the
  * completion IRQ; a command that never completes kept every channel
@@ -15770,13 +15926,17 @@ int AL_Codec_Encode_Process(void *codec, void *frame, void *user_data)
     return ret;
 #elif defined(AVPU_T40_NATIVE)
     AL_CodecEncode *enc = codec;
+    unsigned int submitted_before;
     int ret;
 
     /* JPEG is the CPU encoder on T40: it never touches the AVPU core */
     if (!enc || codec_param_read_codec_type(enc->codec_param) == IMP_ENC_TYPE_JPEG)
         return al_codec_encode_process_impl(codec, frame, user_data);
     pthread_mutex_lock(&g_t40_core_lock);
+    submitted_before = enc->avpu.frame_number;
     ret = al_codec_encode_process_impl(codec, frame, user_data);
+    if (enc->avpu.frame_number != submitted_before)
+        enc->avpu.t40_submit_ms = t40_monotonic_ms();
     pthread_mutex_unlock(&g_t40_core_lock);
     return ret;
 #else
@@ -15847,9 +16007,23 @@ int AL_Codec_Encode_GetStream(void *codec, void **stream, void **user_data) {
             if (!t31_avc_legacy())
                 continue;
 #endif
+#if defined(AVPU_T40_NATIVE)
+            /* a picture takes < 100 ms: from 0.5 s on look for a finished
+             * command whose IRQ got lost */
+            (void)core_status;
+            if (retry >= 4)
+                t40_poll_completion(ctx);
+#else
             if (avpu_read_reg_quiet(ctx->fd, AVPU_REG_CORE_STATUS(0), &core_status) == 0)
                 avpu_try_recover_sticky_completion(ctx, core_status, "GetStream[AVPU]");
+#endif
         }
+#if defined(AVPU_T40_NATIVE)
+        if (t40_recover_timeout(ctx) > 0) {
+            errno = ENODATA;    /* picture lost, take the next one */
+            return 1;
+        }
+#endif
 
         LOG_CODEC("GetStream[AVPU]: TIMEOUT (frames_encoded=%d frames_consumed=%d)",
                   ctx->frames_encoded, ctx->frames_consumed);
