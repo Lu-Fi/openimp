@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Regenerate traces/rc_cbr_40.trc (#2384) and traces/rc_cbr_gop1.trc (#2417)
-from the vendor T41 libimp.
+"""Regenerate traces/rc_cbr_40.trc (#2384), traces/rc_cbr_gop1.trc (#2417) and
+traces/rc_cbr_gopn.trc (#2428) from the vendor T41 libimp.
 
 Runs the vendor CBR software rate controller (I1Oi constructor, setParam
 oIIo, then per picture getPictureQP iIIo, lOlI, model update o0OI and the
@@ -11,7 +11,8 @@ here.  rate_control_test.c derives its expected hashes from this file.
 
 rc_cbr_gop1.trc holds CBR channels of GOP length 1 (every picture an IDR):
 per picture the inputs, the QP the vendor asks for and the controller fields
-the GOP 1 path keeps.
+the GOP 1 path keeps.  rc_cbr_gopn.trc: channels with P pictures, automatic
+I/P delta, eRcOptions 0 / 1 / 5 / 17 and setParam while running.
 
 usage: rc_cbr_oracle.py <vendor T41 libimp.so> [--check]
   default: write the traces; --check: compare with the files in the repository
@@ -34,6 +35,7 @@ from unicorn.mips_const import (UC_MIPS_REG_PC, UC_MIPS_REG_RA,  # noqa: E402
 
 TRACE = os.path.join(HERE, '../traces/rc_cbr_40.trc')
 TRACE_GOP1 = os.path.join(HERE, '../traces/rc_cbr_gop1.trc')
+TRACE_GOPN = os.path.join(HERE, '../traces/rc_cbr_gopn.trc')
 TEST = os.path.join(HERE, '../rate_control_test.c')
 MD5 = {'db7c16e02f87d0f5a088c24ce0739171': 'libimp T41 1.2.6 uclibc 7.2.0',
        '1f0da1f794c673d11532b42a166d1723': 'libimp T41 1.2.5 uclibc'}
@@ -112,6 +114,14 @@ def controller(lib, rate, options=1, gop_length=50, fps=(25, 1000), qp=34,
     does it: eRCMode CONST_BITRATE, delays in 90 kHz ticks, frame rate, clock
     ratio, target and maximum bit rate, initial QP, min / max QP per picture
     type (P and I; B as P), IP and PB delta automatic, eRcOptions"""
+    ctx = lib.callv(lib.syms['I1Oi'], lib.allocator, 0, 0)
+    vt = [lib.r32(ctx + 4 * i) for i in range(6)]
+    set_param(lib, ctx, vt, rate, options, gop_length, fps, qp, bounds)
+    return ctx, vt
+
+
+def set_param(lib, ctx, vt, rate, options, gop_length, fps, qp, bounds):
+    """setParam oIIo, also of a running controller"""
     min_p, max_p, min_i, max_i = bounds
     rc = bytearray(96)
     struct.pack_into('<III', rc, 0, 1, 216000, 270000)
@@ -122,10 +132,7 @@ def controller(lib, rate, options=1, gop_length=50, fps=(25, 1000), qp=34,
     struct.pack_into('<I', rc, 52, options)
     gop = bytearray(32)
     struct.pack_into('<IH', gop, 0, 2, gop_length)      # default GOP
-    ctx = lib.callv(lib.syms['I1Oi'], lib.allocator, 0, 0)
-    vt = [lib.r32(ctx + 4 * i) for i in range(6)]
     lib.callv(vt[1], ctx, lib.new(96, bytes(rc)), lib.new(32, bytes(gop)))
-    return ctx, vt
 
 
 def picture(lib, ctx, vt, bits, field_20, field_1c, is_idr, field_14=0):
@@ -263,6 +270,83 @@ def gop1_trace(path):
     return '\n'.join(out) + '\n'
 
 
+# kind: (size, skip %, intra %, slice share %) of picture i
+KINDS = {
+    'steady': lambda i, r: (1.0, 20, r.randint(0, 60), 50),
+    'noisy': lambda i, r: (r.uniform(.6, 1.6), r.randint(0, 70),
+                           r.randint(0, 60), 50),
+    'quiet': lambda i, r: (.4, r.choice((80, 88, 96)), r.randint(0, 10),
+                           r.choice((50, 90))),
+    'static': lambda i, r: (.1, r.choice((97, 99, 96, 90)), 0,
+                            r.choice((30, 60, 90))),
+}
+GOPN = [
+    # name, rate, fps, options, GOP, QP, bounds, kind, setParam (rate, fps,
+    # bounds) after 60 and 90 pictures
+    ('steady', 2000000, 25, 1, 25, 30, (15, 48, 15, 48), 'steady', ()),
+    ('noisy', 1000000, 15, 1, 30, 34, (15, 48, 15, 48), 'noisy', ()),
+    ('i-window', 1000000, 25, 1, 25, 34, (15, 48, 19, 38), 'noisy', ()),
+    ('static', 2000000, 25, 1, 50, 30, (15, 48, 15, 48), 'static', ()),
+    ('sc-prevent-static', 2000000, 25, 17, 25, 30, (15, 48, 15, 48),
+     'static', ()),
+    ('sc-prevent-quiet', 500000, 25, 17, 25, 30, (15, 48, 15, 48), 'quiet',
+     ()),
+    ('options-0', 2000000, 25, 0, 25, 30, (15, 48, 15, 48), 'noisy', ()),
+    ('options-5', 1000000, 20, 5, 40, 30, (10, 51, 10, 51), 'quiet', ()),
+    ('rate-down', 3000000, 25, 1, 50, 30, (15, 48, 15, 48), 'steady',
+     ((500000, 25, (15, 48, 15, 48)), (1000000, 25, (15, 48, 15, 48)))),
+    ('fps-change', 1000000, 25, 1, 25, 30, (15, 48, 15, 48), 'steady',
+     ((1000000, 15, (15, 48, 15, 48)), (2000000, 20, (15, 48, 15, 48)))),
+    ('range-change', 1000000, 25, 17, 25, 30, (15, 48, 15, 48), 'noisy',
+     ((1000000, 25, (20, 30, 20, 30)), (1000000, 25, (34, 48, 34, 48)))),
+]
+
+
+def gopn_trace(path):
+    out = ['# vendor T41 CBR rate controller, channels with P pictures,'
+           ' written by',
+           '# tests/t41/oracle/rc_cbr_oracle.py',
+           '# case: name rate fps eRcOptions GOP iInitialQP'
+           ' min_p max_p min_i max_i pictures',
+           '# set: rate fps min_p max_p min_i max_i (setParam)',
+           '# picture: bits field_20% field_1c% field_14% IDR QP | after it:'
+           ' running QP (+120),',
+           '# I/P delta (+260), I/P ratio (+272), I model bits, QP, scale'
+           ' (+308 +324 +360), P scale (+356),',
+           '# history +184 +188 +192']
+    lib = T41(path)
+    for index, case in enumerate(GOPN):
+        name, rate, fps, options, gop, qp0, bounds, kind, changes = case
+        rnd = random.Random(2428 + index)
+        ctx, vt = controller(lib, rate, options, gop, (fps, 1000), qp0,
+                             bounds)
+        count = 60 + 30 * len(changes) + 30
+        out.append('case %s %s' % (name, ' '.join('%d' % v for v in (
+            rate, fps, options, gop, qp0) + bounds + (count,))))
+        for i in range(count):
+            if i >= 60 and (i - 60) % 30 == 0 and (i - 60) // 30 < len(
+                    changes):
+                rate, fps, bounds = changes[(i - 60) // 30]
+                set_param(lib, ctx, vt, rate, options, gop, (fps, 1000), qp0,
+                          bounds)
+                out.append('set %d %d %d %d %d %d' % ((rate, fps) + bounds))
+            is_idr = int(i % gop == 0)
+            size, skip, intra, share = KINDS[kind](i, rnd)
+            if is_idr:
+                size, skip, intra = 5 * size, 0, 100
+            bits, qp = picture(
+                lib, ctx, vt,
+                lambda q: max(1, int(60000 * size * 2 ** ((34 - q) / 6))),
+                skip, intra, is_idr, share)
+            state = lib.rd(ctx, STATE)
+            word = [struct.unpack_from('<I', state, a)[0] for a in
+                    (260, 272, 308, 324, 360, 356, 184, 188, 192)]
+            out.append(' '.join('%d' % v for v in [
+                bits, skip, intra, share, is_idr, qp,
+                struct.unpack_from('<h', state, 120)[0]] + word))
+    return '\n'.join(out) + '\n'
+
+
 def main():
     args = [a for a in sys.argv[1:] if a != '--check']
     if len(args) != 1:
@@ -279,7 +363,8 @@ def main():
         out.append(' '.join('%x' % w for w in words))
     out = '\n'.join(out) + '\n'
     failed = 0
-    for name, text in ((TRACE, out), (TRACE_GOP1, gop1_trace(args[0]))):
+    for name, text in ((TRACE, out), (TRACE_GOP1, gop1_trace(args[0])),
+                       (TRACE_GOPN, gopn_trace(args[0]))):
         if '--check' not in sys.argv:
             with open(name, 'w', encoding='ascii') as f:
                 f.write(text)

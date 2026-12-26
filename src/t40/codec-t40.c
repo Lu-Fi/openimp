@@ -4738,7 +4738,7 @@ static int avpu_t41_prepare_picture(ALAvpuContext *ctx, int is_idr)
         avpu_t41_type_qp_bounds(ctx, 1, &i_min_qp, &i_max_qp);
         /* OEM AL_Common_Encoder_SetMaxPictureSize re-applies the RC
          * parameters (setParam on the running controller) like a bit-rate
-         * change: restart the models on the new targets, keep the QP. */
+         * change. */
         if (!controller->initialized ||
             (ctx->t41_hwrc_bitrate &&
              memcmp(ctx->t41_hwrc_max_picture_bits,
@@ -4770,11 +4770,14 @@ static int avpu_t41_prepare_picture(ALAvpuContext *ctx, int is_idr)
                         initial_i_qp, ip_delta, min_qp, max_qp)) != 0)
                 return -1;
             if (first)
-                controller->initial_i_qp = initial_i_qp;
+                openimp_t41_rate_controller_set_initial_i_qp(controller,
+                                                             initial_i_qp);
             LOG_CODEC("AVPU: T41 rate controller initialized bitrate=%u fps=%u/%u gop=%u qp=%u bounds=%u/%u ipd=%u",
                       bitrate, fps_num, fps_den, gop_length,
                       controller->current_qp, min_qp, max_qp, ip_delta);
         }
+        openimp_t41_rate_controller_set_auto_delta(
+            controller, ctx->qp_ip_delta < 0 && gop_length >= 2u);
         if (openimp_t41_rate_controller_set_i_picture(
                 controller, ip_delta, i_min_qp, i_max_qp) != 0)
             return -1;
@@ -7515,10 +7518,7 @@ static void avpu_end_encoding_callback(void *user_data)
                 int controller_ret;
 
                 openimp_t41_rate_controller_note_picture(
-                    &ctx->t41_rate_controller, ctx->stream_is_idr[buf_idx],
-                    payload_size * 8u, used_qp,
-                    have_rate_control_feedback
-                        ? rate_control_feedback.field_1c_percent : 0u);
+                    &ctx->t41_rate_controller, used_qp);
                 controller_ret =
                     openimp_t41_rate_controller_complete(
                         &ctx->t41_rate_controller, payload_size * 8u,

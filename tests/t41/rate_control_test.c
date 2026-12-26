@@ -634,7 +634,7 @@ static void test_oem_p_picture_selector(void)
                 { 320000u, 38u, 11225u },
             }, 38, 2, 4 },
             34, 51, 50u, 48u, 320000u, 320000u, 14964u, -32685,
-            24000000u, 19200000u, 8000000u, 11699656, 2u, 0u, 1u,
+            24000000u, 19200000u, 8000000u, 11699656, 2u, 0u, 1u, 0u, 0u, 0,
         };
         OpenIMPT41RateControlSelection selection;
         OpenIMPT41RateControlPSelector original = selector;
@@ -809,7 +809,7 @@ static void test_coupled_controller(void)
     assert(controller.selector.models.models[0].bits == 320000u);
     assert(controller.selector.models.models[1].bits == 320000u);
     assert(controller.selector.models.models[2].bits == 320000u);
-    assert(controller.selector.adaptive_model_bits == 333u);
+    assert(controller.selector.adaptive_model_bits == 10000u);
     assert(controller.selector.prediction_cap_bits == 24000000u);
     assert(controller.selector.buffer_budget_bits == 19200000u);
     assert(controller.selector.threshold_span_bits == 8000000u);
@@ -1162,8 +1162,8 @@ static void test_controller_bounds_and_errors(void)
     assert(openimp_t41_rate_controller_qp(NULL) == 0u);
 }
 
-/* Run-time SetChnBitRate / SetChnQpBounds keep the running QP instead of
- * restarting the controller at the OEM constructor value. */
+/* Run-time SetChnBitRate / SetChnQpBounds move the running QP by the change of
+ * the picture budget (OEM setParam) instead of restarting the controller. */
 static void test_controller_runtime_reconfigure(void)
 {
     OpenIMPT41RateController controller;
@@ -1172,18 +1172,25 @@ static void test_controller_runtime_reconfigure(void)
     assert(openimp_t41_rate_controller_reconfigure(
                &controller, 512000u, 25u, 1u, 50u, 20u, 51u, 38u) == 0);
     assert(openimp_t41_rate_controller_qp(&controller) == 38u);
-    controller.current_qp = 45u;    /* converged */
+    controller.current_qp = 40u;    /* converged */
+    controller.selector.models.current_qp = 40;
     assert(openimp_t41_rate_controller_reconfigure(
                &controller, 143000u, 25u, 1u, 50u, 20u, 51u, 38u) == 0);
     assert(controller.bitrate == 143000u && controller.target_bits == 5719u);
-    assert(openimp_t41_rate_controller_qp(&controller) == 45u);
+    /* a quarter of the rate: about 12 QP steps, cut at the maximum */
+    assert(openimp_t41_rate_controller_qp(&controller) == 51u);
+    assert(controller.window.words[0] == 3u * 512000u);
+    assert(openimp_t41_rate_controller_reconfigure(
+               &controller, 286000u, 25u, 1u, 50u, 20u, 51u, 38u) == 0);
+    assert(openimp_t41_rate_controller_qp(&controller) < 51u);
+    controller.selector.models.current_qp = 45;
     /* a new QP floor above the running QP pulls it up, a cap below pulls it
      * down */
     assert(openimp_t41_rate_controller_reconfigure(
-               &controller, 143000u, 25u, 1u, 50u, 48u, 51u, 38u) == 0);
+               &controller, 286000u, 25u, 1u, 50u, 48u, 51u, 38u) == 0);
     assert(openimp_t41_rate_controller_qp(&controller) == 48u);
     assert(openimp_t41_rate_controller_reconfigure(
-               &controller, 143000u, 25u, 1u, 50u, 20u, 30u, 38u) == 0);
+               &controller, 286000u, 25u, 1u, 50u, 20u, 30u, 38u) == 0);
     assert(openimp_t41_rate_controller_qp(&controller) == 30u);
     for (i = 0; i < 40u; ++i) {
         assert(openimp_t41_rate_controller_complete(
@@ -1210,6 +1217,7 @@ static void test_ip_delta_rule(void)
     assert(openimp_t41_rate_controller_init(&controller, 600000u, 15u, 1u,
                                             60u, 18u, 45u, 43u) == 0);
     assert(controller.i_min_qp == 18u && controller.i_max_qp == 45u);
+    openimp_t41_rate_controller_set_auto_delta(&controller, 0);
     assert(openimp_t41_rate_controller_set_i_picture(&controller, 6u, 18u,
                                                      45u) == 0);
     assert(openimp_t41_rate_controller_picture_qp(&controller, 1) == 37u);
@@ -1227,51 +1235,113 @@ static void test_ip_delta_rule(void)
     assert(openimp_t41_rate_controller_picture_qp(NULL, 1) == 0u);
 }
 
-/* OEM I model (every third IDR, or a >= 81 % intra P picture), the
- * eRcOptions model path and the I buffer guard. */
-static void test_i_model_options_guard(void)
+/* #2428: channels with P pictures.  Requested QP, running QP, I/P delta and
+ * ratio, both models and the history must equal the vendor code, also after a
+ * run-time rate, frame rate or QP range change (oracle/rc_cbr_oracle.py wrote
+ * the trace, no OpenIMP value is in it). */
+static void test_cbr_gopn_vendor(void)
+{
+    FILE *trace = fopen(TRACE_DIR "/rc_cbr_gopn.trc", "r");
+    char line[256];
+    unsigned int cases = 0u, pictures = 0u, deviations = 0u;
+    OpenIMPT41RateController c;
+    char name[32] = "";
+    uint32_t gop = 0u, options = 0u;
+
+    assert(trace != NULL);
+    memset(&c, 0, sizeof(c));
+    while (fgets(line, sizeof(line), trace)) {
+        uint32_t rate, fps, qp, count, min_p, max_p, min_i, max_i, k;
+        uint32_t in[5], v[11], o[11];
+        uint8_t status[OPENIMP_T41_RATE_CONTROL_INPUT_SIZE] = { 0 };
+        OpenIMPT41RateControlFeedback feedback;
+
+        if (line[0] == '#')
+            continue;
+        if (sscanf(line, "case %31s %u %u %u %u %u %u %u %u %u %u", name,
+                   &rate, &fps, &options, &gop, &qp, &min_p, &max_p, &min_i,
+                   &max_i, &count) == 11) {
+            ++cases;
+            memset(&c, 0, sizeof(c));
+            assert(openimp_t41_rate_controller_reconfigure(
+                       &c, rate, fps, 1u, gop, min_p, max_p,
+                       openimp_t41_rate_control_initial_p_qp(
+                           qp, openimp_t41_rate_control_ip_delta(-1, gop),
+                           min_p, max_p)) == 0);
+            openimp_t41_rate_controller_set_initial_i_qp(&c, qp);
+        } else if (sscanf(line, "set %u %u %u %u %u %u", &rate, &fps, &min_p,
+                          &max_p, &min_i, &max_i) == 6) {
+            assert(openimp_t41_rate_controller_reconfigure(
+                       &c, rate, fps, 1u, gop, min_p, max_p, 0u) == 0);
+        } else {
+            assert(sscanf(line, "%u %u %u %u %u %u %u %d %u %u %u %u %u %u "
+                          "%u %u", &in[0], &in[1], &in[2], &in[3], &in[4],
+                          &v[0], &v[1], (int *)&v[2], &v[3], &v[4], &v[5],
+                          &v[6], &v[7], &v[8], &v[9], &v[10]) == 16);
+            write_u32(status, 0x14u,
+                      (uint32_t)((uint64_t)in[0] * in[3] / 100u));
+            write_u32(status, 0x1cu, in[2]);
+            write_u32(status, 0x20u, in[1]);
+            write_u32(status, 0x24u, 100u);
+            assert(openimp_t41_rate_control_extract_feedback(
+                       status, sizeof(status), in[0], &feedback) == 0);
+            o[0] = openimp_t41_rate_controller_picture_qp(&c, (int)in[4]);
+            openimp_t41_rate_controller_note_picture(&c, o[0]);
+            assert(openimp_t41_rate_controller_complete(
+                       &c, in[0], (int)in[4], &feedback) == 0);
+            o[1] = openimp_t41_rate_controller_qp(&c);
+            o[2] = c.updater.feedback_model_bound_distance;
+            o[3] = c.selector.adaptive_model_bits;
+            o[4] = c.updater.feedback_model.bits;
+            o[5] = c.updater.feedback_model.qp;
+            o[6] = c.updater.feedback_model.scale;
+            o[7] = c.selector.models.models[1].scale;
+            o[8] = c.window.words[6];
+            o[9] = c.window.words[7];
+            o[10] = c.window.words[8];
+            for (k = 0u; k < 11u && o[k] == v[k]; ++k)
+                ;
+            ++pictures;
+            if (k < 11u && deviations++ < 10u)
+                fprintf(stderr, "GOP N %s picture %u field %u: %u, vendor "
+                        "%u\n", name, pictures, k, o[k], v[k]);
+            continue;
+        }
+        openimp_t41_rate_controller_set_auto_delta(&c, 1);
+        assert(openimp_t41_rate_controller_set_i_picture(
+                   &c, openimp_t41_rate_control_ip_delta(-1, gop), min_i,
+                   max_i) == 0);
+        openimp_t41_rate_controller_set_options(&c, options);
+    }
+    fclose(trace);
+    assert(cases >= 11u && pictures >= 1000u);
+    if (deviations)
+        fprintf(stderr, "GOP N: %u of %u pictures differ from the vendor\n",
+                deviations, pictures);
+    assert(deviations == 0u);
+}
+
+/* A given iIPDelta stays as it is; the ratio of the I model follows a run-time
+ * change of it. */
+static void test_fixed_ip_delta(void)
 {
     OpenIMPT41RateController c;
-    uint32_t q1;
-    uint32_t q0;
+    uint32_t i;
+    uint32_t ratio;
 
     assert(openimp_t41_rate_controller_init(&c, 600000u, 15u, 1u, 60u,
                                             18u, 45u, 30u) == 0);
-    assert(openimp_t41_rate_controller_set_i_picture(&c, 4u, 18u, 45u) == 0);
-    openimp_t41_rate_controller_note_picture(&c, 1, 400000u, 26u, 100u);
-    openimp_t41_rate_controller_note_picture(&c, 1, 400000u, 26u, 100u);
-    assert(c.i_model_bits == 0u);       /* not yet the third IDR */
-    openimp_t41_rate_controller_note_picture(&c, 1, 400000u, 26u, 100u);
-    assert(c.i_model_bits == 400000u && c.i_model_qp == 26u);
-    openimp_t41_rate_controller_note_picture(&c, 0, 30000u, 30u, 10u);
-    openimp_t41_rate_controller_note_picture(&c, 0, 30000u, 32u, 10u);
-    assert(c.p_qp_sum == 62u && c.p_qp_count == 2u);
-    openimp_t41_rate_controller_note_picture(&c, 0, 300000u, 28u, 90u);
-    assert(c.i_model_bits == 300000u && c.i_model_qp == 28u);
-
-    /* SCN_CHG_RES (default): I = P - delta unless the guard raises it */
-    q1 = openimp_t41_rate_controller_picture_qp(&c, 1);
-    assert(q1 >= 26u && q1 <= 45u);
-    /* options 0: model path, never below mean P QP - delta */
-    openimp_t41_rate_controller_set_options(&c, 0u);
-    q0 = openimp_t41_rate_controller_picture_qp(&c, 1);
-    assert(q1 == 26u && q0 >= 26u && q0 <= 45u);
-
-    /* learnt I scale: a new sample at another QP moves the scale within
-     * the OEM bounds */
-    {
-        uint32_t before = c.i_model_scale;
-
-        openimp_t41_rate_controller_note_picture(&c, 0, 200000u, 31u, 95u);
-        assert(c.i_model_bits == 200000u && c.i_model_qp == 31u);
-        assert(c.i_model_scale >= 11180u && c.i_model_scale <= 20000u);
-        (void)before;
+    openimp_t41_rate_controller_set_auto_delta(&c, 0);
+    assert(openimp_t41_rate_controller_set_i_picture(&c, 2u, 18u, 45u) == 0);
+    for (i = 0u; i < 20u; ++i) {
+        assert(openimp_t41_rate_controller_complete(
+                   &c, i ? 30000u : 200000u, i == 0u, NULL) == 0);
+        assert(c.updater.feedback_model_bound_distance == 2u);
     }
-
-    /* guard: an empty history window leaves no room -> I QP raised */
-    openimp_t41_rate_controller_set_options(&c, 1u);
-    c.window.words[6] = c.window.words[8] = 0u;
-    assert(openimp_t41_rate_controller_picture_qp(&c, 1) >= q1);
+    ratio = c.selector.adaptive_model_bits;
+    assert(openimp_t41_rate_controller_set_i_picture(&c, 5u, 18u, 45u) == 0);
+    assert(c.updater.feedback_model_bound_distance == 5u);
+    assert(c.selector.adaptive_model_bits > ratio);
 }
 
 /* #2371, #2417: CBR with uGopLength 1 (all pictures IDR; reaches the
@@ -1323,7 +1393,7 @@ static void test_cbr_gop1_vendor(void)
                        status, sizeof(status), in[0], &feedback) == 0);
             o[0] = openimp_t41_rate_controller_picture_qp(&c, 1);
             openimp_t41_rate_controller_note_picture(
-                &c, 1, in[0], o[0], feedback.field_1c_percent);
+                &c, o[0]);
             assert(openimp_t41_rate_controller_complete(
                        &c, in[0], 1, &feedback) == 0);
             o[1] = openimp_t41_rate_controller_qp(&c);
@@ -1362,7 +1432,7 @@ static void test_cbr_gop1_reconfigure(void)
     assert(qp > 30u);
     assert(openimp_t41_rate_controller_reconfigure(
                &c, 250000u, 1u, 1u, 1u, 10u, 48u, 30u) == 0);
-    assert(openimp_t41_rate_controller_qp(&c) == qp);
+    assert(openimp_t41_rate_controller_qp(&c) > qp);
     assert(c.updater.feedback_model.bits == 1500000u);
     assert(openimp_t41_rate_controller_complete(&c, 50000u, 1, NULL) == 0);
 }
@@ -1387,7 +1457,7 @@ static void test_long_run_history(void)
             int idr = i % gops[g] == 0u;
             uint32_t qp = openimp_t41_rate_controller_picture_qp(&c, idr);
 
-            openimp_t41_rate_controller_note_picture(&c, idr, 20000u, qp, 2u);
+            openimp_t41_rate_controller_note_picture(&c, qp);
             assert(openimp_t41_rate_controller_complete(
                        &c, 20000u, idr, &feedback) == 0);
             assert(c.selector.history_target_bits > 0 &&
@@ -1403,8 +1473,7 @@ static void test_long_run_history(void)
             int idr = i % gops[g] == 0u;
             uint32_t qp = openimp_t41_rate_controller_picture_qp(&c, idr);
 
-            openimp_t41_rate_controller_note_picture(&c, idr, 160000u, qp,
-                                                     2u);
+            openimp_t41_rate_controller_note_picture(&c, qp);
             assert(openimp_t41_rate_controller_complete(
                        &c, 160000u, idr, &feedback) == 0);
             assert(i < 100u || openimp_t41_rate_controller_qp(&c) >= 34u);
@@ -1416,7 +1485,8 @@ static void test_long_run_history(void)
 int main(void)
 {
     test_ip_delta_rule();
-    test_i_model_options_guard();
+    test_cbr_gopn_vendor();
+    test_fixed_ip_delta();
     test_oem_main_idr_oracle();
     test_oem_main_p_oracle();
     test_oem_subchannel_oracle();

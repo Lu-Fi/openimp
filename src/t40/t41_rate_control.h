@@ -58,6 +58,10 @@ typedef struct OpenIMPT41RateControlPSelector {
     uint32_t residual_policy_mode;
     uint8_t negative_delta_latch;
     uint8_t low_feedback_latch;
+    uint8_t i_qp_from_model;    /* OEM +408: (eRcOptions & 5) != 1 */
+    uint8_t steer_to_start;     /* this picture: SC_PREVENTION and a skip
+                                 * picture, back towards start_qp */
+    int16_t start_qp;           /* OEM +118: iInitialQP */
 } OpenIMPT41RateControlPSelector;
 
 typedef struct OpenIMPT41RateControlSelection {
@@ -93,6 +97,8 @@ typedef struct OpenIMPT41RateControlPModelUpdater {
     uint32_t last_picture_target_bits;
     uint32_t gop_picture_count;
     uint32_t max_model_adjustment;
+    int16_t coded_i_qp;         /* the I picture being completed */
+    uint8_t coded_i_qp_valid;
 } OpenIMPT41RateControlPModelUpdater;
 
 /* Software-owned T41 CBR loop.  selector/updater are the semantic form of the
@@ -122,22 +128,12 @@ typedef struct OpenIMPT41RateController {
     uint32_t ip_delta;
     uint32_t i_min_qp;
     uint32_t i_max_qp;
-    /* OEM I-picture model (o0OI): bits and QP of every third IDR, or of a
-     * P picture with >= 81 % intra blocks (scene change); scale as the
-     * OEM start value.  Used by the buffer guard and, with eRcOptions
-     * SCN_CHG_RES clear or STATIC_SCENE set, by the model-based I QP. */
-    uint32_t i_model_bits;
-    uint32_t i_model_qp;
-    uint32_t i_model_scale;
-    uint32_t i_picture_count;
-    /* P QPs since the last IDR (OEM +332/+336) */
-    uint32_t p_qp_sum;
-    uint32_t p_qp_count;
+    int ip_delta_auto;          /* OEM +0x199 */
     uint32_t rc_options;
     uint32_t initial_p_qp;      /* OEM +116: P start QP of setParam */
     uint32_t initial_i_qp;      /* OEM +118: iInitialQP */
-    uint32_t intra_used_qp;     /* GOP < 2: QP the picture was coded with */
-    uint32_t intra_used_qp_valid;
+    uint32_t used_qp;           /* QP the picture was coded with */
+    uint32_t used_qp_valid;
     uint32_t scene_change_raises;   /* diagnostics: SC_PREVENTION steps */
     uint32_t picture_skipped;   /* OEM update argument 5; never set on T41 */
     int initialized;
@@ -301,11 +297,17 @@ uint32_t openimp_t41_rate_controller_picture_qp(
 void openimp_t41_rate_controller_set_options(
     OpenIMPT41RateController *controller, uint32_t rc_options);
 
-/* Record the QP a completed picture was coded with and its intra share
- * (feedback field_1c_percent) for the OEM I model; call before
+/* iInitialQP: what SC_PREVENTION goes back to in a still scene */
+void openimp_t41_rate_controller_set_initial_i_qp(
+    OpenIMPT41RateController *controller, uint32_t qp);
+
+/* iIPDelta < 0 at CreateChn: the I / P delta follows the content. */
+void openimp_t41_rate_controller_set_auto_delta(
+    OpenIMPT41RateController *controller, int automatic);
+
+/* The QP a completed picture was coded with; call before
  * openimp_t41_rate_controller_complete(). */
 void openimp_t41_rate_controller_note_picture(
-    OpenIMPT41RateController *controller, int is_idr,
-    uint32_t completed_bits, uint32_t used_qp, uint32_t intra_percent);
+    OpenIMPT41RateController *controller, uint32_t used_qp);
 
 #endif
