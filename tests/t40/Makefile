@@ -470,10 +470,11 @@ coherent-reuse:
 	done
 
 .PHONY: fs-hold
+check: fs-hold
 fs-hold:
 	mkdir -p $(PROJECT_DIR)/build/tests
 	$(CC) -std=gnu99 -O2 -w -DPLATFORM_T40 -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
-		framesource_hold_test.c $(PROJECT_DIR)/src/openimp_profile.c -pthread \
+		framesource_hold_test.c $(PROJECT_DIR)/src/openimp_profile.c $(PROJECT_DIR)/src/core/imp_log_emit.c $(PROJECT_DIR)/src/openimp_testpattern.c -pthread \
 		-o $(PROJECT_DIR)/build/tests/t40-fs-hold-test
 	$(PROJECT_DIR)/build/tests/t40-fs-hold-test
 
@@ -507,6 +508,7 @@ sw-fallback:
 
 
 .PHONY: mempool
+check: mempool
 mempool:
 	mkdir -p $(PROJECT_DIR)/build/tests
 	$(CC) -std=gnu99 -Wall -Wextra -Werror -I$(PROJECT_DIR)/src mempool_test.c -pthread \

@@ -4,17 +4,18 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #define ioctl test_ioctl
 #include "../../src/t40/openimp_p1.c"
 #undef ioctl
 
-static int dq_calls, queued_in_driver = 4, next_idx;
+static int dq_calls, queued_in_driver = 4, fifo[4] = { 0, 1, 2, 3 };
+static uint64_t filled_us[4];           /* the sensor fills a queued buffer after 50 ms */
 static unsigned char *pic[4];
 
 volatile uint32_t openimp_video_drop_frames;
 int openimp_video_drop_set(void (*cb)(void)) { (void)cb; return 0; }
-int openimp_log_level;
 int OpenIMP_P2_DMAState(uint32_t *b, uint32_t *u) { (void)b; (void)u; return 0; }
 void *IMP_MemPool_GetById(int id) { (void)id; return NULL; }
 int DMA_PoolAllocDescriptor(int id, IMPDMABufferInfo *i, int size, const char *tag)
@@ -36,14 +37,21 @@ int test_ioctl(int fd, unsigned long command, ...)
     assert(fd == 42);
     va_start(a, command); w = va_arg(a, uint32_t *); va_end(a);
     if (command == TISP_VIDIOC_DQBUF) {
-        dq_calls++;
         assert(queued_in_driver > 0 && "DQBUF on an empty queue would block in the kernel");
+        if (p1_monotonic_us() < filled_us[fifo[0]]) {
+            errno = ENODATA;            /* the open driver: no wait */
+            return -1;
+        }
+        dq_calls++;
+        w[0] = (uint32_t)fifo[0];
         queued_in_driver--;
-        w[0] = (uint32_t)(next_idx++ % 4);
+        memmove(fifo, fifo + 1, 3 * sizeof(fifo[0]));
         return 0;
     }
     assert(command == TISP_VIDIOC_QBUF);
-    queued_in_driver++;
+    assert(queued_in_driver < 4 && w[0] < 4);
+    fifo[queued_in_driver++] = (int)w[0];
+    filled_us[w[0]] = p1_monotonic_us() + 50000u;
     return 0;
 }
 
