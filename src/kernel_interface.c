@@ -88,8 +88,9 @@ static long long ki_mono_us(void)
 #define VIDIOC_GET_FMT      0x404c56c4  /* Get format */
 #define VIDIOC_SET_FMT      0xc04c56c3  /* Set format */
 #elif defined(PLATFORM_T30)
-/* T30: the vendor libimp sends the 0x5c-byte form (12-word pix header, crop,
- * scaler, rate; no front-crop words).  The open driver also accepts the old
+/* T30: the 0x5c-byte form (12-word pix header, crop, scaler, rate; no
+ * front-crop words) of the uclibc 5.4.0 build of vendor libimp 1.0.5 (0xd2610);
+ * its 4.7.2 build sends the 0x4c-byte form (0xd2b20).  The open driver also accepts the old
  * 0x4c-byte form 0xc04c56c3/0x404c56c4 (Lu-Fi/openimp#178). */
 #define VIDIOC_GET_FMT      0x405c56c4  /* Get format */
 #define VIDIOC_SET_FMT      0xc05c56c3  /* Set format */
@@ -1654,6 +1655,7 @@ static int vbm_create_pool(int chn, void *fmt, void *ops, void *priv) {
         free(pool->buf_in_userspace);
         free(pool->ready_tag);
         DMA_FreePhys(pool->phys_base);
+        __atomic_store_n(&vbm_rmem_bytes[chn], 0, __ATOMIC_RELAXED);
         free(pool);
         return -1;
     }
@@ -2151,15 +2153,19 @@ int OpenIMP_FrameSource_DebugBuffers(int chn, int out[4])
 
     if (chn < 0 || chn >= MAX_VBM_POOLS || !out)
         return -1;
+    pthread_mutex_lock(&vbm_pool_lock[chn]);    /* against DisableChn (#2341) */
     pool = vbm_instance[chn];
-    if (!pool || !pool->buf_in_userspace)
+    if (!pool || !pool->buf_in_userspace) {
+        pthread_mutex_unlock(&vbm_pool_lock[chn]);
         return -1;
+    }
     pthread_mutex_lock(&pool->queue_mutex);
     for (i = 0; i < pool->frame_count; i++)
         n += pool->buf_in_userspace[i] != 0;
     out[0] = pool->frame_count;
     out[1] = pool->queue_count;
     pthread_mutex_unlock(&pool->queue_mutex);
+    pthread_mutex_unlock(&vbm_pool_lock[chn]);
     out[2] = n;
     out[3] = (int)(vbm_now_ms() -
                    __atomic_load_n(&vbm_last_pull_ms[chn], __ATOMIC_RELAXED));

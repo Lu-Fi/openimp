@@ -1135,3 +1135,7 @@ Test: `tests/t31` `isp-mask-crop`. Camera: T31 .21, 18 runs, main and sub stream
 - **A second map larger than the first on the same channel** is cut to the size of the first; the vendor copies it over the end of its buffer (`i264e_reconfig_roi_set` 2.2.0 0x7fae0).
 - **Rate controller, zero divisors:** where the vendor process dies in a division trap or an assert, ours returns 0 or leaves the step (30 places marked "the vendor traps / asserts" in `src/eprc/eprc_t33_h264.c` / `eprc_t33_h265.c`; `t32_rc65_init` mode 3 with frame-rate numerator 0 returns -1, vendor T33 2.0.2.1 `I265eRatectrl::rcInit` +0x2fc `divu` + `teq`).
 Test: `make -C tests/t32 enc-life`.
+
+### 6.x (#2344) T21 / T23, T32 / T33 QVBR: a huge GOP length does not crash (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: `EPRC_Init` / `EPRC21_Init` limit the GOP length to 65535 before the arrays are made, and the helix encoder (T10 to T30 H.264) codes an IDR after 65535 pictures at the latest (44 minutes at 25 fps).
+Vendor: runs with 0xffff too (T23 1.3.0 VIDEO_CFG 0x9f30, 0xa468, 0x9ac4; T21 1.0.33 0x8ee4, 0x9188), but sizes the arrays from the raw value before that (T23 0x8040): from 2^30 on it writes outside the block and crashes. Its IDR distance for such a value was not compared. Test: tests/eprc `huge_gop_check`.

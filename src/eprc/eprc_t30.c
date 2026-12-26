@@ -202,7 +202,7 @@ static void e30_setup_e_h265(uint8_t *e, const EprcParams *p)
     EU16(e, 2) = (uint16_t)p->height;
     EU16(e, 4) = (uint16_t)((p->width + 15u) >> 4);
     EU16(e, 6) = (uint16_t)((p->height + 15u) >> 4);
-    EU32(e, 20) = 0;
+    EU32(e, 20) = 0;    /* OEM: i265e parameter +304; only read as A+160 < 7, always true */
     EU32(e, 32) = 0;
     EU8(e, 120) = 3;
     EU8(e, 121) = 3;
