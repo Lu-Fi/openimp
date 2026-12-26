@@ -726,6 +726,65 @@ static void test_ao_setpub_grow(void)
     assert(IMP_AO_DisableChn(0, 0) == 0 && IMP_AO_Disable(0) == 0);
 }
 
+/* #2246: with the proprietary libaudioProcess the filter reads its
+ * coefficients through the pointer at byte 12 of the state */
+static int16_t *hpf_y, *hpf_x;
+static void fake_hpf_create(int16_t *y, int16_t *x, int16_t a, int16_t b, int ylen, int xlen)
+{
+    assert(a == 0 && b == 0 && ylen == 2 && xlen == 4);
+    hpf_y = y;
+    hpf_x = x;
+    memset(y, 0, 4);
+    memset(x, 0, 8);
+}
+
+static const int16_t *hpf_ba(const int16_t *state)
+{
+    const int16_t *ba;
+
+    memcpy(&ba, (const unsigned char *)state + 12, sizeof(ba));
+    return ba;
+}
+
+static void test_hpf_stock_library(void)
+{
+    static const int16_t k16[5] = { 3665, -7330, 3665, 7285, -3280 };
+    IMPAudioIOAttr attr;
+    void *library = p3_audio.effects_library;
+    P3HpfCreate create = p3_audio.hpf_create;
+    int neo = p3_audio.effects_neo;
+    int ao = p3_audio.ao_enabled, ao_on = t32_ao.hpf_enabled, ai_on = p3_audio.hpf_enabled;
+    int co = t32_ao.hpf_cutoff;
+
+    memset(&attr, 0, sizeof(attr));
+    attr.samplerate = 16000;
+    attr.bitwidth = AUDIO_BIT_WIDTH_16;
+    attr.numPerFrm = 320;
+    attr.chnCnt = 1;
+    p3_audio.effects_library = &p3_audio;
+    p3_audio.effects_neo = 0;
+    p3_audio.hpf_create = fake_hpf_create;
+    p3_audio.hpf_cutoff = 0;
+    assert(IMP_AI_EnableHpf(&attr) == 0);
+    assert(hpf_y == p3_audio.hpf_state + 4 && hpf_x == p3_audio.hpf_state);
+    assert(hpf_ba(p3_audio.hpf_state) && !memcmp(hpf_ba(p3_audio.hpf_state), k16, sizeof(k16)));
+    p3_audio.ao_enabled = 1;
+    assert(IMP_AO_SetHpfCoFrequency(0) == 0 && IMP_AO_EnableHpf(&attr) == 0);
+    assert(hpf_y == t32_ao.hpf_state + 4 && hpf_x == t32_ao.hpf_state);
+    assert(hpf_ba(t32_ao.hpf_state) && !memcmp(hpf_ba(t32_ao.hpf_state), k16, sizeof(k16)));
+    /* the cut-off designs its own coefficients */
+    assert(IMP_AO_SetHpfCoFrequency(300) == 0 && IMP_AO_EnableHpf(&attr) == 0);
+    assert(hpf_ba(t32_ao.hpf_state)[1] == -2 * hpf_ba(t32_ao.hpf_state)[0] &&
+           hpf_ba(t32_ao.hpf_state)[0] != k16[0]);
+    t32_ao.hpf_cutoff = co;
+    t32_ao.hpf_enabled = ao_on;
+    p3_audio.hpf_enabled = ai_on;
+    p3_audio.ao_enabled = ao;
+    p3_audio.hpf_create = create;
+    p3_audio.effects_neo = neo;
+    p3_audio.effects_library = library;
+}
+
 int main(void)
 {
     /* the 20 vendor 2.0.0 extras exist (DMIC ones in openimp_t31_dmic.c) */
@@ -743,6 +802,7 @@ int main(void)
     for (i = 0; i < sizeof extras / sizeof extras[0]; i++)
         assert(extras[i]);
     test_volume_curve();
+    test_hpf_stock_library();
     test_ai();
     test_ao();
     test_aec_post_effects();
