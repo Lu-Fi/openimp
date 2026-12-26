@@ -256,6 +256,10 @@ static void size_rules(void)
                 assert(word(pairs, 0x30000) == v[k].emc);
                 assert(word(pairs, 0x60014) == (ring ? 0x6000000u : 0u));
                 assert(word(pairs, 0x60018) == (ring ? 0x6400000u : 0u));
+                /* bit 7: the VPU repeats line 7 of the last macroblock row;
+                 * vendor: at every height that is no multiple of 16 */
+                assert((word(pairs, 0x40000) & 0x80u) ==
+                       (v[k].h % 16u ? 0x80u : 0u));
                 /* the visible size stays in the loop-filter registers */
                 assert(word(pairs, 0xb0004) ==
                        ((v[k].h - 1u) << 16 | (v[k].w - 1u)));

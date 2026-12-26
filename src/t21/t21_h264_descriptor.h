@@ -25,6 +25,9 @@ typedef struct {
     uint8_t last_mby;
     uint8_t qp;
     uint8_t raw_format;
+    /* The source lines from height to the next multiple of 16 are filled
+     * (last line repeated); 0: only the VPU pads, as with the vendor. */
+    uint8_t source_padded;
     uint16_t width;
     uint16_t height;
     const uint8_t *cabac_state;

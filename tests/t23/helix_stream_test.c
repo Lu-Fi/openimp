@@ -484,6 +484,7 @@ static uint32_t encode_picture(const uint32_t *list, size_t pairs, int p,
  * sum1), and 0x5007c of the last P list */
 static int motion_regs_on;
 static uint32_t list_5007c;
+static uint32_t list_40000;
 
 static uint32_t motion_reg(uint32_t reg, uint32_t n)
 {
@@ -553,6 +554,7 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
     p = (reg_value(list, pairs, 0x40000) >> 4) & 1;
     assert(pairs == (p ? 1034u : 1015u));
     check_addresses(list, pairs, p);
+    list_40000 = reg_value(list, pairs, 0x40000);
     if (p)
         list_5007c = reg_value(list, pairs, 0x5007c);
 
@@ -959,6 +961,59 @@ static void eprc_test(void)
     unsetenv("OPENIMP_T23_EPRC");
     printf("eprc: OEM picture rate control in the encoder (%u register "
            "reads)\n", reg_reads);
+}
+
+/* 0x40000 bit 7 lets the VPU repeat line 7 of the last macroblock row over its
+ * lines 8..15.  At height % 16 = 9..15 these are visible lines: there the
+ * encoder fills the lines below the picture and clears the bit; at 360 (and
+ * 1080) lines the VPU pads and the source stays untouched (#2439). */
+static void bottom_lines_test(void)
+{
+    static const struct { uint32_t height, flag, padded; } v[] = {
+        { 366, 0, 1 }, { 353, 0x80u, 1 }, { 356, 0x80u, 1 }, { 360, 0x80u, 0 },
+        { 361, 0, 1 }, { 368, 0, 0 },
+    };
+    uint8_t *mem = rmem + RMEM_SIZE - FRAME_BYTES - 4096u;
+    unsigned int k, n;
+
+    setenv("OPENIMP_T23_EPRC", "0", 1);
+    for (k = 0; k < sizeof(v) / sizeof(v[0]); k++) {
+        T30HelixEncoder *encoder = NULL;
+        HWEncoderParams params;
+        uint32_t h = v[k].height, ch = (h + 1u) / 2u, y;
+
+        rc_params(&params, HW_RC_MODE_FIXQP);
+        params.height = h;
+        assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+        for (n = 0; n < 3u; n++) {
+            IMPFrameInfo info;
+            HWStreamBuffer *out = NULL;
+
+            for (y = 0; y < 368u * 3u / 2u; y++)
+                memset(mem + y * WIDTH, (int)(y % 251u) + 1, WIDTH);
+            memset(&info, 0, sizeof(info));
+            info.width = WIDTH;
+            info.height = h;
+            info.pixfmt = 0x3231564eu;
+            info.size = FRAME_BYTES;
+            info.virAddr = (uint32_t)(uintptr_t)mem;
+            info.phyAddr = phys_of(mem);
+            info.timeStamp = (int64_t)n * 66666;
+            assert(OpenIMP_T30_HelixEncode(encoder, &info, &out) == 0);
+            free((void *)(uintptr_t)out->virt_addr);
+            free(out);
+            assert((list_40000 & 0x80u) == v[k].flag);
+            for (y = 0; y < 368u; y++)
+                assert(mem[y * WIDTH] ==
+                       (v[k].padded && y >= h ? h - 1u : y) % 251u + 1u);
+            for (y = 0; y < 184u; y++)
+                assert(mem[(368u + y) * WIDTH + 5u] ==
+                       (368u + (v[k].padded && y >= ch ? ch - 1u : y)) %
+                           251u + 1u);
+        }
+        OpenIMP_T30_HelixDestroy(encoder);
+    }
+    unsetenv("OPENIMP_T23_EPRC");
 }
 
 /* A P picture carries the mean motion of the picture before it (IDR or P) in
@@ -1372,6 +1427,7 @@ static int rc_test(void)
            "frmQPStep 1\n", plain_pp, limited_pp);
     eprc_test();
     mean_motion_test();
+    bottom_lines_test();
     overflow_test();
     fisheye_test();
     forced_idr_qp_test();
