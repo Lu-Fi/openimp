@@ -125,8 +125,8 @@ int main(void)
     ROW(IMP_Encoder_SetChnMapRoi(0, &map), "not created", V(0x80040008u));
     ROW(IMP_Encoder_GetChnRoiAttr(P2_MAX_CHANNELS, &roi), "channel >= 8 (T40: 13)", V(0x80040001u));
     ROW(IMP_Encoder_SetChnResizeMode(P2_MAX_CHANNELS, 0), "channel >= 8 (T40: 13)", V(0x80040001u));
-    ROW(IMP_Encoder_SetChnResizeMode(0, 0), "not created (T40 takes it)",
-        VT40(0x80040008u, 0));
+    /* T40 1.3.1 0x6d970 refuses it with -1 (the row had pinned our old 0, #2335 E1b-41) */
+    ROW(IMP_Encoder_SetChnResizeMode(0, 0), "not created", V(0x80040008u));
     ROW(IMP_Encoder_GetChnEncType(P2_MAX_CHANNELS, &type), "channel >= 8 (T40: 13)", V(0x80040001u));
     ROW(IMP_Encoder_GetChnEncType(0, &type), "not created", V(0x80040008u));
     ROW(IMP_Encoder_GetFd(P2_MAX_CHANNELS), "channel >= 8 (T40: 13)", V(0x80040001u));
