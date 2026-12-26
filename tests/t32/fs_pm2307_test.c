@@ -295,8 +295,8 @@ static void requeue_test(const IMPFSChnAttr *attr)
 
     memset(dq_queued, 0, sizeof(dq_queued));    /* the fake's REQBUFS 0 drops nothing */
     assert(OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, sink, NULL) == 0);
-    assert(IMP_System_Bind(&fs, &enc) == 0);
     assert(IMP_FrameSource_CreateChn(0, &a) == 0);
+    assert(IMP_System_Bind(&fs, &enc) == 0);
     assert(IMP_FrameSource_EnableChn(0) == 0);
     CHECK(n_queued() == 2, "enable: %d of 2 buffers queued", n_queued());
 
@@ -338,6 +338,63 @@ static void requeue_test(const IMPFSChnAttr *attr)
     CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy 3");
     CHECK(IMP_System_UnBind(&fs, &enc) == -1, "UnBind from a destroyed channel");
     OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, NULL, NULL);
+}
+
+/* #2328: any created module is a bind source, FrameSource and OSD with outputs 0..2, IVS and encoder with 0
+ * (vendor system_bind); the frames go down a chain FS -> IVS -> ENC -> OSD, one call per bound group */
+static int bs_calls[4];
+static int bs_sink(void *ctx, int chn, IMPFrameInfo *frame)
+{
+    (void)chn;
+    if (ctx == &bs_calls[3])            /* the last group of the chain ends the wait of one_frame() */
+        __atomic_store_n(&held, frame, __ATOMIC_SEQ_CST);
+    __atomic_add_fetch((int *)ctx, 1, __ATOMIC_SEQ_CST);
+    return 0;
+}
+
+static void bind_source_test(const IMPFSChnAttr *attr)
+{
+    IMPCell fs = { DEV_ID_FS, 0, 0 }, ivs = { DEV_ID_IVS, 0, 0 }, enc = { DEV_ID_ENC, 0, 0 };
+    IMPCell enc1 = { DEV_ID_ENC, 1, 0 }, osd = { DEV_ID_OSD, 0, 0 }, src;
+    static const int dev[4] = { DEV_ID_IVS, DEV_ID_ENC, DEV_ID_ENC, DEV_ID_OSD }, grp[4] = { 0, 0, 1, 0 };
+    IMPFSChnAttr a = *attr;
+    int i;
+
+    CHECK(IMP_System_Bind(&fs, &enc) == -1, "neither module exists");
+    for (i = 0; i < 4; i++)
+        assert(OpenIMP_FrameSource_RegisterSink(dev[i], grp[i], bs_sink, &bs_calls[i]) == 0);
+    CHECK(IMP_System_Bind(&fs, &enc) == -1, "source channel not created");
+    assert(IMP_FrameSource_CreateChn(0, &a) == 0);
+    fs.outputID = 3;
+    CHECK(IMP_System_Bind(&fs, &ivs) == -1, "FrameSource output 3");
+    fs.outputID = -1;
+    CHECK(IMP_System_Bind(&fs, &ivs) == -1, "FrameSource output -1");
+    fs.outputID = 0;
+    CHECK(IMP_System_Bind(&fs, &ivs) == 0, "FS -> IVS");
+    fs.outputID = 1;
+    CHECK(IMP_System_Bind(&fs, &enc1) == 0, "FS output 1 -> ENC 1");
+    ivs.outputID = 1;
+    CHECK(IMP_System_Bind(&ivs, &enc) == -1, "IVS output 1");
+    ivs.outputID = 0;
+    CHECK(IMP_System_Bind(&ivs, &enc) == 0, "IVS -> ENC");
+    enc.outputID = 1;
+    CHECK(IMP_System_Bind(&enc, &osd) == -1, "ENC output 1");
+    enc.outputID = 0;
+    CHECK(IMP_System_Bind(&enc, &osd) == 0, "ENC -> OSD");
+    CHECK(OpenIMP_T32_FsSourceOf(DEV_ID_ENC, 0) == 0, "the encoder behind IVS finds its channel");
+    CHECK(IMP_System_GetBindbyDest(&enc1, &src) == 0 && src.deviceID == DEV_ID_FS && src.outputID == 1, "bound source");
+
+    assert(IMP_FrameSource_EnableChn(0) == 0);
+    one_frame();
+    usleep(20000);
+    CHECK(bs_calls[0] == 1 && bs_calls[1] == 1 && bs_calls[2] == 1 && bs_calls[3] == 1,
+          "one frame: IVS %d ENC0 %d ENC1 %d OSD %d", bs_calls[0], bs_calls[1], bs_calls[2], bs_calls[3]);
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "disable");
+    CHECK(IMP_System_UnBind(&enc, &osd) == 0 && IMP_System_UnBind(&ivs, &enc) == 0 &&
+          IMP_System_UnBind(&fs, &enc1) == 0 && IMP_System_UnBind(&fs, &ivs) == 0, "UnBind");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy");
+    for (i = 0; i < 4; i++)
+        OpenIMP_FrameSource_RegisterSink(dev[i], grp[i], NULL, NULL);
 }
 
 /* #2338 (review F-20): SnapFrame copies the whole picture (vendor: one matching side is enough, T32 2.2.0
@@ -596,6 +653,7 @@ int main(void)
     CHECK(bad_cancel == 0 && bad_join == 0, "%d stale cancels, %d stale joins", bad_cancel, bad_join);
 
     requeue_test(&a);
+    bind_source_test(&a);
     snap_test(&a);
     inject_test(&a);
     crop_test(&a);

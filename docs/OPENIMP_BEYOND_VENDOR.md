@@ -1190,3 +1190,6 @@ Every other requested QP equals the vendor code (libimp T41 1.2.6, `tests/t41/or
 - Scene cut (a P picture with more than 80 % intra blocks that is larger than the rate history): the vendor jumps to the QP that the I model gives for it and holds P pictures near the maximum QP for about 2.5 s; OpenIMP goes on step by step (accepted 2026-10-24).
 - After a GOP far over its rate the bit target of the vendor turns negative and is used as an unsigned number, which gives a huge compensation; OpenIMP holds the target at 0.
 Test: `tests/t41` rate control test with `traces/rc_cbr_gopn.trc`.
+
+### 6.x (#2328) T32 / T33: a bind to FrameSource or OSD output 1 / 2 gets frames on its own (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- The vendor modules fill as many outputs as they have receivers, from output 0 on (T32 2.2.0 `on_framesource_group_data_update` 0x2b6c, `osd_update` 0x2d58), so a single receiver on output 1 never gets a picture although `IMP_System_Bind` answered 0. In OpenIMP every bound receiver gets every frame, on any output. A second source for the same destination is still refused with -1.
