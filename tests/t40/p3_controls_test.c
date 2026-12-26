@@ -299,7 +299,7 @@ int main(void)
     assert(word(last.copy, 2) == 0x0200U);
     assert(word(last.copy, 3) == 0x3e00U);
     assert(word(last.copy, 4) == 0x0000U);
-    assert(word(last.copy, 5) == 0x2000U);          /* sign set, magnitude 0 */
+    assert(word(last.copy, 5) == 0x0000U);          /* not 0x2000 (vendor): the driver reads that as -8.0, #2401 */
     assert(word(last.copy, 6) == 0x07ffU);
     assert(word(last.copy, 7) == 0x3001U);          /* -4095 & 0x1fff = 0x1001 */
     assert(word(last.copy, 8) == 0x0000U);

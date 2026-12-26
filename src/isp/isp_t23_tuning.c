@@ -207,7 +207,7 @@ typedef struct {
     int8_t manual_en;
     int8_t sat_en;
     uint8_t reserved[2];
-    uint32_t coef[9];                       /* 14-bit sign/magnitude Q10 */
+    uint32_t coef[9];                       /* 14-bit two's complement Q10 */
 } T23KernelCCM;
 
 typedef struct {
@@ -765,7 +765,7 @@ int IMP_ISP_MultiCamera_Tuning_GetAeAttr(int num, void *p)
     return ret;
 }
 
-/* CCM: float matrix <-> 14-bit sign/magnitude Q10 words.  Like the stock
+/* CCM: float matrix <-> 14-bit two's complement Q10 words.  Like the stock
  * library, a negative coefficient below -1e-5 is negated in the caller's
  * matrix while it is converted (the vendor writes |x| back in place). */
 int IMP_ISP_MultiCamera_Tuning_SetCCMAttr(int num, void *p)
@@ -785,8 +785,10 @@ int IMP_ISP_MultiCamera_Tuning_SetCCMAttr(int num, void *p)
         if ((double)v < -1e-5) {
             v = -v;
             in->ColorMatrix[i] = v;
-            k.coef[i] = ((uint32_t)-(int32_t)(v * 1024.0f) & 0x1fffu) |
-                        0x2000u;
+            /* above -1/1024: 0.  Vendor: 0x2000, which the driver reads as -8.0 (#2401) */
+            if ((int32_t)(v * 1024.0f))
+                k.coef[i] = ((uint32_t)-(int32_t)(v * 1024.0f) & 0x1fffu) |
+                            0x2000u;
         } else {
             k.coef[i] = (uint32_t)(int32_t)(v * 1024.0f) & 0x1fffu;
         }

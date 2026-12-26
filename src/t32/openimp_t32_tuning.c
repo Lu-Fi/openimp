@@ -448,8 +448,8 @@ int32_t IMP_ISP_Tuning_GetAntiFlickerAttr(IMPVI_NUM num, IMPISPAntiflickerAttr *
 
 /*
  * CCM: user {u32 manual, u32 sat, float ccm[9]} -> driver {u8 manual, u8 sat,
- * 2 pad, u32 ccm[9]}, coefficients sign-magnitude 1.10.. : |c| * 1024 in 13
- * bits, bit 13 = negative (values >= -1e-5 count as positive).  The vendor
+ * 2 pad, u32 ccm[9]}, coefficients 14-bit two's complement: c * 1024,
+ * bit 13 = negative (values >= -1e-5 count as positive).  The vendor
  * also negates the caller's negative coefficients in place; not done here.
  */
 #define CCM_SCALE 1024.0f
@@ -479,7 +479,7 @@ int32_t IMP_ISP_Tuning_SetCCMAttr(IMPVI_NUM num, IMPISPCCMAttr *ccm)
     for (i = 0; i < 9; i++) {
         if ((double)f[i] >= -0.00001)
             x.c[i] = (uint32_t)(int32_t)(f[i] * CCM_SCALE) & CCM_MAG;
-        else
+        else if ((int32_t)(-f[i] * CCM_SCALE))     /* the sign bit alone is -8.0 for the driver (#2401) */
             x.c[i] = ((uint32_t)-(int32_t)(-f[i] * CCM_SCALE) & CCM_MAG) | CCM_NEG;
     }
     return tun_ptr(num, T32_SET, ID_CCM, &x);

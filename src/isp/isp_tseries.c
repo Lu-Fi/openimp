@@ -4633,7 +4633,8 @@ typedef struct {
 
 static uint32_t tseries_ccm_to_q10(float value)
 {
-    if (value < -1e-5f)
+    /* above -1/1024: 0.  The sign bit alone is -8.0 for the driver (#2401) */
+    if (value < -1e-5f && (int32_t)(-value * 1024.0f))
         return ((uint32_t)-(int32_t)(-value * 1024.0f) & 0x1fffu) | 0x2000u;
     return (uint32_t)(int32_t)(value * 1024.0f) & 0x1fffu;
 }

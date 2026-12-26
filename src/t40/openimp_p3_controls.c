@@ -1912,6 +1912,8 @@ static uint32_t p3_ccm_encode(float c)
     if ((double)c < -1e-5) {
         int32_t m = (int32_t)(-c * 1024.0f);
 
+        if (!m)
+            return 0;           /* the sign bit alone is -8.0 for the driver (#2401) */
         return ((uint32_t)(-m) & 0x1fffU) | 0x2000U;
     }
     return (uint32_t)(int32_t)(c * 1024.0f) & 0x1fffU;

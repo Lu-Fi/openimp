@@ -488,7 +488,7 @@ static void test_bcsh(void)
 /* ---- conversions -------------------------------------------------------- */
 static void test_ccm(void)
 {
-    T23CCMAttr ccm = { 1, 0, { 1.0f, -0.5f, 0.25f, 0, 0, 0, -1e-6f, 0, 2.0f } };
+    T23CCMAttr ccm = { 1, 0, { 1.0f, -0.5f, 0.25f, 0, 0, -0.0005f, -1e-6f, 0, 2.0f } };
     T23KernelCCM k;
 
     reset();
@@ -498,9 +498,9 @@ static void test_ccm(void)
     memcpy(&k, set_block, sizeof(k));
     CHECK(k.manual_en == 1 && k.sat_en == 0, "ccm flags");
     CHECK(k.coef[0] == 0x400 && k.coef[1] == 0x3e00 && k.coef[2] == 0x100 &&
-          k.coef[6] == 0 && k.coef[8] == 0x800,
-          "ccm words %x %x %x %x %x", k.coef[0], k.coef[1], k.coef[2],
-          k.coef[6], k.coef[8]);
+          k.coef[5] == 0 && k.coef[6] == 0 && k.coef[8] == 0x800,
+          "ccm words %x %x %x %x %x %x", k.coef[0], k.coef[1], k.coef[2],
+          k.coef[5], k.coef[6], k.coef[8]);
     CHECK(ccm.ColorMatrix[1] == 0.5f, "stock in-place negation");
 
     reset();
