@@ -13,6 +13,7 @@
 #include "core/globals.h"
 #include "dma_alloc.h"
 #include "imp/imp_isp.h"
+#include "isp/isp_t21_sinter.h"
 #include "isp/isp_tseries_dev.h"
 
 #define S_CTRL 0xc008561cu
@@ -21,6 +22,10 @@
 
 extern int IMP_ISP_WDR_ENABLE(int mode);
 extern int IMP_ISP_WDR_ENABLE_Get(int *mode);
+extern int IMP_ISP_Tuning_SetISPProcess(void *mode);
+extern int IMP_ISP_Tuning_SetFWFreeze(int enable);
+extern int IMP_ISP_Tuning_SetAFThreshold(uint32_t threshold);
+#define ARG1 ((void *)(intptr_t)1)
 #if !defined(PLATFORM_T23) && !defined(PLATFORM_T31)
 extern int IMP_ISP_SetAeAlgoFunc(void *func);
 extern int IMP_ISP_SetAwbAlgoFunc(void *func);
@@ -232,6 +237,66 @@ static void test_unsupported(void)
     CHECK(IMP_ISP_DisableTuning() == 0);
 }
 
+static void test_values(void)
+{
+#if defined(PLATFORM_T31)
+    /* I-04: the argument is the S_CTRL value, 0 included; an unchanged mode needs no request */
+    CHECK(IMP_ISP_Tuning_SetISPProcess(ARG1) == -1);    /* tuning off */
+    CHECK(IMP_ISP_EnableTuning() == 0);
+    n_ctl = 0;
+    CHECK(IMP_ISP_Tuning_SetISPProcess(ARG1) == 0 && n_ctl == 1);
+    CHECK(last_ctl[0] == 0x8000164 && last_ctl[1] == 1);
+    CHECK(IMP_ISP_Tuning_SetISPProcess(ARG1) == 0 && n_ctl == 1);
+    CHECK(IMP_ISP_Tuning_SetISPProcess(NULL) == 0 && n_ctl == 2 && last_ctl[1] == 0);
+    CHECK(IMP_ISP_Tuning_SetFWFreeze(1) == 0 && last_ctl[0] == 0x8000165 && last_ctl[1] == 1);
+    fail_req = S_CTRL;
+    CHECK(IMP_ISP_Tuning_SetFWFreeze(0) == -1);
+    fail_req = 0;
+    CHECK(IMP_ISP_DisableTuning() == 0);
+#endif
+#if defined(PLATFORM_T20) || defined(PLATFORM_T30)
+    CHECK(IMP_ISP_Tuning_SetAFThreshold(5) == -1);      /* I-07: exported, -1 without tuning */
+    CHECK(IMP_ISP_EnableTuning() == 0);
+    CHECK(IMP_ISP_Tuning_SetAFThreshold(5) == 0);
+    CHECK(IMP_ISP_DisableTuning() == 0);
+#endif
+#if (defined(PLATFORM_T21) && !defined(PLATFORM_T20)) || defined(PLATFORM_T30)
+    {   /* I-21: the values of the zeroed cache are refused without tuning */
+        IMPISPDrcAttr drc;
+
+        memset(&drc, 0, sizeof(drc));
+        CHECK(IMP_ISP_Tuning_SetRawDRC(&drc) == -1);
+#if defined(PLATFORM_T21)
+        IMPISPTemperDenoiseAttr tmp;
+
+        memset(&tmp, 0, sizeof(tmp));
+        CHECK(IMP_ISP_Tuning_SetTemperDnsCtl(&tmp) == -1);
+        CHECK(IMP_ISP_Tuning_SetTemperDnsAttr(&tmp) == -1);
+#endif
+    }
+#endif
+#if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+    {   /* I-48: percent -> driver scale -> percent */
+        uint8_t blk[T21_SINTER_BLOCK_SIZE];
+        uint32_t v;
+
+        for (v = 0; v <= 200; v++) {
+            t21_sinter_strength_block(v, blk);
+            CHECK(t21_sinter_block_strength(blk) == v);
+        }
+    }
+#endif
+#if defined(PLATFORM_T30)
+    /* I-20: no Temper buffer (EnableTuning without a sensor): the vflip leaves Temper alone */
+    CHECK(IMP_ISP_EnableTuning() == 0);
+    n_ctl = 0;
+    fail_req = TUNING;                          /* Temper GET / SET fail, the flip itself is an S_CTRL */
+    CHECK(IMP_ISP_Tuning_SetISPVflip(1) == 0 && n_ctl == 1);
+    fail_req = 0;
+    CHECK(IMP_ISP_DisableTuning() == 0);
+#endif
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -245,6 +310,7 @@ int main(void)
     test_sensor_buffers();
     test_state();
     test_unsupported();
+    test_values();
     if (failures)
         return 1;
     puts("isp_state_test: ok");
