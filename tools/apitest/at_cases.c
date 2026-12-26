@@ -19,9 +19,11 @@
 #include <pthread.h>
 #include <errno.h>
 #ifdef APITEST_T40
-#define CA_SFX "_t40"      /* case customalgo_t40 / customalgo_t41 / customalgo_t33 */
+#define CA_SFX "_t40"      /* case customalgo_t40 / customalgo_t41 / customalgo_t33 / customalgo_t32 */
 #elif defined(APITEST_T33)
 #define CA_SFX "_t33"
+#elif defined(APITEST_T32)
+#define CA_SFX "_t32"
 #else
 #define CA_SFX "_t41"
 #endif
@@ -5765,21 +5767,21 @@ static void cs_ctmove_t40(void)
 #endif /* APITEST_T40 */
 
 /* T40 and T41 (same vendor protocol): case customalgo_t40 / customalgo_t41 */
-#if (defined(APITEST_T40) || defined(PLATFORM_T41)) && (!defined(APITEST_T32) || defined(APITEST_T33))
+#if defined(APITEST_T40) || defined(PLATFORM_T41)
 /* T33 (#784 group 4): the same case on the vendor 2.0.2.1 protocol; registration, open, handle, notify and close are
  * checked, the effect checks below (T40 / T41 /proc keys) are left out.
  * customalgo_t40 / customalgo_t41 (#65 #76): IMP_ISP_SetAeAlgoFunc / IMP_ISP_SetAwbAlgoFunc.  The vendor registers the callback records when the sensor is enabled
  * (a record set later only counts at the next EnableSensor), so the records are installed by algo_pre_t40() before IMP_ISP_EnableSensor in the
  * main flow (when this case is selected); the case then checks open / handle / notify and algo_post_t40() the close after DisableSensor.
  * The callbacks only count and answer "no change" (change = 0), so the picture is not touched. */
-#ifdef APITEST_T33
-#define CA_CONST            /* T33 2.0.2.1 header: the handle callbacks take non-const info pointers */
+#ifdef APITEST_T32
+#define CA_CONST            /* T32 2.2.0 / T33 2.0.2.1 headers: the handle callbacks take non-const info pointers */
 #else
 #define CA_CONST const
 #endif
 static volatile int g_ae_open, g_ae_close, g_ae_handle, g_ae_notify, g_awb_open, g_awb_close, g_awb_handle;
 static volatile uint32_t g_ae_initmax, g_ae_info_time;
-static int g_algo_reg_ae = -99, g_algo_reg_awb = -99, g_algo_gate_rc = -99, g_algo_gate_errno;
+static int g_algo_reg_ae = -99, g_algo_reg_awb = -99, g_algo_gate_rc = -99, g_algo_gate_errno, g_algo_nodrv;
 /* effect checks: the case drives the callbacks through these requests.  AE phase 0 = answer "no change" (change = 0), 1 = request
  * g_ae_req_*, the info the driver delivered (the exposure it applied) is kept in g_ae_cur_*.  AWB likewise with g_awb_req_*. */
 static volatile int g_ae_phase, g_awb_phase;
@@ -5839,12 +5841,14 @@ void algo_pre_t40(void)
     }
     unsetenv("OPENIMP_ISP_ALGO_FUNC");            /* default: on */
     if (IMP_ISP_SetAeAlgoFunc) g_algo_reg_ae = IMP_ISP_SetAeAlgoFunc(IMPVI_MAIN, &ae);
+    g_algo_nodrv = g_algo_reg_ae == -1 && errno == ENOTSUP;      /* T32 / T33: the driver has no library ioctls (#2331) */
     if (IMP_ISP_SetAwbAlgoFunc) g_algo_reg_awb = IMP_ISP_SetAwbAlgoFunc(IMPVI_MAIN, &awb);
+    g_algo_nodrv = g_algo_nodrv && g_algo_reg_awb == -1 && errno == ENOTSUP;
 }
 
 void algo_post_t40(void)
 {
-    if (g_algo_reg_ae == -99 && g_algo_reg_awb == -99)
+    if ((g_algo_reg_ae == -99 && g_algo_reg_awb == -99) || g_algo_nodrv)
         return;
     rep(LBL("customalgo_close" CA_SFX), 0, (g_ae_close == 1 && g_awb_close == 1) ? V_PASS : V_FAIL,
         "after DisableSensor: AE close called %d, AWB close called %d (want 1 and 1), handle calls AE %d AWB %d", g_ae_close, g_awb_close, g_ae_handle, g_awb_handle);
@@ -5861,6 +5865,11 @@ static void cs_customalgo_t40(void)
     }
     rep(LBL("customalgo_gate" CA_SFX), g_algo_gate_rc, g_algo_gate_rc == 0 ? V_NA : (g_algo_gate_rc == -1 && g_algo_gate_errno == ENOTSUP) ? V_PASS : V_FAIL,
         "with OPENIMP_ISP_ALGO_FUNC=0 SetAeAlgoFunc answers -1 / ENOTSUP (got %d, errno %d; ret 0 = a libimp without the switch, always on: not measurable)", g_algo_gate_rc, g_algo_gate_errno);
+    if (g_algo_nodrv) {
+        rep(LBL("customalgo_nodrv" CA_SFX), -1, (g_ae_open || g_awb_open || !flow()) ? V_FAIL : V_NA,
+            "this ISP driver has no library ioctls: both calls answer -1 / ENOTSUP, no callback runs, frames flow");
+        return;
+    }
     for (i = 0; i < 40 && (g_ae_handle < 5 || g_awb_handle < 5); i++) usleep(100000);
     n0 = g_ae_handle; usleep(1000000); n1 = g_ae_handle;
     NEED(IMP_ISP_SetAeAlgoFunc) {
@@ -5871,7 +5880,7 @@ static void cs_customalgo_t40(void)
     NEED(IMP_ISP_SetAwbAlgoFunc) {
         rep(FN(IMP_ISP_SetAwbAlgoFunc), g_algo_reg_awb, (g_algo_reg_awb == 0 && g_awb_open == 1 && g_awb_handle >= 5 && flow()) ? V_PASS : V_FAIL,
             "registered before EnableSensor: ret %d, open called %d, handle called %d times, frames flow%s", g_algo_reg_awb, g_awb_open, g_awb_handle,
-#if defined(APITEST_T40) || defined(APITEST_T33)
+#if defined(APITEST_T40) || defined(APITEST_T32)
             "");
 #else
             " (T41: a documented extra beyond the vendor, whose module has no AWB library path)");
@@ -5888,8 +5897,8 @@ static void cs_customalgo_t40(void)
         rep(LBL("customalgo_notify" CA_SFX), r, (r != 0 && getenv("APITEST_QEMU")) ? V_NA : (r == 0 && g_ae_notify >= 1) ? V_PASS : V_FAIL,
             "SetSensorFPS 15/1 -> the active AE library got IMPISP_AE_NOTIFY_FPS_CHANGE %d time(s) (vendor: notify(priv, 0, NULL) after a successful set)", g_ae_notify);
     }
-#if defined(APITEST_T40) || defined(APITEST_T33)
-#ifdef APITEST_T33
+#if defined(APITEST_T40) || defined(APITEST_T32)
+#ifdef APITEST_T32
     /* T33 (#805, beyond the vendor): no AE keys in isp-m0, the exposure the driver applied comes back in the library's next info */
 #define CA_PROC(k) ((void)isp_proc_val, (long)(!strcmp((k), "AeAGain") ? g_ae_cur_ag : g_ae_cur_it))
 #else
@@ -5908,7 +5917,7 @@ static void cs_customalgo_t40(void)
         if (synth) { b_it = 600; b_ag = 1024; }
         maxag = g_ae_max_ag ? g_ae_max_ag : 0xffffffffU;
         it0 = CA_PROC("AeIntegrationTime"); ag0 = CA_PROC("AeAGain");
-#ifdef APITEST_T33
+#ifdef APITEST_T32
         /* guard (#805 d1, 2026-11-22): the night start had ISP dgain > 1x; requesting 1024 made "back to start" 0.37x darker */
         g_ae_req_isp = g_ae_cur_isp ? g_ae_cur_isp : 1024;
 #endif
@@ -5994,7 +6003,7 @@ static void cs_customalgo_t40(void)
         if (synth) { cr = 1024; cb = 1024; }
         yb = fst(1000);
         /* T41: the library's gains are the hardware gains (1024 = 1.0) in 0x200..0x1800, requests outside are ignored: clamp */
-#if defined(APITEST_T40) || defined(APITEST_T33)
+#if defined(APITEST_T40) || defined(APITEST_T32)
 #define AWB_CL(x) ((x) ? (x) : 1)
 #else
 #define AWB_CL(x) ((x) < 0x200 ? 0x200 : (x) > 0x1800 ? 0x1800 : (x))

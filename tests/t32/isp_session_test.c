@@ -35,15 +35,22 @@ static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
 static uint32_t fail_req;
-static int n_bypass, bypass_val[2], bin_add, bin_del, algo_on, slow_task;
+static int n_bypass, bypass_val[2], bin_add, bin_del, algo_on, algo_starts, algo_refuse, no_algo_ioctl, slow_task;
+static const void *algo_rec[2];
 static volatile int in_task;
 
 int OpenIMP_T32_BinOpen(void) { return 0; }
 void OpenIMP_T32_BinClose(void) { }
 int OpenIMP_T32_BinAddSensor(IMPVI_NUM num, const char *s) { (void)num; (void)s; bin_add++; return 0; }
 void OpenIMP_T32_BinDelSensor(IMPVI_NUM num) { (void)num; bin_del++; }
-void OpenIMP_P1_AlgoStart(int fd, int num) { (void)fd; (void)num; algo_on++; }
+void OpenIMP_P1_AlgoStart(int fd, int num) { (void)fd; (void)num; algo_on++; algo_starts++; }
 void OpenIMP_P1_AlgoStop(int fd, int num) { (void)fd; (void)num; algo_on--; }
+int OpenIMP_P1_AlgoRegister(int num, int kind, const void *rec)
+{
+    (void)num;
+    algo_rec[kind] = rec;
+    return algo_refuse ? -1 : 0;
+}
 int openimp_log_level = -1;
 void imp_log_emit(int prio, const char *tag, const char *fmt, ...) { (void)prio; (void)tag; (void)fmt; }
 
@@ -62,6 +69,11 @@ int __wrap_ioctl(int fd, unsigned long r, ...)
     if (req == IOC_BYPASS) {
         n_bypass++;
         memcpy(bypass_val, p, 8);
+    }
+    if (req == 0xc004541du || req == 0xc0045425u) {     /* AE / AWB library open: only the version 0 probe here */
+        CHECK(((uint32_t *)p)[0] == 0);
+        errno = no_algo_ioctl ? ENOTTY : EINVAL;
+        return -1;
     }
     if (req == fail_req) {
         errno = EINVAL;
@@ -132,12 +144,32 @@ int main(void)
     CHECK(n_bypass == 1 && bypass_val[0] == 1 && bypass_val[1] == 0);
     fail_req = 0;
     CHECK(IMP_ISP_AddSensor(IMPVI_MAIN, &s) == 0 && n_bypass == 1);
-#if defined(PLATFORM_T33)
+    /* I-03 / T-02 (#2331): the records of the application reach the algorithm threads, on T32 too */
+    {
+        IMPISPAeAlgoFunc ae;
+        IMPISPAwbAlgoFunc awb;
+
+        memset(&ae, 0, sizeof(ae));
+        memset(&awb, 0, sizeof(awb));
+        CHECK(IMP_ISP_SetAeAlgoFunc(IMPVI_MAIN, &ae) == 0 && algo_rec[0] == &ae);
+        CHECK(IMP_ISP_SetAwbAlgoFunc(IMPVI_MAIN, &awb) == 0 && algo_rec[1] == &awb);
+        algo_refuse = 1;        /* OPENIMP_ISP_ALGO_FUNC=0 */
+        CHECK(IMP_ISP_SetAeAlgoFunc(IMPVI_MAIN, &ae) == -1 && IMP_ISP_SetAwbAlgoFunc(IMPVI_MAIN, &awb) == -1);
+        algo_refuse = 0;
+        /* a driver without the library ioctls: an honest error, nothing registered; NULL still clears */
+        algo_rec[0] = algo_rec[1] = &s;
+        no_algo_ioctl = 1;
+        errno = 0;
+        CHECK(IMP_ISP_SetAeAlgoFunc(IMPVI_MAIN, &ae) == -1 && errno == ENOTSUP && algo_rec[0] == &s);
+        errno = 0;
+        CHECK(IMP_ISP_SetAwbAlgoFunc(IMPVI_MAIN, &awb) == -1 && errno == ENOTSUP && algo_rec[1] == &s);
+        CHECK(IMP_ISP_SetAeAlgoFunc(IMPVI_MAIN, NULL) == 0 && algo_rec[0] == NULL);
+        no_algo_ioctl = 0;
+    }
     /* I-54: the custom AE / AWB threads end when the start fails later */
     fail_req = OI_T32_IOC_LINKS_STREAMON;
-    CHECK(IMP_ISP_EnableSensor(IMPVI_MAIN, &s) == -1 && algo_on == 0);
+    CHECK(IMP_ISP_EnableSensor(IMPVI_MAIN, &s) == -1 && algo_on == 0 && algo_starts == 1);
     fail_req = 0;
-#endif
     CHECK(IMP_ISP_EnableSensor(IMPVI_MAIN, &s) == 0);
     CHECK(IMP_ISP_DisableSensor(IMPVI_MAIN) == 0);
     CHECK(IMP_ISP_DelSensor(IMPVI_MAIN, &s) == 0);

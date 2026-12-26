@@ -1179,3 +1179,6 @@ The checks are vendor-equal (missing source, missing destination, output not bel
 - A negative `outputID` is refused. Vendor (T31 1.1.6 `system_bind` 0x1c0f0, signed `slt`) accepts it and hands out a slot in front of the output table.
 - `UnBind` of a bound pair whose module was destroyed takes the bind out and answers 0. Vendor answers -1; there the observer goes with the module.
 - A second source for one destination is stored and answers 0 as the vendor does, but the consumer and `GetBindbyDest` keep the first source until it is unbound. In the vendor library (`add_observer`, T31 0x1a920) `GetBindbyDest` names the last one and both sources feed the destination.
+
+### 6.x (#2331) T32 / T33: `SetAeAlgoFunc` / `SetAwbAlgoFunc` say when the driver has no library support (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- The vendor libraries (T32 2.2.0 0x10bdb0 / 0x10c02c, T33 2.0.2.1 0x10b818 / 0x10ba94) store the record and answer 0; a failing open at `EnableSensor` is only logged. OpenIMP asks the driver first (open request with version 0, which opens nothing) and answers -1 / `ENOTSUP` when it gets ENOTTY: the open T32 module (#2516) and T33 modules older than #805. With a module that serves the ioctls the calls work as in the vendor library.

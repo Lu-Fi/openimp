@@ -485,6 +485,14 @@ define isp_session_run
 		-Wl,--wrap=ioctl,--wrap=open,--unresolved-symbols=ignore-all
 	$(BUILD)/$(1)-isp-session-test
 endef
+# custom AE / AWB worker threads (#2331 #2310): the T33 test on the PLATFORM_T32 build of the file
+.PHONY: algo805-t32
+check-main: algo805-t32
+algo805-t32: ../t33/algo805_test.c ../t33/algo805_inc/imp/imp_isp.h $(PROJECT_DIR)/src/t40/openimp_p1_algo.c
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DPLATFORM_T32 -I../t33/algo805_inc -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src $< -lpthread -o $(BUILD)/t32-algo805-test
+	$(BUILD)/t32-algo805-test
+
 .PHONY: isp-session
 check-main: isp-session
 isp-session: isp_session_test.c $(ISP_SESSION_SRC)
