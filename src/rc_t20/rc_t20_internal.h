@@ -47,10 +47,23 @@ static inline int32_t rct20_trunc_f(float x)
     return rct20_trunc_d((double)x);
 }
 
-/* 32-bit wrap-around arithmetic as the OEM code does it. */
+/* 32-bit arithmetic.  The OEM code wraps around; OpenIMP stops at the ends of
+ * the range instead: a bit budget or history that wraps changes its sign, and
+ * the QP jumps (#2433).  Same results as long as nothing leaves the range. */
+static inline int32_t rct20_sat(int64_t v)
+{
+    return v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (int32_t)v;
+}
+
 static inline int32_t rct20_mul(int32_t a, int32_t b)
 {
-    return (int32_t)((uint32_t)a * (uint32_t)b);
+    return rct20_sat((int64_t)a * b);
+}
+
+/* a * b / c without the 32-bit product (GOP budget = rate * GOP / fps) */
+static inline int32_t rct20_muldiv(int32_t a, int32_t b, int32_t c)
+{
+    return c ? rct20_sat((int64_t)a * b / c) : 0;
 }
 
 /* Macroblock count E+228 x E+232 (0 when unset) */
@@ -63,16 +76,16 @@ static inline uint32_t rct20_mbs(const uint8_t *E)
 
 static inline int32_t rct20_add(int32_t a, int32_t b)
 {
-    return (int32_t)((uint32_t)a + (uint32_t)b);
+    return rct20_sat((int64_t)a + b);
 }
 
 static inline int32_t rct20_sub(int32_t a, int32_t b)
 {
-    return (int32_t)((uint32_t)a - (uint32_t)b);
+    return rct20_sat((int64_t)a - b);
 }
 
 /* MIPS div: the OEM traps on a zero divisor (teq); never reached with a
- * valid configuration.  INT_MIN / -1 gives INT_MIN on MIPS. */
+ * valid configuration. */
 static inline int32_t rct20_div(int32_t a, int32_t b)
 {
     if (b == 0)
@@ -80,6 +93,13 @@ static inline int32_t rct20_div(int32_t a, int32_t b)
     if (b == -1)
         return rct20_sub(0, a);
     return a / b;
+}
+
+/* rate_guard: was a GOP of 3 pictures over its share of kbps (x 1024 bit/s)? */
+static inline int rct20_gop_over(uint64_t bits, uint32_t gop, uint32_t kbps, uint32_t fps_num,
+                                 uint32_t fps_den)
+{
+    return gop == 3u && bits * fps_num > (uint64_t)kbps * 1024u * gop * fps_den;
 }
 
 static inline uint32_t rct20_divu(uint32_t a, uint32_t b)

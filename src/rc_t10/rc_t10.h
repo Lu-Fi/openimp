@@ -17,7 +17,8 @@
 
 #define RCT10_E_SIZE 232u
 #define RCT10_P_SIZE 88u
-#define RCT10_S_SIZE 808u
+#define RCT10_S_SIZE 812u    /* OEM 808 + RCT10_S_OVER */
+#define RCT10_S_OVER 808u    /* the last GOP was over its budget (rate_guard) */
 
 /* The i264e parameters i264e_ratecontrol_init (0x3ab38, T10 branch)
  * reads; method in the i264e numbering (0 FIXQP, 1 CBR, 2 VBR, 3 SMART). */
@@ -47,6 +48,11 @@ typedef struct {
      * frame thresholds super_i_bits / super_p_bits in bits instead of
      * bits / 1024, so T10 VBR no longer codes most pictures twice. */
     uint32_t superfrm_bits;
+    /* OpenIMP extra (0 = OEM): 1 stops two feedback loops of the OEM
+     * controller that walk the QP down to the minimum although the channel
+     * is over its bit rate (#2434): the SMART budget taken from the size
+     * of the last GOP, and GOP length 3 (the I QP can never rise). */
+    uint32_t rate_guard;
 } RcT10Params;
 
 void RCT10_DefaultParams(RcT10Params *params);
@@ -72,6 +78,7 @@ typedef struct RcT10 {
     uint32_t frames;
     RcT10Stats last;
     int hs_cond;                /* RCT10_HSkipClass */
+    uint64_t gop_bits;          /* coded bits of the GOP in work (rate_guard) */
 } RcT10;
 
 int RCT10_Init(RcT10 *rc, const RcT10Params *params);

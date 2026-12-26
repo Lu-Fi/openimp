@@ -130,6 +130,18 @@ static int maxqp_check(void)
     return 0;
 }
 
+#define LR(name) RCT10_##name
+#define LR_RC RcT10
+#define LR_PARAMS RcT10Params
+#define LR_PIC RcT10Picture
+#define LR_STATS RcT10Stats
+#define LR_LEFT 188u
+#define LR_START(rc, idr, pic) RCT10_Start(rc, idr, pic)
+#define LR_FREE(rc) ((void)(rc))
+#define LR_SETUP(p) do { (p).superfrm_bits = 1; } while (0)
+#define LR_MOTION(st, x) ((void)(x))
+#include "../rc_t20/longrun.h"
+
 int main(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "rc_t10_vectors.txt";
@@ -256,5 +268,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "rc_t10 superfrm check failed\n");
         return 1;
     }
+    if (!strstr(path, "vectors_") && longrun_check("rc_t10"))
+        return 1;
     return failed ? 1 : 0;
 }

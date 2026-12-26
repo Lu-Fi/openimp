@@ -910,3 +910,13 @@ Why: after the first wrap the QP is no longer raised above the target (a steady 
 What: `src/t40/t31_al_rc.c` `gop_need` and the budget compares in `analyse` / `cbr_update` use 64 bits. Same values as long as the vendor's 32 bits do not wrap (all OEM traces).
 Vendor: libimp T31 1.1.6 (uclibc 5.4.0) 0x54004 `multu`, 64-bit division, then `subu` with the low word at 0x5401c and 32-bit compares.
 Why: a long GOP times the large P pictures of a scene that gets busy at the minimum QP passes 2^32 (4K from about GOP 80); the QP then stays at the minimum until the GOP is nearly over. Test: tests/t31 al_rc_longrun_test.
+
+### 6.x (#2433) T10 / T20 rate control stops at the ends of the 32-bit range instead of wrapping (T10, T20, 2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: `src/rc_t20/rc_t20_internal.h` `rct20_add` / `_sub` / `_mul` saturate, and bit rate * GOP / fps is formed in 64 bits (`rct20_muldiv`). Same decisions as long as nothing leaves the range (all vectors of tests/rc_t10 and tests/rc_t20).
+Vendor: libimp 3.12.0 (md5 da38e940) uses mul / addu / subu: GOP budget T10 RC_H264_VBR_init 0xa0b4c / 0xa0b90 / 0xa0bd4, T20 0xa9efc with the division at 0xa9f78; history rcSt+188 (T10, 0xa041c) and rcSt+216 (T20, 0xa518c-0xa51bc).
+Why: with gopRelation 1 the history turned from debt to credit (or back) at 2^31 bits, and long GOPs at a high bit rate started with a garbage budget. Test: tests/rc_t10, tests/rc_t20 longrun check.
+
+### 6.x (#2434) T10 / T20 `rate_guard`: the QP can rise again with GOP length 3 and in T10 SMART (T10, T20, 2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: OpenIMP extra `RcT10Params.rate_guard` / `RcT20Params.rate_guard` (0 = OEM decisions, 1 set by the encoder). GOP length 3: after a GOP over its budget the next I QP is at least the last I QP + 1. SMART (T10, T20): the budget taken from the size of the last GOP is limited to the GOP budget.
+Vendor: libimp 3.12.0 takes the average P QP - 1 as I QP (T10 RC_H264_calcIFrameQp 0xa0098, T20 0xa639c); with two P pictures of at most +2 each that is never above the last I QP. T10 SMART RC_H264_SMART_updateGopInfo 0xa1404 `bltz` -> 0xa1530 stores I bits + P bits of the last GOP as the new budget; T20 does the same at 0xaae4c (reached with gopRelation 1).
+Why: both loops only go down, to the minimum QP: 28 of 2 Mbit/s (T20 CBR, GOP 3) and 180 Mbit/s (T10 SMART, busy scene) in the host simulation. Test: tests/rc_t10, tests/rc_t20 longrun check.
