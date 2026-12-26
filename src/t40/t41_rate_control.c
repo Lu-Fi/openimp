@@ -439,6 +439,17 @@ int openimp_t41_rate_control_predict_model_set(
     return 0;
 }
 
+/* The I / P size ratio for an I QP that is delta steps lower (> 0) */
+static void openimp_t41_rate_control_scale_ratio(uint32_t *ratio,
+                                                 int32_t delta,
+                                                 uint32_t scale)
+{
+    for (; delta < 0; ++delta)
+        *ratio = (uint32_t)((uint64_t)*ratio * 10000u / scale);
+    for (; delta > 0; --delta)
+        *ratio = (uint32_t)((uint64_t)*ratio * scale / 10000u);
+}
+
 int openimp_t41_rate_control_adjust_model(
     uint32_t *model_bits, uint32_t *previous_bound_distance,
     int16_t current_qp, int16_t min_qp, int16_t max_qp,
@@ -449,12 +460,10 @@ int openimp_t41_rate_control_adjust_model(
     int32_t bound_distance;
     int32_t permitted_adjustment;
     int32_t delta;
-    uint64_t product;
 
     if (!model_bits || !previous_bound_distance || scale == 0u ||
         max_adjustment < 0 || max_adjustment > INT32_MAX / 4 ||
-        *previous_bound_distance > INT32_MAX ||
-        min_qp > current_qp || current_qp > max_qp)
+        min_qp > max_qp)
         return -1;
 
     permitted_adjustment = max_adjustment;
@@ -469,6 +478,8 @@ int openimp_t41_rate_control_adjust_model(
             permitted_adjustment *= 4;
     }
 
+    /* negative while the P QP is outside the I window: the next I picture
+     * then lands on its edge */
     distance_to_min = current_qp - min_qp;
     distance_to_max = max_qp - current_qp;
     bound_distance = distance_to_min < distance_to_max
@@ -477,16 +488,7 @@ int openimp_t41_rate_control_adjust_model(
         bound_distance = permitted_adjustment;
 
     delta = bound_distance - (int32_t)*previous_bound_distance;
-    while (delta < 0) {
-        product = (uint64_t)*model_bits * 10000u;
-        *model_bits = (uint32_t)(product / scale);
-        ++delta;
-    }
-    while (delta > 0) {
-        product = (uint64_t)*model_bits * scale;
-        *model_bits = (uint32_t)(product / 10000u);
-        --delta;
-    }
+    openimp_t41_rate_control_scale_ratio(model_bits, delta, scale);
     *previous_bound_distance = (uint32_t)bound_distance;
     return 0;
 }
@@ -537,6 +539,9 @@ int openimp_t41_rate_control_update_p_picture_model(
     current_qp = next_selector.models.current_qp;
     p_model = &next_selector.models.models[1];
 
+    /* o0OI 0xff8d4: a picture that is >= 95 % skip teaches nothing */
+    if (feedback->field_20_percent >= 95u)
+        goto store;
     if (p_model->bits != 0u) {
         if (openimp_t41_rate_control_update_model_scale(
                 p_model->bits, (int16_t)p_model->qp,
@@ -549,7 +554,7 @@ int openimp_t41_rate_control_update_p_picture_model(
     if (next_updater.feedback_model.bits != 0u) {
         requested_qp = openimp_t41_rate_control_clamp_qp_signed(
             (int64_t)current_qp -
-                next_updater.feedback_model_bound_distance,
+                (int32_t)next_updater.feedback_model_bound_distance,
             next_updater.feedback_min_qp, next_updater.feedback_max_qp);
         if (openimp_t41_rate_control_predict_bits(
                 next_updater.feedback_model.bits,
@@ -593,7 +598,12 @@ int openimp_t41_rate_control_update_p_picture_model(
     if (p_model->scale == next_updater.upper_scale)
         next_selector.negative_delta_latch = 0u;
 
+store:
     model_bits = completed_bits;
+    if (feedback->field_1c_percent >= 81u) {
+        next_updater.feedback_model.bits = completed_bits;
+        next_updater.feedback_model.qp = (uint16_t)current_qp;
+    }
     if (next_updater.modes[0] == 1u &&
         ((int64_t)feedback->field_20_percent >
              (int64_t)next_updater.feedback_reference_percent + 60 ||
@@ -607,14 +617,12 @@ int openimp_t41_rate_control_update_p_picture_model(
         /* `addu` deliberately wraps before the OEM's signed divide by two. */
         memcpy(&signed_sum, &sum, sizeof(signed_sum));
         model_bits = (uint32_t)(signed_sum / 2);
+        /* o0OI 0xffb38: the averaged outlier leaves the I model alone */
+        next_updater.feedback_model = updater->feedback_model;
     }
     p_model->bits = model_bits;
     p_model->qp = (uint16_t)current_qp;
 
-    if (feedback->field_1c_percent >= 81u) {
-        next_updater.feedback_model.bits = completed_bits;
-        next_updater.feedback_model.qp = (uint16_t)current_qp;
-    }
     next_updater.previous_completed_bits = completed_bits;
     next_updater.cumulative_qp += (uint32_t)current_qp;
     ++next_updater.completed_p_pictures;
@@ -654,7 +662,6 @@ int openimp_t41_rate_control_update_idr_picture_model(
         selector->models.models[1].qp > INT16_MAX ||
         updater->feedback_min_qp < 0 || updater->feedback_max_qp < 0 ||
         updater->feedback_min_qp > updater->feedback_max_qp ||
-        updater->feedback_model_bound_distance > INT32_MAX ||
         updater->upper_scale == 0u)
         return -1;
 
@@ -662,8 +669,9 @@ int openimp_t41_rate_control_update_idr_picture_model(
     next_updater = *updater;
     current_qp = next_selector.models.current_qp;
     feedback_qp = openimp_t41_rate_control_clamp_qp_signed(
-        (int64_t)current_qp -
-            next_updater.feedback_model_bound_distance,
+        next_updater.coded_i_qp_valid ? next_updater.coded_i_qp
+            : (int64_t)current_qp -
+                (int32_t)next_updater.feedback_model_bound_distance,
         next_updater.feedback_min_qp, next_updater.feedback_max_qp);
     p_model = &next_selector.models.models[1];
 
@@ -681,8 +689,21 @@ int openimp_t41_rate_control_update_idr_picture_model(
         }
     }
 
-    if (next_updater.feedback_model.scale == next_updater.upper_scale)
-        next_selector.negative_delta_latch = 0u;
+    if (feedback->field_20_percent < 95u) {
+        /* o0OI 0xffbf8: with P pictures the I scale is only learned when the
+         * I QP comes from the I model */
+        if (next_selector.i_qp_from_model &&
+            next_updater.feedback_model.bits != 0u &&
+            openimp_t41_rate_control_update_model_scale(
+                next_updater.feedback_model.bits,
+                (int16_t)next_updater.feedback_model.qp, completed_bits,
+                feedback_qp, next_updater.feedback_model.scale,
+                next_updater.lower_scale, next_updater.upper_scale,
+                &next_updater.feedback_model.scale) != 0)
+            return -1;
+        if (next_updater.feedback_model.scale == next_updater.upper_scale)
+            next_selector.negative_delta_latch = 0u;
+    }
     next_updater.feedback_model.bits = completed_bits;
     next_updater.feedback_model.qp = (uint16_t)feedback_qp;
     next_updater.previous_completed_bits = completed_bits;
@@ -730,6 +751,21 @@ static int openimp_t41_rate_control_residual(
     return 0;
 }
 
+/* OEM iiIo (0x102050) and its caller: a picture that is nearly all skip with
+ * IMP_ENC_RC_OPT_SC_PREVENTION goes back to iInitialQP, one step at a time */
+static int32_t openimp_t41_rate_control_steer(
+    int32_t candidate, int32_t current, int32_t start, int64_t residual,
+    uint32_t cap)
+{
+    if (current < start)
+        candidate = 1;
+    else if (current == start)
+        candidate = 0;
+    else if (candidate < 0)
+        candidate = -1;
+    return candidate > 0 && residual >= (int64_t)cap ? 0 : candidate;
+}
+
 int openimp_t41_rate_control_select_p_picture(
     OpenIMPT41RateControlPSelector *selector, uint32_t completed_bits,
     uint32_t feedback_percent, OpenIMPT41RateControlSelection *selection)
@@ -749,7 +785,6 @@ int openimp_t41_rate_control_select_p_picture(
     uint32_t three_quarters;
     uint32_t max_positive_delta;
     int32_t candidate = 0;
-    int skip_history_correction = 0;
 
     if (!selector || !selection || completed_bits == 0u ||
         selector->models.max_qp_steps <= 0 ||
@@ -781,6 +816,8 @@ int openimp_t41_rate_control_select_p_picture(
         return -1;
     target = (int64_t)quotient +
              selector->allocation_compensation_bits;
+    if (selector->i_qp_from_model)      /* o1II 0x116134: the rest of the GOP */
+        target = (int32_t)selector->allocation_budget_bits;
     if (target < 1)
         target = 1;
     if (target > UINT32_MAX)
@@ -844,11 +881,11 @@ int openimp_t41_rate_control_select_p_picture(
             &selector->models, candidate,
             selector->prediction_cap_bits,
             result.predictions_after) != 0 ||
-        openimp_t41_rate_control_residual(
+        (!selector->i_qp_from_model && openimp_t41_rate_control_residual(
             selector->pictures_remaining,
             selector->residual_picture_bits,
             selector->history_target_bits, result.predictions_after[1],
-            &residual) != 0)
+            &residual) != 0))
         return -1;
 
     quarter = selector->prediction_cap_bits / 4u;
@@ -856,26 +893,21 @@ int openimp_t41_rate_control_select_p_picture(
     refinement_threshold = quarter +
         (uint64_t)result.predictions_after[1] *
             selector->adaptive_model_bits / 1000u;
-    if (residual < 0 || (uint64_t)residual < refinement_threshold) {
+    if (selector->i_qp_from_model) {
+        uint32_t sixth = selector->prediction_cap_bits / 6u;
+
+        if (selector->history_target_bits < (int64_t)sixth)
+            ++candidate;
+        else if (selector->history_target_bits > (int64_t)sixth * 5)
+            --candidate;
+    } else if (residual < 0 || (uint64_t)residual < refinement_threshold) {
         if (candidate <= 0) {
             ++candidate;
-            skip_history_correction = 1;
         } else if (residual > three_quarters) {
             --candidate;
-            skip_history_correction = 1;
         }
     } else if (residual > three_quarters && candidate >= 0) {
         --candidate;
-        skip_history_correction = 1;
-    }
-
-    if (!skip_history_correction) {
-        uint32_t sixth = selector->prediction_cap_bits / 6u;
-
-        if ((int64_t)selector->history_target_bits < sixth)
-            ++candidate;
-        else if ((int64_t)sixth * 5 < selector->history_target_bits)
-            --candidate;
     }
 
     next = *selector;
@@ -889,6 +921,10 @@ int openimp_t41_rate_control_select_p_picture(
         if (next.residual_policy_mode == 2u && residual > 0)
             candidate = 0;
     }
+    if (next.steer_to_start)
+        candidate = openimp_t41_rate_control_steer(
+            candidate, next.models.current_qp, next.start_qp, residual,
+            next.prediction_cap_bits);
 
     max_positive_delta = (uint32_t)next.models.max_qp_steps;
     if (feedback_percent >= 86u && next.low_feedback_latch != 0u) {
@@ -906,11 +942,9 @@ int openimp_t41_rate_control_select_p_picture(
         next.low_feedback_latch = 1u;
     }
 
-    /* This asymmetry is intentional: the OEM block uses its dynamic positive
-     * limit only to select whether the negative clamp executes.  Positive
-     * candidates were already bounded by the search above. */
-    if (candidate <= (int32_t)max_positive_delta &&
-        candidate < -next.models.max_qp_steps)
+    if (candidate > (int32_t)max_positive_delta)
+        candidate = (int32_t)max_positive_delta;
+    if (candidate < -next.models.max_qp_steps)
         candidate = -next.models.max_qp_steps;
 
     target = (int64_t)next.models.current_qp + candidate;
@@ -979,8 +1013,21 @@ int openimp_t41_rate_control_complete_p_picture(
     next_selector.history_target_bits =
         openimp_t41_rate_control_window_target(&next_window);
 
+    if (next_selector.i_qp_from_model &&
+        feedback->field_1c_percent >= 81u) {
+        int64_t rest = (int32_t)next_selector.allocation_budget_bits;
+
+        int64_t bits = (int64_t)next_selector.models.models[1].bits;
+
+        if (bits > rest) {
+            rest -= (bits - rest) /
+                    next_selector.pictures_remaining;
+            next_selector.allocation_budget_bits = (uint32_t)rest;
+        }
+    }
+    /* OIIo (0x101bb0): an averaged outlier counts with its average */
     if (openimp_t41_rate_control_select_p_picture(
-            &next_selector, completed_bits, feedback->field_1c_percent,
+            &next_selector, next_selector.models.models[1].bits, feedback->field_1c_percent,
             &next_selection) != 0)
         return -1;
     if (feedback->field_1c_percent < 81u)
@@ -1034,51 +1081,81 @@ int openimp_t41_rate_control_complete_idr_picture(
         return -1;
 
     iteration_count = next_selector.gop_length - 1u;
-    if (next_selector.adaptive_model_bits >
-        UINT32_MAX - iteration_count * 1000u)
-        return -1;
-    denominator = iteration_count * 1000u +
-                  next_selector.adaptive_model_bits;
-    if (denominator == 0u ||
-        next_selector.allocation_budget_bits >
-            UINT64_MAX / ((uint64_t)next_selector.gop_length * 1000u))
-        return -1;
-    numerator = (uint64_t)next_selector.gop_length * 1000u *
-                next_selector.allocation_budget_bits;
-    allocation_target = (int64_t)(numerator / denominator) +
-                        next_selector.allocation_compensation_bits;
-    /* A large overshoot drives the compensation below the allocation;
-     * clamp like the P-picture selector does (target < 1 -> 1) instead of
-     * failing the IDR completion and freezing the controller. */
-    if (allocation_target < 0)
-        allocation_target = 0;
-    if (allocation_target > UINT32_MAX)
-        return -1;
+    memset(&next_selection, 0, sizeof(next_selection));
+    if (next_selector.i_qp_from_model) {
+        /* o1II: what the I picture leaves for each P picture of the GOP */
+        int64_t rest = (int64_t)((uint64_t)next_selector.gop_length *
+            next_window.words[2] * next_window.words[4] /
+            next_window.words[3]) - completed_bits;
 
-    weighted_target = (uint64_t)allocation_target *
-                      next_selector.adaptive_model_bits / 1000u;
-    if (weighted_target == 0u)
-        weighted_target = 1u;
-    if (weighted_target > UINT32_MAX)
-        return -1;
-    error = (int64_t)weighted_target - completed_bits;
-    magnitude = error < 0 ? (uint64_t)(-error) : (uint64_t)error;
-    magnitude = magnitude * (iteration_count * 1000u) / denominator;
-    compensation = (int64_t)(magnitude / iteration_count);
-    if (error < 0)
-        compensation = -compensation;
-    if (compensation < INT32_MIN || compensation > INT32_MAX)
-        return -1;
-    next_selector.allocation_compensation_bits = (int32_t)compensation;
+        rest /= (int64_t)iteration_count;
+        next_selector.allocation_budget_bits =
+            rest < 1 ? 1u : rest > INT32_MAX ? INT32_MAX : (uint32_t)rest;
+    } else {
+        if (next_selector.adaptive_model_bits >
+            UINT32_MAX - iteration_count * 1000u)
+            return -1;
+        denominator = iteration_count * 1000u +
+                      next_selector.adaptive_model_bits;
+        if (denominator == 0u ||
+            next_selector.allocation_budget_bits >
+                UINT64_MAX / ((uint64_t)next_selector.gop_length * 1000u))
+            return -1;
+        numerator = (uint64_t)next_selector.gop_length * 1000u *
+                    next_selector.allocation_budget_bits;
+        allocation_target = (int64_t)(numerator / denominator) +
+                            next_selector.allocation_compensation_bits;
+        /* A large overshoot drives the compensation below the allocation;
+         * clamp like the P-picture selector does (target < 1 -> 1) instead of
+         * failing the IDR completion and freezing the controller. */
+        if (allocation_target < 0)
+            allocation_target = 0;
+        if (allocation_target > UINT32_MAX)
+            return -1;
 
+        weighted_target = (uint64_t)allocation_target *
+                          next_selector.adaptive_model_bits / 1000u;
+        if (weighted_target == 0u)
+            weighted_target = 1u;
+        if (weighted_target > UINT32_MAX)
+            return -1;
+        error = (int64_t)weighted_target - completed_bits;
+        magnitude = error < 0 ? (uint64_t)(-error) : (uint64_t)error;
+        magnitude = magnitude * (iteration_count * 1000u) / denominator;
+        compensation = (int64_t)(magnitude / iteration_count);
+        if (error < 0)
+            compensation = -compensation;
+        if (compensation < INT32_MIN || compensation > INT32_MAX)
+            return -1;
+        next_selector.allocation_compensation_bits = (int32_t)compensation;
+        next_selection.picture_target_bits = (uint32_t)weighted_target;
+        next_selection.residual_bits = error;
+    }
+
+    if (next_selector.gop_length >= 3u)
+        next_selector.negative_delta_latch = 0u;
     next_updater.gop_picture_count = 1u;
     next_selector.pictures_remaining = iteration_count;
     next_selector.history_target_bits =
         openimp_t41_rate_control_window_target(&next_window);
-    memset(&next_selection, 0, sizeof(next_selection));
-    next_selection.picture_target_bits = (uint32_t)weighted_target;
+    if (next_selector.steer_to_start) {
+        int64_t residual;
+
+        if (openimp_t41_rate_control_predict_model_set(
+                &next_selector.models, 0, next_selector.prediction_cap_bits,
+                next_selection.predictions_before) != 0 ||
+            openimp_t41_rate_control_residual(
+                iteration_count, next_selector.residual_picture_bits,
+                next_selector.history_target_bits,
+                next_selection.predictions_before[1], &residual) != 0)
+            return -1;
+        next_selection.qp_delta = openimp_t41_rate_control_steer(
+            0, next_selector.models.current_qp, next_selector.start_qp,
+            residual, next_selector.prediction_cap_bits);
+        next_selector.models.current_qp +=
+            (int16_t)next_selection.qp_delta;
+    }
     next_selection.adjusted_completed_bits = completed_bits;
-    next_selection.residual_bits = error;
     next_selection.selected_qp = next_selector.models.current_qp;
 
     *window = next_window;
@@ -1125,13 +1202,14 @@ static int openimp_t41_rate_control_complete_filler(
     } else {
         if (openimp_t41_rate_control_update_p_picture_model(
                 &selector, &updater, completed_bits, feedback, 1) != 0 ||
-            openimp_t41_rate_control_adjust_model(
+            (controller->ip_delta_auto &&
+             openimp_t41_rate_control_adjust_model(
                 &selector.adaptive_model_bits,
                 &updater.feedback_model_bound_distance,
                 selector.models.current_qp, updater.feedback_min_qp,
                 updater.feedback_max_qp, updater.feedback_model.scale,
                 (int32_t)updater.max_model_adjustment,
-                feedback->field_1c_percent) != 0)
+                feedback->field_1c_percent) != 0))
             return -1;
         ++updater.gop_picture_count;
         updater.feedback_reference_percent = feedback->field_20_percent;
@@ -1274,16 +1352,9 @@ static int openimp_t41_rate_control_complete_intra_only(
     else if (selector.history_target_bits > sixth * 5)
         --candidate;
 
-    if (steer) {                /* iiIo */
-        if (current < start)
-            candidate = 1;
-        else if (current == start)
-            candidate = 0;
-        else if (candidate < 0)
-            candidate = -1;
-        if (candidate > 0 && residual >= (int64_t)cap)
-            candidate = 0;
-    }
+    if (steer)
+        candidate = openimp_t41_rate_control_steer(candidate, current, start,
+                                                   residual, cap);
 
     if (candidate > steps)
         candidate = steps;
@@ -1301,10 +1372,6 @@ step:
     controller->window = window;
     controller->selector = selector;
     controller->updater = updater;
-    /* the I buffer guard of the next picture reads the same model */
-    controller->i_model_bits = model->bits;
-    controller->i_model_qp = model->qp;
-    controller->i_model_scale = model->scale;
     return 0;
 }
 
@@ -1318,6 +1385,16 @@ static uint32_t openimp_t41_clamp_qp(uint32_t qp, uint32_t min_qp,
     return qp;
 }
 
+/* oIIo: +0x110, the I / P size ratio before the first I picture */
+static uint32_t openimp_t41_initial_i_ratio(
+    const OpenIMPT41RateController *controller)
+{
+    uint64_t ratio = (uint64_t)controller->selector.buffer_budget_bits *
+                     1000u / controller->selector.residual_picture_bits;
+
+    return ratio > 10000u ? 10000u : (uint32_t)ratio;
+}
+
 int openimp_t41_rate_controller_init(OpenIMPT41RateController *controller,
                                      uint32_t bitrate, uint32_t fps_num,
                                      uint32_t fps_den, uint32_t gop_length,
@@ -1329,7 +1406,6 @@ int openimp_t41_rate_controller_init(OpenIMPT41RateController *controller,
     uint32_t target_rate;
     uint64_t history_rate;
     uint32_t current_qp;
-    uint32_t bound_distance;
     size_t model;
 
     if (!controller || !bitrate || !fps_num || !fps_den ||
@@ -1388,28 +1464,26 @@ int openimp_t41_rate_controller_init(OpenIMPT41RateController *controller,
         gop_length < 2u ? 1u : gop_length - 1u;
     controller->selector.allocation_budget_bits = (uint32_t)target_bits;
     controller->selector.residual_picture_bits = (uint32_t)target_bits;
-    controller->selector.adaptive_model_bits = 333u;
     controller->selector.prediction_cap_bits = (uint32_t)history_rate;
     controller->selector.buffer_budget_bits =
         (uint32_t)openimp_t41_rate_control_window_target(&controller->window);
+    controller->selector.adaptive_model_bits =
+        openimp_t41_initial_i_ratio(controller);
     controller->selector.threshold_span_bits = target_rate;
     controller->selector.residual_policy_mode = 10u;
     controller->selector.low_feedback_latch = 1u;
 
-    /* the OEM starts without an I model; with a GOP the first IDR fills it
-     * before anything reads it */
-    controller->updater.feedback_model.bits =
-        gop_length < 2u ? 0u : (uint32_t)target_bits;
+    /* the OEM starts without an I model */
+    controller->updater.feedback_model.bits = 0u;
     controller->updater.feedback_model.qp = (uint16_t)current_qp;
     controller->updater.feedback_model.scale = 11225u;
     controller->updater.baseline_min_qp = (int16_t)min_qp;
     controller->updater.baseline_max_qp = (int16_t)max_qp;
     controller->updater.feedback_min_qp = (int16_t)min_qp;
     controller->updater.feedback_max_qp = (int16_t)max_qp;
-    bound_distance = current_qp - min_qp;
-    if (max_qp - current_qp < bound_distance)
-        bound_distance = max_qp - current_qp;
-    controller->updater.feedback_model_bound_distance = bound_distance;
+    controller->updater.feedback_model_bound_distance =
+        gop_length < 2u ? 0u : 4u;
+    controller->ip_delta_auto = gop_length >= 2u;
     controller->updater.lower_scale = 11180u;
     controller->updater.upper_scale = 20000u;
     controller->updater.baseline_ratio = 333u;
@@ -1422,49 +1496,143 @@ int openimp_t41_rate_controller_init(OpenIMPT41RateController *controller,
     controller->smoothed_p_bits = (uint32_t)target_bits;
     controller->i_min_qp = min_qp;
     controller->i_max_qp = max_qp;
-    controller->i_model_scale = 11225u;
     controller->initial_p_qp = current_qp;
     controller->initial_i_qp = initial_qp;
+    controller->selector.start_qp = (int16_t)initial_qp;
     controller->rc_options = 1u;        /* IMP_ENC_RC_SCN_CHG_RES */
     controller->initialized = 1;
     return 0;
 }
 
-/* A run-time bit rate, frame rate, GOP or QP range change: the OEM applies it
- * to the running channel (setNewParams) instead of constructing the
- * controller again, so the picture QP carries on from where it was.  The
- * models restart on the new target; the QP is clamped into the new range. */
+/* OEM I1Io (0x100a1c -> +0xa0 object): the history goes on at the new rate
+ * and picture clock, with the level it has. */
+static void openimp_t41_rate_control_window_retune(
+    OpenIMPT41RateControlWindow *window, uint32_t den, uint32_t num,
+    uint32_t rate)
+{
+    uint32_t *w = window->words;
+    uint64_t clock = (uint64_t)w[8] * w[4];
+    uint64_t used = (uint64_t)w[6] * w[4];
+    uint32_t clock_new = (uint32_t)(clock / rate);
+    uint32_t used_new = (uint32_t)(used / rate);
+    uint32_t rest;
+
+    if (w[8] + used_new < clock_new)
+        w[8] = clock_new - used_new;
+    rest = rate + w[7] + (uint32_t)(used % rate) +
+           (uint32_t)((uint64_t)rate * w[9] / w[3]) -
+           (uint32_t)(clock % rate) -
+           (uint32_t)((uint64_t)w[4] * w[9] / w[3]);
+    w[6] = used_new - 1u - clock_new + rest / rate + w[8];
+    w[7] = rest % rate;
+    if (w[3] != num) {
+        uint32_t ticks = (uint32_t)((uint64_t)w[9] * num / w[3]);
+
+        w[8] += ticks / num;
+        w[9] = ticks % num;
+    }
+    w[2] = den;
+    w[3] = num;
+    w[4] = rate;
+    memset(&w[12], 0, 4u * sizeof(w[0]));
+}
+
+/* A run-time bit rate, frame rate, GOP or QP range change: OEM setParam oIIo
+ * on the running controller.  History, models and the buffer size stay, the
+ * QP moves by what the P model predicts for the new picture budget.  Only a
+ * QP range that cuts the running QP restarts the models. */
 int openimp_t41_rate_controller_reconfigure(
     OpenIMPT41RateController *controller, uint32_t bitrate, uint32_t fps_num,
     uint32_t fps_den, uint32_t gop_length, uint32_t min_qp, uint32_t max_qp,
     uint32_t default_qp)
 {
-    uint32_t qp = controller && controller->initialized
-        ? controller->current_qp : default_qp;
-    OpenIMPT41RateController keep;
-    int was_initialized = controller && controller->initialized;
-    int ret;
+    OpenIMPT41RateController fresh;
+    OpenIMPT41RateController next;
+    OpenIMPT41RateControlPSelector *selector = &next.selector;
+    OpenIMPT41RateControlPModelUpdater *updater = &next.updater;
+    int16_t qp;
+    size_t model;
 
-    if (was_initialized)
-        keep = *controller;
-    ret = openimp_t41_rate_controller_init(controller, bitrate, fps_num,
-                                           fps_den, gop_length, min_qp,
-                                           max_qp, qp);
-    if (ret == 0 && was_initialized) {
-        /* the OEM setParam keeps the per-type models and options */
-        controller->i_model_bits = keep.i_model_bits;
-        controller->i_model_qp = keep.i_model_qp;
-        controller->i_model_scale = keep.i_model_scale;
-        controller->i_picture_count = keep.i_picture_count;
-        controller->p_qp_sum = keep.p_qp_sum;
-        controller->p_qp_count = keep.p_qp_count;
-        controller->rc_options = keep.rc_options;
-        controller->initial_p_qp = keep.initial_p_qp;
-        controller->initial_i_qp = keep.initial_i_qp;
-        if (gop_length < 2u && keep.gop_length < 2u)
-            controller->updater.feedback_model = keep.updater.feedback_model;
+    if (!controller || !controller->initialized)
+        return openimp_t41_rate_controller_init(controller, bitrate, fps_num,
+                                                fps_den, gop_length, min_qp,
+                                                max_qp, default_qp);
+    /* checks the values and works out the new targets */
+    if (openimp_t41_rate_controller_init(&fresh, bitrate, fps_num, fps_den,
+                                         gop_length, min_qp, max_qp,
+                                         controller->current_qp) != 0)
+        return -1;
+    next = *controller;
+    next.bitrate = bitrate;
+    next.fps_num = fps_num;
+    next.fps_den = fps_den;
+    next.gop_length = gop_length;
+    next.target_bits = fresh.target_bits;
+    next.min_qp = min_qp;
+    next.max_qp = max_qp;
+
+    if (next.window.words[4] != fresh.window.words[4] ||
+        next.window.words[3] != fresh.window.words[3]) {
+        const int16_t low = (int16_t)(gop_length < 2u ? next.i_min_qp
+                                                       : min_qp);
+        const int16_t high = (int16_t)(gop_length < 2u ? next.i_max_qp
+                                                        : max_qp);
+
+        if (next.window.words[4] != fresh.window.words[4])
+            selector->allocation_budget_bits = selector->residual_picture_bits;
+        qp = selector->models.current_qp;
+        /* from a QP outside the new range too; the range is applied below */
+        if (openimp_t41_rate_control_search_qp(
+                selector->residual_picture_bits, qp, next.target_bits,
+                11225u, qp < low ? qp : low, qp > high ? qp : high,
+                &qp) != 0)
+            return -1;
+        selector->models.current_qp = qp;
+        updater->cumulative_qp = (uint32_t)qp;
+        updater->completed_p_pictures = 1u;
+        selector->residual_picture_bits = next.target_bits;
+        openimp_t41_rate_control_window_retune(
+            &next.window, fresh.window.words[2], fresh.window.words[3],
+            fresh.window.words[4]);
+        selector->threshold_span_bits = fresh.window.words[4];
+        selector->history_target_bits =
+            openimp_t41_rate_control_window_target(&next.window);
     }
-    return ret;
+
+    selector->min_qp = (int16_t)min_qp;
+    selector->max_qp = (int16_t)max_qp;
+    updater->baseline_min_qp = (int16_t)min_qp;
+    updater->baseline_max_qp = (int16_t)max_qp;
+    selector->start_qp = openimp_t41_rate_control_clamp_qp_signed(
+        selector->start_qp, (int16_t)min_qp, (int16_t)max_qp);
+    next.initial_i_qp = (uint32_t)selector->start_qp;
+    next.initial_p_qp = openimp_t41_clamp_qp(next.initial_p_qp, min_qp,
+                                             max_qp);
+    qp = openimp_t41_rate_control_clamp_qp_signed(
+        selector->models.current_qp, (int16_t)min_qp, (int16_t)max_qp);
+    if (qp != selector->models.current_qp) {
+        selector->models.current_qp = qp;
+        for (model = 0u; model < 3u; ++model)
+            selector->models.models[model] =
+                fresh.selector.models.models[model];
+        updater->feedback_model = fresh.updater.feedback_model;
+        for (model = 0u; model < 3u; ++model)
+            selector->models.models[model].qp =
+                (uint16_t)next.initial_p_qp;
+        updater->feedback_model.qp = (uint16_t)next.initial_p_qp;
+        updater->feedback_reference_percent = 60u;
+        updater->previous_completed_bits = next.target_bits;
+        updater->last_picture_target_bits = next.target_bits;
+        updater->baseline_ratio = 333u;
+        selector->adaptive_model_bits = openimp_t41_initial_i_ratio(&next);
+    }
+    selector->gop_length = gop_length;
+    selector->pictures_remaining =
+        updater->gop_picture_count < gop_length
+            ? gop_length - updater->gop_picture_count : 1u;
+    next.current_qp = (uint32_t)selector->models.current_qp;
+    *controller = next;
+    return 0;
 }
 
 int openimp_t41_rate_controller_complete(
@@ -1487,13 +1655,30 @@ int openimp_t41_rate_controller_complete(
     filler = openimp_t41_rate_control_filler(&controller->window,
                                              completed_bits);
     filler_bits = openimp_t41_rate_control_filler_bits(filler);
-    if (is_idr && controller->selector.gop_length < 2u) {
-        /* o0OI 0xffb80: unless the picture overdraws the history, the QP
-         * continues from the one it was coded with */
-        if (filler >= 0 && controller->intra_used_qp_valid)
+    /* o0OI 0xffb80: unless the picture overdraws the history, the QP
+     * continues from the one it was coded with */
+    controller->updater.coded_i_qp_valid = 0u;
+    if (filler >= 0 && controller->used_qp_valid) {
+        int32_t used = (int32_t)controller->used_qp;
+
+        if (is_idr) {
+            controller->updater.coded_i_qp = (int16_t)used;
+            controller->updater.coded_i_qp_valid = 1u;
+            used += (int32_t)controller->updater.feedback_model_bound_distance;
+        }
+        if (is_idr && controller->selector.gop_length < 2u)
+            controller->selector.models.current_qp = (int16_t)used;
+        else
             controller->selector.models.current_qp =
-                (int16_t)controller->intra_used_qp;
-        controller->intra_used_qp_valid = 0u;
+                openimp_t41_rate_control_clamp_qp_signed(
+                    used, controller->selector.min_qp,
+                    controller->selector.max_qp);
+    }
+    controller->used_qp_valid = 0u;
+    controller->selector.steer_to_start =
+        (uint8_t)openimp_t41_rate_control_steer_to_start(
+            controller, &effective_feedback);
+    if (is_idr && controller->selector.gop_length < 2u) {
         result = openimp_t41_rate_control_complete_intra_only(
             controller, completed_bits, filler_bits, &effective_feedback,
             &selection);
@@ -1510,10 +1695,19 @@ int openimp_t41_rate_controller_complete(
         result = openimp_t41_rate_control_complete_p_picture(
             &controller->window, &controller->selector,
             &controller->updater, completed_bits, &effective_feedback,
-            1, 1, &selection);
+            controller->ip_delta_auto, 1, &selection);
     }
     if (result != 0)
         return -1;
+    if (is_idr && controller->selector.gop_length >= 2u)
+        /* o1II: the I window, then the P window of the next picture */
+        controller->selector.models.current_qp =
+            openimp_t41_rate_control_clamp_qp_signed(
+                openimp_t41_rate_control_clamp_qp_signed(
+                    controller->selector.models.current_qp,
+                    (int16_t)controller->i_min_qp,
+                    (int16_t)controller->i_max_qp),
+                controller->selector.min_qp, controller->selector.max_qp);
 
     controller->feedback = effective_feedback;
     controller->last_selection = selection;
@@ -1523,7 +1717,7 @@ int openimp_t41_rate_controller_complete(
      * update argument 5, IiIo): +3 when it looks like a scene change, unless
      * SCN_CHG_RES is set and the QP is at or above its start.  The T41
      * OpenIMP encoder does not skip pictures.  What the bit does to coded
-     * pictures is only done for GOP 1 (steer_to_start); #2428. */
+     * pictures: openimp_t41_rate_control_steer(). */
     if (!is_idr && feedback && (controller->rc_options & 0x10u) &&
         controller->picture_skipped &&
         (effective_feedback.field_20_percent >= 96u ||
@@ -1591,148 +1785,141 @@ int openimp_t41_rate_controller_set_i_picture(
         i_max_qp = swap;
     }
     controller->ip_delta = ip_delta;
+    if (!controller->ip_delta_auto) {
+        int32_t delta = (int32_t)ip_delta - (int32_t)
+            controller->updater.feedback_model_bound_distance;
+
+        openimp_t41_rate_control_scale_ratio(
+            &controller->selector.adaptive_model_bits, delta,
+            controller->updater.feedback_model.scale);
+        controller->updater.feedback_model_bound_distance = ip_delta;
+    }
+    controller->updater.feedback_min_qp = (int16_t)i_min_qp;
+    controller->updater.feedback_max_qp = (int16_t)i_max_qp;
     controller->i_min_qp = i_min_qp;
     controller->i_max_qp = i_max_qp;
     return 0;
 }
 
+/* iIPDelta < 0: the delta starts at 4 and follows the intra share of the P
+ * pictures (l1io 0x101d28, +0x199); a given delta stays as it is. */
+void openimp_t41_rate_controller_set_auto_delta(
+    OpenIMPT41RateController *controller, int automatic)
+{
+    if (controller)
+        controller->ip_delta_auto = automatic != 0;
+}
+
+void openimp_t41_rate_controller_set_initial_i_qp(
+    OpenIMPT41RateController *controller, uint32_t qp)
+{
+    if (!controller)
+        return;
+    controller->initial_i_qp = qp;
+    controller->selector.start_qp = (int16_t)qp;
+}
+
 void openimp_t41_rate_controller_set_options(
     OpenIMPT41RateController *controller, uint32_t rc_options)
 {
-    if (controller)
-        controller->rc_options = rc_options;
-}
-
-/* New I-model sample: learn the per-QP scale from the previous sample when
- * the QP differs (OEM o0OI, bounded 11180..20000), then replace it. */
-static void openimp_t41_i_model_sample(OpenIMPT41RateController *controller,
-                                       uint32_t bits, uint32_t qp)
-{
-    uint32_t scale = controller->i_model_scale;
-
-    if (controller->i_model_bits && controller->i_model_qp != qp &&
-        openimp_t41_rate_control_update_model_scale(
-            controller->i_model_bits, (int16_t)controller->i_model_qp,
-            bits, (int16_t)qp, controller->i_model_scale, 11180u, 20000u,
-            &scale) == 0)
-        controller->i_model_scale = scale;
-    controller->i_model_bits = bits;
-    controller->i_model_qp = qp;
+    if (!controller)
+        return;
+    controller->rc_options = rc_options;
+    controller->selector.i_qp_from_model = (rc_options & 5u) != 1u;
 }
 
 void openimp_t41_rate_controller_note_picture(
-    OpenIMPT41RateController *controller, int is_idr,
-    uint32_t completed_bits, uint32_t used_qp, uint32_t intra_percent)
+    OpenIMPT41RateController *controller, uint32_t used_qp)
 {
-    if (!controller || !controller->initialized || !completed_bits ||
-        used_qp > 51u)
+    if (!controller || !controller->initialized || used_qp > 51u)
         return;
-    if (is_idr && controller->gop_length < 2u) {
-        /* the completion updates the I model itself */
-        controller->intra_used_qp = used_qp;
-        controller->intra_used_qp_valid = 1u;
-        return;
-    }
-    if (is_idr) {
-        /* o0OI: the per-type model takes every third picture */
-        if (++controller->i_picture_count >= 3u) {
-            openimp_t41_i_model_sample(controller, completed_bits, used_qp);
-            controller->i_picture_count = 0u;
-        }
-        controller->p_qp_sum = 0u;
-        controller->p_qp_count = 0u;
-        return;
-    }
-    /* a P picture coded mostly intra (scene change) refreshes the I model */
-    if (intra_percent >= 81u)
-        openimp_t41_i_model_sample(controller, completed_bits, used_qp);
-    controller->p_qp_sum += used_qp;
-    ++controller->p_qp_count;
+    controller->used_qp = used_qp;
+    controller->used_qp_valid = 1u;
 }
 
-static int16_t openimp_t41_i_model_qp_for(
-    const OpenIMPT41RateController *controller, uint32_t target_bits)
+static int16_t openimp_t41_model_qp_for(
+    const OpenIMPT41RateControlModel *model, uint32_t target_bits,
+    uint32_t min_qp, uint32_t max_qp)
 {
-    int16_t model_qp = (int16_t)controller->i_model_qp;
+    int16_t model_qp = openimp_t41_rate_control_clamp_qp_signed(
+        model->qp, (int16_t)min_qp, (int16_t)max_qp);
     int16_t selected = model_qp;
 
-    if (model_qp < (int16_t)controller->i_min_qp)
-        model_qp = (int16_t)controller->i_min_qp;
-    if (model_qp > (int16_t)controller->i_max_qp)
-        model_qp = (int16_t)controller->i_max_qp;
     if (openimp_t41_rate_control_search_qp(
-            controller->i_model_bits, model_qp, target_bits,
-            controller->i_model_scale, (int16_t)controller->i_min_qp,
-            (int16_t)controller->i_max_qp, &selected) != 0)
+            model->bits, model_qp, target_bits, model->scale,
+            (int16_t)min_qp, (int16_t)max_qp, &selected) != 0)
         return model_qp;
     return selected;
 }
 
+/* OEM getPictureQP iIIo (0x1014d4) */
 uint32_t openimp_t41_rate_controller_picture_qp(
     const OpenIMPT41RateController *controller, int is_idr)
 {
+    const OpenIMPT41RateControlModel *model;
+    uint32_t min_qp;
+    uint32_t max_qp;
     int32_t qp;
     int32_t budget;
     int64_t window_bits;
 
     if (!controller || !controller->initialized)
         return 0u;
-    if (!is_idr)
-        return controller->current_qp;
+    model = is_idr ? &controller->updater.feedback_model
+                   : &controller->selector.models.models[1];
+    min_qp = is_idr ? controller->i_min_qp : controller->min_qp;
+    max_qp = is_idr ? controller->i_max_qp : controller->max_qp;
     qp = (int32_t)controller->current_qp;
     /* eRcOptions: (options & 5) != 1 (SCN_CHG_RES clear or STATIC_SCENE
-     * set) takes the I QP from the I model (OEM iIIo, +408): the larger of
-     * the mean P QP since the last IDR (+ the P-size ratio) and the QP the
-     * I model needs for 3/4 of min(CPB, GOP budget), plus the delta. */
-    if ((controller->rc_options & 5u) != 1u && controller->i_model_bits &&
+     * set) takes the I QP from the I model (+408): the larger of the mean P
+     * QP since the last IDR (+ the P-size ratio) and the QP the I model
+     * needs for 3/4 of min(CPB, GOP budget), plus the delta. */
+    if (is_idr && controller->selector.i_qp_from_model && model->bits &&
         controller->gop_length >= 2u) {
-        uint32_t count = controller->p_qp_count ? controller->p_qp_count : 1u;
-        int32_t mean = (int32_t)((controller->p_qp_sum + count / 2u) / count);
+        uint32_t count = controller->updater.completed_p_pictures;
+        uint32_t last_target = controller->updater.last_picture_target_bits;
+        uint32_t p_bits = controller->selector.models.models[1].bits;
+        uint64_t cap = controller->window.words[0];
         uint64_t gop_bits = (uint64_t)controller->gop_length *
                             controller->target_bits;
-        uint64_t cap = controller->window.words[0];
-        int32_t model;
+        int32_t mean;
+        int32_t needed;
 
-        if (!controller->p_qp_count)
-            mean = (int32_t)controller->current_qp;
-        if (controller->target_bits &&
-            controller->target_bits < controller->smoothed_p_bits) {
-            uint32_t ratio = controller->smoothed_p_bits /
-                             controller->target_bits;
+        if (!count)
+            count = 1u;
+        mean = (int32_t)((controller->updater.cumulative_qp + count / 2u) /
+                         count);
+        if (last_target && last_target < p_bits) {
+            uint32_t ratio = p_bits / last_target;
 
             mean += ratio > 51u ? 51 : (int32_t)ratio;
         }
         if (gop_bits < cap)
             cap = gop_bits;
-        model = openimp_t41_i_model_qp_for(
-                    controller, (uint32_t)(cap * 75u / 100u)) +
-                (int32_t)controller->ip_delta;
-        qp = mean < model ? model : mean;
+        needed = openimp_t41_model_qp_for(
+                     model, (uint32_t)(cap * 75u / 100u), min_qp, max_qp) +
+                 (int32_t)controller->updater.feedback_model_bound_distance;
+        qp = mean < needed ? needed : mean;
     }
-    qp -= (int32_t)controller->ip_delta;
-    /* OEM buffer guard (iIIo): when the I model predicts more than 3/4 of
-     * the bitrate-history room (lI1i), raise the I QP until it fits. */
+    if (is_idr)
+        qp -= (int32_t)controller->updater.feedback_model_bound_distance;
+    /* Buffer guard: when the model of the picture type predicts more than
+     * 3/4 of the bitrate-history room (lI1i), raise the QP until it fits. */
     window_bits = openimp_t41_rate_control_window_target(&controller->window);
     budget = (int32_t)((window_bits * 3) / 4);
-    if (controller->i_model_bits && budget > 0 &&
-        qp < (int32_t)controller->i_max_qp) {
+    if (model->bits && budget > 0 && qp < (int32_t)max_qp) {
         uint32_t predicted = 0u;
-        int32_t model_qp = (int32_t)controller->i_model_qp;
-        int32_t steps = (int32_t)controller->i_max_qp - model_qp;
-        int32_t cand = qp < 0 ? 0 : qp;
+        int32_t steps = (int32_t)max_qp - (int32_t)model->qp;
 
         if (steps < 0)
             steps = -steps;
         if (openimp_t41_rate_control_predict_bits(
-                controller->i_model_bits, (uint16_t)model_qp,
-                (uint16_t)cand, controller->i_model_scale, steps,
-                &predicted) == 0 &&
+                model->bits, model->qp, (uint16_t)(qp < 0 ? 0 : qp),
+                model->scale, steps, &predicted) == 0 &&
             (uint32_t)budget < predicted)
-            qp = openimp_t41_i_model_qp_for(controller, (uint32_t)budget);
+            qp = openimp_t41_model_qp_for(model, (uint32_t)budget, min_qp,
+                                          max_qp);
     }
-    if (qp < (int32_t)controller->i_min_qp)
-        qp = (int32_t)controller->i_min_qp;
-    if (qp > (int32_t)controller->i_max_qp)
-        qp = (int32_t)controller->i_max_qp;
-    return (uint32_t)qp;
+    return (uint32_t)openimp_t41_rate_control_clamp_qp_signed(
+        qp, (int16_t)min_qp, (int16_t)max_qp);
 }
