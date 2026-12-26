@@ -589,3 +589,6 @@ check-main: osd-mask-ipu-t31
 # ISP masks over the picture edges (#2453)
 include $(PROJECT_DIR)/tests/isp_mask_clip.mk
 $(eval $(call isp_mask_clip,t31,-DPLATFORM_T31,isp/isp_tseries.c,check-main,repo))
+# pictures and OSD calls do not wait for the IPU job of another picture (#2457)
+$(eval $(call osd_lock,t31,-DPLATFORM_T31))
+check: osd-lock-t31

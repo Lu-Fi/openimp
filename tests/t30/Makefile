@@ -662,3 +662,8 @@ $(eval $(call osd_mask_ipu,t20,-DPLATFORM_T20 -DPLATFORM_T21,t31/openimp_t31_ser
 $(eval $(call osd_mask_ipu,t21,-DPLATFORM_T21,t31/openimp_t31_services.c,on off))
 $(eval $(call osd_mask_ipu,t30,-DPLATFORM_T30,t31/openimp_t31_services.c,on off))
 check-main: osd-mask-ipu-t20 osd-mask-ipu-t21 osd-mask-ipu-t30
+# pictures and OSD calls do not wait for the IPU job of another picture (#2457)
+$(eval $(call osd_lock,t20,-DPLATFORM_T20 -DPLATFORM_T21))
+$(eval $(call osd_lock,t21,-DPLATFORM_T21))
+$(eval $(call osd_lock,t30,-DPLATFORM_T30))
+check-main: osd-lock-t20 osd-lock-t21 osd-lock-t30
