@@ -21,6 +21,7 @@ helix_encoder_asan_*
 ivs_framework_asan_*
 ivs_framework_tsan_*
 system_test
+cpu_id_test
 system_tsan
 helix_jpeg_test_t20
 helix_jpeg_test_t21
