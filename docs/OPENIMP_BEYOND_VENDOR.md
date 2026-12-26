@@ -1169,3 +1169,7 @@ The vendor library reports 0 in every pack (T31 1.1.6 and T41 1.2.6 read on came
 
 ### 6.x (#2285) T40: IRQ without a writeback, lost IRQ, lost completion (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - The size word is the vendor's (submitted command +0x104). Ignoring an IRQ without it, the look for a finished picture after 0.5 s and the core reset + IDR after 2 s are ours, as on T31 and T41. The vendor T40 1.3.1 scheduler has its own hang check (`CheckHang` -> `AL_EncCore_CheckEncodingHang` 0x53f44: core still running and the counter at 0x8334 stands still) and then sets the state of the channel; we drop the picture and the channel goes on.
+
+### 6.x (#2290) T31 / T40 / T41: coherent AVPU buffers go back to the driver (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- Only used when the reserved memory is full. The vendor library takes every encoder buffer from `IMP_Alloc`; the vendor driver has no way to free a `GET_DMA_MMAP` buffer (T40 1.3.1 / T41 1.2.5 `avpu_main.c:145-161`: release frees the list node only).
+- With a driver that has `FREE_DMA_MMAP` the buffer is freed after munmap; with any other driver it is kept and used again by the next channel.
