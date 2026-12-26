@@ -29,15 +29,28 @@ static int64_t now_us(void)
 int64_t IMP_System_GetTimeStamp(void) { return now_us(); }
 
 static int fake_ioctl(int fd, unsigned long request, long arg);
+/* #2333: the wall clock of a camera that booted without NTP; a wait whose deadline comes from it is over at once */
+static int fake_clock(clockid_t id, struct timespec *t)
+{
+    int rc = clock_gettime(id, t);
+
+    if (id == CLOCK_REALTIME)
+        t->tv_sec = 100;
+    return rc;
+}
+#define clock_gettime(id, t) fake_clock((id), (t))
 #define ioctl(fd, req, arg) fake_ioctl((fd), (req), (long)(arg))
 #define _Static_assert(...) extern int audio_capture_test_unused
 #include "../../src/t40/openimp_p3_audio.c"
 #undef _Static_assert
 #undef ioctl
+#undef clock_gettime
 
 static volatile int64_t drv_start;               /* AI_ENABLE_STREAM time, 0 = off */
 static volatile long drv_read;          /* frames handed out */
 static volatile int drv_reads;          /* GET_STREAM calls */
+static volatile int drv_fault;          /* GET_STREAM fails */
+static volatile int drv_slow_us;        /* GET_STREAM takes this long */
 
 static int fake_ioctl(int fd, unsigned long request, long arg)
 {
@@ -52,7 +65,9 @@ static int fake_ioctl(int fd, unsigned long request, long arg)
         long made;
 
         drv_reads++;
-        if (!drv_start)
+        if (drv_slow_us)
+            usleep((useconds_t)drv_slow_us);
+        if (!drv_start || drv_fault)
             return -1;
         for (;;) {
             if (!drv_start)
@@ -119,6 +134,40 @@ int main(void)
     assert(p3_audio.cap_running && p3_audio.cap_depth == P3_CAPTURE_FRAMES);
     assert(IMP_AI_GetFrame(0, 0, &f, BLOCK) == 0);
     assert(IMP_AI_ReleaseFrame(0, 0, &f) == 0);
+
+    /* #2333: the driver fails.  GetFrame(BLOCK) / PollingFrame report it, a caller that loops runs at the retry of the
+     * capture thread (10 ms), not without a pause; afterwards frames come again */
+    for (int poll = 0; poll < 2; poll++) {
+        long calls = 0;
+
+        drv_fault = 1;
+        for (t0 = now_us(); now_us() - t0 < 300000 && calls <= 1000; calls++) {
+            if (poll && IMP_AI_PollingFrame(0, 0, 1000) != 0)
+                continue;
+            if (IMP_AI_GetFrame(0, 0, &f, BLOCK) == 0) {
+                assert(IMP_AI_ReleaseFrame(0, 0, &f) == 0);
+            }
+        }
+        printf("driver fault: %ld %s calls in 300 ms\n", calls, poll ? "PollingFrame" : "GetFrame(BLOCK)");
+        assert(calls >= 5 && calls <= 1000);
+        drv_fault = 0;
+        while (IMP_AI_GetFrame(0, 0, &f, BLOCK) != 0)
+            assert(now_us() - t0 < 5000000);
+        assert(IMP_AI_ReleaseFrame(0, 0, &f) == 0);
+        while (IMP_AI_GetFrame(0, 0, &f, NOBLOCK) == 0)
+            assert(IMP_AI_ReleaseFrame(0, 0, &f) == 0);
+    }
+    /* DisableChn waits for a read in flight whatever the wall clock says; the next EnableChn works */
+    drv_slow_us = 300000;
+    usleep(50000);
+    assert(IMP_AI_DisableChn(0, 0) == 0);
+    assert(!p3_audio.cap_alive);
+    drv_slow_us = 0;
+    assert(IMP_AI_EnableChn(0, 0) == 0);
+    /* PollingFrame waits its time */
+    while (IMP_AI_GetFrame(0, 0, &f, NOBLOCK) == 0)
+        assert(IMP_AI_ReleaseFrame(0, 0, &f) == 0);
+    assert(IMP_AI_PollingFrame(0, 0, 1000) == 0);
     assert(IMP_AI_Disable(0) == 0 && !p3_audio.cap_running);
     printf("T40/T41 AI capture from EnableChn: all checks passed "
            "(drained %d, %d frames in %d frame times)\n", drained, frames, 25);

@@ -20,6 +20,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "../openimp_mono_cond.h"
+
 #define OPENIMP_AO_HOLD_WAIT_S 5
 
 typedef struct {
@@ -57,7 +59,7 @@ static inline void openimp_ao_hold_drop(openimp_ao_hold *h)
     h->frames = 0;
 }
 
-/* caller holds lock; waits while *paused, *enabled and the hold is full.
+/* caller holds lock, cond is made by openimp_cond_init_mono; waits while *paused, *enabled and the hold is full.
  * Returns 0 when the caller may go on (re-check *paused / *enabled). */
 static inline int openimp_ao_hold_wait(openimp_ao_hold *h, int depth,
                                        const volatile int *paused,
@@ -67,8 +69,7 @@ static inline int openimp_ao_hold_wait(openimp_ao_hold *h, int depth,
 {
     struct timespec deadline;
 
-    clock_gettime(CLOCK_REALTIME, &deadline);
-    deadline.tv_sec += OPENIMP_AO_HOLD_WAIT_S;
+    openimp_deadline_mono(&deadline, OPENIMP_AO_HOLD_WAIT_S * 1000000ull);
     while (*paused && *enabled && openimp_ao_hold_full(h, depth))
         if (pthread_cond_timedwait(cond, lock, &deadline) == ETIMEDOUT)
             break;

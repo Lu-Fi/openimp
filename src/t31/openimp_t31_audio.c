@@ -2113,6 +2113,11 @@ static pthread_mutex_t t31_ao_data_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t t31_ao_hold_cond = PTHREAD_COND_INITIALIZER;
 static openimp_ao_hold t31_ao_hold;
 
+static void __attribute__((constructor)) t31_ao_hold_cond_init(void)
+{
+    openimp_cond_init_mono(&t31_ao_hold_cond);
+}
+
 static void t31_ao_hold_reset_locked(void)
 {
     openimp_ao_hold_drop(&t31_ao_hold);
