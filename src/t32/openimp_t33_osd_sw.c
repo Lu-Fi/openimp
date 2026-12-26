@@ -1,7 +1,7 @@
 /*
  * OpenIMP T33: software OSD drawing as vendor libimp 2.0.2.1 does it on the
  * T33 (no IPU), #675.  See openimp_t33_osd_sw.h; vendor addresses below are
- * file offsets of libimp-t33 2.0.2.1 (md5 818b0f11).
+ * symbol addresses in libimp-t33 2.0.2.1 (md5 818b0f11).
  */
 #include <string.h>
 
@@ -170,7 +170,7 @@ int t33_osd_draw_pic_rgb(const T33OsdFrame *f, const T33OsdRgn *r, const T33OsdG
     int fmt, galpha;
     const uint8_t *src;
 
-    if (!f || !r || !r->data)
+    if (!f || !r || !g || !r->data)
         return -1;
     scaled_rect(f, r, g, &x0, &y0, &x1, &y1);
     if (x0 == x1 || y0 == y1)
@@ -337,6 +337,8 @@ int t33_osd_draw_bitmap(const T33OsdFrame *f, T33OsdRgn *r, const T33OsdGrp *g)
     int32_t lx, hx, ly, hy, x0, x1, y0, y1, w, y;
     const uint8_t *src = r->data;
 
+    if (f->width < 1 || f->height < 1)
+        return 0;
     /* the rectangle clamped to the frame in the attribute itself (unsigned compares) */
     if (wm < (uint32_t)r->x0)
         r->x0 = (int32_t)wm;
