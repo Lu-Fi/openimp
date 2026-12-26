@@ -15865,6 +15865,7 @@ static uint64_t t41_monotonic_ms(void)
  * With min_age_ms the IRQ thread may still complete the command: under its
  * locks a command of ctx must be on the core that long, or nothing is done.
  * Returns the number of commands dropped. */
+static int t41_owns_core(ALAvpuContext *ctx);
 static int t41_reset_stuck_core(AL_CodecEncode *enc, uint32_t min_age_ms)
 {
     ALAvpuContext *ctx = &enc->avpu;
@@ -15874,9 +15875,12 @@ static int t41_reset_stuck_core(AL_CodecEncode *enc, uint32_t min_age_ms)
     pthread_mutex_lock(&g_tseries_irq_host_lock);
     if (ctx->irq_mutex)
         pthread_mutex_lock((pthread_mutex_t *)ctx->irq_mutex);
-    if (min_age_ms &&
+    /* the IRQ thread may have completed the command since the caller's look:
+     * the core then belongs to another channel (#2347) */
+    if (!t41_owns_core(ctx) ||
+        (min_age_ms &&
         (g_tseries_irq_owner != ctx || !avpu_pending_peek(ctx, NULL, NULL) ||
-         t41_monotonic_ms() - ctx->t41_submit_ms < min_age_ms)) {
+         t41_monotonic_ms() - ctx->t41_submit_ms < min_age_ms))) {
         if (ctx->irq_mutex)
             pthread_mutex_unlock((pthread_mutex_t *)ctx->irq_mutex);
         pthread_mutex_unlock(&g_tseries_irq_host_lock);

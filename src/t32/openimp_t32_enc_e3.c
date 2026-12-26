@@ -76,7 +76,7 @@
 /* ---- kernel encoder ------------------------------------------------------ */
 static int ke_open(void)
 {
-    int fd = open(KERN_ENC_NODE, O_RDWR);
+    int fd = open(KERN_ENC_NODE, O_RDWR | O_CLOEXEC);
 
     if (fd < 0)
         IMP_LOG_ERR(TAG, "open %s: %s", KERN_ENC_NODE, strerror(errno));

@@ -1220,3 +1220,7 @@ The vendor library has a thread per channel (`frame_pooling_thread`, T41 1.2.5 0
 An encoder channel that is slower than the sensor finds the newest frame, one frame can wait per encoder channel. In IVDC direct mode (T41) the frames have no picture in memory and are not shared.
 
 Known difference (#2305): one lock covers the FrameSource and ISP front of T40 / T41, `EnableChn` / `DisableChn` hold it. A tuning call or a frame request during the start or stop of another channel waits up to 33 ms on T41 (vendor 1.2.6: below 1 ms) and 1.3 ms on T40; no frame of the running channel is lost. The wait for a frame does not hold the lock.
+### 6.x (#2347) Teardown and thread start errors (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- T32 / T33: `IMP_FrameSource_DisableChn` / `PM_Suspend` of a channel whose `DisableChn` still joins the frame thread answers 0x80010040 (the vendor code for a channel in the wrong state); the thread is joined once.
+- `IMP_DMIC_ReleaseFrame` answers -1 for a frame that is not handed out; the same buffer cannot enter the free list twice.
+- T32 / T33 / T40 / T41: when the worker thread of a custom AE / AWB library cannot start, OpenIMP closes the library again in the driver, so the built-in algorithm goes on.

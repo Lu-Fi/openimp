@@ -494,7 +494,7 @@ int IMP_FrameSource_PM_Suspend(int chnNum)
     /* vendor T32 2.2.0 0xf954-0xf95c / T33 2.0.2.1 0x1434dc-0x1434e8: state != 2 (enabled) -> 0x80010040.  The
      * state changes under fs_lock before the join (#2307): a second Suspend, a Resume or a DisableChn during the
      * join sees a stopping channel and cannot cancel / join the same thread again */
-    if (!c->created || !c->enabled || c->suspended) {
+    if (!c->created || !c->enabled || c->suspended || c->stopping) {
         pthread_mutex_unlock(&fs_lock);
         IMP_LOG_ERR(TAG, "PM_Suspend chn %d: channel not running", chnNum);
         return FS_ERR_STATE;

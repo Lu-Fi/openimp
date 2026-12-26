@@ -71,9 +71,16 @@ static int t_cancel(pthread_t t)
     return ok ? pthread_cancel(t) : ESRCH;
 }
 
+static void (*join_hook)(void);         /* what a second thread does while the first one joins */
+
 static int t_join(pthread_t t, void **ret)
 {
+    void (*hook)(void) = join_hook;
     int i, rc;
+
+    join_hook = NULL;
+    if (hook)
+        hook();
 
     pthread_mutex_lock(&tl);
     i = t_find(t);
@@ -338,6 +345,31 @@ static void requeue_test(const IMPFSChnAttr *attr)
     CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy 3");
     CHECK(IMP_System_UnBind(&fs, &enc) == -1, "UnBind from a destroyed channel");
     OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, NULL, NULL);
+}
+
+/* #2347: DisableChn / PM_Suspend from a second thread while DisableChn joins the frame thread */
+static int second_rc[2];
+static void second_disable(void)
+{
+    second_rc[0] = IMP_FrameSource_PM_Suspend(0);
+    second_rc[1] = IMP_FrameSource_DisableChn(0);
+}
+
+static void two_disable_test(const IMPFSChnAttr *attr)
+{
+    IMPFSChnAttr a = *attr;
+    int bj = bad_join, bc = bad_cancel;
+
+    memset(dq_queued, 0, sizeof(dq_queued));
+    assert(IMP_FrameSource_CreateChn(0, &a) == 0);
+    assert(IMP_FrameSource_EnableChn(0) == 0);
+    join_hook = second_disable;
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "first DisableChn");
+    CHECK(second_rc[0] == (int)0x80010040 && second_rc[1] == (int)0x80010040,
+          "while it stops: PM_Suspend 0x%08x DisableChn 0x%08x", second_rc[0], second_rc[1]);
+    CHECK(bad_join == bj && bad_cancel == bc, "the frame thread was joined twice");
+    CHECK(IMP_FrameSource_EnableChn(0) == 0 && IMP_FrameSource_DisableChn(0) == 0, "on and off again");
+    assert(IMP_FrameSource_DestroyChn(0) == 0);
 }
 
 /* #2328: any created module is a bind source, FrameSource and OSD with outputs 0..2, IVS and encoder with 0
@@ -654,6 +686,7 @@ int main(void)
 
     requeue_test(&a);
     bind_source_test(&a);
+    two_disable_test(&a);
     snap_test(&a);
     inject_test(&a);
     crop_test(&a);

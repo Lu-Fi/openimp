@@ -23,7 +23,20 @@
 static int test_ivdc_on;
 static int test_ivdc_fsdirect(int channel) { (void)channel; return test_ivdc_on; }
 #endif
+#include <errno.h>
+#include <pthread.h>
+static int no_thread;                   /* #2347: pthread_create fails this often */
+static int t_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *p)
+{
+    if (no_thread) {
+        no_thread--;
+        return EAGAIN;
+    }
+    return pthread_create(t, a, f, p);
+}
+#define pthread_create t_create
 #include "../../src/t40/openimp_p2_encoder.c"
+#undef pthread_create
 
 #define CHECK(cond, ...) do {                                           \
         if (!(cond)) {                                                  \
@@ -322,6 +335,10 @@ int main(void)
     pthread_mutex_lock(&video->lock);
     video->push_on = 1;
     pthread_mutex_unlock(&video->lock);
+    /* #2347: a thread that could not start is tried again at the next StartRecvPic */
+    no_thread = 1;
+    p2_push_self_start(0);
+    CHECK(no_thread == 0 && !counter(&avc_process_enc), "first create fails");
     p2_push_self_start(0);
 
     /* 1. encoded without any application poll, in Encoder-0 */

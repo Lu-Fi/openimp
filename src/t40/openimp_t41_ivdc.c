@@ -142,7 +142,7 @@ static struct {
 
 static int ivdc_get_direct(int *fd_out, const char *who)
 {
-    int fd = open("/dev/misc-ivdc", O_RDONLY);
+    int fd = open("/dev/misc-ivdc", O_RDONLY | O_CLOEXEC);
     int32_t mode = 0;
 
     if (fd < 0) {

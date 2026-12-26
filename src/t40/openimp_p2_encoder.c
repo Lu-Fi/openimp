@@ -5433,9 +5433,11 @@ static void p2_push_self_start(int i)
         pthread_attr_setschedpolicy(&a, SCHED_OTHER);
         pthread_attr_setschedparam(&a, &sp);
         t->started = pthread_create(&th, &a, p2_push_self_thread,
-                                    (void *)(intptr_t)i) == 0 ? 1 : -1;
+                                    (void *)(intptr_t)i) == 0;
         t->tid = th;
         pthread_attr_destroy(&a);
+        if (!t->started)        /* the next StartRecvPic tries again (#2347) */
+            IMP_LOG_ERR("Encoder", "chn %d: no encoder thread, no stream until StartRecvPic runs again\n", i);
     }
     pthread_cond_signal(&t->kick);
     pthread_mutex_unlock(&t->mx);
