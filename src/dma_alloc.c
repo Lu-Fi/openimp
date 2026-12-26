@@ -314,6 +314,28 @@ static int tag_arg_looks_valid(const char *tag)
     return tag != NULL && is_probably_cstring(tag, 32);
 }
 
+/* The descriptor of a vendor-form call can lie as low as a legacy size: the
+ * .data / heap of a non-PIE program starts at 4 MB. With a size but no owner
+ * it is a descriptor when it is writable memory of this process (as #2324 on
+ * T40 / T41, #2345). */
+static int arg_is_descriptor(uintptr_t addr)
+{
+    char line[256], perms[8];
+    uintptr_t cur = addr, end = addr + sizeof(IMPDMABufferInfo);
+    unsigned long lo, hi;
+    FILE *maps = fopen("/proc/self/maps", "r");
+
+    if (!maps)
+        return 1;               /* cannot tell: the vendor form wins */
+    while (cur < end && fgets(line, sizeof(line), maps)) {
+        if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) == 3 &&
+            lo <= cur && cur < hi && perms[0] == 'r' && perms[1] == 'w')
+            cur = hi;
+    }
+    fclose(maps);
+    return cur >= end;
+}
+
 static int looks_like_pointer_style_alloc(uintptr_t arg1, intptr_t arg2, const char *arg3)
 {
     if (arg1 == 0 || arg1 > kCompatMaxAllocSize) {
@@ -321,6 +343,9 @@ static int looks_like_pointer_style_alloc(uintptr_t arg1, intptr_t arg2, const c
     }
     if (!size_arg_is_reasonable(arg2)) {
         return 1;
+    }
+    if (arg3 == NULL) {
+        return !arg_is_descriptor(arg1);
     }
     return !tag_arg_looks_valid(arg3);
 }
@@ -332,6 +357,9 @@ static int looks_like_pointer_style_pool_alloc(uintptr_t arg2, intptr_t arg3, co
     }
     if (!size_arg_is_reasonable(arg3)) {
         return 1;
+    }
+    if (arg4 == NULL) {
+        return !arg_is_descriptor(arg2);
     }
     return !tag_arg_looks_valid(arg4);
 }
@@ -1000,7 +1028,11 @@ carved:
         } else if ((buf->flags & 0x4) && g_is_avpu) {
             munmap(buf->virt_addr, buf->size);
         } else if ((buf->flags & 0x1) && g_rmem_supported && g_mem_fd >= 0) {
+            mem_alloc_req_t req = { .size = (uint32_t)buf->size, .phys_addr = buf->phys_addr };
+
             munmap(buf->virt_addr, buf->size);
+            if (ioctl(g_mem_fd, IOCTL_MEM_FREE, &req) != 0)
+                LOG_DMA("Alloc: failed to release phys=0x%x (%s)", buf->phys_addr, strerror(errno));
         } else {
             free(buf->virt_addr);
         }
