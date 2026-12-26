@@ -346,22 +346,33 @@ int32_t IMP_ISP_WDR_OPEN(IMPVI_NUM num, IMPISPWdrOpenAttr *attr)
 }
 
 /* ---- custom AE / AWB records ------------------------------------------- */
-/* The vendor stores the record and sets the flag; its algorithm thread and the driver side
- * (AE_ALGO 0xc004541d) start at the next EnableSensor.  T33 (#784 group 4): the record also
- * goes to src/t40/openimp_p1_algo.c (PLATFORM_T33 variant), which opens it at EnableSensor,
- * runs the worker threads and closes it at DisableSensor as the vendor 2.0.2.1 does.
- * T32: stored only (the T32 2.2.0 thread is not checked against its binary yet). */
-#ifdef PLATFORM_T33
+/* The vendor stores the record and sets the flag; the driver side (AE_ALGO 0xc004541d) and the worker thread start
+ * at the next EnableSensor.  src/t40/openimp_p1_algo.c does that for T33 2.0.2.1 (#784 group 4) and T32 2.2.0
+ * (#2331 #2310: isp_client_ae/awb_algo_thread 0x100b98 / 0x100eb0, addresses there).
+ * Not as the vendor: a driver without the library ioctls (the open T32 module today) answers ENOTTY; then the record
+ * would never be used, so the call says -1 / ENOTSUP instead of 0. */
+#define IOC_AE_ALGO_OPEN  0xc004541du
+#define IOC_AWB_ALGO_OPEN 0xc0045425u
 extern int OpenIMP_P1_AlgoRegister(int num, int kind, const void *rec);
-#endif
+
+/* an open request with version 0 opens nothing: vendor "register version error", open T33 module EINVAL */
+static int algo_served(uint32_t req)
+{
+    uint32_t a[34] = { 0 };     /* the larger open block (AE), 136 bytes */
+
+    if (ioctl(OpenIMP_T32_IspFd(), req, a) == 0 || errno != ENOTTY)
+        return 1;
+    IMP_LOG_ERR(TAG, "custom %s library: not served by this ISP driver", req == IOC_AE_ALGO_OPEN ? "AE" : "AWB");
+    errno = ENOTSUP;
+    return 0;
+}
+
 int32_t IMP_ISP_SetAeAlgoFunc(IMPVI_NUM num, IMPISPAeAlgoFunc *ae_func)
 {
     if (OpenIMP_T32_IspFd() < 0 || (unsigned)num >= VI_MAX)
         return E_STATE;
-#ifdef PLATFORM_T33
-    if (OpenIMP_P1_AlgoRegister((int)num, 0, ae_func))
+    if ((ae_func && !algo_served(IOC_AE_ALGO_OPEN)) || OpenIMP_P1_AlgoRegister((int)num, 0, ae_func))
         return -1;
-#endif
     pthread_mutex_lock(&ctl_lock);
     if (!ae_func)
         algo[num].ae_on = 0;
@@ -377,10 +388,8 @@ int32_t IMP_ISP_SetAwbAlgoFunc(IMPVI_NUM num, IMPISPAwbAlgoFunc *awb_func)
 {
     if (OpenIMP_T32_IspFd() < 0 || (unsigned)num >= VI_MAX)
         return E_STATE;
-#ifdef PLATFORM_T33
-    if (OpenIMP_P1_AlgoRegister((int)num, 1, awb_func))
+    if ((awb_func && !algo_served(IOC_AWB_ALGO_OPEN)) || OpenIMP_P1_AlgoRegister((int)num, 1, awb_func))
         return -1;
-#endif
     pthread_mutex_lock(&ctl_lock);
     if (!awb_func)
         algo[num].awb_on = 0;
