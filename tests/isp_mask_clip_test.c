@@ -7,7 +7,8 @@
  * window sent is the part inside the picture, a block with nothing inside is
  * sent disabled, a block inside goes out as the caller's own bytes.  Then: mask
  * set before the channel exists, size changed before the channel is enabled,
- * a refused ioctl, and a new ISP session.  Sensor restart (#2456): the masks
+ * a refused ioctl, and a new ISP session.  Channels with crop and scaler
+ * (#2474).  Sensor restart (#2456): the masks
  * go out again (T31 through IMP_ISP_EnableSensor itself), also when the driver
  * refuses them at first; a removed mask stays away; T23 keeps the first two
  * frames of a channel with masks back.
@@ -39,6 +40,8 @@ int OpenIMP_ISP_MaskDropFrame(int chn) __attribute__((weak));
 #if defined(PLATFORM_T31)
 int IMP_ISP_EnableSensor(void);
 #endif
+
+#include "isp/openimp_isp_mask_size.h"
 
 #define FAKE_FD 977
 #if defined(PLATFORM_T31)
@@ -102,10 +105,22 @@ int OpenIMP_T32_IspFd(void) { return FAKE_FD; }
 int OpenIMP_T32_SensorState(int vi) { (void)vi; return 0; }
 #endif
 
+/* the attribute of channel 1 (#2474), used when pic is set: the FrameSource
+ * takes the size from it with FS_ISP_OUTPUT_SIZE */
+static struct {
+    int picWidth, picHeight;
+    struct { int enable, outwidth, outheight; } scaler;
+    struct { int enable, left, top, width, height; } crop;
+} fs;
+
 int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
 {
     if (!known || chn < 0 || chn > 2)
         return -1;
+    if (chn == 1 && fs.picWidth) {
+        FS_ISP_OUTPUT_SIZE(&fs, w, h);
+        return 0;
+    }
     *w = size[chn][0];
     *h = size[chn][1];
     return 0;
@@ -258,6 +273,52 @@ static void check(const char *what, int c, int b, int top, int left, int width, 
              g[4], g[2], g[1]);
 }
 
+/* #2474: crop and scaler: the masks end at the edges of the picture the channel
+ * delivers, whatever the crop says */
+static void crop_scaler(void)
+{
+    static const struct {
+        const char *name;
+        int pic[2], scl[3], crop[5];
+        uint32_t want[2];
+    } t[] = {
+        { "no window", { 640, 360 }, { 0 }, { 0 }, { 640, 360 } },
+        { "scaler", { 640, 360 }, { 1, 640, 360 }, { 0 }, { 640, 360 } },
+        { "off, sizes left over", { 640, 360 }, { 0, 320, 180 }, { 0, 0, 0, 160, 96 }, { 640, 360 } },
+        { "crop", { 320, 176 }, { 0 }, { 1, 64, 32, 320, 176 }, { 320, 176 } },
+        { "scaler, crop", { 320, 176 }, { 1, 480, 270 }, { 1, 16, 90, 320, 176 }, { 320, 176 } },
+        { "scaler, crop at 0,0", { 320, 176 }, { 1, 480, 270 }, { 1, 0, 0, 320, 176 }, { 320, 176 } },
+        { "whole sensor next to a scaler (#528)", { 640, 360 }, { 1, 640, 360 }, { 1, 0, 0, 1920, 1080 }, { 640, 360 } },
+        { "whole sensor, smaller picture", { 640, 360 }, { 0 }, { 1, 0, 0, 1920, 1080 }, { 640, 360 } },
+        { "crop as wide as the scaler", { 640, 180 }, { 1, 640, 360 }, { 1, 0, 90, 640, 180 }, { 640, 180 } },
+    };
+    const uint32_t w = size[1][0], h = size[1][1];
+    unsigned int i;
+
+    for (i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        fs.picWidth = t[i].pic[0];
+        fs.picHeight = t[i].pic[1];
+        memcpy(&fs.scaler, t[i].scl, sizeof(fs.scaler));
+        memcpy(&fs.crop, t[i].crop, sizeof(fs.crop));
+        size[1][0] = t[i].want[0];
+        size[1][1] = t[i].want[1];
+        /* over the right / bottom edge, in the last corner, whole picture, one past it, outside */
+        set(1, 1, (int)size[1][1] - 40, (int)size[1][0] - 40, 100, 100);
+        check(t[i].name, 1, 1, (int)size[1][1] - 40, (int)size[1][0] - 40, 100, 100);
+        set(1, 1, (int)size[1][1] - 2, (int)size[1][0] - 2, 2, 2);
+        check(t[i].name, 1, 1, (int)size[1][1] - 2, (int)size[1][0] - 2, 2, 2);
+        set(1, 1, 0, 0, (int)size[1][0], (int)size[1][1]);
+        check(t[i].name, 1, 1, 0, 0, (int)size[1][0], (int)size[1][1]);
+        set(1, 1, 0, 0, (int)size[1][0] + 1, (int)size[1][1] + 1);
+        check(t[i].name, 1, 1, 0, 0, (int)size[1][0] + 1, (int)size[1][1] + 1);
+        set(1, 1, 0, (int)size[1][0], 64, 64);
+        check(t[i].name, 1, 1, 0, (int)size[1][0], 64, 64);
+    }
+    memset(&fs, 0, sizeof(fs));
+    size[1][0] = w;
+    size[1][1] = h;
+}
+
 int main(void)
 {
     static const int off[] = { -300, -17, -1, 0, 1, 8, 100 }, past[] = { -300, -16, -2, -1, 0, 1, 16, 300 };
@@ -292,6 +353,7 @@ int main(void)
                         check("edge", c, n % 4, y0, x0, x1 - x0, y1 - y0);
                         n++;
                     }
+    crop_scaler();
     /* inside: the caller's own struct goes to the driver */
     set(1, 2, 10, 20, 100, 50);
     check("inside", 1, 2, 10, 20, 100, 50);

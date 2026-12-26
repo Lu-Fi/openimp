@@ -16,7 +16,7 @@ isp-mask-clip-$(1): $$(PROJECT_DIR)/build/tests/$(1)-isp-mask-clip-test
 endif
 
 $$(PROJECT_DIR)/build/tests/$(1)-isp-mask-clip-test: $$(PROJECT_DIR)/tests/isp_mask_clip_test.c \
-	$$(addprefix $$(PROJECT_DIR)/src/,$(3)) $$(wildcard $$(PROJECT_DIR)/src/isp/openimp_isp_mask.h)
+	$$(addprefix $$(PROJECT_DIR)/src/,$(3)) $$(wildcard $$(PROJECT_DIR)/src/isp/openimp_isp_mask*.h)
 	@mkdir -p "$$(dir $$@)"
 	$$(CC) -std=gnu99 -D_GNU_SOURCE -O2 $(2) '-D_Static_assert(c,m)=' -w -fno-pie -no-pie \
 		$(if $(filter repo,$(5)),,-I$(5)) -I$$(PROJECT_DIR)/include -I$$(PROJECT_DIR)/src -I$$(PROJECT_DIR)/src/isp \

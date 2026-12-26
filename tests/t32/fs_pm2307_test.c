@@ -437,6 +437,20 @@ static void inject_test(const IMPFSChnAttr *attr)
 
 /* ---- #2449: crop, front crop and mirror words of the channel format ------------- */
 /* EnableChn of channel 1 with a: the 11 words 13..17, 23..28 of SET_FRAME_FORMAT, or -1 when refused */
+int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h);
+
+/* #2474: the frame of the ISP masks is the picture of the last step of the format in drv_fmt */
+static void mask_frame(const char *when)
+{
+    uint32_t w = 0, h = 0, fw = drv_fmt.crop_enable ? drv_fmt.crop_width : drv_fmt.scaler_enable ?
+                 drv_fmt.scaler_out_width : drv_fmt.width;
+    uint32_t fh = drv_fmt.crop_enable ? drv_fmt.crop_height : drv_fmt.scaler_enable ?
+                  drv_fmt.scaler_out_height : drv_fmt.height;
+
+    CHECK(OpenIMP_FS_IspOutputSize(1, &w, &h) == 0 && w == fw && h == fh, "%s: masks are cut to %ux%u, picture %ux%u",
+          when, w, h, fw, fh);
+}
+
 static int fmt_of(const IMPFSChnAttr *a, uint32_t *v)
 {
     IMPFSChnAttr t = *a, g;
@@ -450,7 +464,9 @@ static int fmt_of(const IMPFSChnAttr *a, uint32_t *v)
         CHECK(fmt_sets == n + 1, "%d formats sent", fmt_sets - n);
         memcpy(v, &drv_fmt.crop_enable, 5 * sizeof(*v));
         memcpy(v + 5, &drv_fmt.fcrop_enable, 6 * sizeof(*v));
+        mask_frame("running");
         IMP_FrameSource_DisableChn(1);
+        mask_frame("created");
     } else {
         CHECK(fmt_sets == n, "a refused window reached the driver");
     }

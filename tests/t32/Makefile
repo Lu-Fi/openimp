@@ -104,7 +104,7 @@ ENCQ_DEPS := encq_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encq.h
 FSTS_BIN := $(BUILD)/t32-fs-ts-test
 # FrameSource PM state (#2307): real openimp_t32_fs.c with a fake framechan, T32 and T33 builds
 FSPM_SRC := fs_pm2307_test.c fs_pm2307_stubs.c $(PROJECT_DIR)/src/core/imp_log_emit.c
-FSPM_DEPS := $(FSPM_SRC) $(PROJECT_DIR)/src/t32/openimp_t32_fs.c $(PROJECT_DIR)/src/t32/openimp_t32_fs_f1.inc \
+FSPM_DEPS := $(FSPM_SRC) $(PROJECT_DIR)/src/isp/openimp_isp_mask_size.h $(PROJECT_DIR)/src/t32/openimp_t32_fs.c $(PROJECT_DIR)/src/t32/openimp_t32_fs_f1.inc \
 	$(PROJECT_DIR)/src/t32/openimp_t32_fs_joint.inc
 FSPM_BIN := $(BUILD)/t32-fs-pm2307-test
 FSPM33_BIN := $(BUILD)/t33-fs-pm2307-test
