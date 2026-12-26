@@ -90,16 +90,11 @@ static void *t32_effect_symbol(const char *name)
     return dlsym(p3_audio.effects_library, name);
 }
 
-static int t32_deadline(struct timespec *deadline, int ms)
+/* for the conditions of p3_cap_cond_init and t32_ao_cond_init: monotonic
+ * clock (#2333) */
+static void t32_deadline(struct timespec *deadline, int ms)
 {
-    clock_gettime(CLOCK_REALTIME, deadline);
-    deadline->tv_sec += ms / 1000;
-    deadline->tv_nsec += (long)(ms % 1000) * 1000000L;
-    if (deadline->tv_nsec >= 1000000000L) {
-        deadline->tv_sec++;
-        deadline->tv_nsec -= 1000000000L;
-    }
-    return 0;
+    openimp_deadline_mono(deadline, (uint64_t)ms * 1000u);
 }
 
 /* libaudioProcess NS on frames of 80 (8 kHz) / 160 samples, the float result
@@ -625,6 +620,12 @@ static struct {
     .cond = PTHREAD_COND_INITIALIZER,
     .done = PTHREAD_COND_INITIALIZER,
 };
+
+static void __attribute__((constructor)) t32_ao_cond_init(void)
+{
+    openimp_cond_init_mono(&t32_ao.cond);
+    openimp_cond_init_mono(&t32_ao.done);
+}
 
 static int t32_ao_cache_default(void)
 {

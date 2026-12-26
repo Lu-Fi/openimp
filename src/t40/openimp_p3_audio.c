@@ -23,6 +23,7 @@
 #include "../imp_log_int.h"
 #include "../audio/openimp_ao_cache.h"
 #include "../audio/openimp_ao_hold.h"
+#include "../openimp_mono_cond.h"
 
 #define P3_SIOR(number, type) _IOC(_IOC_READ, 'P', (number), sizeof(type))
 
@@ -265,6 +266,13 @@ static struct {
 
 static pthread_mutex_t p3_cap_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t p3_cap_cond = PTHREAD_COND_INITIALIZER;
+
+/* timed waits on the monotonic clock: the first NTP sync must not end the
+ * wait for the capture thread (#2333) */
+static void __attribute__((constructor)) p3_cap_cond_init(void)
+{
+    openimp_cond_init_mono(&p3_cap_cond);
+}
 
 extern int64_t IMP_System_GetTimeStamp(void);
 
@@ -514,8 +522,7 @@ static void p3_capture_stop(void)
         return;
     }
     p3_audio.cap_stop = 1;
-    clock_gettime(CLOCK_REALTIME, &deadline);
-    deadline.tv_sec += 1;
+    openimp_deadline_mono(&deadline, 1000000u);
     while (!p3_audio.cap_exited &&
            pthread_cond_timedwait(&p3_cap_cond, &p3_cap_lock, &deadline) == 0)
         ;
@@ -857,18 +864,13 @@ int IMP_AI_PollingFrame(int device, int channel, unsigned int timeout_ms)
             return -1;
         pthread_mutex_lock(&p3_cap_lock);
     }
-    clock_gettime(CLOCK_REALTIME, &deadline);
-    deadline.tv_sec += (time_t)(timeout_ms / 1000U);
-    deadline.tv_nsec += (long)(timeout_ms % 1000U) * 1000000L;
-    if (deadline.tv_nsec >= 1000000000L) {
-        deadline.tv_sec++;
-        deadline.tv_nsec -= 1000000000L;
-    }
+    openimp_deadline_mono(&deadline, (uint64_t)timeout_ms * 1000u);
     while (p3_audio.cap_running && !p3_audio.cap_count &&
            !p3_audio.cap_error && !p3_audio.cap_exited &&
            pthread_cond_timedwait(&p3_cap_cond, &p3_cap_lock, &deadline) == 0)
         ;
     ready = p3_audio.cap_count > 0;
+    p3_audio.cap_error = 0;             /* told once, the next call waits (#2333) */
     pthread_mutex_unlock(&p3_cap_lock);
     return ready ? 0 : -1;
 }
@@ -945,6 +947,9 @@ static int p3_ai_get_frame(int channel, IMPAudioFrame *frame,
                !p3_audio.cap_error && !p3_audio.cap_exited)
             pthread_cond_wait(&p3_cap_cond, &p3_cap_lock);
         if (!p3_audio.cap_count) {
+            /* a read error is told once: a caller that loops on BLOCK runs at
+             * the thread's 10 ms retry, not as fast as it can (#2333) */
+            p3_audio.cap_error = 0;
             pthread_mutex_unlock(&p3_cap_lock);
             return -1;
         }
@@ -1575,6 +1580,11 @@ static void p3_ao_process_effects(int16_t *samples, int count);
 static pthread_mutex_t p3_ao_pause_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t p3_ao_pause_cond = PTHREAD_COND_INITIALIZER;
 static openimp_ao_hold p3_ao_hold;
+
+static void __attribute__((constructor)) p3_ao_pause_cond_init(void)
+{
+    openimp_cond_init_mono(&p3_ao_pause_cond);
+}
 
 static int p3_ao_send_data(const void *data, int len);
 
