@@ -20,7 +20,11 @@ extern "C" {
  */
 typedef enum {
     IMPISP_RUNNING_MODE_DAY = 0,        /**< Day mode */
-    IMPISP_RUNNING_MODE_NIGHT = 1       /**< Night mode */
+    IMPISP_RUNNING_MODE_NIGHT = 1,      /**< Night mode */
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    IMPISP_RUNNING_MODE_CUSTOM = 2,     /**< Custom mode */
+#endif
+    IMPISP_RUNNING_MODE_BUTT,           /**< Number of modes */
 } IMPISPRunningMode;
 
 /**
@@ -28,12 +32,16 @@ typedef enum {
  */
 typedef enum {
     IMPISP_TUNING_OPS_MODE_DISABLE = 0, /**< Disable */
-    IMPISP_TUNING_OPS_MODE_ENABLE = 1   /**< Enable */
+    IMPISP_TUNING_OPS_MODE_ENABLE = 1,  /**< Enable */
+    IMPISP_TUNING_OPS_MODE_BUTT,        /**< Number of modes */
 } IMPISPTuningOpsMode;
 
 typedef enum {
     IMPISP_TUNING_OPS_TYPE_AUTO = 0,
     IMPISP_TUNING_OPS_TYPE_MANUAL = 1,
+#if defined(PLATFORM_T20)
+    IMPISP_TUNING_OPS_TYPE_RANGE,
+#endif
     IMPISP_TUNING_OPS_TYPE_BUTT,
 } IMPISPTuningOpsType;
 
@@ -115,13 +123,41 @@ _Static_assert(sizeof(IMPISPTemperDenoiseAttr) == 0x8,
 #endif
 
 /**
- * Anti-flicker attribute
+ * Anti-flicker attribute: an enum passed by value on the T10..T31 SoCs, a
+ * structure (mode, frequency in Hz) passed by pointer on T32/T33/T40/T41
  */
+#if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+typedef enum {
+    IMPISP_ANTIFLICKER_DISABLE_MODE,    /**< Off */
+    IMPISP_ANTIFLICKER_NORMAL_MODE,     /**< Never below one flicker period */
+    IMPISP_ANTIFLICKER_AUTO_MODE,       /**< Shorter times allowed */
+    IMPISP_ANTIFLICKER_BUTT,            /**< Number of modes */
+} IMPISPAntiflickerMode;
+
+#if defined(PLATFORM_T32)
+typedef enum {
+    IMPISP_ANTIFLICKER_FREQ_50HZ = 50,
+    IMPISP_ANTIFLICKER_FREQ_60HZ = 60,
+    IMPISP_ANTIFLICKER_FREQ_BUTT,
+} IMPISPAntiflickerFreq;
+#endif
+
+typedef struct {
+    IMPISPAntiflickerMode mode;
+#if defined(PLATFORM_T32)
+    IMPISPAntiflickerFreq freq;
+#else
+    uint8_t freq;                       /**< Hz */
+#endif
+} IMPISPAntiflickerAttr;
+#else
 typedef enum {
     IMPISP_ANTIFLICKER_DISABLE = 0,     /**< Disable anti-flicker */
     IMPISP_ANTIFLICKER_50HZ = 1,        /**< 50Hz */
-    IMPISP_ANTIFLICKER_60HZ = 2         /**< 60Hz */
+    IMPISP_ANTIFLICKER_60HZ = 2,        /**< 60Hz */
+    IMPISP_ANTIFLICKER_BUTT,            /**< Number of modes */
 } IMPISPAntiflickerAttr;
+#endif
 
 /**
  * White balance mode (vendor imp_isp.h). IMP_ISP_Tuning_SetWB passes the
@@ -169,7 +205,12 @@ typedef struct isp_core_wb_attr {
  * EV (Exposure Value) attributes
  */
 typedef struct {
-    uint32_t ev[6];                     /**< EV values */
+    uint32_t ev;                        /**< Exposure value */
+    uint32_t expr_us;                   /**< Exposure time */
+    uint32_t ev_log2;                   /**< Exposure value, log2 */
+    uint32_t again;                     /**< Analog gain */
+    uint32_t dgain;                     /**< Digital gain */
+    uint32_t gain_log2;                 /**< Gain, log2 */
 } IMPISPEVAttr;
 
 enum isp_core_expr_mode {
@@ -201,13 +242,98 @@ typedef struct {
     unsigned int at_list[10];
 } IMPISPAETargetList;
 
+/**
+ * Bypass bits of the ISP modules (IMP_ISP_Tuning_Set/GetModuleControl).  The
+ * library hands the word to the driver, so the bit order is the one of the
+ * SoC's ISP (vendor headers; T10/T20/T30 have none and use the T31 names).
+ */
 typedef union {
     unsigned int key;
     struct {
+#if defined(PLATFORM_T32)
+        unsigned int bitBypassDPC : 1;
+        unsigned int bitBypassGIB : 1;
+        unsigned int bitBypassLSC : 1;
+        unsigned int bitBypassAWBG : 1;
+        unsigned int bitBypassTMO : 1;
+        unsigned int bitBypassDMSC : 1;
+        unsigned int bitBypassCCM : 1;
+        unsigned int bitBypassGAMMA : 1;
+        unsigned int bitBypassDEFOG : 1;
+        unsigned int bitBypassCSC : 1;
+        unsigned int bitBypassLCE : 1;
+        unsigned int bitBypassMDNS : 1;
+        unsigned int bitBypassYDNS : 1;
+        unsigned int bitBypassBCSH : 1;
+        unsigned int bitBypassCLM : 1;
+        unsigned int bitBypassYSP : 1;
+        unsigned int bitBypassSDNS : 1;
+        unsigned int bitBypassCDNS : 1;
+        unsigned int bitBypassCSCCR : 1;
+        unsigned int bitBypassRDNS : 1;
+        unsigned int bitBypassDECMP : 1;
+        unsigned int bitRsv0 : 1;
+        unsigned int bitBypassWDR : 1;
+        unsigned int bitRsv1 : 9;
+#elif defined(PLATFORM_T40) || defined(PLATFORM_T41)
+        unsigned int bitBypassBLC : 1;
+        unsigned int bitBypassLSC : 1;
+        unsigned int bitBypassAWB0 : 1;
+        unsigned int bitBypassWDR : 1;
+        unsigned int bitBypassDPC : 1;
+        unsigned int bitBypassGIB : 1;
+        unsigned int bitBypassAWB1 : 1;
+        unsigned int bitBypassADR : 1;
+        unsigned int bitBypassDMSC : 1;
+        unsigned int bitBypassCCM : 1;
+        unsigned int bitBypassGAMMA : 1;
+        unsigned int bitBypassDEFOG : 1;
+        unsigned int bitBypassCSC : 1;
+        unsigned int bitBypassMDNS : 1;
+        unsigned int bitBypassYDNS : 1;
+        unsigned int bitBypassBCSH : 1;
+        unsigned int bitBypassCLM : 1;
+        unsigned int bitBypassYSP : 1;
+        unsigned int bitBypassSDNS : 1;
+        unsigned int bitBypassCDNS : 1;
+        unsigned int bitBypassHLDC : 1;
+        unsigned int bitBypassLCE : 1;
+#if defined(PLATFORM_T41)
+        unsigned int bitBypassTMO : 1;
+        unsigned int bitBypassIRDPC : 1;
+        unsigned int bitBypassIRGAMMA : 1;
+        unsigned int bitRsv : 7;
+#else
+        unsigned int bitRsv : 10;
+#endif
+#elif defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+        unsigned int bitBypassDPC : 1;
+        unsigned int bitBypassGIB : 1;
+        unsigned int bitBypassLSC : 1;
+        unsigned int bitBypassAWB : 1;
+        unsigned int bitBypassADR : 1;
+        unsigned int bitBypassDMSC : 1;
+        unsigned int bitBypassCCM : 1;
+        unsigned int bitBypassGAMMA : 1;
+        unsigned int bitBypassDEFOG : 1;
+        unsigned int bitBypassCLM : 1;
+        unsigned int bitBypassYSHARPEN : 1;
+        unsigned int bitBypassMDNS : 1;
+        unsigned int bitBypassSDNS : 1;
+        unsigned int bitBypassHLDC : 1;
+        unsigned int bitBypassTP : 1;
+        unsigned int bitBypassFONT : 1;
+        unsigned int bitRsv : 15;
+        unsigned int bitRsv2 : 1;
+#else
         unsigned int bitBypassBLC : 1;
         unsigned int bitBypassGIB : 1;
         unsigned int bitBypassAG : 1;
+#if defined(PLATFORM_T23)
+        unsigned int bitBypassCSCR : 1;
+#else
         unsigned int bitBypassWDR : 1;
+#endif
         unsigned int bitBypassDPC : 1;
         unsigned int bitBypassRDNS : 1;
         unsigned int bitBypassLSC : 1;
@@ -225,6 +351,7 @@ typedef union {
         unsigned int bitBypassHLDC : 1;
         unsigned int bitRsv : 12;
         unsigned int bitBypassMDNS : 1;
+#endif
     };
 } IMPISPModuleCtl;
 
@@ -241,8 +368,22 @@ typedef enum {
     IMPISP_FLIP_H_MODE = 1,
     IMPISP_FLIP_V_MODE = 2,
     IMPISP_FLIP_HV_MODE = 3,
+#if defined(PLATFORM_T40)
+    IMPISP_FLIP_SENSOR_H_MODE,          /**< T40: flip in the sensor */
+    IMPISP_FLIP_SENSOR_V_MODE,
+    IMPISP_FLIP_SENSOR_HV_MODE,
+    IMPISP_FLIP_IHSV_MODE,              /**< T40: ISP H, sensor V */
+    IMPISP_FLIP_SHIV_MODE,              /**< T40: sensor H, ISP V */
+#endif
     IMPISP_FLIP_MODE_BUTT,
 } IMPISPHVFLIP;
+
+#if defined(PLATFORM_T32) || defined(PLATFORM_T41)
+typedef struct {
+    IMPISPHVFLIP sensor_mode;           /**< Flip in the sensor */
+    IMPISPHVFLIP isp_mode[3];           /**< Flip per ISP output channel */
+} IMPISPHVFLIPAttr;
+#endif
 
 /* Vendor layout (T23, T31, T32, T33, T40, T41, C100 SDKs): 20 bytes. */
 typedef struct {
@@ -253,10 +394,19 @@ typedef struct {
     unsigned int height;
 } IMPISPSENSORAttr;
 
-/* IMP_ISP_Tuning_WaitFrame parameters (every vendor SDK). */
+/* IMP_ISP_Tuning_WaitFrame (T32/T33/T40/T41: WaitFrameDone) parameters */
+#if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+typedef enum {
+    IMPISP_IRQ_FD = 0,  /* frame done */
+    IMPISP_IRQ_FS = 1,  /* frame start */
+} IMPISPIrqType;
+#endif
 typedef struct {
     uint32_t timeout;   /* ms */
     uint64_t cnt;       /* frame-done count */
+#if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    IMPISPIrqType irqtype;
+#endif
 } IMPISPWaitFrameAttr;
 
 /**
@@ -273,16 +423,48 @@ int IMP_ISP_Open(void);
  */
 int IMP_ISP_Close(void);
 
-#if defined(PLATFORM_T32)
+#if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
 /*
- * T32 2.x sensor lifecycle: every call takes the VI number (as the T41
- * vendor library does); IMP_ISP_AddSensor writes it into info->sensor_id.
+ * T32/T33/T40/T41 sensor lifecycle: every call takes the VI number;
+ * IMP_ISP_AddSensor writes it into info->sensor_id.
  */
 int IMP_ISP_AddSensor(IMPVI_NUM num, IMPSensorInfo *info);
 int IMP_ISP_DelSensor(IMPVI_NUM num, IMPSensorInfo *info);
 int IMP_ISP_EnableSensor(IMPVI_NUM num, IMPSensorInfo *info);
 int IMP_ISP_DisableSensor(IMPVI_NUM num);
+#else
+/**
+ * Add sensor to ISP
+ *
+ * @param pinfo Sensor information
+ * @return 0 on success, negative on error
+ */
+int IMP_ISP_AddSensor(IMPSensorInfo *pinfo);
 
+/**
+ * Delete sensor from ISP
+ *
+ * @param pinfo Sensor information
+ * @return 0 on success, negative on error
+ */
+int IMP_ISP_DelSensor(IMPSensorInfo *pinfo);
+
+/**
+ * Enable sensor
+ *
+ * @return 0 on success, negative on error
+ */
+int IMP_ISP_EnableSensor(void);
+
+/**
+ * Disable sensor
+ *
+ * @return 0 on success, negative on error
+ */
+int IMP_ISP_DisableSensor(void);
+#endif
+
+#if defined(PLATFORM_T32)
 /*
  * T32 2.x IQ bin (#289): libimp loads <sensor>-PRJ007-<mode>.bin itself and
  * hands it to the driver (SET_TIZIANO_PAR).  Layouts of the vendor 2.x API.
@@ -310,35 +492,215 @@ typedef struct {
 int IMP_ISP_SetDefaultBinPath(IMPVI_NUM num, IMPISPDefaultBinAttr *attr);
 /* before IMP_ISP_AddSensor: start with the night (or night WDR) bin */
 int IMP_ISP_StartNightMode(IMPVI_NUM num);
-/* day / night: loads the bin of the new mode */
-int IMP_ISP_Tuning_SetISPRunningMode(IMPVI_NUM num, IMPISPRunningMode *mode);
-int IMP_ISP_Tuning_GetISPRunningMode(IMPVI_NUM num, IMPISPRunningMode *pmode);
 /* load another bin into one mode slot (enable 0: back to the default bin) */
 int IMP_ISP_Tuning_SwitchBin(IMPVI_NUM num, IMPISPBinAttr *attr);
 
+#endif /* PLATFORM_T32 */
+
+#if defined(PLATFORM_T23) || defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
 /*
- * T32 2.x ISP draw / picture / mask blocks (#2235): layouts of the vendor
- * T32 2.2.0 / T33 2.0.2.1 imp_isp.h, members of IMPOSDIspDraw in imp_osd.h.
- * Checked by tests/t32/enc_abi_probe.py (make -C tests/t32 enc-abi).
+ * ISP draw / picture / mask blocks (#2235, #2311): layouts of the vendor
+ * imp_isp.h of each SoC (T23 1.3.0, T32 2.2.0 / T33 2.0.2.1, T40 1.3.1,
+ * T41 1.2.x), members of IMPOSDIspDraw in imp_osd.h.  They differ per SoC in
+ * the colour (T23: a union), the block type numbers, the mosaic members and
+ * on T40 in the names and the per-channel arrays.  Checked by tests/abi.
  */
 typedef enum {
     IMPISP_MASK_TYPE_RGB = 0,
     IMPISP_MASK_TYPE_YUV = 1,
 } IMPISP_MASK_TYPE;
 
+#if defined(PLATFORM_T23)
+typedef union color_value {
+#else
 typedef struct color_value {
+#endif
     struct {
         unsigned char r_value;
         unsigned char g_value;
         unsigned char b_value;
+#if defined(PLATFORM_T40)
+    } mask_argb;
+#else
     } argb;
+#endif
     struct {
         unsigned char y_value;
         unsigned char u_value;
         unsigned char v_value;
+#if defined(PLATFORM_T40)
+    } mask_ayuv;
+#else
     } ayuv;
+#endif
 } IMP_ISP_COLOR_VALUE;
 
+typedef enum {
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    IMP_ISP_DRAW_LINE,
+    IMP_ISP_DRAW_RANGE,
+    IMP_ISP_DRAW_WIND,
+#else
+    IMP_ISP_DRAW_WIND,
+    IMP_ISP_DRAW_RANGE,
+    IMP_ISP_DRAW_LINE,
+#if defined(PLATFORM_T32) && !defined(PLATFORM_T33)
+    IMP_ISP_DRAW_COVER,
+#endif
+#endif
+} IMPISPDrawType;
+
+typedef enum {
+    IMP_ISP_PIC_ARGB_8888,
+    IMP_ISP_PIC_ARGB_1555,
+#if defined(PLATFORM_T23) || defined(PLATFORM_T32)
+    IMP_ISP_PIC_ARGB_1100,
+#endif
+} IMPISPPICTYPE;
+
+typedef enum {
+#if defined(PLATFORM_T41)
+    IMP_ISP_ARGB_TYPE_ARGB = 0,
+    IMP_ISP_ARGB_TYPE_ARBG,
+    IMP_ISP_ARGB_TYPE_AGRB,
+    IMP_ISP_ARGB_TYPE_AGBR,
+    IMP_ISP_ARGB_TYPE_ABRG,
+    IMP_ISP_ARGB_TYPE_ABGR,
+    IMP_ISP_ARGB_TYPE_RGBA = 8,
+    IMP_ISP_ARGB_TYPE_RBGA,
+    IMP_ISP_ARGB_TYPE_GRBA,
+    IMP_ISP_ARGB_TYPE_GBRA,
+    IMP_ISP_ARGB_TYPE_BRGA,
+    IMP_ISP_ARGB_TYPE_BGRA,
+#else
+    IMP_ISP_ARGB_TYPE_BGRA = 0,
+    IMP_ISP_ARGB_TYPE_GBRA,
+    IMP_ISP_ARGB_TYPE_BRGA,
+    IMP_ISP_ARGB_TYPE_RBGA,
+    IMP_ISP_ARGB_TYPE_GRBA,
+    IMP_ISP_ARGB_TYPE_RGBA,
+    IMP_ISP_ARGB_TYPE_ABGR = 8,
+    IMP_ISP_ARGB_TYPE_AGBR,
+    IMP_ISP_ARGB_TYPE_ABRG,
+    IMP_ISP_ARGB_TYPE_AGRB,
+    IMP_ISP_ARGB_TYPE_ARBG,
+    IMP_ISP_ARGB_TYPE_ARGB,
+#endif
+} IMPISPARGBType;
+
+typedef enum {
+    ISP_OSD_REG_INV = 0,
+    ISP_OSD_REG_PIC = 1,
+} IMPISPOSDType;
+
+#if defined(PLATFORM_T40)
+typedef struct {
+    uint8_t wind_enable;
+    uint16_t wind_left;
+    uint16_t wind_top;
+    uint16_t wind_width;
+    uint16_t wind_height;
+    IMP_ISP_COLOR_VALUE wind_color;
+    uint8_t wind_line_width;
+    uint8_t wind_alpha;         /* 3 bit */
+} IMPISPDrawWindAttr;
+
+typedef struct {
+    uint8_t rang_enable;
+    uint16_t rang_left;
+    uint16_t rang_top;
+    uint16_t rang_width;
+    uint16_t rang_height;
+    IMP_ISP_COLOR_VALUE rang_color;
+    uint8_t rang_line_width;
+    uint8_t rang_alpha;         /* 3 bit */
+    uint16_t rang_extend;
+} IMPISPDrawRangAttr;
+
+typedef struct {
+    uint8_t line_enable;
+    uint16_t line_startx;
+    uint16_t line_starty;
+    uint16_t line_endx;
+    uint16_t line_endy;
+    IMP_ISP_COLOR_VALUE line_color;
+    uint8_t line_width;
+    uint8_t line_alpha;
+} IMPISPDrawLineAttr;
+
+typedef struct {
+    IMPISPDrawType type;
+    IMPISP_MASK_TYPE color_type;
+    union {
+        IMPISPDrawWindAttr wind;
+        IMPISPDrawRangAttr rang;
+        IMPISPDrawLineAttr line;
+    } draw_cfg;
+} IMPISPDrawUnitAttr;
+
+typedef struct {
+    IMPISPDrawUnitAttr draw_chx[2][16];     /* channel, block */
+} IMPISPDrawAttr;
+
+typedef enum {
+    IMP_ISP_OSD_PIC_FILE,
+    IMP_ISP_OSD_PIC_ARRAY,
+    IMP_ISP_OSD_PIC_BUTT,
+} IMPISPOSDPicType;
+
+typedef struct {
+    uint8_t osd_enable;
+    uint16_t osd_left;
+    uint16_t osd_top;
+    uint16_t osd_width;
+    uint16_t osd_height;
+    char *osd_image;
+    IMPISPOSDPicType osd_image_type;
+    uint16_t osd_stride;        /* bytes per line */
+} IMPISPOSDPicAttr;
+
+typedef struct {
+    IMPISPPICTYPE osd_type;
+    IMPISPARGBType osd_argb_type;
+    IMPISPTuningOpsMode osd_pixel_alpha_disable;
+    IMPISPOSDPicAttr pic[8];
+} IMPISPOSDChxAttr;
+
+typedef struct {
+    IMPISPOSDChxAttr osd_chx[2];
+} IMPISPOSDAttr;
+
+typedef struct isp_mask_block_par {
+    unsigned char mask_en;
+    unsigned short mask_pos_top;
+    unsigned short mask_pos_left;
+    unsigned short mask_width;
+    unsigned short mask_height;
+    IMPISP_MASK_TYPE mask_type;
+    IMP_ISP_COLOR_VALUE mask_value;
+} IMPISP_MASK_BLOCK_PAR;
+
+typedef struct {
+    IMPISP_MASK_BLOCK_PAR mask_chx[3][4];   /* channel, block */
+} IMPISPMASKAttr;
+
+/* IMP_OSD_*_ISP: one picture of one channel */
+typedef struct {
+    int chx;
+    int pic_num;
+    IMPISPPICTYPE osd_type;
+    IMPISPARGBType osd_argb_type;
+    IMPISPTuningOpsMode osd_pixel_alpha_disable;
+    IMPISPOSDPicAttr pic;
+} IMPISPSingleOSDAttr;
+
+typedef struct {
+    IMPISPOSDType type;
+    union {
+        IMPISPSingleOSDAttr stsinglepicAttr;
+    };
+} IMPIspOsdAttrAsm;
+#else
 typedef struct isp_mask_block_par {
     uint8_t chx;                /* channel 0..2 */
     uint8_t pinum;              /* block 0..3 */
@@ -371,7 +733,9 @@ typedef struct {
     IMP_ISP_COLOR_VALUE color;
     uint8_t line_width;
     uint8_t alpha;              /* 3 bit */
+#if defined(PLATFORM_T32)
     uint8_t msk_en;             /* mosaic */
+#endif
 } IMPISPDrawWindAttr;
 
 typedef struct {
@@ -384,7 +748,9 @@ typedef struct {
     uint8_t line_width;
     uint8_t alpha;              /* 3 bit */
     uint16_t extend;
+#if defined(PLATFORM_T32)
     uint8_t msk_en;             /* mosaic */
+#endif
 } IMPISPDrawRangAttr;
 
 typedef struct {
@@ -398,7 +764,7 @@ typedef struct {
     uint8_t alpha;
 } IMPISPDrawLineAttr;
 
-#if !defined(PLATFORM_T33)
+#if defined(PLATFORM_T32) && !defined(PLATFORM_T33)
 /* T32 2.2.0 only: the T33 2.0.2.1 header has no cover draw */
 typedef struct {
     uint8_t enable;
@@ -413,95 +779,61 @@ typedef struct {
 } IMPISPDrawCoverAttr;
 #endif
 
-typedef enum {
-    IMP_ISP_DRAW_WIND,
-    IMP_ISP_DRAW_RANGE,
-    IMP_ISP_DRAW_LINE,
-#if !defined(PLATFORM_T33)
-    IMP_ISP_DRAW_COVER,
-#endif
-} IMPISPDrawType;
-
 typedef struct {
     uint8_t pinum;              /* block 0..19 */
+#if defined(PLATFORM_T32)
     uint8_t msk_size;           /* 8..64 */
+#endif
     IMPISPDrawType type;
     IMPISP_MASK_TYPE color_type;
     union {
         IMPISPDrawWindAttr wind;
         IMPISPDrawRangAttr rang;
         IMPISPDrawLineAttr line;
-#if !defined(PLATFORM_T33)
+#if defined(PLATFORM_T32) && !defined(PLATFORM_T33)
         IMPISPDrawCoverAttr cover;
 #endif
     } cfg;
 } IMPISPDrawBlockAttr;
-#else
-/**
- * Add sensor to ISP (T21/T23/T31/C100)
- *
- * @param pinfo Sensor information
- * @return 0 on success, negative on error
- */
-int IMP_ISP_AddSensor(IMPSensorInfo *pinfo);
 
-/**
- * Add sensor to ISP (T40/T41 with VI parameter)
- *
- * @param vi Video input interface
- * @param pinfo Sensor information
- * @return 0 on success, negative on error
- */
-int IMP_ISP_AddSensor_VI(IMPVI vi, IMPSensorInfo *pinfo);
+#if defined(PLATFORM_T32)
+typedef struct {
+    uint8_t osd_value_r[4];     /* per 2-bit pixel value */
+    uint8_t osd_value_g[4];
+    uint8_t osd_value_b[4];
+    uint8_t osd_value_alpha[4];
+} tisp_osd_2bit_value;
+#endif
 
-/**
- * Delete sensor from ISP (T21/T23/T31/C100)
- *
- * @param pinfo Sensor information
- * @return 0 on success, negative on error
- */
-int IMP_ISP_DelSensor(IMPSensorInfo *pinfo);
+typedef struct {
+    IMPISPPICTYPE osd_type;
+    IMPISPARGBType osd_argb_type;
+    IMPISPTuningOpsMode osd_pixel_alpha_disable;
+#if defined(PLATFORM_T32)
+    tisp_osd_2bit_value osd_rgb_value;
+    uint8_t osd_overlap;
+    uint8_t osd_group;          /* 0 or 1 */
+#endif
+} IMPISPOSDAttr;
 
-/**
- * Delete sensor from ISP (T40/T41 with VI parameter)
- *
- * @param vi Video input interface
- * @param pinfo Sensor information
- * @return 0 on success, negative on error
- */
-int IMP_ISP_DelSensor_VI(IMPVI vi, IMPSensorInfo *pinfo);
+/* IMP_OSD_*_ISP: one picture */
+typedef struct {
+#if defined(PLATFORM_T23)
+    int chx;
+    int sensornum;
+#endif
+    IMPISPOSDAttr chnOSDAttr;
+    IMPISPOSDBlockAttr pic;
+} IMPISPOSDSingleAttr;
 
-/**
- * Enable sensor (T21/T23/T31/C100)
- *
- * @return 0 on success, negative on error
- */
-int IMP_ISP_EnableSensor(void);
-
-/**
- * Enable sensor (T40/T41 with VI parameter)
- *
- * @param vi Video input interface
- * @param pinfo Sensor information
- * @return 0 on success, negative on error
- */
-int IMP_ISP_EnableSensor_VI(IMPVI vi, IMPSensorInfo *pinfo);
-
-/**
- * Disable sensor (T21/T23/T31/C100)
- *
- * @return 0 on success, negative on error
- */
-int IMP_ISP_DisableSensor(void);
-
-/**
- * Disable sensor (T40/T41 with VI parameter)
- *
- * @param vi Video input interface
- * @return 0 on success, negative on error
- */
-int IMP_ISP_DisableSensor_VI(IMPVI vi);
-#endif /* PLATFORM_T32 */
+typedef struct {
+    IMPISPOSDType type;
+    union {
+        IMPISPOSDSingleAttr stsinglepicAttr;
+    };
+} IMPIspOsdAttrAsm;
+#endif /* PLATFORM_T40 */
+#endif /* ISP draw blocks */
 
 /**
  * Enable ISP tuning
@@ -517,6 +849,57 @@ int IMP_ISP_EnableTuning(void);
  */
 int IMP_ISP_DisableTuning(void);
 
+#if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/*
+ * T32/T33/T40/T41 tuning calls: the VI number first, every value by pointer
+ * (vendor T32 2.2.0, T33 2.0.2.1, T40 1.3.1, T41 1.2.x imp_isp.h).  The
+ * single-argument calls of the other SoCs (below) do not exist here.  The
+ * library exports more calls than are declared here: tests/abi/known/.
+ */
+#if defined(PLATFORM_T40)
+int IMP_ISP_Tuning_SetSensorFPS(IMPVI_NUM num, uint32_t *fps_num, uint32_t *fps_den);
+int IMP_ISP_Tuning_GetSensorFPS(IMPVI_NUM num, uint32_t *fps_num, uint32_t *fps_den);
+int IMP_ISP_Tuning_SetHVFLIP(IMPVI_NUM num, IMPISPHVFLIP *hvflip);
+int IMP_ISP_Tuning_GetHVFlip(IMPVI_NUM num, IMPISPHVFLIP *hvflip);
+int IMP_ISP_Tuning_SetISPBypass(IMPVI_NUM num, IMPISPTuningOpsMode *enable);
+int IMP_ISP_Tuning_GetISPBypass(IMPVI_NUM num, IMPISPTuningOpsMode *enable);
+#else
+int IMP_ISP_Tuning_SetSensorFPS(IMPVI_NUM num, IMPISPSensorFps *fps);
+int IMP_ISP_Tuning_GetSensorFPS(IMPVI_NUM num, IMPISPSensorFps *fps);
+int IMP_ISP_Tuning_SetHVFLIP(IMPVI_NUM num, IMPISPHVFLIPAttr *attr);
+int IMP_ISP_Tuning_GetHVFLIP(IMPVI_NUM num, IMPISPHVFLIPAttr *attr);
+#endif
+#if defined(PLATFORM_T41)
+int IMP_ISP_Tuning_GetHVFlip(IMPVI_NUM num, IMPISPHVFLIPAttr *attr);    /* OpenIMP alias */
+int IMP_ISP_SetISPBypass(IMPVI_NUM num, IMPISPTuningOpsMode *enable);
+#endif
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/* not in the vendor header; 0..255, 128 = default */
+int IMP_ISP_Tuning_SetDefog_Strength(uint8_t *ratio);
+int IMP_ISP_Tuning_GetDefog_Strength(uint8_t *ratio);
+#endif
+/** Day / night; loads the ISP parameters of the new mode */
+int IMP_ISP_Tuning_SetISPRunningMode(IMPVI_NUM num, IMPISPRunningMode *mode);
+int IMP_ISP_Tuning_GetISPRunningMode(IMPVI_NUM num, IMPISPRunningMode *pmode);
+int IMP_ISP_Tuning_SetAntiFlickerAttr(IMPVI_NUM num, IMPISPAntiflickerAttr *pattr);
+int IMP_ISP_Tuning_GetAntiFlickerAttr(IMPVI_NUM num, IMPISPAntiflickerAttr *pattr);
+/* 0..255, 128 = default */
+int IMP_ISP_Tuning_SetBrightness(IMPVI_NUM num, unsigned char *bright);
+int IMP_ISP_Tuning_GetBrightness(IMPVI_NUM num, unsigned char *pbright);
+int IMP_ISP_Tuning_SetContrast(IMPVI_NUM num, unsigned char *contrast);
+int IMP_ISP_Tuning_GetContrast(IMPVI_NUM num, unsigned char *pcontrast);
+int IMP_ISP_Tuning_SetSharpness(IMPVI_NUM num, unsigned char *sharpness);
+int IMP_ISP_Tuning_GetSharpness(IMPVI_NUM num, unsigned char *psharpness);
+int IMP_ISP_Tuning_SetSaturation(IMPVI_NUM num, unsigned char *saturation);
+int IMP_ISP_Tuning_GetSaturation(IMPVI_NUM num, unsigned char *psaturation);
+int IMP_ISP_Tuning_SetBcshHue(IMPVI_NUM num, unsigned char *hue);
+int IMP_ISP_Tuning_GetBcshHue(IMPVI_NUM num, unsigned char *hue);
+int IMP_ISP_Tuning_SetModuleControl(IMPVI_NUM num, IMPISPModuleCtl *ispmodule);
+int IMP_ISP_Tuning_GetModuleControl(IMPVI_NUM num, IMPISPModuleCtl *ispmodule);
+int IMP_ISP_Tuning_GetSensorAttr(IMPVI_NUM num, IMPISPSENSORAttr *attr);
+/** Waits for the next frame-done interrupt (attr->timeout in ms) */
+int IMP_ISP_Tuning_WaitFrameDone(IMPVI_NUM num, IMPISPWaitFrameAttr *attr);
+#else /* T10..T31 */
 /**
  * Set sensor frame rate
  *
@@ -543,7 +926,6 @@ int IMP_ISP_Tuning_GetSensorFPS(uint32_t *fps_num, uint32_t *fps_den);
  */
 int IMP_ISP_Tuning_SetAntiFlickerAttr(IMPISPAntiflickerAttr attr);
 
-#if !defined(PLATFORM_T32)       /* T32: VI-number variants above */
 /**
  * Set ISP running mode (day/night)
  *
@@ -559,7 +941,6 @@ int IMP_ISP_Tuning_SetISPRunningMode(IMPISPRunningMode mode);
  * @return 0 on success, negative on error
  */
 int IMP_ISP_Tuning_GetISPRunningMode(IMPISPRunningMode *pmode);
-#endif
 
 /**
  * Set ISP bypass mode
@@ -631,7 +1012,13 @@ int IMP_ISP_Tuning_GetISPHVflip(IMPISPTuningOpsMode *phmode, IMPISPTuningOpsMode
 int IMP_ISP_Tuning_SetWDRAttr(IMPISPTuningOpsMode mode);
 int IMP_ISP_Tuning_GetWDRAttr(IMPISPTuningOpsMode *pmode);
 int IMP_ISP_Tuning_SetDPStrength(uint32_t ratio);
-int IMP_ISP_Tuning_SetAntiFogAttr(int attr);
+typedef enum {
+    ANTIFOG_DISABLE,
+    ANTIFOG_STRONG,
+    ANTIFOG_MEDIUM,
+    ANTIFOG_WEAK,
+} IMPISPAntiFogAttr;
+int IMP_ISP_Tuning_SetAntiFogAttr(IMPISPAntiFogAttr attr);
 
 /* Lens-shading scale (T10/T20 3.12.0): the 3-bit mesh scale field of the
  * lens-shading block. */
@@ -979,8 +1366,38 @@ typedef struct {
  *         NULL, no statistics frame of the running stream yet or for a second)
  */
 int IMP_ISP_Tuning_GetAwbZone(IMPISPAWBZone *awb_zone);
-int IMP_ISP_Tuning_GetAeAttr(void *ae_attr);
-int IMP_ISP_Tuning_SetAeAttr(void *ae_attr);
+
+#if defined(PLATFORM_T23) || defined(PLATFORM_T31) || defined(PLATFORM_C100)
+/** Manual exposure (T23: 9 words, T31: 18 words) */
+typedef struct {
+    IMPISPTuningOpsMode AeFreezenEn;                /**< Hold the current exposure */
+    IMPISPTuningOpsMode AeItManualEn;
+    unsigned int AeIt;                              /**< Integration time, lines */
+    IMPISPTuningOpsMode AeAGainManualEn;
+    unsigned int AeAGain;                           /**< Sensor analog gain */
+    IMPISPTuningOpsMode AeDGainManualEn;
+    unsigned int AeDGain;                           /**< Sensor digital gain */
+    IMPISPTuningOpsMode AeIspDGainManualEn;
+    unsigned int AeIspDGain;                        /**< ISP digital gain */
+#if !defined(PLATFORM_T23)
+    /* short WDR frame */
+    IMPISPTuningOpsMode AeWdrShortFreezenEn;
+    IMPISPTuningOpsMode AeWdrShortItManualEn;
+    unsigned int AeWdrShortIt;
+    IMPISPTuningOpsMode AeWdrShortAGainManualEn;
+    unsigned int AeWdrShortAGain;
+    IMPISPTuningOpsMode AeWdrShortDGainManualEn;
+    unsigned int AeWdrShortDGain;
+    IMPISPTuningOpsMode AeWdrShortIspDGainManualEn;
+    unsigned int AeWdrShortIspDGain;
+#endif
+} IMPISPAEAttr;
+#else
+typedef void IMPISPAEAttr;      /* no vendor type on T10/T20/T21/T30 */
+#endif
+int IMP_ISP_Tuning_GetAeAttr(IMPISPAEAttr *ae_attr);
+int IMP_ISP_Tuning_SetAeAttr(IMPISPAEAttr *ae_attr);
+int IMP_ISP_Tuning_GetAntiFlickerAttr(IMPISPAntiflickerAttr *pattr);
 int IMP_ISP_Tuning_SetHVFLIP(IMPISPHVFLIP hvflip);
 int IMP_ISP_Tuning_GetHVFlip(IMPISPHVFLIP *hvflip);
 int IMP_ISP_Tuning_GetHVFLIP(IMPISPHVFLIP *hvflip);
@@ -996,6 +1413,7 @@ int IMP_ISP_Tuning_SetISPCustomMode(IMPISPTuningOpsMode mode);
 int IMP_ISP_Tuning_GetISPCustomMode(IMPISPTuningOpsMode *mode);
 int IMP_ISP_Tuning_EnableDRC(IMPISPTuningOpsMode mode);
 int IMP_ISP_Tuning_GetAeLuma(int *luma);
+#endif /* T10..T31 */
 
 #ifdef __cplusplus
 }

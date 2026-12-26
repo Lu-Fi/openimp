@@ -180,8 +180,8 @@ int main(void) {
     printf("\nCleaning up...\n");
 
     if (osd_rgn >= 0) {
-        ret = IMP_OSD_DestroyRgn(osd_rgn);
-        printf("  IMP_OSD_DestroyRgn: %s\n", ret == 0 ? "OK" : "FAIL");
+        IMP_OSD_DestroyRgn(osd_rgn);
+        printf("  IMP_OSD_DestroyRgn: called (no return value)\n");
     }
     
     ret = IMP_System_Exit();

@@ -24,6 +24,7 @@
 #define T23_ISP_OSD_HANDLES 8
 
 #if !defined(PLATFORM_T23)
+typedef struct IMPIspOsdAttrAsm IMPIspOsdAttrAsm;   /* no public type on T20/T21/T30 */
 static uint8_t isp_osd_handles[T23_ISP_OSD_HANDLES];
 
 extern int IMP_ISP_Tuning_GetTotalGain(uint32_t *gain);

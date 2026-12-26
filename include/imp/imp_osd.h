@@ -13,18 +13,38 @@ extern "C" {
 
 #include "imp_common.h"
 
-typedef struct IMPIspOsdAttrAsm IMPIspOsdAttrAsm;
-
-#if defined(PLATFORM_T32)
 /*
- * T32 / T33 (#2235): region types in the layout of the vendor T32 2.2.0 /
- * T33 2.0.2.1 imp_osd.h, the layout the library reads (src/t23/
- * openimp_t23_osd_abi.h: IMPOSDRgnAttr 272 bytes).  Checked by
- * tests/t32/enc_abi_probe.py (make -C tests/t32 enc-abi).
+ * Region types in the layout of the vendor imp_osd.h of each SoC, which is
+ * the layout the library reads and writes (src/t31/openimp_t31_osd_abi.h,
+ * src/t23/openimp_t23_osd_abi.h).  sizeof(IMPOSDRgnAttr) on o32 (#2311):
+ *   T10/T20/T21/T30/T31/C100  32
+ *   T23                       428
+ *   T32/T33                   272
+ *   T40                       1772 (1.3.1 header, #2315)
+ *   T41                       256 (1.2.0/1.2.5 en header) or 432 (1.2.6 and
+ *                             1.2.0 zh header): the library is built for one
+ *                             of them with OPENIMP_T41_OSD_RGN_ATTR (default
+ *                             256, #2315); define the same value here
+ * Checked by tests/abi.
  */
-#include "imp_isp.h"
-
 #define INVHANDLE (-1)
+
+typedef struct {
+    uint32_t color;             /* 0xAARRGGBB */
+} coverData;
+
+typedef struct {
+    void *pData;
+} picData;
+
+typedef struct {
+    uint64_t ts;
+    uint64_t minus;             /* lower limit */
+    uint64_t plus;              /* upper limit */
+} IMPOSDRgnTimestamp;
+
+#if defined(PLATFORM_T23) || defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+#include "imp_isp.h"
 
 enum {
     IMP_OK_OSD_ALL                 = 0x0,
@@ -70,7 +90,7 @@ typedef enum {
     OSD_REG_ISP_COVER        = 12,
     OSD_REG_MOSAIC           = 13,
 } IMPOsdRgnType;
-typedef IMPOsdRgnType IMPOSDRgnType;    /* name of the other SoCs */
+typedef IMPOsdRgnType IMPOSDRgnType;    /* OpenIMP name */
 
 typedef struct {
     uint32_t color;             /* 0xAARRGGBB */
@@ -79,20 +99,30 @@ typedef struct {
     uint32_t rectlinelength;    /* half border line length */
 } lineRectData;
 
-typedef struct {
-    uint32_t color;             /* BGRA */
-} coverData;
-
-typedef struct {
-    void *pData;
-} picData;
-
 typedef union {
     void *bitmapData;
     lineRectData lineRectData;
     coverData coverData;
     picData picData;
 } IMPOSDRgnAttrData;
+
+/* characters of a time stamp region with their own colour inversion */
+#if defined(PLATFORM_T41)
+#ifndef OPENIMP_T41_OSD_RGN_ATTR
+#define OPENIMP_T41_OSD_RGN_ATTR 256
+#endif
+#if OPENIMP_T41_OSD_RGN_ATTR == 256
+#define IMP_OSD_FONT_COLTYPES 20
+#elif OPENIMP_T41_OSD_RGN_ATTR == 432
+#define IMP_OSD_FONT_COLTYPES 64
+#else
+#error "OPENIMP_T41_OSD_RGN_ATTR must be 256 or 432"
+#endif
+#elif defined(PLATFORM_T23)
+#define IMP_OSD_FONT_COLTYPES 64
+#else
+#define IMP_OSD_FONT_COLTYPES 20
+#endif
 
 typedef struct {
     unsigned int fontWidth;
@@ -105,13 +135,19 @@ typedef struct {
     unsigned int length;
     IMPOSDFontSizeAttrData data;
     unsigned int istimestamp;
-    unsigned int colType[20];           /* per-character inversion mark */
+    unsigned int colType[IMP_OSD_FONT_COLTYPES];    /* per-character inversion mark */
 } IMPOSDFontAttrData;
 
 typedef struct {
+#if defined(PLATFORM_T40)
+    IMPISPDrawAttr stDrawAttr;          /* ISP lines and boxes */
+    IMPISPOSDAttr stpicAttr;            /* ISP pictures */
+    IMPISPMASKAttr stCoverAttr;         /* ISP covers */
+#else
     IMPISPDrawBlockAttr stDrawAttr;     /* ISP lines and boxes */
     IMPISPOSDBlockAttr stpicAttr;       /* ISP picture */
     IMPISPMaskBlockAttr stCoverAttr;    /* ISP cover */
+#endif
 } IMPOSDIspDraw;
 
 typedef struct mosaicPointAttr {
@@ -124,11 +160,13 @@ typedef struct mosaicPointAttr {
     int mosaic_min_size;
 } IMPOSDMosaicAttr;
 
+#if defined(PLATFORM_T32)
 typedef struct twoBitAttr {
     uint32_t twobit_mask;
     uint32_t twobit_bit0_fmt;   /* 0xAARRGGBB for pixel value 1 */
     uint32_t twobit_bit1_fmt;   /* 0xAARRGGBB for pixel value 2 */
 } IMPOSD2BitAttr;
+#endif
 
 typedef struct {
     IMPOsdRgnType type;
@@ -139,14 +177,10 @@ typedef struct {
     IMPOSDIspDraw osdispdraw;
     IMPOSDFontAttrData fontData;
     IMPOSDMosaicAttr mosaicAttr;
+#if defined(PLATFORM_T32)
     IMPOSD2BitAttr bitAttr;
+#endif
 } IMPOSDRgnAttr;
-
-typedef struct {
-    uint64_t ts;
-    uint64_t minus;             /* lower limit */
-    uint64_t plus;              /* upper limit */
-} IMPOSDRgnTimestamp;
 
 typedef struct stRgnCreateStat {
     int status;
@@ -158,84 +192,60 @@ typedef struct stRgnRigsterStat {
 
 typedef int (*OSD_Frame_CALLBACK)(int group_index, IMPFrameInfo *frame);
 
-#if !defined(__cplusplus)
-_Static_assert(sizeof(IMPOSDRgnAttr) == 272 || sizeof(void *) != 4,
-               "T32 IMPOSDRgnAttr (vendor 2.x: 272 bytes)");
+#if defined(PLATFORM_T23)
+#define IMP_OSD_RGN_ATTR_SIZE 428
+#elif defined(PLATFORM_T32)
+#define IMP_OSD_RGN_ATTR_SIZE 272
+#elif defined(PLATFORM_T40)
+#define IMP_OSD_RGN_ATTR_SIZE 1772
+#else
+#define IMP_OSD_RGN_ATTR_SIZE OPENIMP_T41_OSD_RGN_ATTR
 #endif
-#else /* !PLATFORM_T32 */
-/**
- * OSD region type
- */
+#else /* T10/T20/T21/T30/T31/C100 */
 typedef enum {
-    OSD_REG_INV = 0,                    /**< Invalid */
-    OSD_REG_LINE = 1,                   /**< Line */
-    OSD_REG_RECT = 2,                   /**< Rectangle */
-    OSD_REG_BITMAP = 3,                 /**< Bitmap */
-    OSD_REG_COVER = 4,                  /**< Cover */
-    OSD_REG_PIC = 5                     /**< Picture */
-} IMPOSDRgnType;
+    OSD_BLACK = 0xff000000,
+    OSD_WHITE = 0xffffffff,
+    OSD_RED   = 0xffff0000,
+    OSD_GREEN = 0xff00ff00,
+    OSD_BLUE  = 0xff0000ff,
+} IMPOsdColour;
 
-/**
- * OSD pixel format
- */
 typedef enum {
-    OSD_PIX_FMT_MONOWHITE = 0,          /**< Monochrome white */
-    OSD_PIX_FMT_MONOBLACK = 1,          /**< Monochrome black */
-    OSD_PIX_FMT_BGRA = 2                /**< BGRA */
-} IMPOSDPixelFormat;
+    OSD_REG_INV      = 0,
+    OSD_REG_LINE     = 1,
+    OSD_REG_RECT     = 2,
+    OSD_REG_BITMAP   = 3,
+    OSD_REG_COVER    = 4,
+    OSD_REG_PIC      = 5,       /* logo / time stamp */
+    OSD_REG_PIC_RMEM = 6,       /* the same from rmem (T31) */
+} IMPOsdRgnType;
+typedef IMPOsdRgnType IMPOSDRgnType;    /* OpenIMP name */
 
-/**
- * Line rectangle data
- */
 typedef struct {
-    uint32_t color;                     /**< Line color */
-    uint32_t linewidth;                 /**< Line width */
-    IMPRect rect;                       /**< Rectangle */
-} IMPOSDRgnAttrLineRectData;
+    uint32_t color;             /* 0xAARRGGBB */
+    uint32_t linewidth;
+} lineRectData;
 
-/**
- * Cover data
- */
-typedef struct {
-    uint32_t color;                     /**< Cover color */
-    IMPRect rect;                       /**< Rectangle */
-} IMPOSDRgnAttrCoverData;
-
-/**
- * Picture data
- */
-typedef struct {
-    void *pData;                        /**< Picture data */
-    IMPPixelFormat pixelFormat;         /**< Pixel format */
-    IMPRect rect;                       /**< Rectangle */
-} IMPOSDRgnAttrPicData;
-
-/**
- * OSD region attribute data
- */
-typedef struct {
-    IMPOSDRgnType type;                 /**< Region type */
-    IMPRect rect;                       /**< Rectangle */
-    IMPPixelFormat fmt;                 /**< Pixel format */
-    union {
-        void *bitmapData;               /**< Bitmap data */
-        IMPOSDRgnAttrLineRectData lineRectData;  /**< Line/rect data */
-        IMPOSDRgnAttrCoverData coverData;        /**< Cover data */
-        IMPOSDRgnAttrPicData picData;            /**< Picture data */
-    } data;
+typedef union {
+    void *bitmapData;
+    lineRectData lineRectData;
+    coverData coverData;
+    picData picData;
 } IMPOSDRgnAttrData;
 
-/**
- * OSD region attributes
- */
 typedef struct {
-    IMPOSDRgnType type;                 /**< Region type */
-    IMPRect rect;                       /**< Rectangle */
-    IMPPixelFormat fmt;                 /**< Pixel format */
-    IMPOSDRgnAttrData data;             /**< Region data */
+    IMPOsdRgnType type;
+    IMPRect rect;               /* inclusive corners p0 / p1 */
+    IMPPixelFormat fmt;
+    IMPOSDRgnAttrData data;
 } IMPOSDRgnAttr;
 
-#endif /* PLATFORM_T32 */
+#define IMP_OSD_RGN_ATTR_SIZE 32
+#endif
+
+/* o32 only: host builds have 8-byte pointers */
+_Static_assert(sizeof(IMPOSDRgnAttr) == IMP_OSD_RGN_ATTR_SIZE || sizeof(void *) != 4,
+               "IMPOSDRgnAttr is not the size the library copies");
 
 /**
  * OSD group region attributes
@@ -289,9 +299,8 @@ IMPRgnHandle IMP_OSD_CreateRgn(IMPOSDRgnAttr *prAttr);
  * Destroy OSD region
  * 
  * @param handle Region handle
- * @return 0 on success, negative on error
  */
-int IMP_OSD_DestroyRgn(IMPRgnHandle handle);
+void IMP_OSD_DestroyRgn(IMPRgnHandle handle);
 
 /**
  * Register region to group
@@ -396,6 +405,7 @@ int IMP_OSD_AttachToGroup(IMPCell *from, IMPCell *to);
  */
 int IMP_OSD_Stop(int grpNum);
 
+#if defined(PLATFORM_T23) || defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
 int IMP_OSD_Init_ISP(void);
 void IMP_OSD_Exit_ISP(void);
 int IMP_OSD_SetPoolSize_ISP(int size);
@@ -404,6 +414,7 @@ int IMP_OSD_DestroyRgn_ISP(int chn, IMPRgnHandle handle);
 int IMP_OSD_SetRgnAttr_PicISP(int chn, IMPRgnHandle handle, IMPIspOsdAttrAsm *attr);
 int IMP_OSD_GetRgnAttr_ISPPic(int chn, IMPRgnHandle handle, IMPIspOsdAttrAsm *attr);
 int IMP_OSD_ShowRgn_ISP(int chn, IMPRgnHandle handle, int showFlag);
+#endif
 
 #ifdef __cplusplus
 }

@@ -82,9 +82,7 @@
 #include <imp/imp_isp.h>
 #include <imp/imp_framesource.h>
 #include <imp/imp_encoder.h>
-/* the T32 2.x OSD types (272-byte IMPOSDRgnAttr), OpenIMP's copy of the
- * vendor layout; the generic imp_osd.h is not the T32 ABI */
-#include "t23/openimp_t23_osd_abi.h"
+#include <imp/imp_osd.h>
 
 int IMP_OSD_SetPoolSize(int size);
 int IMP_Encoder_SetJpegMultiSectionMode(int mode, int size, int cnt);   /* T33 2.0.2.1 (#784): not all in imp_encoder.h */
@@ -433,21 +431,21 @@ static int osd_setup(void)
     memset(a, 0, sizeof a);
     osd_render_text("T32 OSD 11-11");
     a[0].type = OSD_REG_PIC;
-    a[0].fmt = T23_OSD_PIX_BGRA;
+    a[0].fmt = PIX_FMT_BGRA;
     a[0].rect.p0.x = 64;
     a[0].rect.p0.y = 64;
     a[0].rect.p1.x = 64 + OSD_TEXT_W - 1;
     a[0].rect.p1.y = 64 + OSD_TEXT_H - 1;
     a[0].data.picData.pData = osd_text;
     a[1].type = OSD_REG_COVER;
-    a[1].fmt = T23_OSD_PIX_BGRA;
+    a[1].fmt = PIX_FMT_BGRA;
     a[1].rect.p0.x = 640;
     a[1].rect.p0.y = 240;
     a[1].rect.p1.x = 640 + 255;
     a[1].rect.p1.y = 240 + 159;
     a[1].data.coverData.color = 0xff00ff00u;
     a[2].type = OSD_REG_RECT;
-    a[2].fmt = T23_OSD_PIX_MONOWHITE;     /* vendor 2.2.0 draws lines only with fmt 8 */
+    a[2].fmt = PIX_FMT_MONOWHITE;     /* vendor 2.2.0 draws lines only with fmt 8 */
     a[2].rect.p0.x = 1100;
     a[2].rect.p0.y = 500;
     a[2].rect.p1.x = 1499;
@@ -455,7 +453,7 @@ static int osd_setup(void)
     a[2].data.lineRectData.color = 0xffff0000u;
     a[2].data.lineRectData.linewidth = 6;
     a[3].type = OSD_REG_PIC;
-    a[3].fmt = T23_OSD_PIX_2BIT;
+    a[3].fmt = PIX_FMT_2BIT;
     a[3].rect.p0.x = 64;
     a[3].rect.p0.y = 800;
     a[3].rect.p1.x = 64 + OSD_2BIT_W - 1;
@@ -896,7 +894,7 @@ int main(int argc, char **argv)
             int n = 0;
             for (i = 0; i < streams; i++) {
                 IMPFrameInfo *frame;
-                if (IMP_FrameSource_GetFrame(c, (void **)&frame))
+                if (IMP_FrameSource_GetFrame(c, &frame))
                     continue;
                 if (!n) {
                     char tag[8];
@@ -1377,7 +1375,7 @@ again:
             int prc;
             if (pad_frm) {
                 IMPFrameInfo *pf = NULL;
-                int gr = IMP_FrameSource_GetFrame(0, (void **)&pf);
+                int gr = IMP_FrameSource_GetFrame(0, &pf);
                 if (gr == 0 && pf && pf->virAddr) {
                     memset((void *)(uintptr_t)pf->virAddr, pad_fill, (size_t)pf->width * pf->height);
                     printf("T32P %d pad frame pa 0x%08x ts %lld PadFrame = %d\n", i, pf->phyAddr,
@@ -1470,7 +1468,7 @@ again:
         if (mark)
             mark("frames");
         for (i = 0; i < streams; i++) {
-            if (IMP_FrameSource_GetFrame(0, (void **)&frame))
+            if (IMP_FrameSource_GetFrame(0, &frame))
                 continue;
             if (getenv("T32_FS_NOCOPY"))        /* #784: per frame: copy slot or capture buffer */
             {   /* #921: the monotonic arrival time per frame (frame interval = the delivered rate) */
