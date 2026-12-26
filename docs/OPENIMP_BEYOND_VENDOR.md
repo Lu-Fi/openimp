@@ -1074,3 +1074,8 @@ What (`src/t40/openimp_t40_mask_hold.h`, `openimp_p1.c`): the open driver writes
 - `SetMask` itself is not covered: a new or moved mask takes effect one or two frames after the call, as before.
 - Masks that were all removed came back at a channel or sensor restart (driver side #2471); the repeated send keeps them away too. One of several masks that is removed is still a driver matter (#2471).
 - Can go when the driver is fixed (#2468). Test: `tests/t40/mask_gap_test.c`.
+
+### 6.x (#2477) T40 / T41: `IMP_Free` cleans the cache before the memory gets a new owner (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`src/t40/openimp_p2_dma.c`): the buffer is written back and invalidated (rmem ioctl, direction 0) before its ledger entry (arena or pool) is cleared. A free of the same buffer from a second thread in that time returns -1.
+Vendor (T40 1.3.1 `IMP_Free` 0x16c58 -> `continuous_free` 0x16064; T41 1.2.5 0x19318): only the ledger changes, no cache call.
+Why: a dirty line of the old owner that is evicted later overwrites what a device wrote for the next owner. T10 to T33 do the same in `src/dma_alloc.c`. Cost: one cache ioctl per free, never per frame. Host-tested (`tests/t40` rmem-lock), no test on a camera yet.
