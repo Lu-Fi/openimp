@@ -1044,3 +1044,19 @@ What (`src/isp/openimp_isp_mask.h`): a mask the application set stays until the 
 - **T23 first frames:** the driver writes a mask at the end of a frame, so the library keeps the first two frames of a channel with masks back (no encoder, IVS or GetFrame reader sees them; the stream starts 80 ms later at 25 fps). Not in direct (IVDC) mode, where the frame is never in memory. Driver side: #2460.
 - A mask changed while the stream runs takes effect one or two frames later, as before.
 T40 and T41: not measured. Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
+
+### 6.x (#2488) T31: ISP masks count from the corner of the final picture (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`src/isp/openimp_isp_mask_t31.h`, `isp_mask_send` in `src/isp/isp_tseries.c`): a block of `IMP_ISP_Tuning_SetMask` counts from the top left corner of the picture the channel delivers and covers the area set, with every crop, scaler, mirror and flip. Vendor: lib 1.1.6 hands the position on, the ko writes it to 0x9938 + chn * 0x100, and that unit works on the scaler output, before the crop (0x9928) and before the mirror (0x9818).
+
+| channel (T31, sc4336p) | position in the picture, vendor values | now |
+|---|---|---|
+| scaler only | as set | as set |
+| crop + scaler | set - corner of the crop, cut at the edge | as set |
+| crop + scaler, mirror | set + corner of the crop | as set |
+| sensor size (no scaler, no crop), mirror | **not in the picture** (#2491) | as set |
+
+- The driver mirrors a mask as `frame - width - left` (ko md5 b5ba5fa8 0x65858..0x65860); for a channel without scaler and crop `frame` is the crop word of the format, normally 0. The library works out the value that ends at the right place, from the format SET_FMT returned.
+- A mirror / flip or `IMP_ISP_Tuning_SetAutoZoom` on a running channel whose masks have to move: the frames until the new position is written, and three more, are kept back (no encoder, IVS or GetFrame reader sees them).
+- `IMP_ISP_Tuning_GetMask` returns the masks as set, cut to the picture (#2453).
+- Vertical flip in the MSCA is taken to work like the mirror; on the camera measured the sensor does the vertical flip.
+Test: `tests/t31` `isp-mask-crop`. Camera: T31 .21, 18 runs, main and sub stream with different crops, 0 px deviation in every frame with masks.

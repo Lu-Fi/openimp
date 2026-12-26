@@ -589,3 +589,21 @@ check-main: osd-mask-ipu-t31
 # ISP masks over the picture edges (#2453)
 include $(PROJECT_DIR)/tests/isp_mask_clip.mk
 $(eval $(call isp_mask_clip,t31,-DPLATFORM_T31,isp/isp_tseries.c,check-main,repo))
+
+# ISP masks with crop, scaler and mirror (#2488)
+ISP_MASK_CROP_BIN := $(PROJECT_DIR)/build/tests/t31-isp-mask-crop-test
+.PHONY: isp-mask-crop
+check-main: isp-mask-crop
+isp-mask-crop: $(ISP_MASK_CROP_BIN)
+	$<
+	@awk '/^int IMP_FrameSource_EnableChn[^;]*$$/ { in_fn = 1 } in_fn && /fs_set_format\(/ { fmt = NR } \
+		in_fn && /fs_isp_window_store\(chnNum, &fmt\)/ { win = NR } \
+		in_fn && win && /OpenIMP_ISP_MaskChannelOn\(chnNum\)/ { on = NR } in_fn && /^}/ { exit } \
+		END { if (!(fmt && win > fmt && on > win)) { print "FAIL: EnableChn sends the masks before SET_FMT (#2488)"; exit 1 } }' \
+		$(PROJECT_DIR)/src/framesource/framesource_tseries.c
+$(ISP_MASK_CROP_BIN): isp_mask_crop_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $(wildcard $(PROJECT_DIR)/src/isp/openimp_isp_mask*.h)
+	@mkdir -p "$(dir $@)"
+	$(CC) -std=gnu99 -D_GNU_SOURCE -O2 -DPLATFORM_T31 '-D_Static_assert(c,m)=' -w -fno-pie -no-pie \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/src/isp \
+		isp_mask_crop_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c -pthread -lm \
+		-Wl,--wrap=open,--wrap=ioctl -Wl,--unresolved-symbols=ignore-all -o "$@"
