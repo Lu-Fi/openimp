@@ -5138,7 +5138,8 @@ int IMP_ISP_Tuning_GetAFMetrices(void *metrices)
  * the AE block, then sends a block with the day or night limits of
  * move.txt and the enable bytes; DisableMovestate puts the captured block
  * back if the running mode is still the same and asks for an IDR on
- * channel 0.  The stock T31 driver does nothing with the control (OEM
+ * channel 0; without a captured block it sends none (the vendor sends zeros:
+ * maximum integration time 0 and all enable bytes). The stock T31 driver does nothing with the control (OEM
  * no-op), so the visible effects are the IDR and the return values: -1
  * without tuning, 0 once past the checks, also when a request fails.
  * On T10/T20 control 0x800002c is IMAGE_TUNING_CID_SYSTEM_TAB (the 0x70-byte
@@ -5174,9 +5175,12 @@ void openimp_t31_isp_tuning_enabled(void)
     ISPDevice *isp = gISP;
     char path[96];
     FILE *fp;
-    uint32_t *c = tseries_movestate.cfg;
+    uint32_t c[14] = { 0 };
 
+    pthread_mutex_lock(&tseries_movestate_mutex);
     memset(&tseries_movestate, 0, sizeof(tseries_movestate));
+    tseries_movestate.mode = -1;        /* nothing captured yet */
+    pthread_mutex_unlock(&tseries_movestate_mutex);
     if (isp == NULL)
         return;
     /* IMPSensorInfo.name, char[32], at +0x28 of the ISP device */
@@ -5191,6 +5195,9 @@ void openimp_t31_isp_tuning_enabled(void)
                &c[8], &c[9], &c[10], &c[11], &c[12], &c[13]) != 14)
         kmsg_trace("libimp/ISP: %s: short move configuration\n", path);
     fclose(fp);
+    pthread_mutex_lock(&tseries_movestate_mutex);
+    memcpy(tseries_movestate.cfg, c, sizeof(tseries_movestate.cfg));
+    pthread_mutex_unlock(&tseries_movestate_mutex);
 }
 
 /* the AE block bytes the library sends: day (mode 0) or night limits */
@@ -5245,8 +5252,10 @@ int IMP_ISP_Tuning_EnableMovestate(void)
         goto out;
     tseries_movestate.mode = (int32_t)mode;
     memset(tseries_movestate.ae, 0, sizeof(tseries_movestate.ae));
-    if (tseries_tuning_get_ptr(TISP_CID_MOVESTATE, tseries_movestate.ae) != 0)
+    if (tseries_tuning_get_ptr(TISP_CID_MOVESTATE, tseries_movestate.ae) != 0) {
+        tseries_movestate.mode = -1;
         goto out;
+    }
     openimp_t31_movestate_block(ae, tseries_movestate.ae,
                                 tseries_movestate.cfg, (uint32_t)mode);
     (void)tseries_tuning_set_ptr(TISP_CID_MOVESTATE, ae);
