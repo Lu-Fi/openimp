@@ -588,6 +588,9 @@ struct avpu_dma_info {
 } __attribute__((aligned(4)));
 
 #define GET_DMA_MMAP      _IOWR(AVPU_IOC_MAGIC, 26, struct avpu_dma_info)
+/* Not in the vendor driver: thingino/ingenic-sdk common/avpu, fd = mmap
+ * offset, 0 / -EBUSY while mapped / -EINVAL unknown buffer or old driver. */
+#define FREE_DMA_MMAP     _IOW(AVPU_IOC_MAGIC, 27, struct avpu_dma_info)
 #define GET_DMA_FD        _IOWR(AVPU_IOC_MAGIC, 13, struct avpu_dma_info)
 #define GET_DMA_PHY       _IOWR(AVPU_IOC_MAGIC, 18, struct avpu_dma_info)
 #define AL_CMD_UNBLOCK_CHANNEL _IO(AVPU_IOC_MAGIC, 1)
@@ -839,17 +842,17 @@ static int avpu_read_reg_quiet(int fd, unsigned int off, unsigned int *out)
     return avpu_read_reg_internal(fd, off, out, 0);
 }
 
-/* #2290: the AVPU drivers free GET_DMA_MMAP buffers only in release() of
- * the /dev/avpu file, i.e. when the last pool user closes it (the T31
- * hardware JPEG keeps it open for the process, any other channel keeps it
- * open while it exists); munmap does not free them. Unmapped buffers are
- * kept here with the pool generation they belong to and mapped again by
- * their id for the next coherent allocation that fits, so a channel
- * restart reuses its old buffers instead of allocating new ones each
- * time. Entries of an older generation were freed by the kernel and are
- * dropped. The table grows on demand: a buffer that is not listed can never
- * be used again, and the driver cannot free a single one (#2413). A buffer
- * keeps its old content, as one from rmem does. */
+/* #2290: neither munmap nor release() of /dev/avpu frees a GET_DMA_MMAP
+ * buffer in the vendor driver (T40 1.3.1, T41 1.2.5 avpu_main.c:145-161 only
+ * frees the list node): it is gone until the reboot. A driver with
+ * FREE_DMA_MMAP takes an unmapped buffer back at once. With any other one
+ * the buffer is kept here with the pool generation it belongs to and mapped
+ * again by its id for the next coherent allocation that fits, so a channel
+ * restart reuses its old buffers. An id is valid only in the open that
+ * allocated it: entries of an older generation cannot be mapped any more
+ * and are dropped. The table grows on demand: a buffer that is not listed
+ * can never be used again (#2413). A buffer keeps its old content, as one
+ * from rmem does. */
 #define AVPU_COH_FREE_STEP 48u
 struct avpu_coh_entry {
     unsigned int gen;
@@ -926,6 +929,7 @@ static int avpu_coh_take(int fd, unsigned int gen, size_t size,
             out->from_rmem = 0;
             out->shared = 0;
             out->pool_gen = gen;
+            out->pool_fd = fd;
             out->coh_cap = g_avpu_coh_free[best].cap;
             ret = 0;
         }
@@ -934,6 +938,31 @@ static int avpu_coh_take(int fd, unsigned int gen, size_t size,
     g_avpu_coh_free_n = n;
     pthread_mutex_unlock(&g_avpu_coh_lock);
     return ret;
+}
+
+/* Hand an unmapped buffer back to the driver; 0 when it is freed. The caller
+ * has taken the core off the buffer. A driver without the ioctl logs every
+ * unknown one, so it is asked only once. */
+static int avpu_coh_free(int fd, unsigned int gen, int off)
+{
+    static int no_ioctl;    /* 1 = not supported, -1 = worked before */
+    struct avpu_dma_info info __attribute__((aligned(4)));
+
+    if (!gen || __atomic_load_n(&no_ioctl, __ATOMIC_RELAXED) > 0 ||
+        AL_DevicePool_Generation(fd) != gen)
+        return -1;
+    memset(&info, 0, sizeof(info));
+    info.fd = (uint32_t)off;
+    if (ioctl(fd, FREE_DMA_MMAP, &info) == 0) {
+        __atomic_store_n(&no_ioctl, -1, __ATOMIC_RELAXED);
+        return 0;
+    }
+    if ((errno == EINVAL || errno == ENOTTY) &&
+        __atomic_load_n(&no_ioctl, __ATOMIC_RELAXED) == 0) {
+        __atomic_store_n(&no_ioctl, 1, __ATOMIC_RELAXED);
+        LOG_CODEC("AVPU: driver without FREE_DMA_MMAP, buffers are kept for reuse");
+    }
+    return -1;
 }
 
 /* Allocate a coherent DMA buffer from AVPU driver via GET_DMA_MMAP and mmap it */
@@ -964,6 +993,7 @@ static int avpu_alloc_mmap(int fd, size_t size, AvpuDMABuf* out)
         LOG_CODEC("AVPU mmap failed off=0x%x size=%zu: %s", info.fd, size, strerror(errno));
         /* Some kernels reject offset==0; allocate another buffer to skip id 0 */
         if (errno == EINVAL && info.fd == 0 && tries == 0) {
+            (void)avpu_coh_free(fd, gen, 0);
             memset(&info, 0, sizeof(info));
             info.size = (uint32_t)size;
             LOG_CODEC("AVPU: retry GET_DMA_MMAP to avoid offset 0");
@@ -975,7 +1005,7 @@ static int avpu_alloc_mmap(int fd, size_t size, AvpuDMABuf* out)
             continue;
         }
         /* the kernel buffer stays allocated: keep it for a later try */
-        if (info.fd != 0)
+        if (avpu_coh_free(fd, gen, info.fd) != 0 && info.fd != 0)
             avpu_coh_put(gen, info.fd, info.phy_addr, size);
         return -1;
     }
@@ -989,6 +1019,7 @@ static int avpu_alloc_mmap(int fd, size_t size, AvpuDMABuf* out)
     out->from_rmem = 0;
     out->shared = 0;
     out->pool_gen = gen;
+    out->pool_fd = fd;
     out->coh_cap = size;
     LOG_CODEC("AVPU: dma-mmap ok phys=0x%08x off=0x%x size=%zu map=%p", info.phy_addr, info.fd, size, map);
     return 0;
@@ -1177,8 +1208,9 @@ static void avpu_release_dma_buf(AvpuDMABuf *buf)
         munmap(buf->map, buf->size);
         buf->map = NULL;
         /* #2290: munmap does not free a GET_DMA_MMAP buffer */
-        avpu_coh_put(buf->pool_gen, buf->mmap_off, buf->phy_addr,
-                     buf->coh_cap ? buf->coh_cap : buf->size);
+        if (avpu_coh_free(buf->pool_fd, buf->pool_gen, buf->mmap_off) != 0)
+            avpu_coh_put(buf->pool_gen, buf->mmap_off, buf->phy_addr,
+                         buf->coh_cap ? buf->coh_cap : buf->size);
     }
     if (buf->dmabuf_fd >= 0) {
         close(buf->dmabuf_fd);

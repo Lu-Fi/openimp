@@ -7,7 +7,9 @@
  *
  * Builds the real src/t40/codec-t40.c + src/device_pool.c for the host
  * (T31, T40, T41) with a fake GET_DMA_MMAP / mmap / munmap that model the
- * driver: buffers by id, freed only when the file closes.
+ * driver: buffers by id; the vendor driver never frees one. With the
+ * argument "free" the driver has FREE_DMA_MMAP: every unmapped buffer goes
+ * back at once, also the id 0 one that some kernels cannot map.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -40,6 +42,8 @@ void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
 #define MAXB 256
 static size_t kbuf_size[MAXB];     /* kernel buffers of the open file */
 static int kbuf_n, kernel_allocs, live_maps, fail_next_mmap;
+static int has_free, reject_off0, free_calls, live_bufs;
+static void *kbuf_map[MAXB];
 
 static int fake_ioctl(int fd, unsigned long req, ...)
 {
@@ -50,8 +54,23 @@ static int fake_ioctl(int fd, unsigned long req, ...)
     va_start(ap, req);
     info = va_arg(ap, struct avpu_dma_info *);
     va_end(ap);
+    if (req == FREE_DMA_MMAP) {
+        unsigned int id = info->fd >> 12;
+
+        free_calls++;
+        errno = EINVAL;
+        if (!has_free || id >= (unsigned int)kbuf_n || !kbuf_size[id])
+            return -1;
+        errno = EBUSY;
+        if (kbuf_map[id])
+            return -1;
+        kbuf_size[id] = 0;
+        live_bufs--;
+        return 0;
+    }
     if (req != GET_DMA_MMAP || kbuf_n >= MAXB)
         return 0;
+    live_bufs++;
     kbuf_size[kbuf_n] = info->size;
     info->phy_addr = 0x02000000u + (uint32_t)kbuf_n * 0x100000u;
     info->fd = (uint32_t)kbuf_n << 12;
@@ -70,18 +89,21 @@ static void *fake_mmap(void *a, size_t l, int p, int f, int fd, off_t off)
         errno = ENOMEM;
         return MAP_FAILED;
     }
-    if (id < 0 || id >= kbuf_n || l > kbuf_size[id]) {
+    if (id < 0 || id >= kbuf_n || l > kbuf_size[id] || (!id && reject_off0)) {
         errno = EINVAL;
         return MAP_FAILED;
     }
     live_maps++;
-    return malloc(l);
+    return kbuf_map[id] = malloc(l);
 }
 
 static int fake_munmap(void *a, size_t l)
 {
     (void)l;
     live_maps--;
+    for (int i = 0; i < kbuf_n; i++)
+        if (kbuf_map[i] == a)
+            kbuf_map[i] = NULL;
     free(a);
     return 0;
 }
@@ -108,11 +130,47 @@ static void end_session(AvpuDMABuf *b)
         avpu_release_dma_buf(&b[i]);
 }
 
-int main(void)
+static int free_ioctl_cases(void)
+{
+    AvpuDMABuf b[9], x;
+    int keeper = AL_DevicePool_Open("/dev/null");
+    int fd = AL_DevicePool_Open("/dev/null");
+
+    has_free = reject_off0 = 1;
+    for (int cycle = 0; cycle < 20; cycle++) {
+        session(fd, 1, b);
+        CHECK(live_bufs == 9 && live_maps == 9);
+        end_session(b);
+        CHECK(live_bufs == 0 && live_maps == 0 && g_avpu_coh_free_n == 0);
+    }
+    /* mmap failure after GET_DMA_MMAP */
+    fail_next_mmap = 1;
+    CHECK(avpu_alloc_mmap(fd, 0x1000, &x) == -1);
+    CHECK(live_bufs == 0);
+    /* the pool was opened again: the old id is not freed in the new file */
+    memset(&x, 0, sizeof(x));
+    CHECK(avpu_alloc_mmap(fd, 0x1000, &x) == 0);
+    AL_DevicePool_Close(fd);
+    AL_DevicePool_Close(keeper);
+    fd = AL_DevicePool_Open("/dev/null");
+    free_calls = 0;
+    avpu_release_dma_buf(&x);
+    CHECK(free_calls == 0);
+    AL_DevicePool_Close(fd);
+    if (fails)
+        return 1;
+    printf("coherent-reuse free: OK (%d kernel buffers)\n", kernel_allocs);
+    return 0;
+}
+
+int main(int argc, char **argv)
 {
     AvpuDMABuf b[9];
     AvpuDMABuf x;
     int keeper, fd, cycle, first;
+
+    if (argc > 1 && !strcmp(argv[1], "free"))
+        return free_ioctl_cases();
 
     keeper = AL_DevicePool_Open("/dev/null"); /* e.g. the T31 hardware JPEG */
     fd = AL_DevicePool_Open("/dev/null");
@@ -184,7 +242,7 @@ int main(void)
             avpu_release_dma_buf(&many[i]);
     }
     CHECK(live_maps == 0);
-    /* last pool user closes: the driver frees everything, ids restart */
+    /* last pool user closes: ids restart */
     AL_DevicePool_Close(fd);
     AL_DevicePool_Close(keeper);
     kbuf_n = 0;
@@ -197,6 +255,7 @@ int main(void)
         end_session(b);
     }
     AL_DevicePool_Close(fd);
+    CHECK(free_calls == 1);     /* an old driver logs it: asked only once */
     if (fails) {
         fprintf(stderr, "coherent-reuse: %d failure(s), %d kernel buffers\n",
                 fails, kernel_allocs);

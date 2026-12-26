@@ -466,6 +466,7 @@ coherent-reuse:
 			$(PROJECT_DIR)/src/device_pool.c $(PROJECT_DIR)/src/openimp_profile.c -pthread \
 			-Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/coherent-reuse-$$p || exit 1; \
 		timeout 60 $(PROJECT_DIR)/build/tests/coherent-reuse-$$p || exit 1; \
+		timeout 60 $(PROJECT_DIR)/build/tests/coherent-reuse-$$p free || exit 1; \
 	done
 
 .PHONY: fs-hold
