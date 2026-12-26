@@ -572,10 +572,14 @@ static int mosaic(uint8_t *frame, const IMPOSDMosaicAttr *m, int stride)
 {
     int i, j, cell;
 
+    /* beyond vendor (O-15): the vendor tests the right and bottom edge
+     * only, in 32 bits; a negative x / y writes in front of the frame */
+    if (m->x < 0 || m->y < 0 || m->mosaic_width < 0 || m->mosaic_height < 0 ||
+        (long long)m->x + m->mosaic_width > m->frame_width ||
+        (long long)m->y + m->mosaic_height > m->frame_height)
+        return T23_OSD_ERR_NOT_SUPPORT;
     if (((m->x | m->y | m->mosaic_width | m->mosaic_height | m->frame_width |
-          m->frame_height) & 1) ||
-        m->frame_width < m->x + m->mosaic_width ||
-        m->frame_height < m->y + m->mosaic_height || m->mosaic_min_size <= 0)
+          m->frame_height) & 1) || m->mosaic_min_size <= 0)
         return T23_OSD_ERR_NOT_SUPPORT;
     cell = m->mosaic_min_size;
     for (i = 0; i < m->mosaic_width; i++) {
@@ -717,6 +721,16 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
 
                 a = (r->attr.rect.p0.y < r->attr.rect.p1.y ? r->attr.rect.p0.y : r->attr.rect.p1.y) - lw;
                 b = (r->attr.rect.p0.y > r->attr.rect.p1.y ? r->attr.rect.p0.y : r->attr.rect.p1.y) + lw + 1;
+                /* horizontal / vertical lines start at line.p0, which the
+                 * rectangle need not cover (draw_line_region, O-16) */
+                if (r->attr.type == OSD_REG_HORIZONTAL_LINE || r->attr.type == OSD_REG_VERTICAL_LINE) {
+                    int32_t len = (int32_t)r->attr.data.lineRectData.linelength;
+
+                    if (len <= 0)
+                        len = r->attr.rect.p1.y - r->attr.rect.p0.y + 1;
+                    a = r->attr.line.p0.y;
+                    b = a + (r->attr.type == OSD_REG_VERTICAL_LINE ? len : lw > 0 ? lw : 1);
+                }
             } else {
                 a = (int32_t)((float)r->attr.rect.p0.y * sy) + g->offPos.y;
                 b = (int32_t)((float)r->attr.rect.p1.y * sy) + g->offPos.y;
@@ -1077,7 +1091,11 @@ int IMP_OSD_SetPoolSize(int size)
     /* Pictures get their own rmem buffers here, so the pool size is only
      * recorded (the OEM pre-allocates a pool of this size). */
     if (size <= 0)
-        return -1;
+#if defined(PLATFORM_T40)
+        return -1;                      /* T40 1.3.1 osd.c.o 0x5b58 */
+#else
+        return T23_OSD_ERR_PARAM;       /* T23 1.3.0 0x5f70, T32 / T33 / T41 too */
+#endif
     pthread_mutex_lock(&osd_lock);
     osd_pool_size = size;
     pthread_mutex_unlock(&osd_lock);
@@ -1293,6 +1311,10 @@ int IMP_OSD_DestroyGroup(int group)
             osd_regions[i]->registered &= ~(1u << group);
     }
     memset(&osd_groups[group], 0, sizeof(osd_groups[group]));
+#if defined(PLATFORM_T41)
+    /* GetRegionLuma must not read the frame of a group that is gone (O-19) */
+    memset(&osd_luma[group ? 1 : 0], 0, sizeof(osd_luma[0]));
+#endif
     /* vendor ipu_deinit in DestroyGroup: close /dev/ipu with the last group */
     for (i = 0; i < T23_OSD_GROUPS && !osd_groups[i].created; i++)
         ;
@@ -1303,6 +1325,44 @@ int IMP_OSD_DestroyGroup(int group)
     (void)OpenIMP_FrameSource_RegisterSink(DEV_ID_OSD, group, NULL, NULL);
 #endif
     return 0;
+}
+
+/* IMP_System_Exit.  Vendor OSDExit (T23 1.3.0 osd.c.o 0x19dc, the same in
+ * T32 2.2.0, T33 2.0.2.1, T40 1.3.1 and T41 1.2.5) frees the whole OSD
+ * context: groups, regions and pictures of the old session are gone and the
+ * next IMP_System_Init starts empty (O-18; T20..T31: #2327). */
+void openimp_t23_osd_exit(void)
+{
+#if defined(PLATFORM_T32)
+    uint32_t created = 0;
+#endif
+    int i;
+
+    pthread_mutex_lock(&osd_lock);
+    for (i = 0; i < T23_OSD_REGIONS; i++) {
+        if (!osd_regions[i])
+            continue;
+        free_bitmaps(osd_regions[i]);
+        free(osd_regions[i]);
+        osd_regions[i] = NULL;
+    }
+#if defined(PLATFORM_T32)
+    for (i = 0; i < T23_OSD_GROUPS; i++)
+        if (osd_groups[i].created)
+            created |= 1u << i;
+#endif
+    memset(osd_groups, 0, sizeof(osd_groups));
+    osd_pool_size = 0;
+#if defined(PLATFORM_T41)
+    memset(osd_luma, 0, sizeof(osd_luma));
+#endif
+    t23_osd_ipu_release(&osd_ipu, ipu_dev_close);
+    pthread_mutex_unlock(&osd_lock);
+#if defined(PLATFORM_T32)
+    for (i = 0; i < T23_OSD_GROUPS; i++)
+        if (created & (1u << i))
+            (void)OpenIMP_FrameSource_RegisterSink(DEV_ID_OSD, i, NULL, NULL);
+#endif
 }
 
 int IMP_OSD_AttachToGroup(IMPCell *from, IMPCell *to)
@@ -1401,10 +1461,11 @@ static int check_region_group(IMPRgnHandle handle, int group,
 {
     struct t23_osd_region *r;
 
-    if (!valid_group(group))
-        return T23_OSD_ERR_CHNID;
+    /* the handle first, as the vendor (T23 1.3.0 0x521c, then 0x5228) */
     if (handle < 0 || handle >= T23_OSD_REGIONS)
         return T23_OSD_ERR_PARAM;
+    if (!valid_group(group))
+        return T23_OSD_ERR_CHNID;
     r = osd_regions[handle];
     if (!r || !osd_groups[group].created ||
         (need_reg && !(r->registered & (1u << group))))
@@ -1417,6 +1478,8 @@ int IMP_OSD_RegisterRgn(IMPRgnHandle handle, int group,
                         IMPOSDGrpRgnAttr *attr)
 {
     struct t23_osd_region *r;
+    IMPOSDRgnAttr isp_attr;
+    int isp = 0;
     int ret;
 
     pthread_mutex_lock(&osd_lock);
@@ -1427,12 +1490,17 @@ int IMP_OSD_RegisterRgn(IMPRgnHandle handle, int group,
             r->grp[group] = *attr;
         else
             memset(&r->grp[group], 0, sizeof(r->grp[group]));
+        if (attr && attr->show &&
+            (r->attr.type == OSD_REG_ISP_LINE_RECT ||
+             r->attr.type == OSD_REG_ISP_COVER)) {
+            /* a copy: DestroyRgn may free r once the lock is dropped */
+            isp = 1;
+            isp_attr = r->attr;
+        }
     }
     pthread_mutex_unlock(&osd_lock);
-    if (ret == 0 && attr && attr->show &&
-        (r->attr.type == OSD_REG_ISP_LINE_RECT ||
-         r->attr.type == OSD_REG_ISP_COVER))
-        (void)IMP_OSD_SetRgnAttr_ISP(&r->attr, 1);
+    if (isp)
+        (void)IMP_OSD_SetRgnAttr_ISP(&isp_attr, 1);
     return ret;
 }
 
