@@ -21,6 +21,12 @@
 
 extern int IMP_ISP_WDR_ENABLE(int mode);
 extern int IMP_ISP_WDR_ENABLE_Get(int *mode);
+#if !defined(PLATFORM_T23) && !defined(PLATFORM_T31)
+extern int IMP_ISP_SetAeAlgoFunc(void *func);
+extern int IMP_ISP_SetAwbAlgoFunc(void *func);
+extern int IMP_ISP_SetFixedContraster(int mode);
+extern int IMP_ISP_Tuning_GetAeHist_Origin(void *hist);
+#endif
 
 ISPDevice *gISP;
 static int failures;
@@ -185,6 +191,47 @@ static void test_state(void)
     CHECK(gISP->opened == 1);
 }
 
+/* a call this SoC does not have: -1 / ENOTSUP and no request to the driver (I-06, I-13, I-24, I-34) */
+#define REFUSED(call) do { int n = n_ioctl; errno = 0; \
+        CHECK((call) == -1 && errno == ENOTSUP && n_ioctl == n); } while (0)
+
+static void test_unsupported(void)
+{
+    static uint32_t buf[128];
+    void *p = buf;
+
+    (void)p;
+    CHECK(IMP_ISP_EnableTuning() == 0);
+#if defined(PLATFORM_T23) || defined(PLATFORM_T31)
+    REFUSED(IMP_ISP_Tuning_SetRawDRC(p));
+    REFUSED(IMP_ISP_Tuning_GetRawDRC(p));
+    REFUSED(IMP_ISP_Tuning_SetSinterDnsAttr(p));
+    REFUSED(IMP_ISP_Tuning_GetSinterDnsAttr(p));
+    REFUSED(IMP_ISP_Tuning_SetTemperDnsAttr(p));
+    REFUSED(IMP_ISP_Tuning_GetTemperDnsAttr(p));
+#else
+    REFUSED(IMP_ISP_SetAeAlgoFunc(p));
+    REFUSED(IMP_ISP_SetAwbAlgoFunc(p));
+    REFUSED(IMP_ISP_Tuning_SetAeTargetList(p));
+    REFUSED(IMP_ISP_Tuning_GetAeTargetList(p));
+    REFUSED(IMP_ISP_Tuning_SetISPCustomMode(1));
+    REFUSED(IMP_ISP_Tuning_GetISPCustomMode(p));
+    REFUSED(IMP_ISP_Tuning_EnableDRC(1));
+    REFUSED(IMP_ISP_SetFixedContraster(1));
+    REFUSED(IMP_ISP_Tuning_GetAeHist_Origin(p));
+#if defined(PLATFORM_T20) || defined(PLATFORM_T30)
+    REFUSED(IMP_ISP_Tuning_SetModuleControl(p));
+    REFUSED(IMP_ISP_Tuning_GetModuleControl(p));
+#endif
+#if defined(PLATFORM_T30)
+    REFUSED(IMP_ISP_Tuning_SetFrontCrop(p));
+    REFUSED(IMP_ISP_Tuning_GetFrontCrop(p));
+    REFUSED(IMP_ISP_Tuning_GetAeLuma(p));
+#endif
+#endif
+    CHECK(IMP_ISP_DisableTuning() == 0);
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -197,6 +244,7 @@ int main(void)
     CHECK(IMP_ISP_Open() == 0 && gISP != NULL && gISP->fd >= 0);
     test_sensor_buffers();
     test_state();
+    test_unsupported();
     if (failures)
         return 1;
     puts("isp_state_test: ok");

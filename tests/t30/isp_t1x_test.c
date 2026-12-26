@@ -226,7 +226,7 @@ static void test_t21_module_control(void)
     CHECK(IMP_ISP_Tuning_GetModuleControl(&ctl) == 0);
     CHECK(calls == 1 && last_cmd == 1 && last_subcmd == 0x80000e2);
     driver_ret = -EPERM;
-    CHECK(IMP_ISP_Tuning_SetModuleControl(&ctl) == 0); /* driver refuses: cache fallback */
+    CHECK(IMP_ISP_Tuning_SetModuleControl(&ctl) == -1); /* the driver refuses: vendor 0x58f5c returns the ioctl result */
     CHECK(IMP_ISP_Tuning_GetModuleControl(&ctl) != 0);
     driver_ret = 0;
 }
