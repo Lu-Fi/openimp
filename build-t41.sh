@@ -175,24 +175,24 @@ do
 done
 
 # IMP_DMIC_*: shared src/t31 DMIC module, OSS3 ioctl variant (PLATFORM_T41)
-"$compiler" $strict_flags -I"$T41_HEADERS" -I"$project_dir/src" \
+"$compiler" $strict_flags -isystem "$T41_HEADERS" -I"$project_dir/src" \
     -c "$project_dir/src/t31/openimp_t31_dmic.c" \
     -o "$output_dir/t41_dmic.o"
 
 for source in openimp_p3_controls openimp_p3_audio openimp_p3_compat
 do
-    "$compiler" $strict_flags -I"$T41_HEADERS" \
+    "$compiler" $strict_flags -isystem "$T41_HEADERS" \
         -c "$project_dir/src/t40/$source.c" \
         -o "$output_dir/$source.o"
 done
 
 # IMP_ISP_SetVicDoneCbFunc / IMP_ISP_RAW_RwControl worker threads (vendor 1.2.5 protocol, #320)
-"$compiler" $strict_flags -I"$T41_HEADERS" -I"$project_dir/src" \
+"$compiler" $strict_flags -isystem "$T41_HEADERS" -I"$project_dir/src" \
     -c "$project_dir/src/t40/openimp_t41_rawvic.c" \
     -o "$output_dir/openimp_t41_rawvic.o"
 
 # IMP_ISP_RAW_RowControl (vendor 1.2.5 export, not in its header, #1385)
-"$compiler" $strict_flags -I"$T41_HEADERS" -I"$project_dir/src" \
+"$compiler" $strict_flags -isystem "$T41_HEADERS" -I"$project_dir/src" \
     -c "$project_dir/src/t40/openimp_t41_rawrow.c" \
     -o "$output_dir/openimp_t41_rawrow.o"
 
@@ -202,18 +202,18 @@ done
     -o "$output_dir/openimp_t4x_ispmid.o"
 
 # custom AE/AWB callbacks (IMP_ISP_SetAeAlgoFunc / SetAwbAlgoFunc), the vendor protocol shared with T40 (#76)
-"$compiler" $strict_flags -I"$T41_HEADERS" -I"$project_dir/src" \
+"$compiler" $strict_flags -isystem "$T41_HEADERS" -I"$project_dir/src" \
     -c "$project_dir/src/t40/openimp_p1_algo.c" \
     -o "$output_dir/openimp_p1_algo.o"
 
 # T41 ISP calls without a streamer (backlog #75/#76): vendor 1.2.5/1.2.6 pass-throughs, two documented ENOTSUP
-"$compiler" $strict_flags -I"$T41_HEADERS" -I"$project_dir/src" \
+"$compiler" $strict_flags -isystem "$T41_HEADERS" -I"$project_dir/src" \
     -c "$project_dir/src/t40/openimp_t41_isp_extra.c" \
     -o "$output_dir/openimp_t41_isp_extra.o"
 
 # ISP-drawn OSD (IMP_ISP_Tuning_*OsdRgn, IMP_OSD_*_ISP, Set/GetOSDAttr/Block):
 # the T40 region code with the T41 notify path (vendor T41 header types)
-"$compiler" $strict_flags -I"$T41_HEADERS" -I"$project_dir/src" \
+"$compiler" $strict_flags -isystem "$T41_HEADERS" -I"$project_dir/src" \
     -c "$project_dir/src/t40/openimp_t40_isp_osd.c" \
     -o "$output_dir/openimp_t41_isp_osd.o"
 
