@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "alcodec/EncHwScalingList.h"
 #include "t40_ep1.h"
 #include "t40_lambda.h"
 
@@ -71,17 +72,6 @@ int openimp_t41_update_ep1_lambda_fixqp(void *ep1, size_t size, int intra,
     }
     return 0;
 }
-
-int32_t AL_AVC_GenerateHwScalingList(void *scaling, void *scratch);
-int32_t AL_AVC_WriteEncHwScalingList(void *scaling, void *scratch,
-                                     uint32_t *output);
-int32_t AL_AVC_WriteEncHwScalingListT41(void *scaling, void *scratch,
-                                        uint32_t *output);
-int32_t AL_HEVC_GenerateHwScalingList(void *scaling, void *scratch);
-int32_t AL_HEVC_WriteEncHwScalingList(void *scaling, void *scratch,
-                                      uint32_t *output);
-int32_t AL_HEVC_WriteEncHwScalingListT41(void *scaling, void *scratch,
-                                         uint32_t *output);
 
 /* The stock AVC/HEVC lambda tables (used when no external Lambdas.hex
  * override exists) are generated from the HM/JM lambda formula, see

@@ -3,33 +3,31 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "alcodec/EncHwScalingList.h"
 #include "t40/t40_ep1.h"
 
 /* The layout test exercises only the lambda prefix.  Initialization's
  * scaling-list calls are linked here as harmless host stubs. */
-int32_t AL_AVC_GenerateHwScalingList(void *scaling, void *scratch)
+void AL_AVC_GenerateHwScalingList(const void *lists, void *scratch)
 {
-    (void)scaling;
+    (void)lists;
     (void)scratch;
-    return 0;
 }
 
-int32_t AL_AVC_WriteEncHwScalingList(void *scaling, void *scratch,
+void AL_AVC_WriteEncHwScalingList(const void *lists, const void *scratch,
+                                  uint32_t *output)
+{
+    (void)lists;
+    (void)scratch;
+    (void)output;
+}
+
+void AL_AVC_WriteEncHwScalingListT41(const void *lists, const void *scratch,
                                      uint32_t *output)
 {
-    (void)scaling;
+    (void)lists;
     (void)scratch;
     (void)output;
-    return 0;
-}
-
-int32_t AL_AVC_WriteEncHwScalingListT41(void *scaling, void *scratch,
-                                        uint32_t *output)
-{
-    (void)scaling;
-    (void)scratch;
-    (void)output;
-    return 0;
 }
 
 /* Vendor libimp 1.2.6 EP1 under FixQP (capture .34 sc5336, 1280x720

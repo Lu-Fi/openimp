@@ -7,28 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "alcodec/EncHwScalingList.h"
 #include "t40/t40_ep1.h"
-
-int32_t AL_AVC_GenerateHwScalingList(void *scaling, void *scratch);
-int32_t AL_AVC_WriteEncHwScalingList(void *scaling, void *scratch,
-                                     uint32_t *output);
-int32_t AL_AVC_WriteEncHwScalingListT41(void *scaling, void *scratch,
-                                        uint32_t *output);
-int32_t AL_HEVC_GenerateHwScalingList(void *scaling, void *scratch);
-int32_t AL_HEVC_WriteEncHwScalingList(void *scaling, void *scratch,
-                                      uint32_t *output);
-int32_t AL_HEVC_WriteEncHwScalingListT41(void *scaling, void *scratch,
-                                         uint32_t *output);
-
-/* EncHwScalingList.c asserts through the vendor's __assert(..., &_gp) */
-char _gp;
-int32_t __assert(const char *expr, const char *file, int32_t line,
-                 const char *fn, void *gp)
-{
-    (void)gp;
-    fprintf(stderr, "%s:%d %s: %s\n", file, (int)line, fn, expr);
-    abort();
-}
 
 static uint32_t crc32_of(const uint8_t *p, size_t n)
 {
