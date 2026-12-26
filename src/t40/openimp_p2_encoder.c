@@ -2119,6 +2119,10 @@ extern int VBMGetFrame(int chn, void **frame);
 #define P2_FS_TRY_FRAME(chn, frame) VBMGetFrame((chn), (frame))
 #elif defined(PLATFORM_T40)
 extern int OpenIMP_T40_FrameSource_TryGetFrame(int channel, void **frame);
+/* #2306: the frame of encoder channel enc, also one another reader dequeued
+ * (weak: host tests link the encoder alone) */
+extern int OpenIMP_P1_EncoderFrame(int channel, void **frame, int enc, uint32_t wait_ms) __attribute__((weak));
+extern void OpenIMP_P1_EncoderReset(int enc) __attribute__((weak));
 #define P2_FS_TRY_FRAME(chn, frame) OpenIMP_T40_FrameSource_TryGetFrame((chn), (frame))
 #elif defined(PLATFORM_T41)
 /* The encoder is a consumer of the capture queue: it does not go through the
@@ -2126,13 +2130,20 @@ extern int OpenIMP_T40_FrameSource_TryGetFrame(int channel, void **frame);
  * only IMP_FrameSource_GetFrame). */
 extern int OpenIMP_FrameSource_ConsumerGetFrame(int channel, void **frame)
     __attribute__((weak));
-static inline int p2_fs_try_frame(int chn, void **frame)
+/* #2306: as on T40 */
+extern int OpenIMP_P1_EncoderFrame(int channel, void **frame, int enc, uint32_t wait_ms) __attribute__((weak));
+extern void OpenIMP_P1_EncoderReset(int enc) __attribute__((weak));
+static inline int p2_fs_try_frame(int chn, void **frame, int enc)
 {
+    if (OpenIMP_P1_EncoderFrame)
+        return OpenIMP_P1_EncoderFrame(chn, frame, enc, 1000u);
     return OpenIMP_FrameSource_ConsumerGetFrame
         ? OpenIMP_FrameSource_ConsumerGetFrame(chn, frame)
         : IMP_FrameSource_GetFrame(chn, frame);
 }
-#define P2_FS_TRY_FRAME(chn, frame) p2_fs_try_frame((chn), (frame))
+#define P2_FS_TRY_FRAME(chn, frame) p2_fs_try_frame((chn), (frame), p2_fs_reader(ch, channel))
+/* a JPEG channel off the video fan-out reads single frames: no slot */
+#define p2_fs_reader(ch, i) ((ch)->codec_type == IMP_ENC_TYPE_JPEG ? -1 : (i))
 #else
 #define P2_FS_TRY_FRAME(chn, frame) IMP_FrameSource_GetFrame((chn), (frame))
 #endif
@@ -4675,6 +4686,9 @@ int IMP_Encoder_StartRecvPic(int channel)
 #if defined(PLATFORM_T41)
     int mark_src = -1;
 #endif
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    int was_receiving;
+#endif
 
     /* T41 1.2.6 0x7fc0: channel >= 8 0x80040001 (0x803c), not created
      * 0x80040008 (0x80c8); created but not registered is OpenIMP's -1 */
@@ -4725,6 +4739,9 @@ int IMP_Encoder_StartRecvPic(int channel)
      * 0x6a2a8 (+676), T41 1.2.5 0x37ef8 (+416). */
     if (ch->codec && ch->codec_type != IMP_ENC_TYPE_JPEG)
         (void)p2_request_idr_locked(channel, ch->codec);
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    was_receiving = ch->receiving;
+#endif
     ch->receiving = 1;
 #if defined(P2_PUSH)
     __atomic_store_n(&ch->push_on,
@@ -4732,6 +4749,10 @@ int IMP_Encoder_StartRecvPic(int channel)
                      __ATOMIC_RELEASE);
 #endif
     pthread_mutex_unlock(&ch->lock);
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    if (!was_receiving && OpenIMP_P1_EncoderReset)
+        OpenIMP_P1_EncoderReset(channel);   /* #2306: no frame from before the start */
+#endif
 #if defined(PLATFORM_T41)
     if (mark_src >= 0 && OpenIMP_P1_StartMark)
         OpenIMP_P1_StartMark(mark_src);     /* outside ch->lock: takes the P1 lock */
@@ -4791,6 +4812,10 @@ int IMP_Encoder_StopRecvPic(int channel)
     __atomic_store_n(&ch->push_on, 0, __ATOMIC_RELEASE);
 #endif
     pthread_mutex_unlock(&ch->lock);
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    if (OpenIMP_P1_EncoderReset)
+        OpenIMP_P1_EncoderReset(channel);
+#endif
     dropped = p2_drop_unread_stream(ch, &idr);
     if (dropped && ch->codec_type != IMP_ENC_TYPE_JPEG)
         IMP_LOG_INFO("Encoder", "StopRecvPic: chn %d dropped %d unread "
@@ -6589,9 +6614,12 @@ p2_fps_mask_next:
          * blocking) frame channel 1 ms apart and wakes this thread once,
          * with the frame; StopRecvPic and the deadline are seen every
          * P2_T40_FRAME_WAIT_SLICE_MS. */
-        while (OpenIMP_T40_FrameSource_WaitFrame(
-                   ch->source_channel, &frame,
-                   P2_T40_FRAME_WAIT_SLICE_MS) != 0) {
+        while ((OpenIMP_P1_EncoderFrame
+                    ? OpenIMP_P1_EncoderFrame(ch->source_channel, &frame,
+                          ch->codec_type == IMP_ENC_TYPE_JPEG ? -1 : channel,
+                          P2_T40_FRAME_WAIT_SLICE_MS)
+                    : OpenIMP_T40_FrameSource_WaitFrame(ch->source_channel, &frame,
+                          P2_T40_FRAME_WAIT_SLICE_MS)) != 0) {
             if (!timeout_ms || p2_monotonic_us() >= frame_deadline_us ||
                 !__atomic_load_n(&ch->receiving, __ATOMIC_RELAXED))
                 goto done;

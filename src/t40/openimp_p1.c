@@ -309,6 +309,7 @@ struct openimp_fs_buffer {
     void *virtual_address;
     uint32_t size;
     uint32_t queued;
+    uint32_t refs;                  /* readers that have the frame (openimp_p1_share.h) */
 #if defined(PLATFORM_T40)
     int64_t queued_us;              /* CLOCK_MONOTONIC_RAW of the QBUF */
 #endif
@@ -395,6 +396,7 @@ struct openimp_p1_state {
 };
 
 static struct openimp_p1_state p1;
+static int p1_get_frame_attempts(int channel, IMPFrameInfo **frame, int max_attempts);
 static volatile uint32_t p1_lock;
 
 extern int64_t IMP_System_GetTimeStamp(void);
@@ -1403,9 +1405,6 @@ int IMP_FrameSource_GetDelay(int channel, int *cnt)
 
 extern int IMP_FrameSource_GetFrame(int channel, IMPFrameInfo **frame);
 extern int IMP_FrameSource_ReleaseFrame(int channel, IMPFrameInfo *frame);
-#if defined(PLATFORM_T41)
-static int p1_get_frame_attempts(int channel, IMPFrameInfo **frame, int max_attempts);
-#endif
 
 static uint64_t fs_mono_us(void)
 {
@@ -1509,11 +1508,7 @@ int IMP_FrameSource_GetTimedFrame(int channel, IMPFrameTimestamp *framets,
         if (fs_mono_us() > deadline)
             return FS_ERR_TIMEOUT;
         /* pull one frame: GetFrame feeds the cache */
-#if defined(PLATFORM_T41)
         if (p1_get_frame_attempts(channel, &pull, 1000) == 0 && pull)
-#else
-        if (IMP_FrameSource_GetFrame(channel, &pull) == 0 && pull)
-#endif
             (void)IMP_FrameSource_ReleaseFrame(channel, pull);
         else
             usleep(2000);
@@ -1772,6 +1767,8 @@ int IMP_FrameSource_GetChnAttr(int channel, IMPFSChnAttr *attr)
     return 0;
 }
 
+static void p1_app_copy_free(int channel);
+
 int IMP_FrameSource_SetFrameDepth(int channel, int depth)
 {
     if (channel < 0 || channel >= OPENIMP_FS_CHANNELS || depth < 0)
@@ -1779,6 +1776,8 @@ int IMP_FrameSource_SetFrameDepth(int channel, int depth)
     lock_p1();
     prepare_p1();
     p1.channels[channel].depth = (uint32_t)depth;
+    if (!depth)
+        p1_app_copy_free(channel);
     unlock_p1();
     return 0;
 }
@@ -2521,7 +2520,6 @@ static uint64_t p1_ivs_idle_us(const struct openimp_fs_channel *chn)
 }
 
 #if defined(PLATFORM_T40)
-static int p1_get_frame_attempts(int channel, IMPFrameInfo **frame, int max_attempts);
 
 /* T40 3A feed (t40_3a_feed_channel, t41_snap.h): default on.
  * OPENIMP_3A_FEED=0 off, =hi feeds the highest enabled channel instead of
@@ -2619,11 +2617,7 @@ static void *p1_ivs_feeder(void *arg)
 #endif
             /* GetFrame waits for the next frame: one frame per pass, at
              * the channel's rate */
-#if defined(PLATFORM_T41)
             if (p1_get_frame_attempts(channel, &frame, 1000) == 0 && frame) {
-#else
-            if (IMP_FrameSource_GetFrame(channel, &frame) == 0 && frame) {
-#endif
                 (void)IMP_FrameSource_ReleaseFrame(channel, frame);
                 fed = 1;
             }
@@ -2985,7 +2979,8 @@ void OpenIMP_P1_StartMark(int channel)
 }
 #endif
 
-static int p1_get_frame_attempts(int channel, IMPFrameInfo **frame, int max_attempts)
+/* One frame out of the driver, for the one reader that asks it (openimp_p1_share.h) */
+static int p1_dequeue_frame(int channel, IMPFrameInfo **frame, int max_attempts)
 {
     struct openimp_fs_channel *chn;
     struct openimp_fs_buffer *buffer;
@@ -3293,6 +3288,7 @@ again:
     }
 #endif
     buffer->queued = 0;
+    buffer->refs = 1;
     fb_back = p1_fb_real_locked(channel);
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40)
     if (channel == 0 && openimp_tp_ispmid_active())
@@ -3325,8 +3321,10 @@ again:
                 syslog(LOG_ERR, "openimp-p1: chn%d i2d_start err (%u): %s",
                        channel, chn->i2d_errors, strerror(errno));
             fill_qbuf(words, index, p1_qbuf_phys(buffer), buffer->size);
-            if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words) >= 0)
+            if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words) >= 0) {
+                buffer->refs = 0;
                 p1_mark_queued(buffer);
+            }
             unlock_p1();
             openimp_profile_end(OPENIMP_PROFILE_FRAME_SOURCE_WAIT,
                                 wait_profile);
@@ -3414,6 +3412,8 @@ again:
     return 0;
 }
 
+#include "t40/openimp_p1_share.h"
+
 #if defined(PLATFORM_T41)
 /*
  * T41: IMP_FrameSource_GetFrame follows the frame depth of the vendor libimp
@@ -3427,9 +3427,8 @@ again:
  * OpenIMP's own consumers (encoder, IVS feeder, SnapFrame, GetTimedFrame) pull
  * from the capture queue through OpenIMP_FrameSource_ConsumerGetFrame, which is
  * not bound to the depth, and GetFrameEx stays the depth-less direct call.
- * Not like the vendor: the capture queue is shared with those consumers and
- * keeps the oldest frames when nobody pulls (the vendor depth queue replaces
- * its oldest waiting frame).
+ * The frame is a copy as in the vendor (p1_app_copy_take).  Not like the
+ * vendor: no copy waits in a queue, the call takes the next frame.
  */
 int OpenIMP_FrameSource_ConsumerGetFrame(int channel, IMPFrameInfo **frame)
 {
@@ -3468,9 +3467,13 @@ int IMP_FrameSource_GetFrame(int channel, IMPFrameInfo **frame)
     }
     ret = p1_get_frame_attempts(channel, frame, 1000);
     if (ret == 0 && *frame && (*frame)->index >= 0) {
+        int copy = p1_app_copy_take(channel, frame);
+
         lock_p1();
-        if ((uint32_t)(*frame)->index < chn->buffer_count &&
-            !chn->buffers[(*frame)->index].app_held) {
+        if (copy) {
+            chn->app_held++;
+        } else if ((uint32_t)(*frame)->index < chn->buffer_count &&
+                   !chn->buffers[(*frame)->index].app_held) {
             chn->buffers[(*frame)->index].app_held = 1;
             chn->app_held++;
         }
@@ -3481,7 +3484,12 @@ int IMP_FrameSource_GetFrame(int channel, IMPFrameInfo **frame)
 #else
 int IMP_FrameSource_GetFrame(int channel, IMPFrameInfo **frame)
 {
-    return p1_get_frame_attempts(channel, frame, 1000);
+    int ret = p1_get_frame_attempts(channel, frame, 1000);
+
+    /* without a depth (vendor 1.3.1: no frame) the capture frame itself */
+    if (ret == 0 && __atomic_load_n(&p1.channels[channel].depth, __ATOMIC_RELAXED))
+        (void)p1_app_copy_take(channel, frame);
+    return ret;
 }
 #endif
 
@@ -3519,7 +3527,6 @@ int IMP_FrameSource_ReleaseFrame(int channel, IMPFrameInfo *frame)
 {
     struct openimp_fs_channel *chn;
     struct openimp_fs_buffer *buffer;
-    uint32_t words[TISP_BUFFER_WORDS];
     uint32_t index;
     int result;
 
@@ -3529,6 +3536,10 @@ int IMP_FrameSource_ReleaseFrame(int channel, IMPFrameInfo *frame)
         return -1;
     lock_p1();
     prepare_p1();
+    if (p1_app_copy_release(channel, frame, &result)) {
+        unlock_p1();
+        return result;
+    }
     /* a fallback frame (p1_fb_frame) has no capture buffer to requeue */
     if (frame == &p1_fbb[channel].frame && p1_fbb[channel].out) {
         p1_fbb[channel].out = 0;
@@ -3557,20 +3568,9 @@ int IMP_FrameSource_ReleaseFrame(int channel, IMPFrameInfo *frame)
         if (chn->app_held)
             chn->app_held--;
     }
-#if defined(P1_CAPTURE_FEEDER)
-    /* SnapFrame is still copying this frame: requeued when it is done. */
-    result = t41_snap_on_release(&chn->snap, index);
-    if (result) {
-        unlock_p1();
-        return result < 0 ? -1 : 0;
-    }
-#endif
-    fill_qbuf(words, index, p1_qbuf_phys(buffer), buffer->size);
-    result = record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words);
-    if (result >= 0)
-        p1_mark_queued(buffer);
+    result = p1_buffer_put(chn, buffer);
     unlock_p1();
-    return result < 0 ? result : 0;
+    return result;
 }
 
 #if defined(P1_CAPTURE_FEEDER)
@@ -3647,11 +3647,7 @@ int IMP_FrameSource_SnapFrame(int channel, int fmt, int width, int height,
         {
             IMPFrameInfo *frame = NULL;
 
-#if defined(PLATFORM_T41)
             if (p1_get_frame_attempts(channel, &frame, 1000) == 0 && frame)
-#else
-            if (IMP_FrameSource_GetFrame(channel, &frame) == 0 && frame)
-#endif
                 (void)IMP_FrameSource_ReleaseFrame(channel, frame);
         }
         pthread_mutex_lock(&p1_snap_mutex);
@@ -3686,8 +3682,10 @@ int IMP_FrameSource_SnapFrame(int channel, int fmt, int width, int height,
     if (requeue && chn->enabled) {
         fill_qbuf(words, (uint32_t)record.index, p1_qbuf_phys(buffer),
                   buffer->size);
-        if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words) >= 0)
+        if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words) >= 0) {
+            buffer->refs = 0;
             p1_mark_queued(buffer);
+        }
     }
     unlock_p1();
     pthread_mutex_unlock(&p1_snap_serial[channel]);
@@ -3762,8 +3760,10 @@ int IMP_FrameSource_DisableChn(int channel)
     p1_fb_init_locked();
     openimp_fb_disarm(&p1_fb[channel]);
     p1_fb_free_locked(channel);
+    p1_share_clear(channel);
     result = release_capture_queue(chn);
     unlock_p1();
+    p1_share_wake(channel);
 #if defined(PLATFORM_T40)
     if (held)
         p1_hold_channel_end(-1);
@@ -3799,11 +3799,7 @@ int IMP_FrameSource_GetFrameEx(int chnNum, IMPFrameInfo **frame)
 {
     if (chnNum < 0 || chnNum >= 7 || !frame)
         return -1;
-#if defined(PLATFORM_T41)
     return p1_get_frame_attempts(chnNum, frame, 1000);
-#else
-    return IMP_FrameSource_GetFrame(chnNum, frame);
-#endif
 }
 
 int IMP_FrameSource_ReleaseFrameEx(int chnNum, IMPFrameInfo *pframe)
@@ -3884,6 +3880,7 @@ int IMP_FrameSource_DestroyChn(int channel)
     }
     if (chn->fd >= 0)
         close(chn->fd);
+    p1_app_copy_free(channel);
     memset(chn, 0, sizeof(*chn));
     chn->fd = -1;
 #if defined(PLATFORM_T41)
