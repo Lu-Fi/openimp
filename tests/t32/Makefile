@@ -33,7 +33,9 @@ HERA_DEPS := $(HERA_SRC) $(PROJECT_DIR)/src/t32/openimp_t32_hera.h $(PROJECT_DIR
 HERA_MT_BIN := $(BUILD)/t32-hera-mt-test
 HERA_MT_SRC := hera_mt_test.c $(filter-out hera_list_test.c,$(HERA_SRC))
 # #2396 / #2397: chroma QP offset, QpgAI row, SDE_CFG1 bit 6, H.265 MotionQuality vs vendor 2.2.0 (QEMU)
+H2300_BIN := $(BUILD)/t32-hera2300-test
 H96_BIN := $(BUILD)/t32-hera2396-test
+H2300_SRC := hera2300_test.c $(filter-out hera_list_test.c,$(HERA_SRC))
 H96_SRC := hera2396_test.c $(filter-out hera_list_test.c,$(HERA_SRC))
 # #2408: the H.265 controller's per-unit tables into the analysis work buffer (vendor offsets, QEMU dump)
 AUX08_BIN := $(BUILD)/t32-aux2408-test
@@ -120,7 +122,7 @@ check: check-main
 	@$(MAKE) --no-print-directory check-timing
 
 # T32 / T33 IMP_MemPool: pool allocations carved from the pool block (#2322)
-check-main: mempool-carve isp-osd
+check-main: $(H2300_BIN) mempool-carve isp-osd
 mempool-carve:
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -DPLATFORM_T32 \
@@ -196,6 +198,7 @@ check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN
 	$(HERA_BIN) $(BUILD)/t32-hera-lists.txt vendor-2.2.0-h264-headers.txt vendor-2.2.0-h265-headers.txt
 	$(HERA_MT_BIN)
 	$(H96_BIN)
+	gzip -dc vendor-2.2.0-hera-rcslice-h264.txt.gz | $(H2300_BIN)
 	$(AUX08_BIN)
 	for p in T32 T31 T41 T23; do $(CC) $(PROFILE_FLAGS) -DPLATFORM_$$p -I$(PROJECT_DIR)/include \
 		encoder_profile_test.c || exit 1; done; echo "encoder profile numbering (T32 2.x, T31/T41/T23): ok"
@@ -251,6 +254,10 @@ $(DEC_BIN): $(DEC_DEPS)
 $(HERA_BIN): $(HERA_DEPS)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(INC) -o $@ $(HERA_SRC) -lm
+
+$(H2300_BIN): hera2300_test.c $(HERA_DEPS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -o $@ $(H2300_SRC) -lm
 
 $(H96_BIN): hera2396_test.c $(HERA_DEPS)
 	@mkdir -p $(BUILD)

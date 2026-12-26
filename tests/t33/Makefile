@@ -9,6 +9,8 @@ HERA_BIN := $(BUILD)/t33-hera-list-test
 HERA_SRC := hera_list_test.c $(PROJECT_DIR)/src/t32/openimp_t33_hera.c $(PROJECT_DIR)/src/t32/openimp_t33_hera_h265.c \
 	$(PROJECT_DIR)/src/t30/radix/t30_radix_cabac.c $(PROJECT_DIR)/src/t32/openimp_t32_hera.c \
 	$(PROJECT_DIR)/src/t30/h264enc/cabac.c $(PROJECT_DIR)/src/t30/h264enc/common.c
+H2300_BIN := $(BUILD)/t33-hera2300-test
+H2300_SRC := ../t32/hera2300_test.c $(filter-out hera_list_test.c,$(HERA_SRC))
 HERA_DEPS := $(HERA_SRC) $(PROJECT_DIR)/src/t32/openimp_t33_hera.h $(PROJECT_DIR)/src/t32/openimp_t33_hera_h265.h \
 	$(PROJECT_DIR)/src/t32/openimp_t33_hera_h265_tab.h $(PROJECT_DIR)/src/t32/openimp_t33_hera_tab.h \
 	$(PROJECT_DIR)/src/t32/openimp_t32_hera.h
@@ -76,12 +78,13 @@ H23_SRC := hera2373_test.c $(filter-out maproi99_test.c,$(MR_SRC))
 ALGO_BIN := $(BUILD)/t33-algo805-test
 ALGO_SRC := algo805_test.c $(PROJECT_DIR)/src/t40/openimp_p1_algo.c algo805_inc/imp/imp_isp.h
 
-check: $(HERA_BIN) $(OSD_BIN) $(OSDB_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5_BIN) $(RC_BIN) $(MS_BIN) $(YP_BIN) $(MQ_BIN) $(MR_BIN) $(H23_BIN) $(AUX08_BIN) $(ALGO_BIN) $(JD_BIN)
+check: $(HERA_BIN) $(H2300_BIN) $(OSD_BIN) $(OSDB_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5_BIN) $(RC_BIN) $(MS_BIN) $(YP_BIN) $(MQ_BIN) $(MR_BIN) $(H23_BIN) $(AUX08_BIN) $(ALGO_BIN) $(JD_BIN)
 	$(JD_BIN)
 	sh check_jpeg_detach1442.sh
 	$(ALGO_BIN)
 	$(MR_BIN)
 	$(H23_BIN)
+	gzip -dc vendor-2.0.2.1-hera-rcslice-h264.txt.gz | $(H2300_BIN)
 	$(AUX08_BIN)
 	$(YUV_BIN)
 	$(HDR_BIN)
@@ -138,6 +141,10 @@ $(AUX08_BIN): $(AUX08_SRC) $(HERA_DEPS) $(PROJECT_DIR)/src/t32/openimp_t32_rc.h 
 	$(PROJECT_DIR)/src/t32/openimp_t32_hera_h265.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -std=gnu99 -ffp-contract=off '-D_Static_assert(c,m)=' $(INC) -o $@ $(AUX08_SRC) -lm
+
+$(H2300_BIN): ../t32/hera2300_test.c $(HERA_DEPS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -o $@ $(H2300_SRC) -lm
 
 $(H23_BIN): $(H23_SRC) $(HERA_DEPS) $(PROJECT_DIR)/src/t32/openimp_t32_rc.h $(PROJECT_DIR)/src/t32/openimp_t32_rc33.h
 	@mkdir -p $(BUILD)
