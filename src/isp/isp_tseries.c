@@ -5300,6 +5300,12 @@ int IMP_ISP_Tuning_GetAFMetrices(void *metrices)
     }
     *(uint16_t *)metrices = 0xffff;
     return 0;
+#elif defined(PLATFORM_T21) && !defined(PLATFORM_T20)
+    /*
+     * T21 vendor libimp 1.0.33 and the T21 driver hand the metric back in the control value (lw 56(sp) after the
+     * ioctl); the pointer form of the T31 left *metrices unwritten.
+     */
+    return tseries_tuning_get_val(TISP_CID_AF_METRICES, (int32_t *)metrices);
 #else
     return tseries_tuning_get_ptr(TISP_CID_AF_METRICES, metrices);
 #endif
