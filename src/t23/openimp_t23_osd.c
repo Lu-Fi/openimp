@@ -912,8 +912,16 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
                 }
             }
         }
-        if (lo >= hi)
+        if (lo >= hi) {
+            /* no row to draw: a mosaic above or below the frame is still reported (#2480) */
+            for (i = 0; i < count; i++) {
+                IMPOSDMosaicAttr m;
+
+                if (osd_regions[order[i]]->attr.type == OSD_REG_MOSAIC)
+                    (void)mosaic_region(order[i], group, &f, &m);
+            }
             return;
+        }
         f.band_y0 = lo & ~1u;
         f.band_y1 = (hi + 1u) & ~1u;
     }
