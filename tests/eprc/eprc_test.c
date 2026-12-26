@@ -316,6 +316,47 @@ static int long_gop_check(int t21)
     return bits < 14000.0 || bits > 24000.0;
 }
 
+/* #2344: a GOP over 0xffff runs as 0xffff (OEM VIDEO_CFG clamp); 0xfffffffe wrapped the size of the arrays */
+static int huge_gop_check(int t21)
+{
+    static const uint32_t gops[] = { 0xffffu, 0x10000u, 0x40000001u, 0x7ffffffeu, 0xfffffffeu };
+    static uint8_t slice[EPRC_SLICE_SIZE];
+    uint32_t want = 0, bad = 0;
+    unsigned i;
+
+    for (i = 0; i < sizeof(gops) / sizeof(gops[0]); i++) {
+        EprcParams p;
+        Eprc rc;
+        uint32_t size, gop;
+
+        memset(&rc, 0, sizeof(rc));
+        memset(&p, 0, sizeof(p));
+        p.width = 1920;
+        p.height = 1080;
+        p.rc_mode = EPRC_MODE_VBR;
+        p.gop = gops[i];
+        p.fps_num = 25;
+        p.fps_den = 1;
+        p.min_qp = 15;
+        p.max_qp = 45;
+        p.bitrate = p.max_bitrate = 2000;
+        p.quality = 4;
+        p.init_qp = -1;
+        if ((t21 ? EPRC21_Init(&rc, &p, slice) : EPRC_Init(&rc, &p, slice)) != 0)
+            return 1;
+        memcpy(&size, rc.e + (t21 ? 1620 : 1624), 4);
+        memcpy(&gop, rc.e + (t21 ? 44 : 48), 4);
+        if (!i)
+            want = size;
+        if (size != want || gop != 0xffffu) {
+            printf("eprc%s GOP 0x%x: block %u, want %u, GOP in E 0x%x\n", t21 ? " (T21)" : "", gops[i], size, want, gop);
+            bad = 1;
+        }
+        t21 ? EPRC21_Free(&rc) : EPRC_Free(&rc);
+    }
+    return bad != 0;
+}
+
 /* the controller of gop1_check.h */
 static Eprc g1_rc;
 static EprcPicture g1_pic;
@@ -558,6 +599,10 @@ int main(int argc, char **argv)
            t21 ? " (T21)" : "", checked, failed);
     if (qp_down_check(t21)) {
         fprintf(stderr, "eprc qp_down_max check failed\n");
+        return 1;
+    }
+    if (huge_gop_check(t21)) {
+        fprintf(stderr, "eprc huge GOP check failed\n");
         return 1;
     }
     if (long_gop_check(t21)) {
