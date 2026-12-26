@@ -1196,3 +1196,6 @@ Test: `tests/t41` rate control test with `traces/rc_cbr_gopn.trc`.
 
 ### 6.x (#2513) T41: a hanging encoder command costs 2 s on every channel (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - When the encoder core does not report a picture within 2 s, OpenIMP resets the core, gives that one picture up and goes on with an IDR; the other channels get the core at the same moment. Measured on the T41 with one command withheld: 2.0 s without pictures on both H.264 channels (6.1 s before). After three such timeouts in a row the channel stops, as before.
+
+### 6.x (#2331) T32 / T33: `SetAeAlgoFunc` / `SetAwbAlgoFunc` say when the driver has no library support (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- The vendor libraries (T32 2.2.0 0x10bdb0 / 0x10c02c, T33 2.0.2.1 0x10b818 / 0x10ba94) store the record and answer 0; a failing open at `EnableSensor` is only logged. OpenIMP asks the driver first (open request with version 0, which opens nothing) and answers -1 / `ENOTSUP` when it gets ENOTTY: the open T32 module (#2516) and T33 modules older than #805. With a module that serves the ioctls the calls work as in the vendor library.

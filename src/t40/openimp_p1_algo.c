@@ -48,7 +48,16 @@
  *   DisableSensor 0x105e88: after G_INPUT and before LINKS_STREAMOFF: cancel + join, close ioctl
  *   0xc004541e / 0xc0045426 {.., num}, close(priv) only when that ioctl succeeded; the flag is
  *   NOT cleared (the next EnableSensor opens the record again).
- *   SetSensorFPS 0x11129c: notify(priv, 0, NULL) when the AE flag is set and notify != NULL. */
+ *   SetSensorFPS 0x11129c: notify(priv, 0, NULL) when the AE flag is set and notify != NULL.
+ * T32 (PLATFORM_T32, vendor libimp 2.2.0 98071ecd, #2331 #2310): the same variant (PLATFORM_T32 covers T33):
+ *   cookie lui 0x135 / addiu 500 (0x100c38, 0x100f50, 0x10504c, 0x105148); AE worker 0x100b98 buffers 2004 / 64
+ *   bytes (0x100c0c / 0x100c28), get 0xc004541b 0x100c88, set 0xc004541c only when attr.change != 0 (0x100cc0),
+ *   us -> lines from info + 1980 / 1984 (0x100d70); AWB worker buffers 12324 / 24 (0x100f24 / 0x100f40), get
+ *   0xc0045423 0x100fbc, set 0xc0045424 only when change != 0 (0x100f90); no sensor 1 special case; a failed get
+ *   ends the worker.  EnableSensor 0x104ca8: after G_INPUT (0x104d4c) AE / AWB open (flag tests 0x104d88 /
+ *   0x104da4, ioctls 0x10516c / 0x105074), then STREAMON (0x104dc0).  DisableSensor 0x105940: cancel + join,
+ *   close 0xc0045426 (0x105c7c) / 0xc004541e (0x105ce4), close(priv) only after a good ioctl, the flag stays.
+ *   SetSensorFPS 0x11207c: notify (+18256) with priv (+18240) at 0x112320. */
 #include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -63,7 +72,7 @@
 #include <imp/imp_isp.h>
 
 #define ALGO_SENSORS 4
-#ifdef PLATFORM_T33
+#ifdef PLATFORM_T32
 #define ALGO_COOKIE 0x013501f4U
 #define ALGO_GATE_CHANGE 1          /* set ioctl only when the callback answered change != 0 */
 #define ALGO_KEEP_FLAG 1            /* DisableSensor keeps the record registered */
@@ -89,7 +98,7 @@
 #define AE_INFO_OFF 8
 #define AE_SET_WORDS (AE_REQ_WORDS + sizeof(IMPISPAeAttr) / 4)    /* cookie, num, IMPISPAeAttr (T40 48, T33 56 bytes) */
 #define AWB_SET_WORDS (AE_REQ_WORDS + sizeof(IMPISPAwbAttr) / 4)  /* cookie, num, IMPISPAwbAttr (16 bytes) */
-#ifdef PLATFORM_T33
+#ifdef PLATFORM_T32
 #define SENSOR_VTS_OFF 1980         /* IMPISPAeInfo.sensor_attr.vts (vendor 0x101b08: info + 1980) */
 #define SENSOR_FPS_OFF 1984         /* IMPISPAeInfo.sensor_attr.fps (vendor 0x101b04: info + 1984) */
 _Static_assert(sizeof(IMPISPAeInfo) == 1996 && sizeof(IMPISPAeAttr) == 56 && sizeof(IMPISPAeInitAttr) == 128,
@@ -133,7 +142,7 @@ static int algo_enabled(void)
     return !e || atoi(e) != 0;
 }
 
-#ifdef PLATFORM_T33
+#ifdef PLATFORM_T32
 /* src/t32/openimp_t32_isp_ctl.c SetAe/AwbAlgoFunc: kind 0 = AE, 1 = AWB; rec NULL = clear the flag.
  * Returns -1 / ENOTSUP when OPENIMP_ISP_ALGO_FUNC=0 (nothing is registered). */
 int OpenIMP_P1_AlgoRegister(int num, int kind, const void *rec)
@@ -218,7 +227,7 @@ static uint32_t ae_us_divisor(const unsigned char *info)
  */
 static int algo_get_retry(void)
 {
-#ifdef PLATFORM_T33
+#ifdef PLATFORM_T32
     return errno == EAGAIN || errno == EINTR;
 #else
     return 0;
