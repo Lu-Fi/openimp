@@ -638,6 +638,24 @@ static inline int sec_take(struct t32_enc_chn *e, uint8_t *out, uint32_t cap, ui
                            uint32_t from, uint32_t to, int half);
 
 /*
+ * #2337 (E3-08): section stops in a row that brought no full section.  An engine or driver that keeps answering so
+ * would hold the encoder thread and the engine's shared section lock for ever: after SEC_IDLE_MAX the picture is lost
+ * and WAIT_COMPLETE gives the engine back (the kernel releases it on every result, its timeout too).
+ */
+#define SEC_IDLE_MAX 32u
+static int sec_stuck(struct t32_enc_chn *e, unsigned *idle, int full_section)
+{
+    T32VpuResult r;
+
+    *idle = full_section ? 0u : *idle + 1u;
+    if (*idle < SEC_IDLE_MAX)
+        return 0;
+    IMP_LOG_ERR(TAG, "%u section stops without data, the picture is dropped", *idle);
+    (void)OpenIMP_T32_VpuWait(&e->vpu, &r);
+    return 1;
+}
+
+/*
  * Section mode off (#2409): the whole picture in one CHANNEL_RUN, as vendor 2.0.2.1 for all three codecs (byte
  * "section mode" 0: JPEG 0x47598, H.264 0x4682c, H.265 0x637f8; 2.2.0 H.264 0x43ae8, JPEG 0x448c8).  The driver
  * waits, resets and releases the engine on every result, so no job is left stopped at a section.
@@ -670,6 +688,7 @@ static int jpeg_encode_sections(struct t32_enc_chn *e, const IMPFrameInfo *f, st
     for (;;) {
         T32IocJpegRegInfo *j = t32_vpu_buf_va(&e->job);
         uint32_t at = 0, k = 0, sec = e->avc.section_kb * 1024u;
+        unsigned idle = 0;
         int full = 0;
 
         jpeg_fill_job(e, f, &e->avc.ebs, index);
@@ -695,6 +714,8 @@ static int jpeg_encode_sections(struct t32_enc_chn *e, const IMPFrameInfo *f, st
                 return -1;
             if (r.rc != OI_T32_VPU_RET_HERA_BSFULL)
                 break;
+            if (sec_stuck(e, &idle, r.output_len >= (k + 1u) * sec))
+                return -1;
             /* a full half, as vendor ijpege_encode (#742) */
             if (r.output_len >= (k + 1u) * sec) {
                 if (sec_take(e, t32_vpu_buf_va(&s->bs), s->bs.size, &at, k * sec, (k + 1u) * sec,
@@ -1443,6 +1464,7 @@ static int hera_run(struct t32_enc_chn *e, uint32_t pairs, uint8_t *out, uint32_
 {
     struct t32_h264 *a = &e->avc;
     uint32_t k = 0, sec = a->section_kb * 1024u, n;
+    unsigned idle = 0;
     int full = 0;
     T32VpuResult r;
 
@@ -1459,6 +1481,8 @@ static int hera_run(struct t32_enc_chn *e, uint32_t pairs, uint8_t *out, uint32_
             return -1;
         if (r.rc != OI_T32_VPU_RET_HERA_BSFULL)
             break;
+        if (sec_stuck(e, &idle, r.output_len >= (k + 1u) * sec))
+            return -1;
         /* vendor i264e (#742): the length at a BSFULL stop already counts
          * the first bytes of the next half (T33L: 256033 at the first
          * 256000 byte stop), so each stop takes exactly one full half;
