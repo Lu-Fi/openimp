@@ -332,8 +332,11 @@ static void requeue_test(const IMPFSChnAttr *attr)
     __atomic_store_n(&sink_wait, 0, __ATOMIC_SEQ_CST);
 
     CHECK(IMP_FrameSource_DisableChn(0) == 0, "disable 3");
-    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy 3");
     assert(IMP_System_UnBind(&fs, &enc) == 0);
+    /* #2345: vendor system_unbind answers 0 for an unbound pair of existing modules, -1 when one is missing */
+    CHECK(IMP_System_UnBind(&fs, &enc) == 0, "second UnBind of two existing modules");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy 3");
+    CHECK(IMP_System_UnBind(&fs, &enc) == -1, "UnBind from a destroyed channel");
     OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, NULL, NULL);
 }
 
