@@ -179,6 +179,38 @@ static void hrd_bound_debt(T31AlRcHrd *h)
     }
 }
 
+/* OpenIMP addition (#2432): the picture count and the idle time of the VBR
+ * modes grow for the life of the channel.  Only their ratio is used (idle
+ * share of the elapsed time), so halve both every ~6.6 h of 90 kHz ticks,
+ * before either leaves 32 bits (the OEM wraps after 13 h). */
+#define T31_AL_RC_HISTORY_SECONDS 23860u    /* 2^31 / 90000 */
+
+static void hrd_bound_history(T31AlRcHrd *h)
+{
+    while (h->pictures > 1u && h->clk_ratio &&
+           (h->idle_ticks >> 31 ||
+            U64(h->pictures) * h->clk_ratio >=
+                U64(h->fps_1000) * T31_AL_RC_HISTORY_SECONDS)) {
+        h->pictures >>= 1;
+        h->idle_ticks >>= 1;
+    }
+}
+
+/* 0x54944..0x5499c: spare bit rate / uMaxBitRate of the elapsed time, in
+ * ticks.  The OEM forms spare * 90000 * pictures * clk_ratio in 64 bits
+ * (multu/mul, high part dropped), which wraps after minutes to hours; take
+ * the elapsed time first when it would (#2432). */
+static uint32_t hrd_share_ticks(const T31AlRcHrd *h, uint32_t spare)
+{
+    uint64_t p = U64(spare) * 90000u;
+    uint64_t n = U64(h->pictures) * h->clk_ratio;
+
+    if (p && n > UINT64_MAX / p)
+        return LO32(udiv64(udiv64(n * 90000u, h->fps_1000) * spare,
+                           h->max_bitrate));
+    return LO32(udiv64(p * n, U64(h->max_bitrate) * U64(h->fps_1000)));
+}
+
 /* i0Io 0x565b4: account one picture */
 static void hrd_add_picture(T31AlRcHrd *h, uint32_t bits)
 {
@@ -227,6 +259,7 @@ static void hrd_add_picture(T31AlRcHrd *h, uint32_t bits)
     h->total_bits_lo = s6;
     h->total_bits_hi += carry;
     hrd_bound_debt(h);
+    hrd_bound_history(h);
     if (h->strict)
         return;
     v0 -= a3;
@@ -968,7 +1001,6 @@ static void analyse(T31AlRcState *st, const T31AlRcPicture *pic,
     T31AlRcHrd *h = &st->hrd;
     uint32_t tot, p32, p28, p20, p24;
     uint32_t size = size_in;
-    uint64_t p, d;
     uint32_t v0, a1, s0, s3;
     int32_t level_before, level, static_flag, remaining;
     int32_t pred_b, pred_p, pred_3;
@@ -982,19 +1014,11 @@ static void analyse(T31AlRcState *st, const T31AlRcPicture *pic,
     a1 = h->max_bitrate;
     if (a1 < v0)
         v0 = a1;
-    v0 = a1 - v0;
-    p = U64(v0) * 90000u;
-    p = p * U64(h->pictures);
-    p = p * U64(h->clk_ratio);
-    d = U64(h->max_bitrate) * U64(h->fps_1000);
-    *out_t = LO32(udiv64(p, d));
+    *out_t = hrd_share_ticks(h, a1 - v0);
     /* 0x549a8: (uMaxBitRate - 0.95 * uTargetBitRate) / uMaxBitRate of the
      * elapsed stream time (5 % when max == target) */
     v0 = h->max_bitrate - LO32(udiv64(U64(st->target_bitrate) * 95u, 100u));
-    p = U64(v0) * 90000u;
-    p = p * U64(h->pictures);
-    p = p * U64(h->clk_ratio);
-    *out_idle5 = LO32(udiv64(p, d));
+    *out_idle5 = hrd_share_ticks(h, v0);
     level_before = hrd_level(h);
     static_flag = picture_account(st, pic, &size, n8, (int32_t)p32, (int32_t)p20);
     if (st->opt_flag)
