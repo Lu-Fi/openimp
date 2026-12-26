@@ -40,6 +40,7 @@
 #if defined(P1_CAPTURE_FEEDER)
 #include "t40/t41_snap.h"
 #include "t40/p1_i2d.h"
+#include "t40/p1_unwritten.h"
 #include "t40/openimp_t40_mask_hold.h"
 #include "isp/openimp_isp_mask_size.h"
 #include "openimp_testpattern_rt.h"
@@ -315,6 +316,7 @@ struct openimp_fs_buffer {
     uint32_t i2d_physical;          /* I2D output paired with this buffer */
     void *i2d_virtual;
     uint32_t app_held;              /* T41: handed out by IMP_FrameSource_GetFrame (counts against the frame depth) */
+    uint32_t unwritten;             /* offset of the pattern in a new buffer, 0 = written or not checked (#2470) */
     uint32_t ivdc;                  /* T41 direct mode (#1221): no memory, the frames come over IVDC */
 };
 
@@ -353,6 +355,7 @@ struct openimp_fs_channel {
     uint32_t buffer_count;
     uint32_t sizeimage;
     uint32_t frames_dequeued;
+    uint32_t unwritten_drops;       /* since EnableChn (#2470) */
     uint32_t app_held;              /* T41: frames the application holds (GetFrame .. ReleaseFrame) */
 #if defined(P1_CAPTURE_FEEDER)
     uint64_t last_dequeue_us;       /* by a consumer other than the IVS
@@ -564,6 +567,44 @@ static void p1_fill_chroma_padding(void *virtual_address, uint32_t size,
 }
 #endif
 
+/* #2470: p1_unwritten.h.  Before the first QBUF of a new buffer. */
+static void p1_unwritten_mark(struct openimp_fs_buffer *buffer, const IMPFSChnAttr *attr)
+{
+    uint8_t *at;
+
+    buffer->unwritten = attr->pixFmt == (int32_t)TISP_PIX_FMT_NV12_ENUM && buffer->virtual_address ?
+        p1_unwritten_offset(buffer->size, (uint32_t)attr->picWidth, (uint32_t)attr->picHeight) : 0;
+    if (!buffer->unwritten)
+        return;
+    at = (uint8_t *)buffer->virtual_address + buffer->unwritten;
+    p1_unwritten_put(at);
+    (void)DMA_RmemFlushCache(at, P1_UNWRITTEN_BYTES, 1 /* WBACK */);
+}
+
+/* A dequeued buffer: 1 = the ISP has not written it, back to the driver. */
+static int p1_unwritten_drop(struct openimp_fs_channel *chn, struct openimp_fs_buffer *buffer, int channel)
+{
+    uint8_t *at;
+
+    if (!buffer->unwritten)
+        return 0;
+    at = (uint8_t *)buffer->virtual_address + buffer->unwritten;
+    (void)DMA_RmemFlushCache(at, P1_UNWRITTEN_BYTES, 0 /* write back + invalidate: clean lines */);
+    if (!p1_unwritten_there(at)) {
+        buffer->unwritten = 0;
+        return 0;
+    }
+    if (chn->unwritten_drops >= P1_UNWRITTEN_DROPS * chn->buffer_count) {
+        syslog(LOG_WARNING, "openimp-p1: chn%d: the last row of the buffer is never written, "
+               "no check for empty frames", channel);
+        buffer->unwritten = 0;
+        return 0;
+    }
+    if (chn->unwritten_drops++ == 0)
+        syslog(LOG_INFO, "openimp-p1: chn%d: frame reported done but not written, requeued", channel);
+    return 1;
+}
+
 static int free_capture_buffers(struct openimp_fs_channel *chn)
 {
     unsigned int i;
@@ -590,6 +631,7 @@ static int free_capture_buffers(struct openimp_fs_channel *chn)
     chn->sizeimage = 0;
     chn->i2d_on = 0;
     chn->app_held = 0;
+    chn->unwritten_drops = 0;
     return 0;
 }
 
@@ -2787,6 +2829,7 @@ int IMP_FrameSource_EnableChn(int channel)
                                chn->attr.pixFmt);
 #endif
         buffer->size = chn->sizeimage;
+        p1_unwritten_mark(buffer, &chn->attr);
         fill_qbuf(words, i, buffer->physical, buffer->size);
         trace_p1("P1_INNER QBUF_BEGIN\n");
         if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, words) < 0)
@@ -3055,6 +3098,16 @@ again:
         return -1;
     }
     buffer = &chn->buffers[index];
+    /* #2470: reported done, but still as allocated: no reader gets it */
+    if (p1_unwritten_drop(chn, buffer, channel)) {
+        uint32_t qwords[TISP_BUFFER_WORDS];
+
+        fill_qbuf(qwords, index, p1_qbuf_phys(buffer), buffer->size);
+        if (record_ioctl(chn->fd, TISP_VIDIOC_QBUF, qwords) >= 0)
+            p1_mark_queued(buffer);
+        unlock_p1();
+        goto again;
+    }
 #if defined(PLATFORM_T41)
     /* A completed buffer nobody dequeued for a long time (stream kept
      * alive without a consumer) is a stale picture: requeue it and take

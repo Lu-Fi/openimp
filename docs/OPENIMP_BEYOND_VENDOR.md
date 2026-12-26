@@ -1094,3 +1094,17 @@ What (`src/t40/openimp_t40_mask_hold.h`, `openimp_p1.c`): the open driver writes
 What (`src/t40/openimp_p2_dma.c`): the buffer is written back and invalidated (rmem ioctl, direction 0) before its ledger entry (arena or pool) is cleared. A free of the same buffer from a second thread in that time returns -1.
 Vendor (T40 1.3.1 `IMP_Free` 0x16c58 -> `continuous_free` 0x16064; T41 1.2.5 0x19318): only the ledger changes, no cache call.
 Why: a dirty line of the old owner that is evicted later overwrites what a device wrote for the next owner. T10 to T33 do the same in `src/dma_alloc.c`. Cost: one cache ioctl per free, never per frame. Host-tested (`tests/t40` rmem-lock), no test on a camera yet.
+
+### 6.x (#2470) T40 / T41: a capture buffer the ISP has not written reaches no reader (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`src/t40/p1_unwritten.h`, `openimp_p1.c`): the frame-done handler of the T41 driver (vendor `frame_chan_event`, decompiled, and the open driver) moves the buffer the MSCA reports and every buffer queued before it to the done list, all with the same time stamp. When the MSCA takes an address and writes no frame, a buffer comes back as finished that is still as allocated: a green picture without the privacy masks. `IMP_FrameSource_EnableChn` writes a 64 byte pattern into the last chroma row of each new NV12 buffer; a dequeued buffer that still has it is queued again and the next one is taken.
+
+| T41, sc5336, 1920x1080, 2 buffers, 60 restarts, every frame decoded | before | now |
+|---|---|---|
+| first frame empty | 43 | 0 |
+| third / fourth frame empty | 41 | 0 |
+| time to the first frame, median | 68 ms | 71 ms |
+
+- Vendor: the handler is the same, so the vendor stack can hand out such a frame as well; not measured on a camera.
+- Only new buffers are checked. A skipped buffer later in the stream holds an older picture of the same stream: that one still goes out, as with the vendor.
+- If the ISP never writes that row, the check ends after 4 requeues per buffer and the stream runs as before (log line). Not in direct (IVDC) mode and not for RAW, where there is no such row.
+- T40: the open driver completes buffers one by one: 0 empty frames in 60 decoded restarts without the check, and no two frames with one time stamp in 510 restarts. Test: `tests/t41/unwritten_frame_test.c`.

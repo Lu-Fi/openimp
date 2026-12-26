@@ -604,3 +604,13 @@ ENC_POOL_DEFS := -DPLATFORM_T41
 ENC_POOL_SRCS := $(addprefix $(PROJECT_DIR)/src/t40/,t41_command_layout.c t41_command_builder.c t41_hw_rate_control.c t41_rate_control.c t41_stream_layout.c openimp_t41_ivdc.c)
 include $(PROJECT_DIR)/tests/enc_pool.mk
 check: enc-pool
+
+# #2470: a buffer reported done but never written reaches no reader
+.PHONY: unwritten-frame
+check: unwritten-frame
+unwritten-frame: unwritten_frame_test.c $(PROJECT_DIR)/src/t40/openimp_p1.c $(PROJECT_DIR)/src/t40/p1_unwritten.h
+	mkdir -p "$(PROJECT_DIR)/build/tests"
+	$(CC) -std=gnu99 -D_GNU_SOURCE -O2 -DPLATFORM_T41 '-D_Static_assert(c,m)=' -w -fno-pie -no-pie \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src unwritten_frame_test.c $(PROJECT_DIR)/src/openimp_profile.c \
+		-pthread -Wl,--unresolved-symbols=ignore-all -o "$(PROJECT_DIR)/build/tests/t41-unwritten-frame-test"
+	"$(PROJECT_DIR)/build/tests/t41-unwritten-frame-test"
