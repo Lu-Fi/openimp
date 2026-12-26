@@ -2,8 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/module.h"
 #include "imp_log_fun.h"
-int32_t destroy_group(int32_t group_num, int32_t device_id); /* forward decl, ported by T<N> later */
+int32_t destroy_group(Subject *group, int32_t device_id); /* group.c */
 
 void *alloc_device(const char *arg1, size_t arg2)
 {
@@ -54,7 +55,7 @@ void free_device(void *arg1)
 
             if (v0_1 != 0) {
                 /* raw device id at offset 0x20 */
-                destroy_group(v0_1, *(int32_t *)((char *)arg1 + 0x20));
+                destroy_group((Subject *)(intptr_t)v0_1, *(int32_t *)((char *)arg1 + 0x20));
             }
 
             v1 = *(int32_t *)((char *)arg1 + 0x24);

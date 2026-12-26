@@ -193,20 +193,6 @@ static void module_trace(const char *fmt, ...)
     close(fd);
 }
 
-static void module_user_trace(const char *fmt, ...)
-{
-    char buf[256];
-    va_list ap;
-
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
-
-    imp_log_fun(4, IMP_Log_Get_Option(), 2, "Module",
-        "/home/user/git/proj/sdk-lv3/src/imp/core/module.c", 0x50,
-        "notify_observers", "%s\n", buf);
-}
-
 int32_t remove_observer(Module *arg1, Module *arg2)
 {
     Module **slot = (Module **)((char *)arg1 + 0x14);
@@ -331,11 +317,6 @@ int32_t notify_observers(Module *arg1, void *arg2)
                 *(int32_t (**)(Module *, void *))((char *)observer + 0x4c);
             int32_t update_rc;
 
-            module_user_trace("notify src=%s slot=%d obs=%s frame=%p cb=%p",
-                              arg1->name, i,
-                              observer ? observer->name : "?",
-                              (void *)(uintptr_t)*frame_slot, update_cb);
-
             update_rc = update_cb(observer, frame_slot);
             if (update_rc < 0) {
                 VBMUnLockFrame(*(void **)frame_slot);
@@ -348,14 +329,9 @@ int32_t notify_observers(Module *arg1, void *arg2)
                         "notify_observers",
                         "%s update failed, frame->pool_idx=%d, frame->index = %d\n",
                         observer->name, frame[1], frame[0]);
-                    module_user_trace("notify src=%s slot=%d obs=%s rc=%d",
-                                      arg1->name, i - 1, observer->name, update_rc);
                     count = *(int32_t *)((char *)arg1 + 0x3c);
                 }
             } else {
-                module_user_trace("notify src=%s slot=%d obs=%s rc=%d",
-                                  arg1->name, i, observer ? observer->name : "?",
-                                  update_rc);
                 count = *(int32_t *)((char *)arg1 + 0x3c);
                 i += 1;
             }
@@ -653,23 +629,18 @@ void FreeModule(Module *arg1)
     sem_destroy(module_sem_inputs(arg1));
     sem_destroy(module_sem_outputs(arg1));
 
-    if (*(int32_t *)((char *)&arg1->subject_node + 0x20) != 0 &&
-        *(int32_t *)((char *)&arg1->subject_node + 0x20) != 6) {
-        int32_t count = *module_queue_count_ptr(arg1);
-        int32_t i = 0;
+    /* vendor (T31 1.1.6 module.c.o FreeModule +0x880): id at +0x20 of the
+     * device the group belongs to; NULL when the caller set none */
+    int32_t *device = arg1->subject_node.data;
 
-        if (count > 0) {
-            do {
-                ModuleQueueNode *node = *module_queue_read_ptr(arg1);
-                int32_t value = node->value;
-                ModuleQueueNode *next = node->next;
+    if (device != NULL && device[8] != 0 && device[8] != 6) {
+        /* every queued frame (the vendor loop i++ / count-- stops half way) */
+        while (*module_queue_count_ptr(arg1) > 0) {
+            ModuleQueueNode *node = *module_queue_read_ptr(arg1);
 
-                *module_queue_count_ptr(arg1) = count - 1;
-                i += 1;
-                *module_queue_read_ptr(arg1) = next;
-                VBMUnLockFrame((void *)(intptr_t)value);
-                count = *module_queue_count_ptr(arg1);
-            } while (i < count);
+            *module_queue_count_ptr(arg1) -= 1;
+            *module_queue_read_ptr(arg1) = node->next;
+            VBMUnLockFrame((void *)(intptr_t)node->value);
         }
     }
 

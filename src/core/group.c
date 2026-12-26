@@ -14,7 +14,6 @@
 int32_t VBMReleaseFrame(int chn, void *frame); /* forward decl, ported by T<N> later */
 Module *AllocModule(char *arg1, int32_t arg2); /* forward decl, ported by T<N> later */
 void FreeModule(Module *arg1); /* forward decl, ported by T<N> later */
-extern uint32_t g_block_info_addr; /* forward decl, ported by T<N> later */
 
 static void group_trace(const char *fmt, ...)
 {
@@ -87,8 +86,16 @@ int32_t group_update(Subject *arg1, int32_t *arg2)
     }
 }
 
+/* g_modules is 6 devices x IMP_MAX_GROUPS groups (vendor T31: 24 x 6) */
+static int module_slot_valid(int32_t device, int32_t group)
+{
+    return device >= 0 && device < 6 && group >= 0 && group < IMP_MAX_GROUPS;
+}
+
 Module *get_module(int32_t arg1, int32_t arg2)
 {
+    if (!module_slot_valid(arg1, arg2))
+        return NULL;
     return g_modules[arg1][arg2];
 }
 
@@ -134,23 +141,12 @@ int32_t get_module_location(Module *arg1, int32_t *arg2, int32_t *arg3)
     return -1;
 }
 
-void *clear_all_modules(void)
-{
-    uint8_t *i = (uint8_t *)g_modules;
-
-    while (i != (uint8_t *)&g_block_info_addr) {
-        memset(i, 0, 0x18);
-        i += 0x18;
-    }
-
-    return i;
-}
-
 Subject *create_group(int32_t arg1, int32_t arg2, char *arg3, void *arg4)
 {
-    Module *var_v0 = AllocModule(arg3, 0x20);
+    Module *var_v0;
 
-    if (var_v0 == NULL) {
+    if (!module_slot_valid(arg1, arg2) ||
+        (var_v0 = AllocModule(arg3, 0x20)) == NULL) {
         return NULL;
     }
 
@@ -164,7 +160,10 @@ Subject *create_group(int32_t arg1, int32_t arg2, char *arg3, void *arg4)
 
 int32_t destroy_group(Subject *arg1, int32_t arg2)
 {
-    g_modules[arg2][*(int32_t *)((char *)arg1 + 8)] = NULL;
+    int32_t group = *(int32_t *)((char *)arg1 + 8);
+
+    if (module_slot_valid(arg2, group))
+        g_modules[arg2][group] = NULL;
     FreeModule((Module *)arg1->next);
     return 0;
 }
