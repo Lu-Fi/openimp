@@ -28,6 +28,7 @@
 #include <imp/imp_framesource.h>
 #include "dma_alloc.h"
 #include "t32/openimp_t32_ioctl.h"
+#include "../fake_rmem.h"
 
 /* ---- thread bookkeeping --------------------------------------------------- */
 #define MAXT 32
@@ -186,7 +187,7 @@ int DMA_AllocDescriptor(IMPDMABufferInfo *d, int size, const char *tag)
 {
     (void)tag;
     memset(d, 0, sizeof(*d));
-    d->virt_addr = (uint32_t)(uintptr_t)calloc(1, (size_t)size);
+    d->virt_addr = (uint32_t)(uintptr_t)fake_rmem_map((size_t)size);   /* fits 32 bits */
     d->phys_addr = next_pa;
     d->size = (uint32_t)size;
     next_pa += 0x100000;
@@ -327,6 +328,101 @@ static void requeue_test(const IMPFSChnAttr *attr)
     OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, NULL, NULL);
 }
 
+/* #2338 (review F-20): SnapFrame copies the whole picture (vendor: one matching side is enough, T32 2.2.0
+ * 0x1438b4), so a buffer smaller than it is refused; the output channel of a joint has the joint's size */
+static void snap_test(const IMPFSChnAttr *attr)
+{
+    IMPFSChnAttr a = *attr;
+    uint8_t board[12][12];
+    int16_t jw = 0, jh = 0;
+    int32_t joint = 0;
+    IMPFrameInfo f;
+    void *buf = malloc(1280 * 720 * 3 / 2);
+    int rc;
+
+    assert(buf);
+    memset(dq_queued, 0, sizeof(dq_queued));
+    assert(IMP_FrameSource_CreateChn(0, &a) == 0);
+    assert(IMP_FrameSource_EnableChn(0) == 0);
+    due = 1;
+    rc = IMP_FrameSource_SnapFrame(0, PIX_FMT_NV12, 640, 180, buf, &f);
+    CHECK(rc == (int)0x80010040, "snap 640x180 of 640x360: 0x%08x (the copy is 640x360)", rc);
+    due = 1;
+    rc = IMP_FrameSource_SnapFrame(0, PIX_FMT_NV12, 640, 360, buf, &f);
+    CHECK(rc == 0 && f.width == 640 && f.height == 360, "snap 640x360: 0x%08x", rc);
+    assert(IMP_FrameSource_DisableChn(0) == 0);
+
+    /* joint: channel 0 (640x360) above channel 1 (1280x360) -> 1280x720, handed out by channel 0 */
+    a.picWidth = 1280;
+    assert(IMP_FrameSource_CreateChn(1, &a) == 0);
+    memset(board, 0xff, sizeof(board));
+    board[0][0] = 0;
+    board[1][0] = 1;
+    rc = OpenIMP_T32_FsJointCreate(&board[0][0], &jw, &jh, &joint);
+    CHECK(rc == 0 && jw == 1280 && jh == 720, "joint: 0x%08x %dx%d", rc, jw, jh);
+    memset(dq_queued, 0, sizeof(dq_queued));
+    due = 0;
+    assert(IMP_FrameSource_EnableChn(0) == 0);
+    rc = IMP_FrameSource_SnapFrame(0, PIX_FMT_NV12, 640, 360, buf, &f);
+    CHECK(rc == (int)0x80010040, "joint, snap of the channel size: 0x%08x (the copy is 1280x720)", rc);
+    /* accepted; channel 1 is off, so no whole frame comes (3 s) */
+    rc = IMP_FrameSource_SnapFrame(0, PIX_FMT_NV12, 1280, 720, buf, &f);
+    CHECK(rc == (int)0x80012000, "joint, snap of the joint size: 0x%08x", rc);
+    assert(IMP_FrameSource_DisableChn(0) == 0);
+    assert(OpenIMP_T32_FsJointDestroy(joint) == 0);
+    assert(IMP_FrameSource_DestroyChn(0) == 0);
+    assert(IMP_FrameSource_DestroyChn(1) == 0);
+    free(buf);
+}
+
+/* #2338 (review F-22 b): DequeueBuffer without a free frame: T32 2.2.0 waits up to 2 s, T33 2.0.2.1 does not */
+static void *inj_give_back(void *arg)
+{
+    usleep(200000);
+    IMP_FrameSource_QueueBuffer(2, arg);
+    return NULL;
+}
+
+static uint64_t t_ms(void)
+{
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static void inject_test(const IMPFSChnAttr *attr)
+{
+    IMPFSChnAttr a = *attr;
+    IMPFrameInfo *f1 = NULL, *f2 = NULL;
+    pthread_t t;
+    uint64_t t0;
+    int rc;
+
+    a.nrVBs = 1;
+    assert(IMP_FrameSource_ExternInject_CreateChn(2, &a) == 0);
+    assert(IMP_FrameSource_ExternInject_EnableChn(2) == 0);
+    assert(IMP_FrameSource_DequeueBuffer(2, &f1) == 0);
+    t0 = t_ms();
+    rc = IMP_FrameSource_DequeueBuffer(2, &f2);
+    t0 = t_ms() - t0;
+#if defined(PLATFORM_T33)
+    CHECK(rc == -1 && t0 < 1000, "T33 dequeue, none free: %d after %u ms", rc, (unsigned)t0);
+#else
+    CHECK(rc == -1 && t0 >= 1900, "dequeue, none free: %d after %u ms (vendor 2 s)", rc, (unsigned)t0);
+#endif
+    assert(pthread_create(&t, NULL, inj_give_back, f1) == 0);
+    rc = IMP_FrameSource_DequeueBuffer(2, &f2);
+    assert(pthread_join(t, NULL) == 0);
+#if defined(PLATFORM_T33)
+    CHECK(rc == -1, "T33 dequeue does not wait: %d", rc);
+#else
+    CHECK(rc == 0 && f2 == f1, "dequeue while the frame comes back: %d", rc);
+#endif
+    assert(IMP_FrameSource_ExternInject_DisableChn(2) == 0);
+    assert(IMP_FrameSource_ExternInject_DestroyChn(2) == 0);
+}
+
 int main(void)
 {
     IMPFSChnAttr a;
@@ -384,6 +480,8 @@ int main(void)
     CHECK(bad_cancel == 0 && bad_join == 0, "%d stale cancels, %d stale joins", bad_cancel, bad_join);
 
     requeue_test(&a);
+    snap_test(&a);
+    inject_test(&a);
 
     /* 5: PM on a channel that is not enabled */
     CHECK(IMP_FrameSource_PM_Suspend(0) == (int)0x80010040, "suspend of a destroyed channel");

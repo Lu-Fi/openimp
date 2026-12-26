@@ -16,7 +16,10 @@
  *                         back first), else -1
  *   DestroyChn(chn)       created -> gone; not created: 0; enabled: -1
  *   DequeueBuffer(chn, &f) a free frame (-1 none / not enabled); -1 always in
- *                         IVDC direct mode (System_Init's direct flag)
+ *                         IVDC direct mode (System_Init's direct flag).  T32:
+ *                         waits up to 2 s for one (2.2.0 0x148650..0x148698:
+ *                         clock_gettime + 2 s, sem_timedwait); T33 2.0.2.1
+ *                         does not wait
  *   QueueBuffer(chn, f)   the frame goes to the modules bound to the channel
  *                         ({DEV_ID_FS, chn}); -1 when it is not a dequeued
  *                         frame of the channel
@@ -64,6 +67,12 @@ struct t32_inj_chn {
 };
 
 static struct t32_inj_chn fs_inj[T32_INJ_CHANNELS];
+#if !defined(PLATFORM_T33)
+static pthread_cond_t inj_free = PTHREAD_COND_INITIALIZER;  /* a frame became free, a channel stopped */
+#define INJ_FREE_SIGNAL() pthread_cond_broadcast(&inj_free)
+#else
+#define INJ_FREE_SIGNAL() ((void)0)
+#endif
 
 static int inj_state_locked(int chn)
 {
@@ -219,6 +228,7 @@ int IMP_FrameSource_ExternInject_DisableChn(int chnNum)
         return -1;
     }
     c->state = 1;               /* no more Dequeue / Queue */
+    INJ_FREE_SIGNAL();
     /* the bound modules finish their frames (vendor: flush_module_tree_sync,
      * 10 tries) */
     for (tries = 0; tries < 100; tries++) {
@@ -262,6 +272,9 @@ int IMP_FrameSource_ExternInject_DestroyChn(int chnNum)
 int IMP_FrameSource_DequeueBuffer(int chnNum, IMPFrameInfo **frame)
 {
     struct t32_inj_chn *c;
+#if !defined(PLATFORM_T33)
+    struct timespec until;
+#endif
     int i;
 
     if (OpenIMP_T32_IvdcDirectMode() >= 1) {
@@ -273,7 +286,11 @@ int IMP_FrameSource_DequeueBuffer(int chnNum, IMPFrameInfo **frame)
     pthread_once(&fs_once, fs_init_once);
     pthread_mutex_lock(&fs_lock);
     c = &fs_inj[chnNum];
-    if (c->state == 2)
+#if !defined(PLATFORM_T33)
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 2;
+#endif
+    while (c->state == 2) {
         for (i = 0; i < c->nbufs; i++)
             if (c->buf[i].state == INJ_FREE) {
                 c->buf[i].state = INJ_DEQUEUED;
@@ -282,6 +299,12 @@ int IMP_FrameSource_DequeueBuffer(int chnNum, IMPFrameInfo **frame)
                 pthread_mutex_unlock(&fs_lock);
                 return 0;
             }
+#if !defined(PLATFORM_T33)
+        if (pthread_cond_timedwait(&inj_free, &fs_lock, &until) == 0)
+            continue;
+#endif
+        break;
+    }
     pthread_mutex_unlock(&fs_lock);
     IMP_LOG_LIMITED(LOG_ERR, TAG, "DequeueBuffer chn %d: no free frame", chnNum);
     return -1;
@@ -327,6 +350,7 @@ int IMP_FrameSource_QueueBuffer(int chnNum, IMPFrameInfo *frame)
     if (b->holds <= 0) {
         b->holds = 0;
         b->state = INJ_FREE;
+        INJ_FREE_SIGNAL();
     }
     pthread_mutex_unlock(&fs_lock);
     return 0;
@@ -341,8 +365,10 @@ static int inj_release_locked(int chn, IMPFrameInfo *frame)
         return 0;
     c = &fs_inj[chn];
     if (frame->index >= 0 && frame->index < c->nbufs && frame == &c->buf[frame->index].frame &&
-        c->buf[frame->index].holds > 0 && --c->buf[frame->index].holds == 0)
+        c->buf[frame->index].holds > 0 && --c->buf[frame->index].holds == 0) {
         c->buf[frame->index].state = INJ_FREE;
+        INJ_FREE_SIGNAL();
+    }
     return 1;
 }
 

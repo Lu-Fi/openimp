@@ -340,7 +340,7 @@ static void fs_joint_detach_locked(struct t32_fs_chn *c, int chn)
 static void fs_joint_frame(struct t32_fs_chn *c, int chn, struct t32_fs_buf *b)
 {
     struct fs_joint *j;
-    int i = (int)(b - c->buf), full;
+    int i = (int)(b - c->buf), full, waits = 0;
 
     pthread_mutex_lock(&fs_lock);
     j = c->joint;
@@ -376,6 +376,9 @@ static void fs_joint_frame(struct t32_fs_chn *c, int chn, struct t32_fs_buf *b)
             break;
         if (!c->run)
             return;
+        if (++waits == 30)
+            IMP_LOG_WARN(TAG, "chn %d: joint frame %d waits for channels (written 0x%x, board 0x%x): all of them "
+                         "must be enabled", chn, i, j->got[i], j->mask);
     }
     pthread_mutex_lock(&fs_lock);
     j->got[i] = 0;
