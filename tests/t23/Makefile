@@ -340,3 +340,10 @@ $(P2_ROI): p2_roi_test.c $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c \
 		p2_roi_test.c $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c \
 		$(PROJECT_DIR)/src/openimp_profile.c $(PROJECT_DIR)/src/t40/t31_stream_layout.c \
 		$(PROJECT_DIR)/src/t23/openimp_t23_ivdc.c -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o "$@"
+
+# OSD group attributes offPos / scalex / scaley vs vendor 1.3.0 (#2441)
+OSD_PLACE_SOC := t23
+OSD_PLACE_LIB := 1.3.0
+OSD_PLACE_DEFS := -DPLATFORM_T23
+include $(PROJECT_DIR)/tests/osd_place.mk
+check: osd-place

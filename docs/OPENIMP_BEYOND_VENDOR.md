@@ -941,3 +941,12 @@ Why: with the vendor word the VPU does not finish the first P picture (T23 camer
 ### 6.x (#2343) T20 / T21 / T30 / T31 CPU-drawn OSD lines and bitmaps at the frame edge (2026-12-26, review O-40; standing beyond-vendor OK 2026-12-22)
 What (`src/t31/openimp_t31_osd_draw.h`): a negative coordinate is clipped to 0 (stock: to the right edge, width - 1); a diagonal of 2 or more pixels width is drawn as one band (stock: a row of stamps); a bitmap over the frame edge is clipped (stock reads it with the clipped width as row length, which shears it).
 Why: the stock result is a wrong picture. Inside the frame, and for lines of width 1, both are the same. Test: tests/t31 osd_draw_test.
+
+### 6.x (#2441) T23 / T32 / T33 / T40 / T41 OSD regions moved or scaled by the group attribute (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`src/t23/openimp_t23_osd_place.h`, `area_box` in `openimp_t23_osd.c`), only with offPos other than 0 or a scale other than 0 / 1:
+- **Pictures are never sheared (T32, T40, T41; bitmaps also T23):** the IPU has one word for the width and the line pitch of a picture. The vendor puts the scaled and clamped width there (T32 2.2.0 osd.c.o 0x1280-0x128c, T41 1.2.5 0xcac-0xe14), so a picture that is scaled or hangs over the left / right edge is sheared, and a scale above 1 reads behind it. Here the picture keeps its own size, stands at the vendor's position and is cut at the right edge (T23 bitmap: moved in, its IPU driver does not cut); only its height is limited to the vendor's box. Covers are scaled as by the vendor.
+- **A bitmap of which one column or row is left is not drawn** (vendor: that one line); the T41 IPU driver would get a size of 0.
+- **Negative coordinates of lines, rectangles and bitmaps** end at the left / top edge (vendor: unsigned compare, right / bottom edge).
+- **Scale 0 is 1.0 for the lines of T23 / T32 / T33 and the slash of T40 / T41** as for all other regions (vendor `osd_draw_line` T23 0x180-0x1e0: every point at 0,0).
+- **T40 / T41 horizontal / vertical line at the bottom / right edge:** moved in by 2 * (width + 1) as the vendor, but also right with a scale (the vendor scales the corrected coordinate again and misses the frame).
+Why: the vendor result is a wrong picture. Test: `osd-place` in tests/t23, t32, t33, t40, t41.
