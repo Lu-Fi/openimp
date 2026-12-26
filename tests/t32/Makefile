@@ -469,3 +469,4 @@ check-main: osd-mask-ipu-t32
 # ISP masks over the picture edges (#2453)
 include $(PROJECT_DIR)/tests/isp_mask_clip.mk
 $(eval $(call isp_mask_clip,t32,-DPLATFORM_T32,t32/openimp_t32_tuning.c,check-main,$(T32_VUI_HEADERS)))
+$(eval $(call isp_mask_wire,t32,-DPLATFORM_T32,t32/openimp_t32_isp.c,check-main,$(T32_VUI_HEADERS)))

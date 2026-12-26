@@ -7,7 +7,10 @@
  * window sent is the part inside the picture, a block with nothing inside is
  * sent disabled, a block inside goes out as the caller's own bytes.  Then: mask
  * set before the channel exists, size changed before the channel is enabled,
- * a refused ioctl, and a new ISP session.
+ * a refused ioctl, and a new ISP session.  Sensor restart (#2456): the masks
+ * go out again (T31 through IMP_ISP_EnableSensor itself), also when the driver
+ * refuses them at first; a removed mask stays away; T23 keeps the first two
+ * frames of a channel with masks back.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -30,6 +33,12 @@ int32_t IMP_ISP_EnableTuning(void);
 void OpenIMP_ISP_MaskChannelOn(int chn) __attribute__((weak));
 void OpenIMP_ISP_MaskReset(void) __attribute__((weak));
 int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h);
+/* new functions of #2456 */
+void OpenIMP_ISP_MaskSensorOn(int num, int restart) __attribute__((weak));
+int OpenIMP_ISP_MaskDropFrame(int chn) __attribute__((weak));
+#if defined(PLATFORM_T31)
+int IMP_ISP_EnableSensor(void);
+#endif
 
 #define FAKE_FD 977
 #if defined(PLATFORM_T31)
@@ -156,6 +165,15 @@ int __wrap_ioctl(int fd, unsigned long req, void *arg)
 
     if (fd != FAKE_FD)
         return __real_ioctl(fd, req, arg);
+    if (!arg)
+        return 0;
+#if defined(PLATFORM_T31)
+    if ((uint32_t)req != 0xc00c56c6u) {     /* not the tuning call, EnableSensor: sensor index 0 */
+        if ((uint32_t)req == 0x40045626u)
+            *(int32_t *)arg = 0;
+        return 0;
+    }
+#endif
     memcpy(w, arg, sizeof(w));
 #if defined(PLATFORM_T31)
     {
@@ -178,6 +196,19 @@ int __wrap_open(const char *path, int flags, ...)
     return __real_open(path, flags);
 }
 #endif
+
+/* the ISP lost its registers */
+static void sensor_restart(void)
+{
+    memset(have, 0, sizeof(have));
+#if defined(PLATFORM_T31)
+    if (IMP_ISP_EnableSensor() != 0)
+        FAIL("EnableSensor");
+#else
+    if (OpenIMP_ISP_MaskSensorOn)
+        OpenIMP_ISP_MaskSensorOn(0, 1);
+#endif
+}
 
 static int set(int c, int b, int top, int left, int width, int height)
 {
@@ -239,6 +270,7 @@ int main(void)
     d->tuning = (void *)tun;
     d->tuning_state = 2;
     d->tuning_fd = FAKE_FD;
+    d->fd = FAKE_FD;
     gISP = d;
 #elif defined(PLATFORM_T32)
     if (IMP_ISP_EnableTuning() != 0) {
@@ -313,6 +345,71 @@ int main(void)
     OpenIMP_ISP_MaskChannelOn(1);
     if (calls)
         FAIL("a mask of the last session was sent");
+
+    /* sensor restart */
+    size[1][0] = 640;
+    size[1][1] = 360;
+    set(1, 1, 300, 600, 100, 100);
+    sensor_restart();
+    check("sensor restart", 1, 1, 300, 600, 100, 100);
+    OpenIMP_ISP_MaskChannelOn(1);
+    check("sensor restart, channel on", 1, 1, 300, 600, 100, 100);
+    calls = 0;
+    OpenIMP_ISP_MaskChannelOn(1);
+    if (calls)
+        FAIL("sent once more: %d ioctls", calls);
+    /* the driver takes nothing yet (tuning off): the channel start sends them */
+    refuse = 1;
+    sensor_restart();
+    refuse = 0;
+    OpenIMP_ISP_MaskChannelOn(1);
+    check("refused at the restart", 1, 1, 300, 600, 100, 100);
+    /* EnableTuning sends what waits, and nothing twice */
+    refuse = 1;
+    sensor_restart();
+    refuse = 0;
+    if (OpenIMP_ISP_MaskSensorOn) {
+        OpenIMP_ISP_MaskSensorOn(-1, 0);
+        check("tuning on", 1, 1, 300, 600, 100, 100);
+        calls = 0;
+        OpenIMP_ISP_MaskSensorOn(-1, 0);
+        if (calls)
+            FAIL("tuning on again: %d ioctls", calls);
+    } else {
+        FAIL("no resend after a sensor restart");
+    }
+#if defined(PLATFORM_T23)
+    if (!OpenIMP_ISP_MaskDropFrame) {
+        FAIL("first frames without mask are handed out");
+    } else {
+        for (i = 0; i < 3; i++)
+            while (OpenIMP_ISP_MaskDropFrame(i))
+                ;
+        OpenIMP_ISP_MaskChannelOn(1);
+        OpenIMP_ISP_MaskChannelOn(2);
+        for (i = 0; i < 4; i++) {
+            if (OpenIMP_ISP_MaskDropFrame(1) != (i < 2))
+                FAIL("frame %d of a channel with a mask", i);
+            if (OpenIMP_ISP_MaskDropFrame(2) || OpenIMP_ISP_MaskDropFrame(-1) || OpenIMP_ISP_MaskDropFrame(99))
+                FAIL("frame %d dropped on a channel without masks", i);
+        }
+    }
+#endif
+    /* removed by the application: it stays away */
+    memset(attr, 0, sizeof(attr));
+#if !WHOLE
+    attr[0] = 1;
+    attr[1] = 1;
+#endif
+    SEND(attr);
+    sensor_restart();
+    OpenIMP_ISP_MaskChannelOn(1);
+    if (have[1][1][0])
+        FAIL("a removed mask is back");
+#if defined(PLATFORM_T23)
+    if (OpenIMP_ISP_MaskDropFrame && OpenIMP_ISP_MaskDropFrame(1))
+        FAIL("frame dropped without masks");
+#endif
 done:
     if (failures) {
         fprintf(stderr, "isp mask clip: %d failures\n", failures);

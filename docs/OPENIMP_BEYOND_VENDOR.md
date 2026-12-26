@@ -1019,5 +1019,18 @@ What (`src/isp/openimp_isp_mask.h`): the window of an ISP mask block is cut to t
 
 - Masks set before the channel was created, or for another size, are checked again and sent if needed in `IMP_FrameSource_EnableChn`; the application's own window is kept for that.
 - `IMP_ISP_Tuning_GetMask` / `GetMaskBlock` return the cut window.
-- Second sensor: cut on T23 (FrameSource channel 3 * input + channel); on T32, T33, T40 and T41 only input 0.
+- Second sensor: cut on T23 (FrameSource channel 3 * input + channel). On the others only input 0, there is no picture of a second sensor to cut to: T32 / T33 have three FrameSource channels in all and one sensor at a time, the T41 driver refuses masks of other inputs, the T40 / T41 library starts one sensor. Blocks of other inputs go out as given.
 Not measured on T32, T33, T40, T41. Test: `isp-mask-clip-*`.
+
+### 6.x (#2456) T23 / T31 / T32 / T33 / T40 / T41: ISP masks survive a sensor restart (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`src/isp/openimp_isp_mask.h`): a mask the application set stays until the application removes it. After `IMP_ISP_EnableSensor` the library sends the kept masks again; with tuning off they wait for `IMP_ISP_EnableTuning` or the next `IMP_FrameSource_EnableChn` (error in the log if the driver does not take them there). `IMP_ISP_Open` starts without masks, as before. Vendor: `IMP_ISP_EnableSensor` (T31 1.1.6 0x98450, T23 1.3.0 0x620fc) and `EnableTuning` (0x8e0e0, 0x66ad4) send no mask. Frames without a mask, 4 blocks set before the stream, every frame checked:
+
+| step | T23, vendor 1.3.0 and OpenIMP before | T23 now | T31, T32, T33 before and now |
+|---|---|---|---|
+| first start | **1 (the first)** | 0 | 0 |
+| stream restart, day / night, bin switch (T32, T33), mirror / flip, tuning restart | 0 | 0 | 0 |
+| sensor restart, also mirrored or with a new channel | **all** | 0 | 0 |
+
+- **T23 first frames:** the driver writes a mask at the end of a frame, so the library keeps the first two frames of a channel with masks back (no encoder, IVS or GetFrame reader sees them; the stream starts 80 ms later at 25 fps). Not in direct (IVDC) mode, where the frame is never in memory. Driver side: #2460.
+- A mask changed while the stream runs takes effect one or two frames later, as before.
+T40 and T41: not measured. Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
