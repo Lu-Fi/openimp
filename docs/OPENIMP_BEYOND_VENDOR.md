@@ -1074,3 +1074,11 @@ What (`src/t40/openimp_t40_mask_hold.h`, `openimp_p1.c`): the open driver writes
 - `SetMask` itself is not covered: a new or moved mask takes effect one or two frames after the call, as before.
 - Masks that were all removed came back at a channel or sensor restart (driver side #2471); the repeated send keeps them away too. One of several masks that is removed is still a driver matter (#2471).
 - Can go when the driver is fixed (#2468). Test: `tests/t40/mask_gap_test.c`.
+
+### 6.x (#2337) T32 / T33 encoder: failures that end instead of hanging or losing data (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- **Section loop without progress:** after 32 section stops in a row that bring no full section the picture is dropped and the engine released (`src/t32/openimp_t32_encoder.c` `sec_stuck`). Before, the encoder thread, StopRecvPic, DestroyChn and every other channel of the engine waited for ever. The vendor loop bound was not compared.
+- **User data of a lost picture:** `IMP_Encoder_InsertUserData` entries that were written into a picture the engine did not finish go out with the next picture (`OpenIMP_T32_E1SeiBack`). The vendor behaviour after an engine error was not compared.
+- **Channel under construction:** a channel number that CreateChn still builds or DestroyChn takes down answers 0x80040008 (not created) to every other call.
+- **A second map larger than the first on the same channel** is cut to the size of the first; the vendor copies it over the end of its buffer (`i264e_reconfig_roi_set` 2.2.0 0x7fae0).
+- **Rate controller, zero divisors:** where the vendor process dies in a division trap or an assert, ours returns 0 or leaves the step (30 places marked "the vendor traps / asserts" in `src/eprc/eprc_t33_h264.c` / `eprc_t33_h265.c`; `t32_rc65_init` mode 3 with frame-rate numerator 0 returns -1, vendor T33 2.0.2.1 `I265eRatectrl::rcInit` +0x2fc `divu` + `teq`).
+Test: `make -C tests/t32 enc-life`.

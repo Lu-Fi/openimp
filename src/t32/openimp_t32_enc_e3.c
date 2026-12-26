@@ -103,7 +103,7 @@ int IMP_Encoder_KernEnc_Stop(void)
 
 int IMP_Encoder_KernEnc_GetStatus(int encChn, int *enable)
 {
-    static uint32_t blk[KE_BLOCK / 4];
+    uint32_t blk[KE_BLOCK / 4];
     int rc;
 
     memset(blk, 0, sizeof(blk));
@@ -116,7 +116,7 @@ int IMP_Encoder_KernEnc_GetStatus(int encChn, int *enable)
 
 int IMP_Encoder_KernEnc_Release(int encChn)
 {
-    static uint32_t blk[KE_BLOCK / 4];
+    uint32_t blk[KE_BLOCK / 4];
 
     if (encChn >= KE_CHANNELS)
         return E_ENC_CHN;

@@ -1162,6 +1162,8 @@ int t32_rc65_init(T32Rc65 *c)
     /* the state block VIDEO_CFG callocs (u * 2 + 0x7b0 bytes) */
     u = (((w + 0x1f) >> 5) * ((h + 0x1f) >> 5) * 4 + 0xfu) & ~0xfu;
     free(c->state);
+    X->r[1] = NULL;
+    X->rs[1] = 0;
     c->state = calloc(1, u * 2 + 0x7b0);
     if (!c->state)
         return -1;
