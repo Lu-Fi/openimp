@@ -500,6 +500,16 @@ mempool:
 	$(CC) -std=gnu99 -Wall -Wextra -Werror -I$(PROJECT_DIR)/src mempool_test.c -pthread \
 		-o $(PROJECT_DIR)/build/tests/t40-mempool-test
 	$(PROJECT_DIR)/build/tests/t40-mempool-test
+	# #2450: the pool ledger and SetPool / GetPool + buffer routing with the T40 codes (sources shared with tests/t41)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -Wno-unused-function -D_GNU_SOURCE -DPLATFORM_T40 \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src ../t41/mempool_ledger_test.c \
+		-o $(PROJECT_DIR)/build/tests/t40-mempool-ledger-test
+	$(PROJECT_DIR)/build/tests/t40-mempool-ledger-test
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 '-D_Static_assert(c,m)=' -no-pie \
+		-I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include ../t41/fs_pool_test.c \
+		$(PROJECT_DIR)/src/openimp_testpattern.c $(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread \
+		-o $(PROJECT_DIR)/build/tests/t40-fs-pool-test
+	$(PROJECT_DIR)/build/tests/t40-fs-pool-test
 
 .PHONY: avc-profile
 avc-profile:

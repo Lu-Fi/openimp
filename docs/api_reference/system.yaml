@@ -29,7 +29,7 @@ groups:
     title: Memory pools
     intro: |
       A pool reserves a block of media memory under an id; channels bound to it with `IMP_FrameSource_SetPool` or
-      `IMP_Encoder_SetPool` take their buffers from it. T41 carves a real contiguous pool out of the rmem arena. On the
+      `IMP_Encoder_SetPool` take their buffers from it. T40 and T41 carve a real contiguous pool out of the rmem arena. On the
       other SoCs OpenIMP allocates every channel from its single rmem arena anyway, so a requested pool is validated and
       recorded by name but reserves nothing (reserving memory that nothing draws from would only shrink the arena).
   - id: log
