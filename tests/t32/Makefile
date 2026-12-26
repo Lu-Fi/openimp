@@ -109,7 +109,7 @@ FSPM_DEPS := $(FSPM_SRC) $(PROJECT_DIR)/src/isp/openimp_isp_mask_size.h $(PROJEC
 FSPM_BIN := $(BUILD)/t32-fs-pm2307-test
 FSPM33_BIN := $(BUILD)/t33-fs-pm2307-test
 
-.PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes enc-whole isp-osd snapraw
+.PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes enc-whole enc-life isp-osd snapraw
 # check = check-main + check-timing.  The top-level `make check` runs check-main in its parallel part and
 # check-timing (encoder stream queue drain, encoder lock / E1 API threads, encoder codes with PollingStream waits:
 # timing-sensitive under host load) alone in its serial part (#2348).
@@ -130,6 +130,7 @@ check-timing: $(ENCQ_BIN)
 	$(MAKE) enc-lock
 	$(MAKE) enc-codes
 	$(MAKE) enc-whole
+	$(MAKE) enc-life
 
 check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(DECTD_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN) $(FSPM_BIN) $(FSPM33_BIN)
 	$(YUVRC_BIN)
@@ -413,6 +414,19 @@ ifneq ($(T33_VUI_HEADERS),)
 	$(call enc_lock_run,t33-codes,-DPLATFORM_T33,$(T33_VUI_HEADERS),enc_codes_test.c,)
 else
 	$(call vendor_hdr_missing,t33 enc-codes,T33_HEADERS,T33 2.0.2.1)
+endif
+
+# #2337 (review E3-04 / -05 / -06 / -08): channel under construction, lost picture, map buffer, stuck section loop
+enc-life: enc_life_test.c $(ENC_LOCK_SRC)
+ifneq ($(T32_VUI_HEADERS),)
+	$(call enc_lock_run,t32-life,,$(T32_VUI_HEADERS),enc_life_test.c,)
+else
+	$(call vendor_hdr_missing,t32 enc-life,T32_HEADERS,T32 2.2.0)
+endif
+ifneq ($(T33_VUI_HEADERS),)
+	$(call enc_lock_run,t33-life,-DPLATFORM_T33,$(T33_VUI_HEADERS),enc_life_test.c,)
+else
+	$(call vendor_hdr_missing,t33 enc-life,T33_HEADERS,T33 2.0.2.1)
 endif
 
 # #2409 (review E3-39): T33 section mode off = one CHANNEL_RUN a picture, as vendor 2.0.2.1 (same objects as enc-lock)

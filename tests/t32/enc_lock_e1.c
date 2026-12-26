@@ -74,3 +74,20 @@ int enc_sf_check(int chn, const uint32_t def[6], const uint32_t set[6], const ui
         return 1;
     return bad | sf_cmp(chn, "after Set + IDR", &c, exp);
 }
+
+/* #2337 (E3-06): SetChnMapRoi with @bytes bytes; what the encoder thread then gets.  Returns the rc of the call */
+int enc_life_map(int chn, uint32_t bytes, uint32_t *taken)
+{
+    static uint8_t buf[8192];
+    IMPEncoderMapRoiCfg m;
+    const uint8_t *map;
+    int rc;
+
+    memset(&m, 0, sizeof(m));
+    m.map = buf;
+    m.mapSize = bytes;
+    m.type = IMP_MAPPINGTYPE_DIRECT;
+    rc = IMP_Encoder_SetChnMapRoi(chn, &m, NULL);
+    (void)OpenIMP_T32_E1MapTake(chn, 1, &map, taken);
+    return rc;
+}
