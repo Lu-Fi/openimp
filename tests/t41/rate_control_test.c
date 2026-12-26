@@ -1367,6 +1367,52 @@ static void test_cbr_gop1_reconfigure(void)
     assert(openimp_t41_rate_controller_complete(&c, 50000u, 1, NULL) == 0);
 }
 
+/* #2427: the bit-rate history of a channel that cannot use its rate, or
+ * cannot keep it, must not wrap (vendor: filler accounting bounds the credit;
+ * the debt side is ours). */
+static void test_long_run_history(void)
+{
+    static const uint32_t gops[] = { 1u, 50u };
+    size_t g;
+
+    for (g = 0u; g < sizeof(gops) / sizeof(gops[0]); ++g) {
+        OpenIMPT41RateControlFeedback feedback = { 100u, 90u, 2u, 0u, 0u };
+        OpenIMPT41RateController c;
+        uint32_t i;
+
+        /* 20 minutes of a still scene at 8 Mbit/s */
+        assert(openimp_t41_rate_controller_init(
+                   &c, 8000000u, 25u, 1u, gops[g], 15u, 48u, 30u) == 0);
+        for (i = 0u; i < 30000u; ++i) {
+            int idr = i % gops[g] == 0u;
+            uint32_t qp = openimp_t41_rate_controller_picture_qp(&c, idr);
+
+            openimp_t41_rate_controller_note_picture(&c, idr, 20000u, qp, 2u);
+            assert(openimp_t41_rate_controller_complete(
+                       &c, 20000u, idr, &feedback) == 0);
+            assert(c.selector.history_target_bits > 0 &&
+                   c.selector.history_target_bits <= 24000000);
+            assert(i < 100u || openimp_t41_rate_controller_qp(&c) == 15u);
+        }
+
+        /* 40 minutes at four times the rate, with the QP at its maximum */
+        feedback.field_20_percent = 10u;
+        assert(openimp_t41_rate_controller_init(
+                   &c, 1000000u, 25u, 1u, gops[g], 15u, 35u, 30u) == 0);
+        for (i = 0u; i < 60000u; ++i) {
+            int idr = i % gops[g] == 0u;
+            uint32_t qp = openimp_t41_rate_controller_picture_qp(&c, idr);
+
+            openimp_t41_rate_controller_note_picture(&c, idr, 160000u, qp,
+                                                     2u);
+            assert(openimp_t41_rate_controller_complete(
+                       &c, 160000u, idr, &feedback) == 0);
+            assert(i < 100u || openimp_t41_rate_controller_qp(&c) >= 34u);
+        }
+        assert(c.selector.history_target_bits < 0);
+    }
+}
+
 int main(void)
 {
     test_ip_delta_rule();
@@ -1390,6 +1436,7 @@ int main(void)
     test_controller_runtime_reconfigure();
     test_cbr_gop1_vendor();
     test_cbr_gop1_reconfigure();
+    test_long_run_history();
     puts("T41 software rate-control coupling: OK");
     return 0;
 }
