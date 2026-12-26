@@ -296,6 +296,10 @@ int main(void)
         CHECK(IMP_Encoder_SetFisheyeEnableStatus(3, 0) == -1);
         CHECK(IMP_Encoder_GetFisheyeEnableStatus(3, &fe) == 0 && fe == 1);
         CHECK(IMP_Encoder_DestroyChn(3) == 0);
+        /* E2-21: the vendor DestroyChn clears the channel record */
+        CHECK(IMP_Encoder_GetFisheyeEnableStatus(3, &fe) == 0 && fe == 0);
+        CHECK(IMP_Encoder_CreateChn(3, &fa) == 0 && fe_flag == 0);
+        CHECK(IMP_Encoder_DestroyChn(3) == 0);
 #if defined(PLATFORM_T21) && !defined(PLATFORM_T20)
         /* the vendor T21 library has six channels */
         CHECK(IMP_Encoder_SetFisheyeEnableStatus(6, 1) == -1 && IMP_Encoder_GetFisheyeEnableStatus(6, &fe) == -1);

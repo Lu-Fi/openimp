@@ -65,6 +65,16 @@ int openimp_t31_enc_fisheye(int encChn)
     return enable;
 }
 
+/* DestroyChn: the vendor clears the whole record (1.1.6 0x86954). */
+void openimp_t31_enc_chn_reset(int encChn)
+{
+    if (!extras_enc_valid(encChn))
+        return;
+    pthread_mutex_lock(&extras_lock);
+    memset(&extras_enc[encChn], 0, sizeof(extras_enc[encChn]));
+    pthread_mutex_unlock(&extras_lock);
+}
+
 int IMP_Encoder_SetFisheyeEnableStatus(int encChn, int enable)
 {
     if (!extras_enc_valid(encChn) || extras_enc_created(encChn))

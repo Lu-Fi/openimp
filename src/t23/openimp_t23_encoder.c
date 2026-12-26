@@ -61,6 +61,17 @@ static int valid_channel(int channel)
     return channel >= 0 && channel < T23_ENC_CHANNELS;
 }
 
+/* OEM 1.3.0 DestroyChn: memset(record, 0, 2632) at 0x5225c..0x52264; the
+ * threshold (+2584), the fisheye flag (+476) and RdBufShare (+2576) are in it. */
+void openimp_t23_enc_chn_reset(int channel)
+{
+    if (!valid_channel(channel))
+        return;
+    pthread_mutex_lock(&extra_lock);
+    memset(&extras[channel], 0, sizeof(extras[channel]));
+    pthread_mutex_unlock(&extra_lock);
+}
+
 static int params_enabled(void)
 {
     static int state;

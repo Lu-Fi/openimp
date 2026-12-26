@@ -332,6 +332,16 @@ $(P2_MULTISECTION): p2_multisection_test.c $(PROJECT_DIR)/src/t40/openimp_p2_enc
 		$(PROJECT_DIR)/src/openimp_profile.c $(PROJECT_DIR)/src/t40/t31_stream_layout.c \
 		$(PROJECT_DIR)/src/t23/openimp_t23_ivdc.c -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o "$@"
 
+# channel settings end with DestroyChn (E2-21)
+.PHONY: enc-extras
+enc-extras:
+	mkdir -p $(BUILD)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
+		$(HELIX_INCLUDES) enc_extras_test.c -lpthread $(PROJECT_DIR)/src/core/imp_log_emit.c \
+		-Wl,--unresolved-symbols=ignore-all -no-pie -o $(BUILD)/t23-enc-extras-test
+	$(BUILD)/t23-enc-extras-test
+check: enc-extras
+
 # SetChnROI / GetChnROI of the T23 encoder against a stub codec (vendor 1.3.0)
 $(P2_ROI): p2_roi_test.c $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c \
 		$(PROJECT_DIR)/src/openimp_profile.c $(PROJECT_DIR)/src/t40/t31_stream_layout.c

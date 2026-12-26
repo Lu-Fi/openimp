@@ -1958,6 +1958,7 @@ extern int AL_Codec_Encode_SetRcParam(void *codec, void *rc_attr);
 extern int AL_Codec_Encode_SetFisheye(void *codec, int enable);
 #if defined(PLATFORM_T31)
 extern int openimp_t31_enc_fisheye(int channel);
+extern void openimp_t31_enc_chn_reset(int channel) __attribute__((weak));
 #endif
 #if defined(PLATFORM_T23) || defined(PLATFORM_T21) || defined(PLATFORM_T20) || \
     defined(PLATFORM_T30)
@@ -4270,6 +4271,33 @@ static int p2_destroy_busy(const P2EncoderChannel *ch)
         ;
 }
 
+/* The settings an application makes before CreateChn live for one channel:
+ * every vendor DestroyChn clears the whole record (memset T20 3.12.0
+ * 0x47084, T21 1.0.33 0x44d08, T23 1.3.0 0x5225c, T30 1.0.5 0xb0134, T31
+ * 1.1.6 0x86954, T40 1.3.1 0x6b4ec, T41 1.2.6 0x3ba04).  Under ch->lock. */
+static void p2_record_clear(P2EncoderChannel *ch, int channel)
+{
+    ch->max_stream_count = P2_DEFAULT_STREAM_COUNT;
+    ch->stream_count_set = 0;
+    ch->stream_buf_size = 0u;
+#if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
+    memset(&ch->frm_used, 0, sizeof(ch->frm_used));
+    ch->change_ref = 0;
+#endif
+#if (defined(PLATFORM_T30) && !defined(PLATFORM_T23)) || defined(PLATFORM_T40)
+    ch->fisheye = 0;
+#endif
+#if defined(PLATFORM_T23)
+    if (openimp_t23_enc_chn_reset)
+        openimp_t23_enc_chn_reset(channel);
+#elif defined(PLATFORM_T31)
+    if (openimp_t31_enc_chn_reset)
+        openimp_t31_enc_chn_reset(channel);
+#else
+    (void)channel;
+#endif
+}
+
 static int p2_destroy_chn(int channel)
 {
     P2EncoderChannel *ch;
@@ -4351,6 +4379,7 @@ again:
      * 1.1.6 DestroyChn memset(record, 0, 776) at 0x69d4) */
     ch->entropy_mode = 0;
     ch->entropy_mode_set = 0;
+    p2_record_clear(ch, channel);
     ch->receiving = 0;
     ch->jpeg_frame_requested = 0;
     pthread_cond_broadcast(&ch->jpeg_frame_ready);
