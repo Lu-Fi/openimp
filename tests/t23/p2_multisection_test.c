@@ -125,7 +125,8 @@ int AL_Codec_Encode_SetJpegQl(void *c, int a, const uint8_t *b)
 { (void)c; jql_calls++; jql_en = a; if (b) memcpy(jql_tab, b, sizeof(jql_tab)); return 0; }
 #define STUB0(name) int name(void *codec) { (void)codec; return 0; }
 #define STUB1(name, t) int name(void *codec, t a) { (void)codec; (void)a; return 0; }
-STUB0(AL_Codec_Encode_RequestIDR)
+static int idr_requests;       /* #2499 */
+int AL_Codec_Encode_RequestIDR(void *c) { (void)c; idr_requests++; return 0; }
 STUB1(AL_Codec_Encode_SetEntropyMode, int)
 STUB1(AL_Codec_Encode_SetGopLength, int)
 STUB1(AL_Codec_Encode_SetQp, void *)
@@ -287,6 +288,10 @@ int main(void)
     make_au(300u << 10, 1);             /* IDR slice data = one window */
     run_picture(1);
     CHECK(frames_back == 4 && streams_out == 4);
+    /* #2499: the first picture after a start is an IDR (vendor T23 1.3.0 0x50e7c) */
+    CHECK(IMP_Encoder_StopRecvPic(0) == 0);
+    idr_requests = 0;
+    CHECK(IMP_Encoder_StartRecvPic(0) == 0 && idr_requests == 1);
 
     CHECK(IMP_Encoder_StopRecvPic(0) == 0);
     CHECK(IMP_Encoder_UnRegisterChn(0) == 0);

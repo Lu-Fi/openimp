@@ -1074,3 +1074,6 @@ What (`src/t40/openimp_t40_mask_hold.h`, `openimp_p1.c`): the open driver writes
 - `SetMask` itself is not covered: a new or moved mask takes effect one or two frames after the call, as before.
 - Masks that were all removed came back at a channel or sensor restart (driver side #2471); the repeated send keeps them away too. One of several masks that is removed is still a driver matter (#2471).
 - Can go when the driver is fixed (#2468). Test: `tests/t40/mask_gap_test.c`.
+
+### 6.x (#2499) T10 to T31, T40, T41: `IMP_Encoder_FlushStream` asks again when it dropped an IDR (2026-12-26; standing beyond-vendor OK 2026-12-22)
+The vendor asks for an IDR and then drops the queued streams. When the encoder codes that IDR before the drain ends, it is dropped as well and the rest of the GOP does not decode. OpenIMP looks at the dropped streams and asks once more if one was an IDR. `StopRecvPic` and `StartRecvPic` are vendor-equal: the unread streams are dropped (the number is logged) and the first picture after the start is an IDR.
