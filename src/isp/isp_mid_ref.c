@@ -27,7 +27,7 @@ static const IMPDMABufferInfo *mid_ncu(const ISPDevice *isp)
 #if defined(PLATFORM_T23)
     return (const IMPDMABufferInfo *)isp->sensor_alloc[0];
 #else
-    return *(const IMPDMABufferInfo *const *)((const uint8_t *)isp + 0xac);
+    return isp->ncu_alloc;
 #endif
 }
 

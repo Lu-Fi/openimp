@@ -5289,7 +5289,7 @@ int IMP_ISP_Tuning_GetNCUAlloc(void)
 
     if (tseries_get_isp(&isp) != 0)
         return 0;
-    return (int)(intptr_t)*(void **)((char *)isp + 0xac);
+    return (int)(intptr_t)isp->ncu_alloc;
 }
 
 int IMP_ISP_Tuning_GetBlcAttr(void *attr)
@@ -6207,7 +6207,7 @@ static void tseries_t30_ncu_alloc(ISPDevice *isp, int mode3d, uint32_t w, uint32
         free(buf);
         return;
     }
-    *(void **)(isp_b + 0xac) = buf;
+    isp->ncu_alloc = buf;
     if (mode3d == 1)
         t30_ncu_hal_init(sensor, (int)nw, (int)nh);
     t30_ncu_hal_buf_init(((const IMPDMABufferInfo *)buf)->virt_addr,
@@ -6233,7 +6233,7 @@ static void tseries_t30_temper_alloc(ISPDevice *isp)
     void *buf;
 
     tseries_t30_ncu_mode = 0;
-    if (*(void **)(isp_b + 0xac) != NULL) {
+    if (isp->ncu_alloc != NULL) {
         tseries_t30_ncu_mode = 2;
         return;
     }
@@ -6281,7 +6281,7 @@ static void tseries_t30_temper_alloc(ISPDevice *isp)
         free(buf);
         return;
     }
-    *(void **)(isp_b + 0xac) = buf;
+    isp->ncu_alloc = buf;
     tseries_t30_ncu_mode = 2;
     tseries_t30_temper_frame_bytes = frame;
     tseries_t30_temper_guard_phys = 0;
@@ -6300,8 +6300,7 @@ static void tseries_t30_temper_alloc(ISPDevice *isp)
 /* vendor DisableSensor: IMP_Free of the ncubuf after stream off */
 static void tseries_t30_temper_free(ISPDevice *isp)
 {
-    uint8_t *isp_b = (uint8_t *)isp;
-    void *buf = *(void **)(isp_b + 0xac);
+    void *buf = isp->ncu_alloc;
 
     tseries_t30_temper_canary_stop();
     if (tseries_t30_ncu_engine) {
@@ -6315,7 +6314,7 @@ static void tseries_t30_temper_free(ISPDevice *isp)
     if (buf != NULL) {
         DMA_FreePhys(((const IMPDMABufferInfo *)buf)->phys_addr);
         free(buf);
-        *(void **)(isp_b + 0xac) = NULL;
+        isp->ncu_alloc = NULL;
     }
 }
 #endif
@@ -6526,6 +6525,19 @@ static inline void isp_free_dma(void *info)
     DMA_FreePhys(((const IMPDMABufferInfo *)info)->phys_addr);
 }
 
+/* an AddSensor retry reuses the slot: the block of the failed try goes first */
+static void isp_sensor_buf_free(void **slot)
+{
+    if (*slot != NULL) {
+        isp_free_dma(*slot);
+        free(*slot);
+        *slot = NULL;
+    }
+}
+#if defined(PLATFORM_T23)
+static char isp_sensor_buf_name[2][0x20];       /* sensor of sensor_alloc[] */
+#endif
+
 int IMP_ISP_AddSensor(IMPSensorInfo *pinfo)
 {
     ISPDevice *isp = (ISPDevice *)gISP;
@@ -6639,6 +6651,16 @@ int IMP_ISP_AddSensor(IMPSensorInfo *pinfo)
         "IMP_ISP_AddSensor", "%s,%d: size = 0x%x\n",
         "IMP_ISP_AddSensor", 0x1e0, TXISP_BUF_GET_SIZE(buf_info));
 
+#if defined(PLATFORM_T23)
+    if ((unsigned int)sensor_idx >= 2u) {
+        return -1;
+    }
+    void **ncu_slot = &isp->sensor_alloc[sensor_idx];
+    snprintf(isp_sensor_buf_name[sensor_idx], sizeof(isp_sensor_buf_name[0]), "%.31s", name);
+#else
+    void **ncu_slot = &isp->ncu_alloc;
+#endif
+    isp_sensor_buf_free(ncu_slot);
     void *ncu_alloc = malloc(0x94);
     if (ncu_alloc == NULL) {
         printf("error(%s,%d): maloc err\n", "IMP_ISP_AddSensor", 0x1e3);
@@ -6646,18 +6668,10 @@ int IMP_ISP_AddSensor(IMPSensorInfo *pinfo)
     }
     if (IMP_Alloc(ncu_alloc, TXISP_BUF_GET_SIZE(buf_info), "ncubuf") != 0) {
         printf("error(%s,%d): IMP_Alloc\n", "IMP_ISP_AddSensor", 0x1e8);
-        return -1;
-    }
-#if defined(PLATFORM_T23)
-    if ((unsigned int)sensor_idx >= 2u) {
-        isp_free_dma(ncu_alloc);
         free(ncu_alloc);
         return -1;
     }
-    isp->sensor_alloc[sensor_idx] = ncu_alloc;
-#else
-    *(void **)(isp_b + 0xac) = ncu_alloc;
-#endif
+    *ncu_slot = ncu_alloc;
     int32_t ncu_phys = *(int32_t *)((char *)ncu_alloc + 0x84);
     tx_isp_buf_t set_buf;
     TXISP_BUF_INIT(set_buf);
@@ -6685,6 +6699,7 @@ int IMP_ISP_AddSensor(IMPSensorInfo *pinfo)
         "/home/user/git/proj/sdk-lv3/src/imp/isp/isp_tseries.c", 0x1fa,
         "IMP_ISP_AddSensor", "%s,%d: paddr = 0x%x, size = 0x%x\n",
         "IMP_ISP_AddSensor", 0x1fa, wdr_info.addr, wdr_info.size);
+    isp_sensor_buf_free(&isp->wdr_alloc);
     void *wdr_alloc = malloc(0x94);
     if (wdr_alloc == NULL) {
         printf("error(%s,%d): maloc err\n", "IMP_ISP_AddSensor", 0x1fd);
@@ -6692,13 +6707,10 @@ int IMP_ISP_AddSensor(IMPSensorInfo *pinfo)
     }
     if (IMP_Alloc(wdr_alloc, wdr_info.size, "wdrbuf") != 0) {
         printf("error(%s,%d): IMP_Alloc\n", "IMP_ISP_AddSensor", 0x202);
+        free(wdr_alloc);
         return -1;
     }
-#if defined(PLATFORM_T23)
     isp->wdr_alloc = wdr_alloc;
-#else
-    *(void **)(isp_b + 0xb4) = wdr_alloc;
-#endif
     int32_t wdr_phys = *(int32_t *)((char *)wdr_alloc + 0x84);
     struct { uint32_t addr; uint32_t size; } set_wdr;
     set_wdr.addr = (uint32_t)wdr_phys;
@@ -6758,33 +6770,13 @@ int IMP_ISP_DelSensor(IMPSensorInfo *pinfo)
     return 0;
 #else
 #if defined(PLATFORM_T23)
-    void *ncu = isp->sensor_alloc[0];
+    /* the buffer of this sensor; an unknown name: the first one, as before */
+    isp_sensor_buf_free(&isp->sensor_alloc[isp->sensor_alloc[1] != NULL && pinfo != NULL &&
+        strncmp((const char *)pinfo, isp_sensor_buf_name[1], 0x1f) == 0]);
 #else
-    void *ncu = *(void **)(isp_b + 0xac);
+    isp_sensor_buf_free(&isp->ncu_alloc);
 #endif
-    if (ncu != NULL) {
-        isp_free_dma(ncu);
-        free(ncu);
-#if defined(PLATFORM_T23)
-        isp->sensor_alloc[0] = NULL;
-#else
-        *(void **)(isp_b + 0xac) = NULL;
-#endif
-    }
-#if defined(PLATFORM_T23)
-    void *wdr = isp->wdr_alloc;
-#else
-    void *wdr = *(void **)(isp_b + 0xb4);
-#endif
-    if (wdr != NULL) {
-        isp_free_dma(wdr);
-        free(wdr);
-#if defined(PLATFORM_T23)
-        isp->wdr_alloc = NULL;
-#else
-        *(void **)(isp_b + 0xb4) = NULL;
-#endif
-    }
+    isp_sensor_buf_free(&isp->wdr_alloc);
     return 0;
 #endif
 }
@@ -6973,7 +6965,7 @@ int IMP_ISP_EnableTuning(void)
     if (tseries_t30_ncu_mode == 0) {
         tseries_t30_temper_off = 1;
     } else if (tseries_t30_ncu_mode == 1 || tseries_t30_ncu_mode == 2) {
-        const IMPDMABufferInfo *nb = *(const IMPDMABufferInfo **)((uint8_t *)isp + 0xac);
+        const IMPDMABufferInfo *nb = (const IMPDMABufferInfo *)isp->ncu_alloc;
 
         if (nb == NULL ||
             tseries_tuning_set_val(TSERIES_T30_CID_TEMPER_BUF, (int32_t)nb->phys_addr) != 0) {
