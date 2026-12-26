@@ -495,6 +495,7 @@ typedef struct {
     int t31_rate_reduced;           /* #2358: SetChnFrmRate stored the reduced rate */
 #endif
     int in_poll;                    /* PollingStream calls in progress */
+    int returning;                  /* E1b-05: streams going back to the codec without the lock */
     /* Live telemetry (IMP_Encoder_Query, OpenIMP_Encoder_GetTelemetry):
      * `encoding` is 1 from the moment a source frame is handed to the codec
      * until its stream is back (atomic, read without ch->lock). */
@@ -4188,13 +4189,13 @@ static int p2_poll_busy(P2EncoderChannel *ch)
 #if defined(P2_PUSH)
     /* #934: and the capture frames its release thread still has to give
      * back (they belong to the source channel that is about to stop) */
-    return ch->in_poll > 0 ||
+    return ch->in_poll > 0 || ch->returning > 0 ||
 #if defined(P2_PUSH_SELF)
            ch->push_returning > 0 ||    /* #1319 N1 */
 #endif
            __atomic_load_n(&ch->push_rel_pending, __ATOMIC_ACQUIRE) > 0;
 #else
-    return ch->in_poll > 0;
+    return ch->in_poll > 0 || ch->returning > 0;
 #endif
 }
 
@@ -4207,6 +4208,19 @@ static void p2_wait_poll_idle(P2EncoderChannel *ch)
     while (p2_poll_busy(ch))
         pthread_cond_wait(&ch->poll_idle, &ch->lock);
     ch->closing--;
+}
+
+/* A wait inside a PollingStream (ch->lock not held) that ends when the
+ * channel stops: StopRecvPic / UnRegisterChn / DestroyChn wait for the poll,
+ * and the output interval of a time-lapse channel is up to 60 s (E1b-11). */
+static void p2_poll_sleep(const P2EncoderChannel *ch, uint64_t delay_us)
+{
+    uint64_t end = p2_monotonic_us() + delay_us, now;
+
+    while (__atomic_load_n(&ch->receiving, __ATOMIC_RELAXED) &&
+           !__atomic_load_n(&ch->closing, __ATOMIC_RELAXED) &&
+           (now = p2_monotonic_us()) < end)
+        p2_sleep_us(end - now > 100000u ? 100000u : end - now);
 }
 
 static int p2_destroy_chn(int channel);
@@ -6228,6 +6242,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
         uint64_t until = p2_monotonic_us() + (uint64_t)timeout_ms * 1000u;
 
         while (ch->raw_stream && ch->raw_stream_out && !p2_hold_room(ch) &&
+               ch->receiving && !ch->closing &&
                p2_monotonic_us() < until) {
             pthread_mutex_unlock(&ch->lock);
             p2_sleep_us(1000);
@@ -6316,7 +6331,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     timeout_us = (uint64_t)timeout_ms * 1000u;
     if (wait_us && (!timeout_ms || wait_us > timeout_us)) {
         if (timeout_us)
-            p2_sleep_us(timeout_us);
+            p2_poll_sleep(ch, timeout_us);
 #if defined(PLATFORM_T23)
         t23_pace_account(channel, pace_start_us, 0, 0, 0, 0,
                          p2_monotonic_us(), 0, 0);
@@ -6333,7 +6348,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
                 ls->wk_pace_max_us = wait_us;
             ls->wk_pace_over10 += wait_us > 10000u;
         }
-        p2_sleep_us(wait_us);
+        p2_poll_sleep(ch, wait_us);
     }
 #if defined(PLATFORM_T23)
     pace_paced_us = p2_monotonic_us();
@@ -7363,6 +7378,24 @@ static int p2_return_stream(P2EncoderChannel *ch, void *raw, void *user,
     return result;
 }
 
+/* Called with ch->lock held, returns with it held; not held during the
+ * return.  Counted, so that StopRecvPic / UnRegisterChn / DestroyChn wait
+ * (p2_poll_busy): they would free the codec and forget the source channel
+ * underneath (E1b-05). */
+static int p2_give_back(P2EncoderChannel *ch, void *raw, void *user,
+                        void *frame)
+{
+    int ret;
+
+    ch->returning++;
+    pthread_mutex_unlock(&ch->lock);
+    ret = p2_return_stream(ch, raw, user, frame);
+    pthread_mutex_lock(&ch->lock);
+    ch->returning--;
+    pthread_cond_broadcast(&ch->poll_idle);
+    return ret;
+}
+
 int IMP_Encoder_ReleaseStream(int channel, IMPEncoderStream *stream)
 {
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
@@ -7405,10 +7438,10 @@ int IMP_Encoder_ReleaseStream(int channel, IMPEncoderStream *stream)
     /* #942: one of the streams the application holds besides raw_stream;
      * a stream that is ready meanwhile stays signalled */
     if (p2_hold_take(ch, stream, &raw, &user, &frame) == 0) {
+        int ret = raw && frame ? p2_give_back(ch, raw, user, frame) : -1;
+
         pthread_mutex_unlock(&ch->lock);
-        if (!raw || !frame)
-            return -1;
-        return p2_return_stream(ch, raw, user, frame);
+        return ret;
     }
     ch->cur_packs = NULL;
 #endif
@@ -7427,26 +7460,29 @@ int IMP_Encoder_ReleaseStream(int channel, IMPEncoderStream *stream)
         int ret;
 
         ch->push_returning++;
-        pthread_mutex_unlock(&ch->lock);
-        ret = p2_return_stream(ch, raw, user, frame);
-        pthread_mutex_lock(&ch->lock);
+        ret = p2_give_back(ch, raw, user, frame);
         ch->push_returning--;
         pthread_cond_broadcast(&ch->push_cond);
-        pthread_cond_broadcast(&ch->poll_idle);
         pthread_mutex_unlock(&ch->lock);
         return ret;
     }
 #endif
-    pthread_mutex_unlock(&ch->lock);
-    if (!raw || !frame)
+    if (!raw || !frame) {
+        pthread_mutex_unlock(&ch->lock);
         return -1;
+    }
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
     if (__sync_add_and_fetch(&t23_release_trace_count, 1u) <= 16u)
         p2_trace("openimp/P2: release public frame=%u raw=%p user=%p "
                  "source=%p\n", t23_release_trace_count - 1u, raw, user,
                  frame);
 #endif
-    return p2_return_stream(ch, raw, user, frame);
+    {
+        int ret = p2_give_back(ch, raw, user, frame);
+
+        pthread_mutex_unlock(&ch->lock);
+        return ret;
+    }
 }
 
 /* Called with the channel lock held; codec is the channel's live codec. */
@@ -8081,13 +8117,11 @@ static void p2_drop_unread_stream(P2EncoderChannel *ch)
         ch->ms_index = ch->ms_count = 0u;
 #endif
         p2_evt_clear(ch);
-    }
-    pthread_mutex_unlock(&ch->lock);
-    if (raw) {
         p2_trace("openimp/P2: ch=%d dropped an unread stream\n",
                  channel);
-        (void)p2_return_stream(ch, raw, user, frame);
+        (void)p2_give_back(ch, raw, user, frame);
     }
+    pthread_mutex_unlock(&ch->lock);
 #if defined(P2_PUSH)
     for (;;) {
         unsigned int slot;
@@ -8107,8 +8141,8 @@ static void p2_drop_unread_stream(P2EncoderChannel *ch)
         frame = ch->push_ring[slot].frame;
         ch->push_head = (slot + 1u) % P2_PUSH_RING_MAX;
         ch->push_count--;
+        (void)p2_give_back(ch, raw, user, frame);
         pthread_mutex_unlock(&ch->lock);
-        (void)p2_return_stream(ch, raw, user, frame);
     }
 #endif
 }
@@ -8281,9 +8315,27 @@ int IMP_Encoder_GetMaxStreamCnt(int channel, int *count)
     return 0;
 }
 
+/* E1b-06: a setter uses the codec and the attributes of the channel; a
+ * DestroyChn or a poll in another thread must not run in between.  An
+ * invalid channel number is answered by the setter itself. */
+static int p2_setter_lock(int channel)
+{
+    if (!p2_valid_channel(channel))
+        return 0;
+    EncoderInit();
+    pthread_mutex_lock(&p2_channels[channel].lock);
+    return 1;
+}
+
+static void p2_setter_unlock(int channel, int locked)
+{
+    if (locked)
+        pthread_mutex_unlock(&p2_channels[channel].lock);
+}
+
 /* T41 1.2.6 0x9a00: channel >= 8 0x80040001 (0x9a68), created 0x80040004
  * (0x9af0); size <= 0 is OpenIMP's (-1) */
-int IMP_Encoder_SetStreamBufSize(int channel, uint32_t size)
+static int p2_locked_SetStreamBufSize(int channel, uint32_t size)
 {
     if (!p2_valid_channel(channel))
         return P2_EC_CHN;
@@ -8294,6 +8346,15 @@ int IMP_Encoder_SetStreamBufSize(int channel, uint32_t size)
         return P2_EC_EXIST;
     p2_channels[channel].stream_buf_size = size;
     return 0;
+}
+
+int IMP_Encoder_SetStreamBufSize(int channel, uint32_t size)
+{
+    int locked = p2_setter_lock(channel);
+    int ret = p2_locked_SetStreamBufSize(channel, size);
+
+    p2_setter_unlock(channel, locked);
+    return ret;
 }
 
 int IMP_Encoder_GetStreamBufSize(int channel, uint32_t *size)
@@ -8685,7 +8746,7 @@ int IMP_Encoder_SetChnAttrRcMode(int channel, IMPEncoderAttrRcMode *mode)
     return 0;
 }
 
-int IMP_Encoder_SetChnBitRate(int channel, int bitrate, int max_bitrate)
+static int p2_locked_SetChnBitRate(int channel, int bitrate, int max_bitrate)
 {
     IMPEncoderAttrRcMode *mode;
     uint32_t target;
@@ -8778,6 +8839,15 @@ int IMP_Encoder_SetChnBitRate(int channel, int bitrate, int max_bitrate)
 #endif
 }
 
+int IMP_Encoder_SetChnBitRate(int channel, int bitrate, int max_bitrate)
+{
+    int locked = p2_setter_lock(channel);
+    int ret = p2_locked_SetChnBitRate(channel, bitrate, max_bitrate);
+
+    p2_setter_unlock(channel, locked);
+    return ret;
+}
+
 int IMP_Encoder_GetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
 {
 #if defined(PLATFORM_T41)
@@ -8858,7 +8928,7 @@ static int p2_t31_apply_gop(P2EncoderChannel *ch, IMPEncoderGopAttr *eff,
 }
 #endif
 
-int IMP_Encoder_SetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
+static int p2_locked_SetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
 {
 #if defined(PLATFORM_T41)
     {
@@ -8969,7 +9039,16 @@ int IMP_Encoder_SetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
 #endif
 }
 
-int IMP_Encoder_SetChnGopLength(int channel, int length)
+int IMP_Encoder_SetChnGopAttr(int channel, IMPEncoderGopAttr *gop)
+{
+    int locked = p2_setter_lock(channel);
+    int ret = p2_locked_SetChnGopAttr(channel, gop);
+
+    p2_setter_unlock(channel, locked);
+    return ret;
+}
+
+static int p2_locked_SetChnGopLength(int channel, int length)
 {
 #if defined(PLATFORM_T41)
     {
@@ -9055,6 +9134,15 @@ int IMP_Encoder_SetChnGopLength(int channel, int length)
 #endif
 }
 
+int IMP_Encoder_SetChnGopLength(int channel, int length)
+{
+    int locked = p2_setter_lock(channel);
+    int ret = p2_locked_SetChnGopLength(channel, length);
+
+    p2_setter_unlock(channel, locked);
+    return ret;
+}
+
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
 int IMP_Encoder_SetGOPSize(int channel, const IMPEncoderGOPSizeCfg *gop)
 {
@@ -9093,7 +9181,7 @@ static void p2_set_qp_bounds(IMPEncoderAttrRcMode *mode, int minimum,
 #endif
 }
 
-int IMP_Encoder_SetChnQpBounds(int channel, int minimum, int maximum)
+static int p2_locked_SetChnQpBounds(int channel, int minimum, int maximum)
 {
 #if defined(PLATFORM_T41)
     {
@@ -9139,9 +9227,16 @@ int IMP_Encoder_SetChnQpBounds(int channel, int minimum, int maximum)
 #endif
 }
 
-int IMP_Encoder_SetChnQpBoundsPerFrame(int channel, int minimum_i,
-                                       int maximum_i, int minimum_p,
-                                       int maximum_p)
+int IMP_Encoder_SetChnQpBounds(int channel, int minimum, int maximum)
+{
+    int locked = p2_setter_lock(channel);
+    int ret = p2_locked_SetChnQpBounds(channel, minimum, maximum);
+
+    p2_setter_unlock(channel, locked);
+    return ret;
+}
+
+static int p2_locked_SetChnQpBoundsPerFrame(int channel, int minimum_i, int maximum_i, int minimum_p, int maximum_p)
 {
     int minimum;
     int maximum;
@@ -9184,11 +9279,21 @@ int IMP_Encoder_SetChnQpBoundsPerFrame(int channel, int minimum_i,
      */
     minimum = minimum_i < minimum_p ? minimum_i : minimum_p;
     maximum = maximum_i > maximum_p ? maximum_i : maximum_p;
-    return IMP_Encoder_SetChnQpBounds(channel, minimum, maximum);
+    return p2_locked_SetChnQpBounds(channel, minimum, maximum);
 }
 
-int IMP_Encoder_SetChnMaxPictureSize(int channel, uint32_t maximum_i,
-                                     uint32_t maximum_p)
+int IMP_Encoder_SetChnQpBoundsPerFrame(int channel, int minimum_i,
+                                       int maximum_i, int minimum_p,
+                                       int maximum_p)
+{
+    int locked = p2_setter_lock(channel);
+    int ret = p2_locked_SetChnQpBoundsPerFrame(channel, minimum_i, maximum_i, minimum_p, maximum_p);
+
+    p2_setter_unlock(channel, locked);
+    return ret;
+}
+
+static int p2_locked_SetChnMaxPictureSize(int channel, uint32_t maximum_i, uint32_t maximum_p)
 {
     IMPEncoderAttrRcMode *mode;
     uint32_t maximum;
@@ -9245,7 +9350,22 @@ int IMP_Encoder_SetChnMaxPictureSize(int channel, uint32_t maximum_i,
     return 0;
 }
 
-int IMP_Encoder_SetChnQp(int channel, int qp_value)
+int IMP_Encoder_SetChnMaxPictureSize(int channel, uint32_t maximum_i,
+                                     uint32_t maximum_p)
+{
+#if defined(PLATFORM_T23)
+    /* only the frame loss threshold, which takes the lock itself */
+    return p2_locked_SetChnMaxPictureSize(channel, maximum_i, maximum_p);
+#else
+    int locked = p2_setter_lock(channel);
+    int ret = p2_locked_SetChnMaxPictureSize(channel, maximum_i, maximum_p);
+
+    p2_setter_unlock(channel, locked);
+    return ret;
+#endif
+}
+
+static int p2_locked_SetChnQp(int channel, int qp_value)
 {
     IMPEncoderQp qp;
 
@@ -9256,6 +9376,15 @@ int IMP_Encoder_SetChnQp(int channel, int qp_value)
     qp.qp_p = (uint32_t)qp_value;
     qp.qp_b = (uint32_t)qp_value;
     return AL_Codec_Encode_SetQp(p2_channels[channel].codec, &qp);
+}
+
+int IMP_Encoder_SetChnQp(int channel, int qp_value)
+{
+    int locked = p2_setter_lock(channel);
+    int ret = p2_locked_SetChnQp(channel, qp_value);
+
+    p2_setter_unlock(channel, locked);
+    return ret;
 }
 
 #if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
