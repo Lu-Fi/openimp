@@ -73,6 +73,7 @@
 #include "dma_alloc.h"
 #include "imp_log_int.h"
 #include "core/thread_name.h"
+#include "isp/openimp_isp_mask_size.h"
 #include "t32/openimp_t32_ioctl.h"
 #include "t32/openimp_t32_isp.h"
 #include "t32/openimp_t32_fs.h"
@@ -1402,7 +1403,8 @@ static void fs_release_bufs_locked(struct t32_fs_chn *c)
 }
 
 /* the picture the ISP writes for this channel, before any rotation in the
- * library: the frame of the ISP mask coordinates (src/isp/openimp_isp_mask.h) */
+ * library: the frame of the ISP mask coordinates (src/isp/openimp_isp_mask.h).
+ * The size fs_window() yields for every attribute it accepts (#2474) */
 int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h);
 int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
 {
@@ -1417,10 +1419,7 @@ int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
         return -1;
     }
     a = c->enabled ? &c->attr_run : &c->attr;
-    *w = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outwidth > 0 ? a->scaler.outwidth
-                    : a->crop.enable && a->crop.width > 0 ? a->crop.width : a->picWidth);
-    *h = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outheight > 0 ? a->scaler.outheight
-                    : a->crop.enable && a->crop.height > 0 ? a->crop.height : a->picHeight);
+    FS_ISP_OUTPUT_SIZE(a, w, h);
     pthread_mutex_unlock(&fs_lock);
     return 0;
 }

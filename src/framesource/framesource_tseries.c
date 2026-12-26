@@ -54,6 +54,7 @@
 #include "kernel_interface.h"
 #include "vbm_dq_step.h"
 #include "framesource/nv12_compact.h"
+#include "isp/openimp_isp_mask_size.h"
 #include "imp_log_int.h"
 #include "video_drop.h"
 #include "vbm_delay.h"
@@ -2473,10 +2474,7 @@ int OpenIMP_FS_IspOutputSize(int chn, uint32_t *w, uint32_t *h)
     if (chn < 0 || chn >= FS_MAX_CHANNELS || gFrameSource == NULL || fs_chan_get_state(chn) < 1)
         return -1;
     a = &g_fs_ctx[chn].attr;
-    *w = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outwidth > 0 ? a->scaler.outwidth
-                    : a->crop.enable && a->crop.width > 0 ? a->crop.width : a->picWidth);
-    *h = (uint32_t)(a->scaler.enable && !a->crop.enable && a->scaler.outheight > 0 ? a->scaler.outheight
-                    : a->crop.enable && a->crop.height > 0 ? a->crop.height : a->picHeight);
+    FS_ISP_OUTPUT_SIZE(a, w, h);
     return 0;
 }
 
