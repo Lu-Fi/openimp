@@ -50,6 +50,7 @@ static void *hook_malloc(size_t n);
 #define SIZE (W * H * 3 / 2)
 #define PICS 3
 #define PHYS 0x02000000u            /* + picture * 1 MiB */
+#define STALL_S 600                 /* no picture for so long = a hang; no limit for the run */
 #define BMP 16                      /* bitmap edge */
 
 static uint8_t *pic[PICS];
@@ -236,6 +237,7 @@ static void draw(int group, int n)
 {
     uint32_t fi[300];
 
+    alarm(STALL_S);
     memset(fi, 0, sizeof(fi));
     fi[2] = W;
     fi[3] = H;
@@ -484,6 +486,7 @@ static void *moving(void *arg)
 
         CHECK(IMP_OSD_SetRgnAttr(mover, &a) == 0);
         n++;
+        sched_yield();          /* the pictures count, not the updates */
     }
     return NULL;
 }
@@ -513,6 +516,7 @@ static void *bitmaps(void *arg)
         h = region(0, a);
         CHECK(IMP_OSD_SetRgnAttr(h, &a) == 0 && IMP_OSD_UnRegisterRgn(h, 0) == 0 && IMP_OSD_DestroyRgn(h) == 0);
         CHECK(IMP_OSD_CreateGroup(3) == 0 && IMP_OSD_DestroyGroup(3) == 0);
+        sched_yield();
     }
     return NULL;
 }
@@ -593,7 +597,7 @@ int main(int argc, char **argv)
     const char *only = argc > 1 ? argv[1] : "";
     int i;
 
-    alarm(900);                             /* a hang, not a time limit */
+    alarm(STALL_S);
     for (i = 0; i < PICS; i++)
         pic[i] = fake_rmem_map(SIZE);
     if (!strcmp(only, "--bench")) {
