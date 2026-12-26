@@ -5,11 +5,13 @@
  * struct carries the picture address as a 32-bit word, as on MIPS. */
 #include <errno.h>
 #include <malloc.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <imp/imp_common.h>
 
@@ -84,6 +86,61 @@ static long ms_since(const struct timespec *t0)
     return (t.tv_sec - t0->tv_sec) * 1000 + (t.tv_nsec - t0->tv_nsec) / 1000000;
 }
 
+/* #2345: linked with --wrap.  A wall clock that is set forward by an hour right after a wait took its
+ * deadline = a deadline read an hour in the past. */
+static int wall_back;
+int __real_clock_gettime(clockid_t id, struct timespec *t);
+int __wrap_clock_gettime(clockid_t id, struct timespec *t)
+{
+    int rc = __real_clock_gettime(id, t);
+
+    if (id == CLOCK_REALTIME)
+        t->tv_sec -= wall_back;
+    return rc;
+}
+
+/* a decode that is held until the test lets it go (or 300 ms) */
+static int hold_decode, in_decode, let_go;
+int __real_t23_jpeg_decode(const uint8_t *, size_t, int, uint32_t, uint32_t, uint8_t **, uint32_t *, uint32_t *);
+int __wrap_t23_jpeg_decode(const uint8_t *j, size_t n, int f, uint32_t mw, uint32_t mh, uint8_t **o, uint32_t *w, uint32_t *h)
+{
+    int i;
+
+    __atomic_store_n(&in_decode, 1, __ATOMIC_SEQ_CST);
+    for (i = 0; hold_decode && i < 300 && !__atomic_load_n(&let_go, __ATOMIC_SEQ_CST); i++)
+        usleep(1000);
+    return __real_t23_jpeg_decode(j, n, f, mw, mh, o, w, h);
+}
+
+static void *sender(void *arg)
+{
+    return (void *)(intptr_t)IMP_Decoder_SendStreamTimeout(0, arg, 1000);
+}
+
+/* #2345 (review S2-06): DestroyChn waits for the decode of another thread; its picture does not end up
+ * in the next channel */
+static void teardown_test(const attr_t *a, stream_t *st)
+{
+    pthread_t th;
+    void *rc = NULL;
+
+    CHECK(IMP_Decoder_CreateChn(0, a) == 0, "teardown: create");
+    IMP_Decoder_StartRecvPic(0);
+    in_decode = let_go = 0;
+    hold_decode = 1;
+    pthread_create(&th, NULL, sender, st);
+    while (!__atomic_load_n(&in_decode, __ATOMIC_SEQ_CST))
+        usleep(200);
+    CHECK(IMP_Decoder_DestroyChn(0) == 0, "teardown: destroy");
+    CHECK(IMP_Decoder_CreateChn(0, a) == 0, "teardown: create again");
+    __atomic_store_n(&let_go, 1, __ATOMIC_SEQ_CST);
+    pthread_join(th, &rc);
+    hold_decode = 0;
+    CHECK((intptr_t)rc == -1, "teardown: Send of the destroyed channel %d", (int)(intptr_t)rc);
+    CHECK(IMP_Decoder_PollingFrame(0, 0) == -1, "teardown: old picture in the new channel");
+    CHECK(IMP_Decoder_DestroyChn(0) == 0, "teardown: destroy again");
+}
+
 int main(void)
 {
     attr_t a = { PT_JPEG, 64, 64, 10 /* NV12 */, 2, 25, 1 }, bad;
@@ -122,6 +179,11 @@ int main(void)
     CHECK(IMP_Decoder_PollingFrame(0, 100) == -1, "polling times out");
     CHECK(ms_since(&t0) >= 90, "polling waited %ld ms", ms_since(&t0));
     CHECK(IMP_Decoder_GetFrame(0, &f1) == -1, "GetFrame without picture");
+    wall_back = 3600;               /* #2345 (review S2-11): the wall clock does not end a wait */
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    CHECK(IMP_Decoder_PollingFrame(0, 100) == -1, "polling times out, clock step");
+    CHECK(ms_since(&t0) >= 90, "clock step: polling waited %ld ms", ms_since(&t0));
+    wall_back = 0;
 
     /* junk and oversized pictures are refused, the channel keeps working */
     CHECK(IMP_Decoder_SendStreamTimeout(0, &junk, 100) == -1, "junk refused");
@@ -193,6 +255,8 @@ int main(void)
     CHECK(IMP_Decoder_GetFrame(0, &f1) == 0, "get");
     CHECK(IMP_Decoder_DestroyChn(0) == 0, "destroy with held frame");
     CHECK(IMP_Decoder_ReleaseFrame(0, f1) == -1, "release after destroy");
+
+    teardown_test(&a, &st);
 
     if (fails) { printf("decoder_test: %d FAILED\n", fails); return 1; }
     puts("decoder_test: ok");

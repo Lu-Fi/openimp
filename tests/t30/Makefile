@@ -617,7 +617,7 @@ isp_gap_test_t20: isp_gap_test.c $(ROOT)/src/isp/isp_tseries.c
 decoder_test_t30: ../t20/decoder_test.c $(ROOT)/src/t23/openimp_t23_decoder.c $(ROOT)/src/t23/openimp_t23_jpegdec.c
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -fno-pie -no-pie '-D_Static_assert(a,b)=' -DPLATFORM_T30 \
 		-DOPENIMP_DECODER_SW_ONLY -I$(ROOT)/src -I$(ROOT)/include -o $@ ../t20/decoder_test.c \
-		$(ROOT)/src/t23/openimp_t23_decoder.c $(ROOT)/src/t23/openimp_t23_jpegdec.c -lpthread
+		$(ROOT)/src/t23/openimp_t23_decoder.c $(ROOT)/src/t23/openimp_t23_jpegdec.c -lpthread -Wl,--wrap=clock_gettime,--wrap=t23_jpeg_decode
 
 isp_gap_test_t30: isp_gap_test.c $(ROOT)/src/isp/isp_tseries.c $(T30_NCU_SOURCES)
 	$(CC) $(CFLAGS) -Wno-format-security -Wno-unused-result '-D_Static_assert(c,m)=' \

@@ -86,6 +86,9 @@ DEC_BIN := $(BUILD)/t32-dec-test
 DEC_SRC := dec_test.c $(PROJECT_DIR)/src/t32/openimp_t32_jpegd.c
 DEC_DEPS := $(DEC_SRC) $(PROJECT_DIR)/src/t32/openimp_t32_jpegd.h $(PROJECT_DIR)/src/t32/openimp_t32_ioctl.h
 
+# the decoder channel under threads and a clock step (#2345)
+DECTD_BIN := $(BUILD)/t32-dec-teardown-test
+
 ACODEC_BIN := $(BUILD)/t32-acodec-test
 ACODEC_SRC := acodec_test.c $(PROJECT_DIR)/src/audio/openimp_audio_enc_dec.c \
 	$(PROJECT_DIR)/src/audio/openimp_audio_codec.c
@@ -128,13 +131,14 @@ check-timing: $(ENCQ_BIN)
 	$(MAKE) enc-codes
 	$(MAKE) enc-whole
 
-check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN) $(FSPM_BIN) $(FSPM33_BIN)
+check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(DECTD_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN) $(FSPM_BIN) $(FSPM33_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
 	sh check_ex_server.sh
 	sh check_fs_packed.sh
 	sh check_fs_ts.sh
 	$(FSTS_BIN)
+	$(DECTD_BIN)
 	$(FSPM_BIN) >/dev/null 2>&1 || $(FSPM_BIN)
 	$(FSPM33_BIN) >/dev/null 2>&1 || $(FSPM33_BIN)
 	sh check_enc_pad.sh
@@ -211,6 +215,11 @@ check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN
 	# ISP tuning (#296): id, direction, VI and payload of every IMP_ISP_Tuning_*
 	# request and the return codes, vendor 2.2.0 vs OpenIMP
 	python3 $(PROJECT_DIR)/tools/t32/t32_tuning_table.py diff vendor-2.2.0-tuning.txt openimp-tuning.txt --rc
+
+$(DECTD_BIN): dec_teardown_test.c $(PROJECT_DIR)/src/t32/openimp_t32_decoder.c $(PROJECT_DIR)/src/openimp_mono_cond.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu99 -O1 -g -Wall -Wextra -Werror "-D_Static_assert(a,b)=" $(INC) \
+		-o $@ dec_teardown_test.c -pthread -Wl,--wrap=clock_gettime
 
 $(FSPM_BIN): $(FSPM_DEPS)
 	@mkdir -p $(BUILD)

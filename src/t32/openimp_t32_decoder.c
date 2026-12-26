@@ -55,6 +55,7 @@
 #include <imp/imp_common.h>
 
 #include "imp_log_int.h"
+#include "openimp_mono_cond.h"
 #include "core/thread_name.h"
 #include "t32/openimp_t32_jpegd.h"
 #include "t32/openimp_t32_vpu.h"
@@ -111,7 +112,11 @@ typedef struct {
     DecNode *nodes;
     DecList free_list, in_list, out_list;
     pthread_mutex_t lock;
-    sem_t free_sem, in_sem, out_sem, tick_sem;
+    pthread_cond_t cond;        /* CLOCK_MONOTONIC: free_cnt, out_cnt, closing */
+    uint32_t free_cnt, out_cnt; /* under lock */
+    int closing;                /* under lock and g_api_lock */
+    int users;                  /* API calls inside, under g_api_lock */
+    sem_t in_sem, tick_sem;
     pthread_t dec_thread, tick_thread;
     int threads;
     T32VpuChannel vpu;
@@ -120,6 +125,7 @@ typedef struct {
 
 static T32DecChn g_dec;
 static pthread_mutex_t g_api_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_api_idle = PTHREAD_COND_INITIALIZER;
 
 static uint32_t align_up(uint32_t v, uint32_t a) { return (v + a - 1) & ~(a - 1); }
 
@@ -156,6 +162,7 @@ static void list_put(T32DecChn *c, DecList *l, DecNode *n)
     pthread_mutex_unlock(&c->lock);
 }
 
+/* the decode thread's wait: a clock step costs one extra loop at most */
 static int sem_wait_ms(sem_t *s, uint32_t ms)
 {
     struct timespec ts;
@@ -172,6 +179,34 @@ static int sem_wait_ms(sem_t *s, uint32_t ms)
             return -1;
     }
     return 0;
+}
+
+/* the API's waits (free buffers, decoded frames): counters under c->lock with
+ * a monotonic condition, which DestroyChn can end */
+static void cnt_post(T32DecChn *c, uint32_t *cnt)
+{
+    pthread_mutex_lock(&c->lock);
+    (*cnt)++;
+    pthread_cond_broadcast(&c->cond);
+    pthread_mutex_unlock(&c->lock);
+}
+
+static int cnt_wait_ms(T32DecChn *c, uint32_t *cnt, uint32_t ms)
+{
+    struct timespec until;
+    int rc = -1;
+
+    openimp_deadline_mono(&until, ms * 1000ull);
+    pthread_mutex_lock(&c->lock);
+    while (!*cnt && !c->closing &&
+           pthread_cond_timedwait(&c->cond, &c->lock, &until) == 0)
+        ;
+    if (*cnt && !c->closing) {
+        (*cnt)--;
+        rc = 0;
+    }
+    pthread_mutex_unlock(&c->lock);
+    return rc;
 }
 
 /* one node: parse, run the engine into the node's picture buffer */
@@ -239,7 +274,7 @@ static void *dec_thread(void *arg)
             IMP_LOG_ERR(TAG, "ijpegd decode failed");
         n->frame.timeStamp = n->ts;
         list_put(c, &c->out_list, n);
-        sem_post(&c->out_sem);
+        cnt_post(c, &c->out_cnt);
     }
     return NULL;
 }
@@ -267,9 +302,8 @@ static void chn_free(T32DecChn *c)
         pthread_cancel(c->dec_thread);
         pthread_join(c->dec_thread, NULL);
         sem_destroy(&c->tick_sem);
-        sem_destroy(&c->out_sem);
         sem_destroy(&c->in_sem);
-        sem_destroy(&c->free_sem);
+        pthread_cond_destroy(&c->cond);
         pthread_mutex_destroy(&c->lock);
     }
     for (uint32_t i = 0; c->nodes && i < c->attr.nrKeepStream; i++) {
@@ -355,15 +389,14 @@ int IMP_Decoder_CreateChn(int decChn, const T32DecoderChnAttr *attr)
     }
     if (pthread_mutex_init(&c->lock, NULL) != 0)
         goto fail;
-    sem_init(&c->free_sem, 0, attr->nrKeepStream);
+    openimp_cond_init_mono(&c->cond);
+    c->free_cnt = attr->nrKeepStream;
     sem_init(&c->in_sem, 0, 0);
-    sem_init(&c->out_sem, 0, 0);
     sem_init(&c->tick_sem, 0, 0);
     if (pthread_create(&c->dec_thread, NULL, dec_thread, c) != 0) {
         sem_destroy(&c->tick_sem);
-        sem_destroy(&c->out_sem);
         sem_destroy(&c->in_sem);
-        sem_destroy(&c->free_sem);
+        pthread_cond_destroy(&c->cond);
         pthread_mutex_destroy(&c->lock);
         goto fail;
     }
@@ -371,9 +404,8 @@ int IMP_Decoder_CreateChn(int decChn, const T32DecoderChnAttr *attr)
         pthread_cancel(c->dec_thread);
         pthread_join(c->dec_thread, NULL);
         sem_destroy(&c->tick_sem);
-        sem_destroy(&c->out_sem);
         sem_destroy(&c->in_sem);
-        sem_destroy(&c->free_sem);
+        pthread_cond_destroy(&c->cond);
         pthread_mutex_destroy(&c->lock);
         goto fail;
     }
@@ -391,17 +423,40 @@ fail_unlocked_open:
     return -1;
 }
 
+/* g_api_lock held */
 static T32DecChn *chn_get(int decChn, const char *fn)
 {
     if (decChn != 0) {
         IMP_LOG_ERR(TAG, "%s: invalid channel %d", fn, decChn);
         return NULL;
     }
-    if (!g_dec.created || !g_dec.threads) {
+    if (!g_dec.created || !g_dec.threads || g_dec.closing) {
         IMP_LOG_ERR(TAG, "%s: channel %d not created", fn, decChn);
         return NULL;
     }
     return &g_dec;
+}
+
+/* the channel stays alive until chn_leave: DestroyChn waits for the users */
+static T32DecChn *chn_enter(int decChn, const char *fn)
+{
+    T32DecChn *c;
+
+    pthread_mutex_lock(&g_api_lock);
+    c = chn_get(decChn, fn);
+    if (c)
+        c->users++;
+    pthread_mutex_unlock(&g_api_lock);
+    return c;
+}
+
+static int chn_leave(T32DecChn *c, int rc)
+{
+    pthread_mutex_lock(&g_api_lock);
+    if (--c->users == 0)
+        pthread_cond_broadcast(&g_api_idle);
+    pthread_mutex_unlock(&g_api_lock);
+    return rc;
 }
 
 int IMP_Decoder_DestroyChn(int decChn)
@@ -413,6 +468,12 @@ int IMP_Decoder_DestroyChn(int decChn)
         pthread_mutex_unlock(&g_api_lock);
         return -1;
     }
+    pthread_mutex_lock(&c->lock);
+    c->closing = 1;                 /* ends the waits, refuses new calls */
+    pthread_cond_broadcast(&c->cond);
+    pthread_mutex_unlock(&c->lock);
+    while (c->users)
+        pthread_cond_wait(&g_api_idle, &g_api_lock);
     chn_free(c);
     pthread_mutex_unlock(&g_api_lock);
     return 0;
@@ -420,31 +481,31 @@ int IMP_Decoder_DestroyChn(int decChn)
 
 int IMP_Decoder_StartRecvPic(int decChn)
 {
-    T32DecChn *c = chn_get(decChn, "StartRecvPic");
+    T32DecChn *c = chn_enter(decChn, "StartRecvPic");
 
     if (!c)
         return -1;
     pthread_mutex_lock(&c->lock);
     c->receiving = 1;
     pthread_mutex_unlock(&c->lock);
-    return 0;
+    return chn_leave(c, 0);
 }
 
 int IMP_Decoder_StopRecvPic(int decChn)
 {
-    T32DecChn *c = chn_get(decChn, "StopRecvPic");
+    T32DecChn *c = chn_enter(decChn, "StopRecvPic");
 
     if (!c)
         return -1;
     pthread_mutex_lock(&c->lock);
     c->receiving = 0;
     pthread_mutex_unlock(&c->lock);
-    return 0;
+    return chn_leave(c, 0);
 }
 
 int IMP_Decoder_SendStreamTimeout(int decChn, T32DecoderStream *stream, uint32_t timeoutMsec)
 {
-    T32DecChn *c = chn_get(decChn, "SendStreamTimeout");
+    T32DecChn *c = chn_enter(decChn, "SendStreamTimeout");
     DecNode *n;
 
     if (!c)
@@ -453,56 +514,58 @@ int IMP_Decoder_SendStreamTimeout(int decChn, T32DecoderStream *stream, uint32_t
         (uint32_t)stream->i_payload > c->buf_size) {
         IMP_LOG_ERR(TAG, "SendStreamTimeout: invalid stream (%d bytes, at most %u)",
                     stream ? stream->i_payload : -1, c->buf_size);
-        return -1;
+        return chn_leave(c, -1);
     }
-    if (sem_wait_ms(&c->free_sem, timeoutMsec) != 0) {
+    if (cnt_wait_ms(c, &c->free_cnt, timeoutMsec) != 0) {
         IMP_LOG_ERR(TAG, "SendStreamTimeout: no free buffer in %u ms", timeoutMsec);
-        return -1;
+        return chn_leave(c, -1);
     }
     if (!(n = list_pop(c, &c->free_list))) {
         IMP_LOG_ERR(TAG, "SendStreamTimeout: no free node");
-        return -1;
+        return chn_leave(c, -1);
     }
     memcpy(n->in, stream->p_payload, (size_t)stream->i_payload);
     n->in_len = (uint32_t)stream->i_payload;
     n->ts = stream->timeStamp;
     list_put(c, &c->in_list, n);
     sem_post(&c->in_sem);
-    return 0;
+    return chn_leave(c, 0);
 }
 
 int IMP_Decoder_PollingFrame(int decChn, uint32_t timeoutMsec)
 {
-    T32DecChn *c = chn_get(decChn, "PollingFrame");
+    T32DecChn *c = chn_enter(decChn, "PollingFrame");
 
     if (!c)
         return -1;
-    if (sem_wait_ms(&c->out_sem, timeoutMsec) != 0) {
+    if (cnt_wait_ms(c, &c->out_cnt, timeoutMsec) != 0) {
         IMP_LOG_DBG(TAG, "PollingFrame: no frame in %u ms", timeoutMsec);
-        return -1;
+        return chn_leave(c, -1);
     }
-    return 0;
+    return chn_leave(c, 0);
 }
 
 int IMP_Decoder_GetFrame(int decChn, IMPFrameInfo **frame)
 {
-    T32DecChn *c = chn_get(decChn, "GetFrame");
+    T32DecChn *c = chn_enter(decChn, "GetFrame");
     DecNode *n;
 
-    if (!c || !frame)
+    if (!c)
         return -1;
+    if (!frame)
+        return chn_leave(c, -1);
     if (!(n = list_pop(c, &c->out_list))) {
         IMP_LOG_ERR(TAG, "GetFrame: no decoded frame");
-        return -1;
+        return chn_leave(c, -1);
     }
     n->held = 1;
     *frame = &n->frame;
-    return 0;
+    return chn_leave(c, 0);
 }
 
 int IMP_Decoder_ReleaseFrame(int decChn, IMPFrameInfo *frame)
 {
-    T32DecChn *c = chn_get(decChn, "ReleaseFrame");
+    T32DecChn *c = chn_enter(decChn, "ReleaseFrame");
     DecNode *n = NULL;
 
     if (!c)
@@ -512,10 +575,10 @@ int IMP_Decoder_ReleaseFrame(int decChn, IMPFrameInfo *frame)
             n = &c->nodes[i];
     if (!n) {
         IMP_LOG_ERR(TAG, "ReleaseFrame: not a frame of GetFrame");
-        return -1;
+        return chn_leave(c, -1);
     }
     n->held = 0;
     list_put(c, &c->free_list, n);
-    sem_post(&c->free_sem);
-    return 0;
+    cnt_post(c, &c->free_cnt);
+    return chn_leave(c, 0);
 }
