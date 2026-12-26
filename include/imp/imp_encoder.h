@@ -66,46 +66,47 @@ _Static_assert(IMP_ENC_PROFILE_HEVC_MAIN == 0x02000001, "T32 IMP_ENC_PROFILE_HEV
 /* T32 (vendor 2.x API): T23-family modes plus CVBR/AVBR/QVBR; the
  * sentinel moves to 7 (QVBR is listed for PRJ009/PRJ010 only). */
 typedef enum {
-    IMP_ENC_RC_MODE_FIXQP = 0,
-    IMP_ENC_RC_MODE_CBR = 1,
-    IMP_ENC_RC_MODE_VBR = 2,
-    IMP_ENC_RC_MODE_SMART = 3,
-    IMP_ENC_RC_MODE_CVBR = 4,
-    IMP_ENC_RC_MODE_AVBR = 5,
-    IMP_ENC_RC_MODE_QVBR = 6,
-    IMP_ENC_RC_MODE_INV = 7,
+    ENC_RC_MODE_FIXQP = 0,
+    ENC_RC_MODE_CBR = 1,
+    ENC_RC_MODE_VBR = 2,
+    ENC_RC_MODE_SMART = 3,
+    ENC_RC_MODE_CVBR = 4,
+    ENC_RC_MODE_AVBR = 5,
+    ENC_RC_MODE_QVBR = 6,
+    ENC_RC_MODE_INV = 7,
 } IMPEncoderRcMode;
 
-#define ENC_RC_MODE_FIXQP IMP_ENC_RC_MODE_FIXQP
-#define ENC_RC_MODE_CBR IMP_ENC_RC_MODE_CBR
-#define ENC_RC_MODE_VBR IMP_ENC_RC_MODE_VBR
-#define ENC_RC_MODE_SMART IMP_ENC_RC_MODE_SMART
-#define ENC_RC_MODE_CVBR IMP_ENC_RC_MODE_CVBR
-#define ENC_RC_MODE_AVBR IMP_ENC_RC_MODE_AVBR
-#define ENC_RC_MODE_QVBR IMP_ENC_RC_MODE_QVBR
-#define ENC_RC_MODE_INV IMP_ENC_RC_MODE_INV
+#define IMP_ENC_RC_MODE_FIXQP ENC_RC_MODE_FIXQP
+#define IMP_ENC_RC_MODE_CBR ENC_RC_MODE_CBR
+#define IMP_ENC_RC_MODE_VBR ENC_RC_MODE_VBR
+#define IMP_ENC_RC_MODE_SMART ENC_RC_MODE_SMART
+#define IMP_ENC_RC_MODE_CVBR ENC_RC_MODE_CVBR
+#define IMP_ENC_RC_MODE_AVBR ENC_RC_MODE_AVBR
+#define IMP_ENC_RC_MODE_QVBR ENC_RC_MODE_QVBR
+#define IMP_ENC_RC_MODE_INV ENC_RC_MODE_INV
+#elif defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30)
+typedef enum {
+    ENC_RC_MODE_FIXQP = 0,              /**< Fixed QP */
+    ENC_RC_MODE_CBR = 1,                /**< Constant bitrate */
+    ENC_RC_MODE_VBR = 2,                /**< Variable bitrate */
+    ENC_RC_MODE_SMART = 3,              /**< Smart rate control */
+    ENC_RC_MODE_INV = 4,                /**< Not a mode */
+} IMPEncoderRcMode;
+
+#define IMP_ENC_RC_MODE_FIXQP ENC_RC_MODE_FIXQP
+#define IMP_ENC_RC_MODE_CBR ENC_RC_MODE_CBR
+#define IMP_ENC_RC_MODE_VBR ENC_RC_MODE_VBR
+#define IMP_ENC_RC_MODE_SMART ENC_RC_MODE_SMART
+#define IMP_ENC_RC_MODE_INV ENC_RC_MODE_INV
 #else
 typedef enum {
     IMP_ENC_RC_MODE_FIXQP = 0,          /**< Fixed QP */
     IMP_ENC_RC_MODE_CBR = 1,            /**< Constant bitrate */
     IMP_ENC_RC_MODE_VBR = 2,            /**< Variable bitrate */
-#if defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30)
-    IMP_ENC_RC_MODE_SMART = 3,          /**< T23 Smart rate control */
-    IMP_ENC_RC_MODE_INV = 4,            /**< T23 invalid mode sentinel */
-#else
     IMP_ENC_RC_MODE_CAPPED_VBR = 4,     /**< Capped VBR */
     IMP_ENC_RC_MODE_CAPPED_QUALITY = 8, /**< Capped quality */
     IMP_ENC_RC_MODE_INVALID = 0xff      /**< Not a mode */
-#endif
 } IMPEncoderRcMode;
-
-#if defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30)
-#define ENC_RC_MODE_FIXQP IMP_ENC_RC_MODE_FIXQP
-#define ENC_RC_MODE_CBR IMP_ENC_RC_MODE_CBR
-#define ENC_RC_MODE_VBR IMP_ENC_RC_MODE_VBR
-#define ENC_RC_MODE_SMART IMP_ENC_RC_MODE_SMART
-#define ENC_RC_MODE_INV IMP_ENC_RC_MODE_INV
-#endif
 #endif /* PLATFORM_T32 */
 
 /**
@@ -1397,7 +1398,7 @@ int IMP_Encoder_DestroyGroup(int encGroup);
  * @param attr Channel attributes
  * @return 0 on success, negative on error
  */
-int IMP_Encoder_CreateChn(int encChn, IMPEncoderCHNAttr *attr);
+int IMP_Encoder_CreateChn(int encChn, OPENIMP_ABI_CONST IMPEncoderCHNAttr *attr);
 
 /**
  * Destroy encoder channel
@@ -1521,7 +1522,7 @@ int IMP_Encoder_SetDefaultParam(IMPEncoderChnAttr *attr, IMPEncoderProfile profi
  * @param attr Pointer to channel attributes
  * @return 0 on success, negative on error
  */
-int IMP_Encoder_GetChnAttr(int encChn, IMPEncoderChnAttr *attr);
+int IMP_Encoder_GetChnAttr(int encChn, OPENIMP_ABI_CONST IMPEncoderChnAttr *attr);
 
 /**
  * Set JPEG quality
@@ -1530,7 +1531,7 @@ int IMP_Encoder_GetChnAttr(int encChn, IMPEncoderChnAttr *attr);
  * @param attr JPEG quality attributes
  * @return 0 on success, negative on error
  */
-int IMP_Encoder_SetJpegeQl(int encChn, IMPEncoderJpegeQl *attr);
+int IMP_Encoder_SetJpegeQl(int encChn, OPENIMP_ABI_CONST IMPEncoderJpegeQl *attr);
 int IMP_Encoder_GetJpegeQl(int encChn, IMPEncoderJpegeQl *attr);
 
 /**
@@ -1892,10 +1893,10 @@ int IMP_Encoder_GetQpgMode(int encChn, IMPEncoderQpgMode *mode);
 #endif
 int IMP_Encoder_SetChnRcAttr(int encChn, void *rcAttr);
 int IMP_Encoder_GetChnRcAttr(int encChn, void *rcAttr);
-int IMP_Encoder_SetChnAttrRcMode(int encChn, IMPEncoderAttrRcMode *rcMode);
+int IMP_Encoder_SetChnAttrRcMode(int encChn, OPENIMP_ABI_CONST IMPEncoderAttrRcMode *rcMode);
 int IMP_Encoder_GetChnAttrRcMode(int encChn, IMPEncoderAttrRcMode *rcMode);
 int IMP_Encoder_GetChnGopAttr(int encChn, IMPEncoderGopAttr *gopAttr);
-int IMP_Encoder_SetChnGopAttr(int encChn, IMPEncoderGopAttr *gopAttr);
+int IMP_Encoder_SetChnGopAttr(int encChn, OPENIMP_ABI_CONST IMPEncoderGopAttr *gopAttr);
 int IMP_Encoder_SetChnBitRate(int encChn, int bitrate, int bitrateMax);
 int IMP_Encoder_SetPool(int encChn, int poolId);
 int IMP_Encoder_GetPool(int encChn);
@@ -2145,6 +2146,11 @@ int IMP_Encoder_SetChnSeiAttr(int encChn, IMPEncoderSeiAttr *SeiAttr);
 int IMP_Encoder_GetChnSeiAttr(int encChn, IMPEncoderSeiAttr *SeiAttr);
 int IMP_Encoder_SetFrameRelease(int encChn, int num, int den);
 #endif
+
+/* the rest of the vendor interface of this SoC */
+#define OPENIMP_ABI_PART_IMP_ENCODER
+#include "openimp_abi.h"
+#undef OPENIMP_ABI_PART_IMP_ENCODER
 
 #ifdef __cplusplus
 }

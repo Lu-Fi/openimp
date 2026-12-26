@@ -33,6 +33,19 @@ extern "C" {
 #define _Static_assert static_assert
 #endif
 
+/* Library sources and tests (src/ in the include path) keep their own private types and definitions: they do not get
+ * openimp_abi_<soc>.h, and OPENIMP_ABI_CONST, the const of the vendor prototypes, is empty for them (#2311, #2316). */
+#if !defined(OPENIMP_NO_ABI_EXT) && defined(__has_include)
+#if __has_include("openimp_in_tree.h")
+#define OPENIMP_NO_ABI_EXT
+#endif
+#endif
+#if defined(OPENIMP_NO_ABI_EXT)
+#define OPENIMP_ABI_CONST
+#else
+#define OPENIMP_ABI_CONST const
+#endif
+
 /**
  * Return codes
  */
@@ -50,7 +63,6 @@ typedef enum {
 /**
  * Device IDs for binding
  */
-#if defined(PLATFORM_T32)
 /* T32 2.2.0 / T33 2.0.2.1: an enum, same values as the defines below (#2222) */
 typedef enum {
     DEV_ID_FS,
@@ -63,12 +75,6 @@ typedef enum {
     DEV_ID_RESERVED_END = 23,
     NR_MAX_DEVICES,
 } IMPDeviceID;
-#else
-#define DEV_ID_FS       0   /**< Frame Source */
-#define DEV_ID_ENC      1   /**< Encoder */
-#define DEV_ID_IVS      3   /**< IVS */
-#define DEV_ID_OSD      4   /**< OSD */
-#endif
 
 /**
  * Video input interface (T40/T41)
@@ -541,6 +547,11 @@ _Static_assert(sizeof(IMPSensorInfo) == 0x50,
  * Region handle type
  */
 typedef int IMPRgnHandle;
+
+/* the rest of the vendor interface of this SoC */
+#define OPENIMP_ABI_PART_IMP_COMMON
+#include "openimp_abi.h"
+#undef OPENIMP_ABI_PART_IMP_COMMON
 
 #ifdef __cplusplus
 }
