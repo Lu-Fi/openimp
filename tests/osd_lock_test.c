@@ -1,9 +1,14 @@
-/* #2457: OSD of T10 / T20 / T21 / T30 / T31 (openimp_t31_services.c).
+/* #2457: OSD of T10 / T20 / T21 / T30 / T31 (openimp_t31_services.c), and with
+ * -DOSD_T23 #2466: T23 / T32 / T33 / T40 / T41 (openimp_t23_osd.c; T33 has no
+ * IPU, its job stands in a cache flush).
  *   api      512 handles and the vendor's return codes
  *   groups   a region in several groups, each with its own attribute (#2467)
  *   parked   an IPU job of group 0 stands in the ioctl: OSD calls and the
  *            picture of group 1 do not wait for a lock (event based)
  *   pinned   the second bitmap update during one job waits for that job
+ *   foreign  (T23 family) a call that takes a picture in the caller's memory
+ *            away returns after the last job that reads it
+ *   noheap   (T23 family) a mask moves without heap memory too
  *   stress   covers move, bitmaps change, jobs fail and groups come and go
  *            while three threads draw: a mask is in every picture, complete, at
  *            one of its two places, and no bitmap is torn; the regions are in
@@ -35,7 +40,11 @@ static int hook_open(const char *path, int flags), hook_close(int fd);
 #define malloc hook_malloc
 static void *hook_malloc(size_t n);
 #ifndef OSD_SRC
+#if defined(OSD_T23)
+#define OSD_SRC "../src/t23/openimp_t23_osd.c"
+#else
 #define OSD_SRC "../src/t31/openimp_t31_services.c"
+#endif
 #endif
 #include OSD_SRC
 #undef pthread_mutex_lock
@@ -46,6 +55,35 @@ static void *hook_malloc(size_t n);
 #undef close
 #undef malloc
 #include "fake_rmem.h"
+
+#if defined(OSD_T23)
+#define ipu_param t23_ipu_param
+#define IPU_START T23_IPU_START
+#define PIX_BGRA T23_OSD_PIX_BGRA
+#define GROUPS T23_OSD_GROUPS
+#define REGIONS T23_OSD_REGIONS
+#define osd_exit openimp_t23_osd_exit
+#define FOREIGN 0x80000000u         /* bus address of the caller's memory */
+#if defined(PLATFORM_T33)
+#define NO_IPU 1
+#endif
+static int destroy_rgn(int h)       /* void here */
+{
+    IMP_OSD_DestroyRgn(h);
+    return 0;
+}
+#define IMP_OSD_DestroyRgn destroy_rgn
+#else
+#define ipu_param t31_ipu_param
+#define IPU_START T31_IPU_START
+#define PIX_BGRA T31_OSD_PIX_BGRA
+#define GROUPS T31_OSD_GROUPS
+#define REGIONS T31_OSD_REGIONS
+#define osd_exit openimp_t31_osd_exit
+#endif
+#ifndef NO_IPU
+#define NO_IPU 0
+#endif
 
 #define W 64
 #define H 64
@@ -60,7 +98,8 @@ static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t gate_cond = PTHREAD_COND_INITIALIZER;
 static int parked, let_go, waiting, updated;    /* under gate */
 static int no_wait, bench, fail_every, jobs, fd_open;
-static __thread int park_me, in_osd;
+static __thread int park_me, in_osd, cpu_pic;   /* cpu_pic: T33, picture + 1 */
+static int in_pic[PICS];
 static uint64_t hold_max, hold_sum, holds;
 static __thread uint64_t got;
 
@@ -90,6 +129,10 @@ static uint64_t now_ns(void)
 
 static int hook_lock(pthread_mutex_t *m)
 {
+    if (m == &osd_lock && cpu_pic) {        /* T33: drawn */
+        __atomic_sub_fetch(&in_pic[cpu_pic - 1], 1, __ATOMIC_ACQ_REL);
+        cpu_pic = 0;
+    }
     if (__atomic_load_n(&no_wait, __ATOMIC_ACQUIRE)) {
         if (pthread_mutex_trylock(m))
             die("a call waits for a lock while another picture is in the IPU ioctl");
@@ -157,29 +200,34 @@ static int hook_close(int fd)
     return close(fd);
 }
 
+/* the job of this thread stands here until let_go */
+static void park(void)
+{
+    if (!park_me)
+        return;
+    pthread_mutex_lock(&gate);
+    parked = 1;
+    pthread_cond_broadcast(&gate_cond);
+    while (!let_go)
+        pthread_cond_wait(&gate_cond, &gate);
+    pthread_mutex_unlock(&gate);
+}
+
 /* paints covers, copies bitmaps (luma = first byte of a pixel) */
 static int hook_ioctl(int fd, unsigned long req, void *arg)
 {
-    const struct t31_ipu_param *p = arg;
+    const struct ipu_param *p = arg;
     uint8_t *f = pic[(p->bg_buf_p - PHYS) >> 20];
     int n = __atomic_add_fetch(&jobs, 1, __ATOMIC_RELAXED);
     int bad = fail_every && n % fail_every < 3;
     uint32_t i, x, y;
-    static int in_pic[PICS];
     int *in = &in_pic[(p->bg_buf_p - PHYS) >> 20];
 
-    CHECK(req == T31_IPU_START && fcntl(fd, F_GETFD) >= 0);
+    CHECK(req == IPU_START && fcntl(fd, F_GETFD) >= 0);
     if (in_osd && !bench)
         die("the IPU ioctl runs under the OSD lock");
-    if (park_me) {
-        pthread_mutex_lock(&gate);
-        parked = 1;
-        pthread_cond_broadcast(&gate_cond);
-        while (!let_go)
-            pthread_cond_wait(&gate_cond, &gate);
-        pthread_mutex_unlock(&gate);
-        CHECK(fcntl(fd, F_GETFD) >= 0);     /* not closed under the job */
-    }
+    park();
+    CHECK(fcntl(fd, F_GETFD) >= 0);         /* not closed under the job */
     if (bench)
         usleep(2000);
     if (__atomic_add_fetch(in, 1, __ATOMIC_ACQ_REL) != 1)
@@ -189,7 +237,7 @@ static int hook_ioctl(int fd, unsigned long req, void *arg)
             continue;
         for (y = 0; y < p->ch[i].src_h; y++) {
             for (x = 0; x < p->ch[i].src_w; x++) {
-                const uint8_t *b = (const uint8_t *)(uintptr_t)p->ch[i].buf_p;
+                const uint8_t *b = (const uint8_t *)(uintptr_t)(p->ch[i].buf_p & 0x7fffffffu);
 
                 f[(p->ch[i].pos_y + y) * W + p->ch[i].pos_x + x] =
                     b ? b[(y * p->ch[i].src_w + x) * 4] : (uint8_t)(p->ch[i].bak_argb >> 16);
@@ -205,9 +253,23 @@ static int hook_ioctl(int fd, unsigned long req, void *arg)
 
 int DMA_RmemFlushCache(void *a, uint32_t n, int dir)
 {
-    (void)a; (void)n; (void)dir;
+    int i;
+
+    (void)n; (void)dir;
     if (in_osd && !bench)
         die("a cache flush runs under the OSD lock");
+    for (i = 0; i < PICS && NO_IPU; i++)
+        if ((uint8_t *)a >= pic[i] && (uint8_t *)a < pic[i] + SIZE) {
+            if (!cpu_pic && __atomic_add_fetch(&in_pic[i], 1, __ATOMIC_ACQ_REL) != 1)
+                die("two threads draw into one picture");
+            if (!cpu_pic) {
+                __atomic_add_fetch(&jobs, 1, __ATOMIC_RELAXED);
+                cpu_pic = i + 1;
+                park();
+                if (bench)
+                    usleep(2000);
+            }
+        }
     return 0;
 }
 static pthread_mutex_t rmem_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -230,7 +292,24 @@ int DMA_FreePhys(uint32_t phys)             /* a later access faults */
     pthread_mutex_unlock(&rmem_mutex);
     return 0;
 }
+#if defined(OSD_T23)
+uint32_t DMA_VirtToPhys(const void *p) { return (uint32_t)(uintptr_t)p | FOREIGN; }
+void *DMA_PhysToVirt(uint32_t phys) { return (void *)(uintptr_t)(phys & ~FOREIGN); }
+#if defined(PLATFORM_T32)
+int OpenIMP_FrameSource_RegisterSink(int dev, int group, int (*fn)(void *, int, IMPFrameInfo *), void *ctx)
+{
+    (void)dev; (void)group; (void)fn; (void)ctx;
+    return 0;
+}
+#elif defined(PLATFORM_T23)
+int IMP_OSD_SetRgnAttr_ISP(IMPOSDRgnAttr *attr, int show) { (void)attr; (void)show; return 0; }
+#endif
+#if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+uint32_t OpenIMP_FS_FramePitch(uint32_t physical) { (void)physical; return 0; }
+#endif
+#else
 uint32_t DMA_VirtToPhys(const void *p) { (void)p; return 0; }
+#endif
 int IMP_System_Bind(IMPCell *a, IMPCell *b) { (void)a; (void)b; return 0; }
 int IMP_System_UnBind(IMPCell *a, IMPCell *b) { (void)a; (void)b; return 0; }
 int IMP_System_GetBindbyDest(IMPCell *a, IMPCell *b) { (void)a; (void)b; return 0; }
@@ -246,7 +325,11 @@ static void draw(int group, int n)
     fi[5] = SIZE;
     fi[6] = PHYS + ((uint32_t)n << 20);
     fi[7] = (uint32_t)(uintptr_t)pic[n];
+#if defined(OSD_T23)
+    openimp_t23_osd_apply(group, fi);
+#else
     (void)openimp_t31_osd_apply_ex(group, fi, OPENIMP_T31_OSD_DMA_ONLY | OPENIMP_T31_OSD_NO_RETRY);
+#endif
 }
 
 static IMPOSDRgnAttr cover(int x, int y)
@@ -259,7 +342,7 @@ static IMPOSDRgnAttr cover(int x, int y)
     a.rect.p0.y = y;
     a.rect.p1.x = x + 7;
     a.rect.p1.y = y + 7;
-    a.fmt = T31_OSD_PIX_BGRA;
+    a.fmt = PIX_BGRA;
     a.data.coverData.color = 0xffffffffu;
     return a;
 }
@@ -281,17 +364,28 @@ static void test_api(void)
     int i, h;
 
     CHECK(IMP_OSD_Start(1) == 0 && IMP_OSD_Stop(1) == 0);   /* no group yet */
-    CHECK(IMP_OSD_Start(4) == -1 && IMP_OSD_Stop(4) == -1 && IMP_OSD_Start(-1) == -1);
-    CHECK(IMP_OSD_DestroyGroup(1) == -1);
-    for (i = 0; i < 512; i++)
+    CHECK(IMP_OSD_Start(GROUPS) < 0 && IMP_OSD_Stop(GROUPS) < 0 && IMP_OSD_Start(-1) < 0);
+    CHECK(IMP_OSD_DestroyGroup(1) < 0);
+    for (i = 0; i < REGIONS; i++)
         CHECK(IMP_OSD_CreateRgn(&a) == i);
-    CHECK(IMP_OSD_CreateRgn(&a) == -1);
-    for (i = 0; i < 512; i++)
+    CHECK(IMP_OSD_CreateRgn(&a) < 0);
+    for (i = 0; i < REGIONS; i++)
         CHECK(IMP_OSD_DestroyRgn(i) == 0);
-    CHECK(IMP_OSD_DestroyRgn(3) == 0 && IMP_OSD_DestroyRgn(512) == -1);
-    /* registered: 0 and it stays, in the picture too */
+    CHECK(IMP_OSD_DestroyRgn(3) == 0 && IMP_OSD_GetRgnAttr(3, &a) < 0);
+    a = cover(0, 0);
     CHECK(IMP_OSD_Start(1) == 0 && IMP_OSD_CreateGroup(1) == 0);
     h = region(1, a);
+#if defined(OSD_T23)
+    memset(pic[0], 0, SIZE);
+    draw(1, 0);
+    CHECK(pic[0][0] && pic[0][7 * W + 7]);
+    CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) < 0);     /* out of its groups (O-13) */
+    memset(pic[0], 0, SIZE);
+    draw(1, 0);
+    CHECK(!pic[0][0]);
+#else
+    /* registered: 0 and it stays, in the picture too */
+    CHECK(IMP_OSD_DestroyRgn(REGIONS) == -1);
     CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) == 0);
     memset(pic[0], 0, SIZE);
     draw(1, 0);
@@ -303,9 +397,10 @@ static void test_api(void)
     CHECK(pic[0][0] && pic[0][7 * W + 7]);
     CHECK(IMP_OSD_UnRegisterRgn(h, 1) == 0 && IMP_OSD_UnRegisterRgn(h, 1) == -1);
     CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) == -1);
+#endif
     CHECK(IMP_OSD_DestroyGroup(1) == 0 && !fd_open);
     /* more shown regions than the picture keeps on its stack */
-    CHECK(IMP_OSD_CreateGroup(1) == 0);
+    CHECK(IMP_OSD_CreateGroup(1) == 0 && IMP_OSD_Start(1) == 0);
     for (i = 0; i < 64; i++)
         (void)region(1, cover(i % 8 * 8, i / 8 * 8));
     memset(pic[0], 0, SIZE);
@@ -319,9 +414,9 @@ static void test_api(void)
     no_heap = 0;
     for (i = 0; i < W * H; i++)
         CHECK(pic[0][i]);
-    openimp_t31_osd_exit();
+    osd_exit();
     CHECK(!fd_open && IMP_OSD_CreateRgn(NULL) == 0 && IMP_OSD_DestroyRgn(0) == 0);
-    openimp_t31_osd_exit();
+    osd_exit();
 }
 
 static int pixel(int group, int x, int y)
@@ -343,9 +438,11 @@ static void test_groups(void)
     h = IMP_OSD_CreateRgn(&a);
     k = IMP_OSD_CreateRgn(&b);
     CHECK(h == 0 && k == 1);
-    /* registered in all four, the groups may come later */
+    /* registered in four, T31: the groups may come later */
     for (i = 0; i < 4; i++) {
+#if !defined(OSD_T23)
         if (i < 2)
+#endif
             CHECK(IMP_OSD_CreateGroup(i) == 0);
         CHECK(IMP_OSD_Start(i) == 0);
         g.show = i != 2;
@@ -360,14 +457,16 @@ static void test_groups(void)
     for (i = 0; i < 4; i++)
         CHECK(IMP_OSD_GetGrpRgnAttr(h, i, &o) == 0 && o.bgAlhpa == 100 + i && o.layer == (i & 1 ? 5 : 1) &&
               o.show == (i != 2));
-    CHECK(IMP_OSD_GetGrpRgnAttr(h, 4, &o) == -1);
+    CHECK(IMP_OSD_GetGrpRgnAttr(h, GROUPS, &o) < 0);
     /* in every picture, layer and show state of its group */
     CHECK(pixel(0, 0, 0) == pixel(1, 0, 0) && pixel(3, 0, 0) == pixel(0, 0, 0) && pixel(0, 0, 0));
     CHECK(!pixel(2, 0, 0) && pixel(2, 5, 0));
     CHECK(pixel(0, 5, 0) == pixel(2, 5, 0) && pixel(1, 5, 0) != pixel(0, 5, 0));
     CHECK(pixel(1, 5, 0) == pixel(1, 0, 0) && pixel(3, 5, 0) == pixel(1, 0, 0));
+#if !defined(OSD_T23)
     /* a second registration fails and changes nothing */
     CHECK(IMP_OSD_RegisterRgn(h, 1, &g) == -1 && IMP_OSD_RegisterRgn(h, 1, NULL) == -1);
+#endif
     CHECK(IMP_OSD_GetGrpRgnAttr(h, 1, &o) == 0 && o.layer == 5 && o.show);
     /* show and attribute of one group */
     CHECK(IMP_OSD_ShowRgn(h, 1, 0) == 0 && !pixel(1, 0, 0) && pixel(0, 0, 0) && pixel(3, 0, 0));
@@ -380,22 +479,28 @@ static void test_groups(void)
     CHECK(!pixel(0, 0, 0) && !pixel(1, 0, 0) && pixel(0, 16, 16) && pixel(1, 16, 16) && pixel(3, 16, 16));
     /* unregister: this group only; the region stays until the last one */
     for (i = 0; i < 4; i++) {
-        CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) == 0 && pixel(3, 16, 16));
+#if !defined(OSD_T23)
+        CHECK(IMP_OSD_DestroyRgn(h) == 0);
+#endif
+        CHECK(IMP_OSD_GetRgnAttr(h, &a) == 0 && pixel(3, 16, 16));
         CHECK(IMP_OSD_UnRegisterRgn(h, i) == 0 && !pixel(i, 16, 16));
-        CHECK(IMP_OSD_UnRegisterRgn(h, i) == -1 && IMP_OSD_ShowRgn(h, i, 1) == -1);
-        CHECK(IMP_OSD_GetGrpRgnAttr(h, i, &o) == -1 && IMP_OSD_SetGrpRgnAttr(h, i, &o) == -1);
+        CHECK(IMP_OSD_UnRegisterRgn(h, i) < 0 && IMP_OSD_ShowRgn(h, i, 1) < 0);
+        CHECK(IMP_OSD_GetGrpRgnAttr(h, i, &o) < 0 && IMP_OSD_SetGrpRgnAttr(h, i, &o) < 0);
         CHECK(pixel(i, 5, 0));
     }
-    CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) == -1);
+    CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_GetRgnAttr(h, &a) < 0);
     /* a new region with the handle is in no group */
-    CHECK(IMP_OSD_CreateRgn(&a) == h && IMP_OSD_UnRegisterRgn(h, 1) == -1 && IMP_OSD_DestroyRgn(h) == 0);
+    CHECK(IMP_OSD_CreateRgn(&a) == h && IMP_OSD_UnRegisterRgn(h, 1) < 0 && IMP_OSD_DestroyRgn(h) == 0);
     /* groups go before the region: it stays while one of them is left */
     CHECK(IMP_OSD_DestroyGroup(0) == 0 && IMP_OSD_DestroyGroup(1) == 0 && IMP_OSD_DestroyGroup(2) == 0);
-    CHECK(IMP_OSD_DestroyRgn(k) == 0 && pixel(3, 5, 0) && !pixel(0, 5, 0));
-    CHECK(IMP_OSD_CreateGroup(0) == 0 && pixel(0, 5, 0));
-    CHECK(IMP_OSD_DestroyGroup(0) == 0 && IMP_OSD_DestroyGroup(3) == 0);
-    CHECK(IMP_OSD_DestroyRgn(k) == 0 && IMP_OSD_GetRgnAttr(k, &a) == -1 && !fd_open);
-    openimp_t31_osd_exit();
+#if !defined(OSD_T23)
+    CHECK(IMP_OSD_DestroyRgn(k) == 0);
+    CHECK(IMP_OSD_CreateGroup(0) == 0 && pixel(0, 5, 0) && IMP_OSD_DestroyGroup(0) == 0);
+#endif
+    CHECK(pixel(3, 5, 0) && !pixel(0, 5, 0));
+    CHECK(IMP_OSD_DestroyGroup(3) == 0);
+    CHECK(IMP_OSD_DestroyRgn(k) == 0 && IMP_OSD_GetRgnAttr(k, &a) < 0 && !fd_open);
+    osd_exit();
 }
 
 static void *parked_draw(void *arg)
@@ -427,6 +532,10 @@ static void test_parked(void)
     __atomic_store_n(&no_wait, 1, __ATOMIC_RELEASE);
     draw(1, 1);
     CHECK(pic[1][8 * W + 8]);
+    for (n = 0; n < 5; n++) {               /* more changes than the region has room for */
+        a = cover(16, 8 * n);
+        CHECK(IMP_OSD_SetRgnAttr(h0, &a) == 0);
+    }
     a = cover(16, 16);
     CHECK(IMP_OSD_SetRgnAttr(h0, &a) == 0 && IMP_OSD_GetRgnAttr(h0, &a) == 0 && a.rect.p0.x == 16);
     CHECK(IMP_OSD_GetGrpRgnAttr(h0, 0, &g) == 0 && IMP_OSD_SetGrpRgnAttr(h0, 0, &g) == 0);
@@ -440,7 +549,7 @@ static void test_parked(void)
     CHECK(IMP_OSD_UnRegisterRgn(n, 0) == 0 && IMP_OSD_DestroyRgn(n) == 0);
     CHECK(IMP_OSD_UnRegisterRgn(h1, 1) == 0 && IMP_OSD_DestroyRgn(h1) == 0);
     CHECK(IMP_OSD_DestroyGroup(1) == 0 && IMP_OSD_DestroyGroup(0) == 0);     /* closes /dev/ipu */
-    CHECK(fd_open == 1);                    /* after the job */
+    CHECK(fd_open == !NO_IPU);              /* closed after the job */
     __atomic_store_n(&no_wait, 0, __ATOMIC_RELEASE);
     pthread_mutex_lock(&gate);
     let_go = 1;
@@ -448,7 +557,38 @@ static void test_parked(void)
     pthread_mutex_unlock(&gate);
     pthread_join(t, NULL);
     CHECK(!fd_open && pic[0][0] && !pic[0][16 * W + 16]);       /* as it was when it came */
-    openimp_t31_osd_exit();
+    osd_exit();
+}
+
+static void start_parked(pthread_t *t)
+{
+    parked = let_go = waiting = updated = 0;
+    pthread_create(t, NULL, parked_draw, NULL);
+    pthread_mutex_lock(&gate);
+    while (!parked)
+        pthread_cond_wait(&gate_cond, &gate);
+    pthread_mutex_unlock(&gate);
+}
+
+/* the other thread has to wait for the parked job; then that goes on */
+static void must_wait(const char *what)
+{
+    pthread_mutex_lock(&gate);
+    while (!waiting && !updated)
+        pthread_cond_wait(&gate_cond, &gate);
+    if (updated)
+        die(what);
+    let_go = 1;
+    pthread_cond_broadcast(&gate_cond);
+    pthread_mutex_unlock(&gate);
+}
+
+static void has_returned(void)
+{
+    pthread_mutex_lock(&gate);
+    updated = 1;
+    pthread_cond_broadcast(&gate_cond);
+    pthread_mutex_unlock(&gate);
 }
 
 static int pinned_rgn;
@@ -464,10 +604,7 @@ static void *update_twice(void *arg)
     d.picData.pData = px;
     CHECK(IMP_OSD_UpdateRgnAttrData(pinned_rgn, &d) == 0);      /* the other buffer */
     CHECK(IMP_OSD_UpdateRgnAttrData(pinned_rgn, &d) == 0);      /* the one in the job */
-    pthread_mutex_lock(&gate);
-    updated = 1;
-    pthread_cond_broadcast(&gate_cond);
-    pthread_mutex_unlock(&gate);
+    has_returned();
     return NULL;
 }
 
@@ -483,31 +620,19 @@ static void test_pinned(void)
     memset(px, 0x33, sizeof(px));
     a.type = OSD_REG_PIC;
     a.rect.p1.x = a.rect.p1.y = BMP - 1;
-    a.fmt = T31_OSD_PIX_BGRA;
+    a.fmt = PIX_BGRA;
     a.data.picData.pData = px;
     pinned_rgn = region(0, a);
-    parked = let_go = waiting = updated = 0;
-    pthread_create(&t, NULL, parked_draw, NULL);
-    pthread_mutex_lock(&gate);
-    while (!parked)
-        pthread_cond_wait(&gate_cond, &gate);
-    pthread_mutex_unlock(&gate);
+    start_parked(&t);
     pthread_create(&u, NULL, update_twice, NULL);
-    pthread_mutex_lock(&gate);
-    while (!waiting && !updated)
-        pthread_cond_wait(&gate_cond, &gate);
-    if (updated)
-        die("a bitmap was written while the IPU reads it");
-    let_go = 1;
-    pthread_cond_broadcast(&gate_cond);
-    pthread_mutex_unlock(&gate);
+    must_wait("a bitmap was written while the IPU reads it");
     pthread_join(t, NULL);
     pthread_join(u, NULL);
     for (i = 0; i < BMP * BMP; i++)
         CHECK(pic[0][i / BMP * W + i % BMP] == 0x33);
     draw(0, 0);
     CHECK(pic[0][0] == 0x77);
-    openimp_t31_osd_exit();
+    osd_exit();
 }
 
 /* in group 1 as well */
@@ -518,6 +643,90 @@ static int both(int h)
     CHECK(IMP_OSD_GetGrpRgnAttr(h, 0, &g) == 0 && IMP_OSD_RegisterRgn(h, 1, &g) == 0);
     return h;
 }
+
+#if defined(OSD_T23)
+static int taker;
+static uint8_t *caller_px;
+
+/* the calls after which the application may free the picture */
+static void *take_away(void *arg)
+{
+    IMPOSDRgnAttr a = cover(0, 0);
+    IMPOSDGrpRgnAttr g;
+
+    (void)arg;
+    memset(&g, 0, sizeof(g));
+    switch (taker) {
+    case 0: CHECK(IMP_OSD_SetRgnAttr(pinned_rgn, &a) == 0); break;
+    case 1: CHECK(IMP_OSD_UpdateRgnAttrData(pinned_rgn, &a.data) == 0); break;
+    case 2: CHECK(IMP_OSD_ShowRgn(pinned_rgn, 0, 0) == 0); break;
+    case 3: CHECK(IMP_OSD_SetGrpRgnAttr(pinned_rgn, 0, &g) == 0); break;
+    case 4: CHECK(IMP_OSD_UnRegisterRgn(pinned_rgn, 0) == 0); break;
+    case 5: CHECK(IMP_OSD_Stop(0) == 0); break;
+    case 6: CHECK(IMP_OSD_DestroyGroup(0) == 0); break;
+    case 7: CHECK(IMP_OSD_DestroyRgn(pinned_rgn) == 0); break;
+    default: osd_exit(); break;
+    }
+    memset(caller_px, 0, BMP * BMP * 4);
+    has_returned();
+    return NULL;
+}
+
+static void test_foreign(void)
+{
+    IMPOSDRgnAttr a;
+    pthread_t t, u;
+    int i;
+
+    caller_px = fake_rmem_map(BMP * BMP * 4);
+    for (taker = 0; taker < 9; taker++) {
+        CHECK(IMP_OSD_CreateGroup(0) == 0 && IMP_OSD_Start(0) == 0);
+        memset(&a, 0, sizeof(a));
+        memset(caller_px, 0xff, BMP * BMP * 4);
+        memset(pic[0], 0, SIZE);
+        a.type = OSD_REG_PIC_RMEM;
+        a.rect.p1.x = a.rect.p1.y = BMP - 1;
+        a.fmt = PIX_BGRA;
+        a.data.picData.pData = caller_px;
+        pinned_rgn = region(0, a);
+        start_parked(&t);
+        pthread_create(&u, NULL, take_away, NULL);
+        must_wait("a call took a picture away that is still being read");
+        pthread_join(t, NULL);
+        pthread_join(u, NULL);
+        for (i = 0; i < BMP * BMP; i++)
+            CHECK(pic[0][i / BMP * W + i % BMP] > 0x80);
+        osd_exit();
+    }
+}
+
+static void *move_twice(void *arg)
+{
+    IMPOSDRgnAttr a = cover(16, 0), b = cover(32, 0);
+
+    (void)arg;
+    CHECK(IMP_OSD_SetRgnAttr(pinned_rgn, &a) == 0 && IMP_OSD_SetRgnAttr(pinned_rgn, &b) == 0);
+    has_returned();
+    return NULL;
+}
+
+static void test_noheap(void)
+{
+    pthread_t t, u;
+
+    CHECK(IMP_OSD_CreateGroup(0) == 0 && IMP_OSD_Start(0) == 0);
+    pinned_rgn = region(0, cover(0, 0));
+    no_heap = 1;
+    start_parked(&t);
+    pthread_create(&u, NULL, move_twice, NULL);
+    must_wait("contents were changed while a picture uses them");
+    pthread_join(t, NULL);
+    pthread_join(u, NULL);
+    CHECK(pixel(0, 32, 0) && !pixel(0, 16, 0) && !pixel(0, 0, 0));
+    no_heap = 0;
+    osd_exit();
+}
+#endif
 
 static int stop, ready, mover, painter, shared_pic = 2;
 
@@ -613,10 +822,29 @@ static void *bitmaps(void *arg)
     return NULL;
 }
 
+/* a second thread updates the same bitmap */
+static void *repaint(void *arg)
+{
+    static uint8_t px[2][BMP * BMP * 4];
+    IMPOSDRgnAttrData d;
+    unsigned int n = 0;
+
+    (void)arg;
+    memset(px[0], 0x66, sizeof(px[0]));
+    memset(px[1], 0x99, sizeof(px[1]));
+    memset(&d, 0, sizeof(d));
+    while (!__atomic_load_n(&stop, __ATOMIC_ACQUIRE)) {
+        d.picData.pData = px[n++ & 1];
+        CHECK(IMP_OSD_UpdateRgnAttrData(painter, &d) == 0);
+        sched_yield();
+    }
+    return NULL;
+}
+
 static void test_stress(int failing)
 {
     static uint8_t px[BMP * BMP * 4];
-    pthread_t d[4], u[2];
+    pthread_t d[4], u[3];
     IMPOSDRgnAttr a;
     int i;
 
@@ -630,12 +858,13 @@ static void test_stress(int failing)
     a.type = OSD_REG_PIC;
     a.rect.p0.x = a.rect.p0.y = 16;
     a.rect.p1.x = a.rect.p1.y = 16 + BMP - 1;
-    a.fmt = T31_OSD_PIX_BGRA;
+    a.fmt = PIX_BGRA;
     a.data.picData.pData = px;
     painter = both(region(0, a));
     memset(pic[shared_pic], 0, SIZE);
     pthread_create(&u[0], NULL, moving, NULL);
     pthread_create(&u[1], NULL, bitmaps, NULL);
+    pthread_create(&u[2], NULL, repaint, NULL);
     for (i = 0; i < 4; i++)
         pthread_create(&d[i], NULL, i < 2 ? drawer : same_pic, (void *)(intptr_t)i);
     for (i = 0; i < 4; i++)
@@ -643,7 +872,8 @@ static void test_stress(int failing)
     __atomic_store_n(&stop, 1, __ATOMIC_RELEASE);
     pthread_join(u[0], NULL);
     pthread_join(u[1], NULL);
-    openimp_t31_osd_exit();
+    pthread_join(u[2], NULL);
+    osd_exit();
     CHECK(!fd_open);
 }
 
@@ -703,8 +933,14 @@ int main(int argc, char **argv)
         test_groups();
     if (!*only || !strcmp(only, "parked"))
         test_parked();
-    if (!*only || !strcmp(only, "pinned"))
+    if ((!*only || !strcmp(only, "pinned")) && !NO_IPU)     /* T33 copies no picture */
         test_pinned();
+#if defined(OSD_T23)
+    if (!*only || !strcmp(only, "foreign"))
+        test_foreign();
+    if (!*only || !strcmp(only, "noheap"))
+        test_noheap();
+#endif
     if (!*only || !strcmp(only, "stress")) {
         test_stress(0);
         test_stress(1);

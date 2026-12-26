@@ -587,6 +587,9 @@ check: osd-place
 include $(PROJECT_DIR)/tests/osd_cover.mk
 $(eval $(call osd_cover,t41,t41/vendor-1.2.5-osd-edge.txt,-DPLATFORM_T41,t23/openimp_t23_osd.c))
 check: osd-cover-t41
+
+$(eval $(call osd_lock,t41,-DOSD_T23 -DPLATFORM_T41))
+check: osd-lock-t41
 # and while the IPU fails (#2452)
 $(eval $(call osd_mask_ipu,t41,-DPLATFORM_T41,t23/openimp_t23_osd.c,on))
 check: osd-mask-ipu-t41
