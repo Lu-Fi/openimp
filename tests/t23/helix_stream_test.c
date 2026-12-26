@@ -480,6 +480,22 @@ static uint32_t encode_picture(const uint32_t *list, size_t pairs, int p,
     return (c.bits + 7u) / 8u;
 }
 
+/* #2438: the three motion statistics registers of picture n (counts, sum0,
+ * sum1), and 0x5007c of the last P list */
+static int motion_regs_on;
+static uint32_t list_5007c;
+
+static uint32_t motion_reg(uint32_t reg, uint32_t n)
+{
+    return reg == 0x500f0u ? 0x00200010u + n :
+           reg == 0x500e8u ? 0x700u * n : 0x900u * n;
+}
+
+static uint32_t motion_word(uint32_t n)
+{
+    return (0x900u * n / 0x20u) << 16 | (0x700u * n / (0x10u + n));
+}
+
 int __wrap_ioctl(int fd, unsigned long request, ...)
 {
     va_list args;
@@ -510,6 +526,9 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
         assert(node->clist >= 0x13100000u && node->clist < 0x13200000u);
         assert((node->clist & 3u) == 0u && node->mdelay == 0u);
         node->vlist = (node->clist * 2654435761u) >> (node->clist & 15u);
+        if (motion_regs_on && node->clist >= 0x131500e8u &&
+            node->clist <= 0x131500f0u)
+            node->vlist = motion_reg(node->clist & 0xfffffu, jobs);
         reg_reads++;
         return 0;
     default:
@@ -534,6 +553,8 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
     p = (reg_value(list, pairs, 0x40000) >> 4) & 1;
     assert(pairs == (p ? 1034u : 1015u));
     check_addresses(list, pairs, p);
+    if (p)
+        list_5007c = reg_value(list, pairs, 0x5007c);
 
     if (next_fault == FAULT_TIMEOUT) {
         next_fault = FAULT_NONE;
@@ -940,6 +961,39 @@ static void eprc_test(void)
            "reads)\n", reg_reads);
 }
 
+/* A P picture carries the mean motion of the picture before it (IDR or P) in
+ * 0x5007c, the GOP controller (no statistics) 0 (#2438). */
+static void mean_motion_test(void)
+{
+    HWEncoderParams params;
+    uint8_t *mem = rmem + RMEM_SIZE - FRAME_BYTES - 4096u;
+    unsigned int k;
+
+    for (k = 0; k < 2u; k++) {
+        T30HelixEncoder *encoder = NULL;
+        uint32_t frame, checked = 0;
+        int idr;
+
+        setenv("OPENIMP_T23_EPRC", k ? "0" : "1", 1);
+        rc_params(&params, HW_RC_MODE_FIXQP);
+        assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+        motion_regs_on = 1;
+        jobs = 0;
+        for (frame = 0; frame < GOP + 4u; frame++) {
+            (void)rc_frame(encoder, mem, frame, &idr);
+            assert(jobs == frame + 1u);         /* nothing coded again */
+            if (idr)
+                continue;
+            assert(list_5007c == (k ? 0u : motion_word(frame)));
+            checked++;
+        }
+        assert(checked >= 5u);
+        motion_regs_on = 0;
+        OpenIMP_T30_HelixDestroy(encoder);
+    }
+    unsetenv("OPENIMP_T23_EPRC");
+}
+
 /* Runs 40 pictures with a bitrate drop at picture 7 and returns the
  * largest QP change between consecutive P pictures; checks the I bias and
  * the I-to-P limit on the way. */
@@ -1317,6 +1371,7 @@ static int rc_test(void)
     printf("rate-control extras: P-to-P QP change %u without, %u with "
            "frmQPStep 1\n", plain_pp, limited_pp);
     eprc_test();
+    mean_motion_test();
     overflow_test();
     fisheye_test();
     forced_idr_qp_test();
