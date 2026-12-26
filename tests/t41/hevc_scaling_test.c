@@ -12,6 +12,9 @@
 #include <sys/mman.h>
 
 int32_t AL_AVC_GenerateHwScalingList(void *scaling, void *scratch);
+int32_t AL_HEVC_GenerateHwScalingList(void *scaling, void *scratch);
+int32_t AL_HEVC_WriteEncHwScalingListT41(void *scaling, void *scratch,
+                                         uint32_t *output);
 
 /* EncHwScalingList.c asserts through the vendor's __assert(..., &_gp);
  * the host test supplies both (no <assert.h>: glibc declares __assert) */
@@ -70,6 +73,24 @@ int main(void)
         AL_AVC_GenerateHwScalingList(high, high + 0x1000u);
         CHECK(memcmp(high + 0x1000u, low_scratch, sizeof(low_scratch)) == 0);
         munmap(high, 0x8000u);
+    }
+    /* #2413: lists that are not symmetric (bytes 1..255 of this generator);
+     * CRC-32 of the table vendor libimp T41 1.2.6 makes of them (unicorn
+     * run).  The 8x8 coefficients go out column by column. */
+    {
+        static uint8_t lists[0x600u], scratch[0x6000u];
+        static uint32_t table[0x6200u / 4u];
+        uint32_t x = 2413u;
+        size_t i;
+
+        for (i = 0; i < sizeof(lists); ++i) {
+            x = x * 1103515245u + 12345u;
+            lists[i] = (uint8_t)((x >> 16) % 255u + 1u);
+        }
+        AL_HEVC_GenerateHwScalingList(lists, scratch);
+        AL_HEVC_WriteEncHwScalingListT41(lists, scratch, table);
+        CHECK(crc32_of((const uint8_t *)table, sizeof(table)) ==
+              0x735845c3u);
     }
     puts("T41 HEVC scaling-list EP1: OK");
     return 0;

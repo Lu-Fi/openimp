@@ -960,12 +960,13 @@ int32_t AL_HEVC_WriteEncHwScalingList(void *arg1, void *arg2, uint32_t *arg3)
         arg1, arg2, arg3, (void *)AL_FAST_HEVC_ENC_SCL_ORDER_8x8);
 }
 
-/* #604: the T41 vendor 1.2.6 AL_HEVC_WriteEncHwScalingList writes the
- * "fast" 8x8 coefficients in raster order, as its AVC variant (run of the
- * vendor function on a T41 against this one: equal with a NULL order,
- * 1200 words apart with the T31/T40 order). */
+/* The T41 vendor 1.2.6 AL_HEVC_WriteEncHwScalingList writes the 8x8
+ * coefficients column by column like the 16x16 / 32x32 ones (#2413), not in
+ * the two-halves order of T31 / T40 (#604).  The H.265 default lists are
+ * symmetric and cannot tell columns from rows. */
 int32_t AL_HEVC_WriteEncHwScalingListT41(void *arg1, void *arg2,
                                          uint32_t *arg3)
 {
-    return AL_HEVC_WriteEncHwScalingListWithOrder(arg1, arg2, arg3, NULL);
+    return AL_HEVC_WriteEncHwScalingListWithOrder(
+        arg1, arg2, arg3, (void *)AL_SLOW_HEVC_ENC_SCL_ORDER_8x8);
 }
