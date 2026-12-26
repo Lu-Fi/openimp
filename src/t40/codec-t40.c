@@ -7069,9 +7069,8 @@ static void avpu_end_encoding_callback(void *user_data)
 
     /* OEM reads the 0x200-byte status block from the current readback/status
      * pointer in the core context.  T31 writes completion status back into
-     * the submitted CL itself; the separate host-side readback copy retains
-     * the pre-submit words.  Other generations still prefer that readback
-     * copy and fall back to the submit entry. */
+     * the submitted CL itself, and so does T40 (#2512); the separate
+     * host-side readback copy retains the pre-submit words. */
     memset(&status_regs, 0, sizeof(status_regs));
     memset(&slice_status, 0, sizeof(slice_status));
     memset(&merged_status, 0, sizeof(merged_status));
@@ -7111,7 +7110,7 @@ static void avpu_end_encoding_callback(void *user_data)
         if (!ctx->cl_submit_ring.uncached_map && avpu_cl_submit_ring_base(ctx))
             avpu_flush_cache(ctx->fd, ctx->cl_submit_ring.map, 0x100000, 0 /* BIDIRECTIONAL */);
 #endif
-#if defined(PLATFORM_T31) || defined(PLATFORM_T41)
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(AVPU_T40_NATIVE)
         /* These generations direct hardware writeback into the submitted
          * slot. T41's helper additionally advances to the +0x5c0 status
          * half selected through AVPU_REG_CL_STATUS. */

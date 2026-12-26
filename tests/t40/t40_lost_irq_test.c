@@ -83,7 +83,10 @@ static void submit(int buf, uint32_t cl_idx)
 
 static void written(uint32_t cl_idx, uint32_t size)
 {
+    static const uint32_t sse[2] = { 1u, 0x7aebeu };
+
     memcpy(cl + cl_idx * 512u + 0x104u, &size, 4);
+    memcpy(cl + cl_idx * 512u + 0x158u, sse, 8);
     regs[0x8304u / 4u] = size;
 }
 
@@ -131,6 +134,8 @@ int main(void)
     g_tseries_irq_owner = NULL;
     CHECK(!avpu_pending_peek(c, NULL, NULL));
     CHECK(c->completions_drained == drained + 1u);
+    /* #2512: the picture SSE for the PSNR cap comes from the same command */
+    CHECK(c->t40_sse_by_buf[0][0] == 1u && c->t40_sse_by_buf[0][1] == 0x7aebeu);
     s = NULL;
     CHECK(AL_Codec_Encode_GetStream(e, &s, &u) == 0 && s);
 
