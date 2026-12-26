@@ -13,6 +13,7 @@
 
 int IMP_OSD_GetRegionLuma(IMPRgnHandle handle, IMPOSDRgnAttr *attr);
 int IMP_OSD_CreateGroup(int group);
+int IMP_OSD_DestroyGroup(int group);
 
 #define W 640
 #define H 360
@@ -125,6 +126,10 @@ int main(void)
     assert(a.fontData.colType[T23_OSD_RGN_ATTR_COLTYPES - 1] == 1 && a.mosaicAttr.x == 0);
     if (T23_OSD_RGN_ATTR_COLTYPES < 64u)
         assert(a.fontData.colType[T23_OSD_RGN_ATTR_COLTYPES] == 0);
+    /* #2342 (O-19): no frame of a destroyed group is read */
+    assert(IMP_OSD_GetRegionLuma(1, &a) == 0);
+    assert(IMP_OSD_DestroyGroup(3) == 0);
+    assert(IMP_OSD_GetRegionLuma(1, &a) == (int)0x80020008);
     puts("T41 OSD GetRegionLuma: all checks passed");
     return 0;
 }
