@@ -1127,3 +1127,11 @@ What (`src/isp/openimp_isp_mask_t31.h`, `isp_mask_send` in `src/isp/isp_tseries.
 - `IMP_ISP_Tuning_GetMask` returns the masks as set, cut to the picture (#2453).
 - Vertical flip in the MSCA is taken to work like the mirror; on the camera measured the sensor does the vertical flip.
 Test: `tests/t31` `isp-mask-crop`. Camera: T31 .21, 18 runs, main and sub stream with different crops, 0 px deviation in every frame with masks.
+
+### 6.x (#2337) T32 / T33 encoder: failures that end instead of hanging or losing data (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- **Section loop without progress:** after 32 section stops in a row that bring no full section the picture is dropped and the engine released (`src/t32/openimp_t32_encoder.c` `sec_stuck`). Before, the encoder thread, StopRecvPic, DestroyChn and every other channel of the engine waited for ever. The vendor loop bound was not compared.
+- **User data of a lost picture:** `IMP_Encoder_InsertUserData` entries that were written into a picture the engine did not finish go out with the next picture (`OpenIMP_T32_E1SeiBack`). The vendor behaviour after an engine error was not compared.
+- **Channel under construction:** a channel number that CreateChn still builds or DestroyChn takes down answers 0x80040008 (not created) to every other call.
+- **A second map larger than the first on the same channel** is cut to the size of the first; the vendor copies it over the end of its buffer (`i264e_reconfig_roi_set` 2.2.0 0x7fae0).
+- **Rate controller, zero divisors:** where the vendor process dies in a division trap or an assert, ours returns 0 or leaves the step (30 places marked "the vendor traps / asserts" in `src/eprc/eprc_t33_h264.c` / `eprc_t33_h265.c`; `t32_rc65_init` mode 3 with frame-rate numerator 0 returns -1, vendor T33 2.0.2.1 `I265eRatectrl::rcInit` +0x2fc `divu` + `teq`).
+Test: `make -C tests/t32 enc-life`.

@@ -1161,7 +1161,8 @@ void t32_rc_yuv_h264_defaults(IMPEncoderAttrRcMode *m)
 }
 
 /*
- * #1324: vendor 1.0.5 IMP_Encoder_GetChnAttrRcMode (0xdd2e8) on an H.264 channel reads the encoder's live
+ * #1324: vendor T32 1.0.5 IMP_Encoder_GetChnAttrRcMode (0xdd2e8; 2.2.0 0xe2620 reads the block the same way, its
+ * layout was not compared, addresses below are 1.0.5) on an H.264 channel reads the encoder's live
  * parameter block (i264e_get_param 3 = i264e_reconfig_rc_get 0x693b8: P+0xdc..+0x188) and maps it per
  * rate-control mode of the channel attribute (+68): rcMode = P+0xdc, then only the fields below (padding
  * bytes of the caller's buffer stay as they are).  Fields the channel set-up clamps or ignores (CBR
