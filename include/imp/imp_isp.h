@@ -1006,6 +1006,7 @@ int IMP_ISP_Tuning_SetISPHflip(IMPISPTuningOpsMode mode);
  */
 int IMP_ISP_Tuning_SetISPVflip(IMPISPTuningOpsMode mode);
 
+#if (!defined(PLATFORM_T21) || defined(PLATFORM_T20)) && !defined(PLATFORM_T23) && !defined(PLATFORM_T31)
 /* Vendor calls of the T10/T20/T21 libimp (not in the T31-style header set):
  * both ISP flips at once and the WDR switch (T10/T20), the data-pixel
  * correction strength in percent, capped at 200 (T20/T21), and the anti-fog
@@ -1014,14 +1015,19 @@ int IMP_ISP_Tuning_SetISPHVflip(IMPISPTuningOpsMode hmode, IMPISPTuningOpsMode v
 int IMP_ISP_Tuning_GetISPHVflip(IMPISPTuningOpsMode *phmode, IMPISPTuningOpsMode *pvmode);
 int IMP_ISP_Tuning_SetWDRAttr(IMPISPTuningOpsMode mode);
 int IMP_ISP_Tuning_GetWDRAttr(IMPISPTuningOpsMode *pmode);
+#endif
+#if !defined(PLATFORM_T23) && !defined(PLATFORM_T31)
 int IMP_ISP_Tuning_SetDPStrength(uint32_t ratio);
+#endif
 typedef enum {
     ANTIFOG_DISABLE,
     ANTIFOG_STRONG,
     ANTIFOG_MEDIUM,
     ANTIFOG_WEAK,
 } IMPISPAntiFogAttr;
+#if !defined(PLATFORM_T23) && !defined(PLATFORM_T31)
 int IMP_ISP_Tuning_SetAntiFogAttr(IMPISPAntiFogAttr attr);
+#endif
 
 /* Lens-shading scale (T10/T20 3.12.0): the 3-bit mesh scale field of the
  * lens-shading block. */
@@ -1031,7 +1037,9 @@ typedef enum {
     IMPISP_SHAD_SCALE_H,
     IMPISP_SHAD_SCALE_U,
 } IMPISPMeshShadingScale;
+#if (!defined(PLATFORM_T21) || defined(PLATFORM_T20)) && !defined(PLATFORM_T23) && !defined(PLATFORM_T30) && !defined(PLATFORM_T31)
 int IMP_ISP_Tuning_SetMeshShadingScale(IMPISPMeshShadingScale scale);
+#endif
 
 /**
  * Set brightness
@@ -1153,8 +1161,10 @@ int IMP_ISP_Tuning_SetSinterDnsAttr(IMPISPSinterDenoiseAttr *attribute);
 int IMP_ISP_Tuning_GetSinterDnsAttr(IMPISPSinterDenoiseAttr *attribute);
 int IMP_ISP_Tuning_SetTemperDnsAttr(IMPISPTemperDenoiseAttr *attribute);
 int IMP_ISP_Tuning_GetTemperDnsAttr(IMPISPTemperDenoiseAttr *attribute);
+#if !defined(PLATFORM_T23) && !defined(PLATFORM_T31)
 /* T21 */
 int IMP_ISP_Tuning_SetTemperDnsCtl(IMPISPTemperDenoiseAttr *attribute);
+#endif
 
 /* T20/T21 AE strategy (IMP_ISP_Tuning_Set/GetAeStrategy) */
 typedef enum {
@@ -1162,11 +1172,15 @@ typedef enum {
     IMPISP_AE_STRATEGY_SPLIT_INTEGRATION_PRIORITY = 1,
     IMPISP_AE_STRATEGY_BUTT,
 } IMPISPAeStrategy;
+#if !defined(PLATFORM_T23) && !defined(PLATFORM_T31)
 int IMP_ISP_Tuning_SetAeStrategy(IMPISPAeStrategy strategy);
 int IMP_ISP_Tuning_GetAeStrategy(IMPISPAeStrategy *strategy);
+#endif
+#if (!defined(PLATFORM_T21) || defined(PLATFORM_T20)) && !defined(PLATFORM_T23) && !defined(PLATFORM_T31)
 /* T20: the CWF light source of the AWB (rgain/bgain) */
 int IMP_ISP_Tuning_Awb_SetCwfShift(IMPISPWB *isp_wb_attr);
 int IMP_ISP_Tuning_Awb_GetCwfShift(IMPISPWB *isp_wb_attr);
+#endif
 #if defined(PLATFORM_T30)
 /* T30 1.0.5 (not in the vendor header): AF threshold of the AF thread */
 int IMP_ISP_Tuning_SetAFThreshold(uint32_t threshold);
@@ -1246,6 +1260,7 @@ int IMP_ISP_Tuning_GetBrightness(unsigned char *pbright);
  */
 int IMP_ISP_Tuning_GetContrast(unsigned char *pcontrast);
 
+#if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
 /**
  * Register a callback for video-drop notifications (OpenIMP extension)
  *
@@ -1253,6 +1268,7 @@ int IMP_ISP_Tuning_GetContrast(unsigned char *pcontrast);
  * @return 0 on success, negative on error
  */
 int IMP_ISP_Tuning_SetVideoDropCallback(void (*cb)(void));
+#endif
 
 /**
  * Get sharpness

@@ -316,6 +316,7 @@ int IMP_AI_SetGain(int audioDevId, int aiChn, int gain);
  */
 int IMP_AI_GetGain(int audioDevId, int aiChn, int *gain);
 
+#if !defined(PLATFORM_T32) && !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
 /**
  * Set ALC gain (T21/T31/C100)
  * 
@@ -325,6 +326,7 @@ int IMP_AI_GetGain(int audioDevId, int aiChn, int *gain);
  * @return 0 on success, negative on error
  */
 int IMP_AI_SetAlcGain(int audioDevId, int aiChn, int gain);
+#endif
 
 /**
  * Poll for audio frame
@@ -547,9 +549,13 @@ int IMP_ADEC_PollingStream(int adChn, unsigned int timeoutMs);
 int IMP_AI_EnableAec(int aiDevId, int aiChn, int aoDevId, int aoChn);
 int IMP_AI_DisableAec(int aiDevId, int aiChn);
 int IMP_AI_SetVolMute(int audioDevId, int aiChn, int mute);
+#if !defined(PLATFORM_T32) && !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
 int IMP_AI_GetAlcGain(int audioDevId, int aiChn, int *gain);
+#endif
 int IMP_AI_SetHpfCoFrequency(int freq);
+#if !defined(PLATFORM_T32) && !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
 int IMP_AI_SetAgcMode(int mode);
+#endif
 int IMP_AI_Set_WebrtcProfileIni_Path(char *path);
 int IMP_AI_EnableAecRefFrame(int aiDevId, int aiChn, int aoDevId, int aoChn);
 int IMP_AI_DisableAecRefFrame(int aiDevId, int aiChn, int aoDevId, int aoChn);
@@ -622,11 +628,13 @@ int IMP_AI_DisableLpf(void);
 int IMP_AI_EnableDrcAndEq(IMPAudioIOAttr *attr, IMPAudioDrcEqConfig *drcEqConfig,
                           int drc_enable, int eq_enable);
 int IMP_AI_DisableDrcAndEq(void);
+#if !defined(PLATFORM_T33)
 int IMP_AO_EnableNs(IMPAudioIOAttr *attr, int mode);
 int IMP_AO_DisableNs(void);
 int IMP_AO_EnableDrcAndEq(IMPAudioIOAttr *attr, IMPAudioDrcEqConfig *drcEqConfig,
                           int drc_enable, int eq_enable);
 int IMP_AO_DisableDrcAndEq(void);
+#endif
 #endif
 
 /* the rest of the vendor interface of this SoC */

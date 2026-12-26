@@ -1,6 +1,8 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- The installed headers declare a function only for the SoCs whose library has it (2026-12-26, #2526; no library change): 73 functions, among them 21 `IMP_DMIC_*` on T10 to T23, were declared on SoCs without them, so a program compiled and failed at link time. `IMP_Encoder_SetChnRcAttr` / `GetChnRcAttr` and `IMP_System_PhysToVirt` / `VirtToPhys` are in no library and are gone. Without a `PLATFORM_*` define most of them stay declared. New step `make -C tests/abi exports` fails for a declared function that is not exported.
+- Eight headers of `include/alcodec` that no file uses are removed (2026-12-26, #2413, review E1a-49).
 - T23: `maxSameSceneCnt` of the skip attribute stretches the IDR distance in SMART rate control only (2026-12-26, #2296, vendor-equal: T23 1.3.0 `i264e_validate_parameters`, as T21; host-tested): with CBR or VBR and the value 6 of the Ingenic sample code a channel had one IDR in 6 GOPs, so a client waited up to 6 GOPs for its first picture. timps and prudynt leave the field 0 and are not affected.
 - T10 / T20 / T21 / T23 / T30 `IMP_Encoder_GetStream` with `block` set waits until a stream is there, like the vendor and like T31 / T40 / T41 (2026-12-26, #2335, review E1b-09, vendor-equal; host-tested): it returned -1 after one second without a picture. `StopRecvPic`, `UnRegisterChn` and `DestroyChn` end the wait.
 - `SetCCMAttr`: a colour matrix coefficient between -1/1024 and -0.00001 is written as 0 on all SoCs (2026-12-26, #2401, beyond vendor, 6.x (#2401); host-tested): the vendor conversion gives only the sign bit (0x2000), which the driver reads as -8.0 and which turns the colours upside down. The T23 comments now say two's complement.

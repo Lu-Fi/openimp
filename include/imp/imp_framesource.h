@@ -237,6 +237,7 @@ int IMP_FrameSource_ReleaseFrame(int chnNum, IMPFrameInfo *frame);
 int IMP_FrameSource_SnapFrame(int chnNum, IMPPixelFormat fmt, int width, int height,
                               void *out_buffer, IMPFrameInfo *info);
 
+#if !defined(PLATFORM_T32) && !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
 /**
  * Set channel rotation (vendor API on T31; OpenIMP extra on T10/T20/T21/T23/T30)
  *
@@ -254,6 +255,7 @@ int IMP_FrameSource_SnapFrame(int chnNum, IMPPixelFormat fmt, int width, int hei
  * @return 0 on success, negative on error
  */
 int IMP_FrameSource_SetChnRotate(int chnNum, int rotTo90, int width, int height);
+#endif
 
 /* OpenIMP extras (bind weakly; absent in vendor libraries and in OpenIMP
  * builds where SetChnRotate does not rotate): OpenIMP_Cap_FsRotate is 1 when
@@ -278,15 +280,21 @@ typedef enum {
     IMP_FSCHANNEL_STATE_OPEN,
     IMP_FSCHANNEL_STATE_RUN,
 } IMPFSChannelState;
+#if !defined(PLATFORM_T32) && !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
 int IMP_FrameSource_ChnStatQuery(int chnNum, IMPFSChannelState *pstate);
 int IMP_FrameSource_EnableChnUndistort(int chnNum, int param);   /* T23/T31: 960x960 channels only */
 int IMP_FrameSource_DisableChnUndistort(int chnNum);
+#endif
 int IMP_FrameSource_GetTimedFrame(int chnNum, IMPFrameTimestamp *framets, int block,
                                   void *framedata, IMPFrameInfo *frame);
+#if !defined(PLATFORM_T32) && !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
 int IMP_FrameSource_SetFrameOffset(int chnNum, int x, int y);
+#endif
 #if defined(PLATFORM_T31)
+#if !defined(PLATFORM_T31)
 /* T31 1.1.5-zrt: cb(chn, frame) for every captured frame before delivery; NULL removes it */
 int IMP_FrameSource_SetChnCallback(int chnNum, int (*cb)(int, void *));
+#endif
 #endif
 
 #if defined(PLATFORM_T40) || defined(PLATFORM_T41)

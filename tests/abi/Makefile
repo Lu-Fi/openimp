@@ -2,6 +2,7 @@
 # of every SoC: sizeof, member offsets, bit field positions, enumerator values and the function prototypes (abi_probe.py).
 #   make -C tests/abi check                one line per SoC, differences that are not in known/<SOC>.txt fail
 #   make -C tests/abi check SOCS=T31 V=1   one SoC, also print the listed differences
+#   make -C tests/abi exports              functions declared for a SoC whose library does not export them (#2526)
 #   make -C tests/abi list SOCS=T31        differences that are not listed yet, in the known/ format
 # known/<SOC>.txt lists what still differs with the reason / issue; a line whose difference is gone fails too.
 # Headers: <SOC>_HEADERS (directory with imp/), else dl/thingino-raptor-hal of the firmware checkout.  Missing headers fail
@@ -39,9 +40,14 @@ defs = $(or $(DEF_$(1)),-D PLATFORM_$(1))
 KNOWN_T20P := known/T20.txt
 PROBE := python3 abi_probe.py --ours $(PROJECT_DIR)/include --all-headers --proto $(if $(V),-v)
 
-.PHONY: check ext list selftest syntax lib-layout $(addprefix abi-,$(SOCS))
+.PHONY: check ext list selftest syntax lib-layout exports $(addprefix abi-,$(SOCS))
 
-check: selftest syntax lib-layout $(addprefix abi-,$(SOCS))
+check: selftest syntax lib-layout exports $(addprefix abi-,$(SOCS))
+
+# #2526: a declared function is in the library of the SoC (docs/api_exports.json); no vendor headers needed
+exports:
+	@rc=0; $(foreach s,$(SOCS),python3 declared_exports.py --soc $(patsubst T41L,T41,$(patsubst T20P,T20,$(s))) --cc $(CC) \
+		$(call defs,$(s)) || rc=1;) exit $$rc
 
 $(addprefix abi-,$(SOCS)): abi-%:
 	@$(if $(HDR_$*),true,echo "$(if $(T32_VENDOR_HEADERS_OPTIONAL),WARNING,ERROR): $* header abi test SKIPPED: no vendor headers (set $*_HEADERS)"; \

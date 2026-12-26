@@ -57,6 +57,7 @@ typedef struct {
     int Rev;
 } IMPDmicChnParam;
 
+#if !defined(PLATFORM_T20) && !defined(PLATFORM_T21) && !defined(PLATFORM_T23)
 int IMP_DMIC_SetUserInfo(int dmicDevId, int aecDmicId, int need_aec);
 int IMP_DMIC_SetPubAttr(int dmicDevId, IMPDmicAttr *attr);
 int IMP_DMIC_GetPubAttr(int dmicDevId, IMPDmicAttr *attr);
@@ -79,7 +80,10 @@ int IMP_DMIC_EnableAecRefFrame(int dmicDevId, int dmicChnId, int audioAoDevId, i
 #if !defined(PLATFORM_T30) /* not in the vendor header of the T30; programs declare it themselves */
 int IMP_DMIC_DisableAecRefFrame(int dmicDevId, int dmicChnId, int audioAoDevId, int aoChn);
 #endif
+#endif
+#if !defined(PLATFORM_T20) && !defined(PLATFORM_T21) && !defined(PLATFORM_T23)
 int IMP_DMIC_GetFrameAndRef(int dmicDevId, int dmicChnId, IMPDmicChnFrame *chnFrm, IMPDmicFrame *ref, IMPBlock block);
+#endif
 
 #if defined(PLATFORM_T32)
 /* T32 2.x (vendor 2.0.0 imp_dmic.h) DMIC effects (#329) */
