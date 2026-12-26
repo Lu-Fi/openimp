@@ -7890,9 +7890,11 @@ int IMP_Encoder_SetDefaultParam(IMPEncoderChnAttr *attr, IMPEncoderProfile profi
     attr->rcAttr.outFrmRate.frmRateDen = (uint32_t)fps_den;
     attr->gopAttr.uGopLength = (uint16_t)gop_length;
     attr->gopAttr.uMaxSameSenceCnt = (uint32_t)max_same_scene;
-#if defined(PLATFORM_T31)
+#if defined(PLATFORM_T31) || defined(PLATFORM_T40)
     /* T31 1.1.6 IMP_Encoder_SetDefaultParam (0x831a0, #866): GOP mode
-     * DEFAULT (2) (attr word 22 = 2); a same-scene count below 1 becomes 1 */
+     * DEFAULT (2) (attr word 22 = 2); a same-scene count below 1 becomes 1.
+     * T40 1.3.1 (0x68f64) the same: count 0x691cc-0x691dc, level and tier
+     * 0x69130-0x69150, 0x691ac (#2335 E1b-20 / E1b-21). */
     attr->gopAttr.uGopCtrlMode = IMP_ENC_GOP_CTRL_MODE_DEFAULT;
     if (max_same_scene < 1)
         attr->gopAttr.uMaxSameSenceCnt = 1;
@@ -7902,6 +7904,8 @@ int IMP_Encoder_SetDefaultParam(IMPEncoderChnAttr *attr, IMPEncoderProfile profi
      * encOptions 0x40028, encTools 0x9c */
     attr->encAttr.level = codec_type == 0u ? 0x33u : codec_type == 1u ? 0x32u : 0u;
     attr->encAttr.tier = codec_type == 1u ? (uint8_t)codec_type : 0u;
+#endif
+#if defined(PLATFORM_T31)
     attr->encAttr.encOptions = 0x40028u;
     attr->encAttr.encTools = 0x9cu;
 #endif
@@ -7965,7 +7969,6 @@ int IMP_Encoder_SetDefaultParam(IMPEncoderChnAttr *attr, IMPEncoderProfile profi
      * DEFAULT (2), encOptions 0x40828, encTools 0x9c for every codec; the
      * initial QP is the caller's value unchecked (-1 stays -1); a JPEG
      * channel is forced to FIXQP whatever rc mode was asked. */
-    attr->gopAttr.uGopCtrlMode = IMP_ENC_GOP_CTRL_MODE_DEFAULT;
     attr->encAttr.encOptions = 0x40828u;
     attr->encAttr.encTools = 0x9cu;
     if (codec_type == IMP_ENC_TYPE_JPEG)
@@ -8537,6 +8540,38 @@ int IMP_Encoder_GetChnAttrRcMode(int channel, IMPEncoderAttrRcMode *mode)
     return 0;
 }
 
+#if defined(PLATFORM_T31) || (defined(PLATFORM_T40) && !defined(PLATFORM_T41))
+/* uMaxPictureSize of a running channel (ch->lock held).  #604: vendor T31
+ * 1.1.6 IMP_Encoder_SetChnAttrRcMode calls channel_encoder_set_rc_param
+ * (0x7e430, at 0x87704 of the 5.4.0 library): the new uMaxPictureSize * 1000
+ * becomes the EP3 base (CBR / VBR / capped modes; no CreateChn resolution
+ * floor at run time); the next picture rebuilds the tables (codec
+ * ep3_dirty).  T40 1.3.1 the same (0x6c1a8 -> 0x6436c), as at CreateChn
+ * (#556, #677). */
+static void p2_push_max_picture(P2EncoderChannel *ch,
+                                const IMPEncoderAttrRcMode *mode)
+{
+    uint32_t kbit;
+
+    if (mode->rcMode == IMP_ENC_RC_MODE_CBR)
+        kbit = mode->attrCbr.uMaxPictureSize;
+    else if (mode->rcMode == IMP_ENC_RC_MODE_VBR ||
+             mode->rcMode == IMP_ENC_RC_MODE_CAPPED_VBR ||
+             mode->rcMode == IMP_ENC_RC_MODE_CAPPED_QUALITY)
+        kbit = mode->attrVbr.uMaxPictureSize;
+    else
+        return;
+    if (kbit > 0xffffffffu / 1000u)
+        return;
+#if defined(PLATFORM_T31)
+    AL_Codec_Encode_SetMaxPictureSizeT31(ch->codec, kbit * 1000u);
+#else
+    if (mode->rcMode == IMP_ENC_RC_MODE_CBR || p2_t40_vbr_maxpic_enabled())
+        AL_Codec_Encode_SetMaxPictureSizeT40(ch->codec, kbit * 1000u);
+#endif
+}
+#endif
+
 int IMP_Encoder_SetChnAttrRcMode(int channel, IMPEncoderAttrRcMode *mode)
 {
     P2EncoderChannel *ch;
@@ -8676,28 +8711,8 @@ int IMP_Encoder_SetChnAttrRcMode(int channel, IMPEncoderAttrRcMode *mode)
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
-#if defined(PLATFORM_T31)
-    /* #604: vendor 1.1.6 IMP_Encoder_SetChnAttrRcMode (0x86b64) calls
-     * channel_encoder_set_rc_param (0x7e430) at 0x86bfc: the new
-     * uMaxPictureSize * 1000 becomes the EP3 base (CBR / VBR / capped modes;
-     * no CreateChn resolution floor at run time); the next picture rebuilds
-     * the tables (codec ep3_dirty). */
-    if (mode->rcMode == IMP_ENC_RC_MODE_CBR &&
-        mode->attrCbr.uMaxPictureSize <= 0xffffffffu / 1000u)
-        AL_Codec_Encode_SetMaxPictureSizeT31(
-            ch->codec, mode->attrCbr.uMaxPictureSize * 1000u);
-    else if ((mode->rcMode == IMP_ENC_RC_MODE_VBR ||
-              mode->rcMode == IMP_ENC_RC_MODE_CAPPED_VBR ||
-              mode->rcMode == IMP_ENC_RC_MODE_CAPPED_QUALITY) &&
-             mode->attrVbr.uMaxPictureSize <= 0xffffffffu / 1000u)
-        AL_Codec_Encode_SetMaxPictureSizeT31(
-            ch->codec, mode->attrVbr.uMaxPictureSize * 1000u);
-#elif defined(PLATFORM_T40) && !defined(PLATFORM_T41)
-    /* #604: CBR max picture size at run time as at CreateChn (#556) */
-    if (mode->rcMode == IMP_ENC_RC_MODE_CBR &&
-        mode->attrCbr.uMaxPictureSize <= 0xffffffffu / 1000u)
-        AL_Codec_Encode_SetMaxPictureSizeT40(
-            ch->codec, mode->attrCbr.uMaxPictureSize * 1000u);
+#if defined(PLATFORM_T31) || (defined(PLATFORM_T40) && !defined(PLATFORM_T41))
+    p2_push_max_picture(ch, mode);
 #endif
 #if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
     (void)AL_Codec_Encode_SetRcQualityCap(ch->codec, (int)mode->rcMode,
@@ -9317,6 +9332,11 @@ static int p2_locked_SetChnMaxPictureSize(int channel, uint32_t maximum_i, uint3
         mode->attrCappedVbr.uMaxPictureSize = maximum;
     else if (mode->rcMode == IMP_ENC_RC_MODE_CAPPED_QUALITY)
         mode->attrCappedQuality.uMaxPictureSize = maximum;
+#if defined(PLATFORM_T31) || (defined(PLATFORM_T40) && !defined(PLATFORM_T41))
+    /* no vendor call on these SoCs: the running encoder gets the limit as
+     * from SetChnAttrRcMode (E1b-17: it was only stored) */
+    p2_push_max_picture(&p2_channels[channel], mode);
+#endif
 #endif
     return 0;
 }
@@ -9517,12 +9537,15 @@ int IMP_Encoder_SetChnResizeMode(int channel, int enabled)
     enabled = enabled != 0;
 #else
     /* T41 1.2.6 0xb3a4: channel >= 8 0x80040001 (0xb41c), not created
-     * 0x80040008 (0xb4a4); the value test is OpenIMP's (-1) */
+     * 0x80040008 (0xb4a4) */
     if (!p2_valid_channel(channel))
         return P2_EC_CHN;
-#if defined(PLATFORM_T41)
+#if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    /* T31 1.1.6 0x8967c and T40 1.3.1 the same with -1; any value but 0 is
+     * on (T31 0x89684-0x89714, #2335 E1b-41) */
     if (!p2_channels[channel].created)
         return P2_EC_NOCHN;
+    enabled = enabled != 0;
 #endif
     if (enabled != 0 && enabled != 1)
         return -1;

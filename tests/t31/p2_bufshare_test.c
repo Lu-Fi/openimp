@@ -278,10 +278,12 @@ int AL_Codec_Encode_SetGopParam(void *c, void *p) { (void)c; (void)p; return 0; 
 int AL_Codec_Encode_SetQpBounds(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetQpIPDelta(void *c, int a) { (void)c; (void)a; return 0; }
 #if defined(PLATFORM_T31)
-int AL_Codec_Encode_SetMaxPictureSizeT31(void *c, uint32_t b) { (void)c; (void)b; return 0; }
+static uint32_t max_bits;
+int AL_Codec_Encode_SetMaxPictureSizeT31(void *c, uint32_t b) { (void)c; max_bits = b; return 0; }
 #endif
 #if defined(PLATFORM_T40) && !defined(PLATFORM_T41)
-int AL_Codec_Encode_SetMaxPictureSizeT40(void *c, uint32_t b) { (void)c; (void)b; return 0; }
+static uint32_t max_bits;
+int AL_Codec_Encode_SetMaxPictureSizeT40(void *c, uint32_t b) { (void)c; max_bits = b; return 0; }
 int AL_Codec_Encode_SetRcOptionsT40(void *c, uint32_t o) { (void)c; (void)o; return 0; }
 #endif
 #if defined(PLATFORM_T41)
@@ -326,6 +328,46 @@ static void make_attr(IMPEncoderCHNAttr *attr, int jpeg)
     /* as SetDefaultParam: T40 / T41 refuse other GOP modes (#2383) */
     attr->gopAttr.uGopCtrlMode = IMP_ENC_GOP_CTRL_MODE_DEFAULT;
 }
+
+#if defined(PLATFORM_T31) || defined(PLATFORM_T40)
+/* #2335 E1b-17 / E1b-20 / E1b-21 / E1b-41 on a created channel 0 */
+static void review_e1b(void)
+{
+    static const struct { IMPEncoderProfile profile; int level, tier; } d[3] = {
+        { IMP_ENC_PROFILE_AVC_HIGH, 51, 0 }, { IMP_ENC_PROFILE_HEVC_MAIN, 50, 1 },
+        { IMP_ENC_PROFILE_JPEG, 0, 0 } };
+    IMPEncoderAttrRcMode *mode = &p2_channels[0].attr.rcAttr.attrRcMode, rc;
+    IMPEncoderRcMode old = mode->rcMode;
+    IMPEncoderChnAttr a;
+    int i;
+
+    /* vendor SetDefaultParam (T40 1.3.1 0x69130-0x691dc, T31 1.1.6) */
+    for (i = 0; i < 3; i++) {
+        CHECK(IMP_Encoder_SetDefaultParam(&a, d[i].profile, IMP_ENC_RC_MODE_CBR, 640, 360, 25, 1, 50,
+                                          i ? 0 : -3, -1, 1000) == 0, "SetDefaultParam %d", i);
+        CHECK(a.encAttr.level == d[i].level && a.encAttr.tier == d[i].tier, "codec %d: level %d tier %d", i,
+              a.encAttr.level, a.encAttr.tier);
+        CHECK(a.gopAttr.uMaxSameSenceCnt == 1u, "codec %d: same-scene count %u", i, a.gopAttr.uMaxSameSenceCnt);
+    }
+    /* the limit reaches the running encoder, in bits */
+    mode->rcMode = IMP_ENC_RC_MODE_CBR;
+    max_bits = 0;
+    CHECK(IMP_Encoder_SetChnMaxPictureSize(0, 700, 300) == 0 && max_bits == 700000u, "CBR: %u bits", max_bits);
+    mode->rcMode = IMP_ENC_RC_MODE_VBR;
+    CHECK(IMP_Encoder_SetChnMaxPictureSize(0, 200, 800) == 0 && max_bits == 800000u, "VBR: %u bits", max_bits);
+    rc = *mode;
+    rc.attrVbr.uTargetBitRate = 1000;
+    rc.attrVbr.uMaxBitRate = 2000;
+    rc.attrVbr.uMaxPictureSize = 900;
+    CHECK(IMP_Encoder_SetChnAttrRcMode(0, &rc) == 0 && max_bits == 900000u, "SetChnAttrRcMode VBR: %u bits",
+          max_bits);
+    mode->rcMode = old;
+    /* a missing channel is refused, any value but 0 is "on" */
+    CHECK(IMP_Encoder_SetChnResizeMode(0, 7) == 0 && p2_channels[0].resize_mode == 1, "resize 7");
+    CHECK(IMP_Encoder_SetChnResizeMode(0, 0) == 0 && p2_channels[0].resize_mode == 0, "resize 0");
+    CHECK(IMP_Encoder_SetChnResizeMode(3, 1) == -1, "resize of a missing channel");
+}
+#endif
 
 int main(void)
 {
@@ -380,6 +422,9 @@ int main(void)
     CHECK(p2_channels[0].created && p2_channels[0].codec_type !=
           IMP_ENC_TYPE_JPEG && p2_channels[2].codec_type ==
           IMP_ENC_TYPE_JPEG, "channel types");
+#if defined(PLATFORM_T31) || defined(PLATFORM_T40)
+    review_e1b();
+#endif
     /* allowed on a created channel (the vendor does not look) */
     CHECK(IMP_Encoder_SetbufshareChn(2, 3) == 0 &&
           p2_channels[2].bufshare_chn == 3, "set on a created channel");
