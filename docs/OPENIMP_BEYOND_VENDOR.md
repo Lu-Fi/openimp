@@ -1139,3 +1139,10 @@ Test: `make -C tests/t32 enc-life`.
 ### 6.x (#2344) T21 / T23, T32 / T33 QVBR: a huge GOP length does not crash (2026-12-26; standing beyond-vendor OK 2026-12-22)
 What: `EPRC_Init` / `EPRC21_Init` limit the GOP length to 65535 before the arrays are made, and the helix encoder (T10 to T30 H.264) codes an IDR after 65535 pictures at the latest (44 minutes at 25 fps).
 Vendor: runs with 0xffff too (T23 1.3.0 VIDEO_CFG 0x9f30, 0xa468, 0x9ac4; T21 1.0.33 0x8ee4, 0x9188), but sizes the arrays from the raw value before that (T23 0x8040): from 2^30 on it writes outside the block and crashes. Its IDR distance for such a value was not compared. Test: tests/eprc `huge_gop_check`.
+
+T40 and T41: not measured. Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
+
+### 6.x (#2339) T10 to T31: ISP calls that fail say so, and leave no half-built state (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- `IMP_ISP_Open` that cannot open the device leaves nothing behind; the next call tries again. Vendor (T31 1.1.6 0x8c31c): keeps the object with fd -1 and answers 0 from then on.
+- A second `IMP_ISP_EnableSensor` or `IMP_ISP_DisableSensor` in a row does not shift the "sensor runs" state. Vendor: adds or subtracts 2 every time (T31 0x99194, 0x98bf0), so DelSensor is refused later.
+- T23 / T31 custom AE library: `IMP_ISP_Tuning_SetSensorFPS` from the handle callback cannot deadlock with `IMP_ISP_DisableSensor`.
