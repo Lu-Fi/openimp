@@ -466,6 +466,26 @@ define snapraw_run
 		-o $(BUILD)/$(1)-snapraw-test snapraw_test.c $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c $(SNAP_WRAP) -lpthread
 	$(BUILD)/$(1)-snapraw-test
 endef
+# ISP session state (#2340): error unwind, IMP_ISP_Close, SetISPBypass before Open, offline LDC jobs
+ISP_SESSION_SRC := $(addprefix $(PROJECT_DIR)/src/t32/,openimp_t32_isp.c openimp_t32_isp_ctl.c openimp_t32_tuning.c)
+define isp_session_run
+	$(CC) -std=gnu99 -D_GNU_SOURCE -O1 -g '-D_Static_assert(c,m)=' -w -fno-pie -no-pie $(2) -I$(3) \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/src/isp \
+		-o $(BUILD)/$(1)-isp-session-test isp_session_test.c $(ISP_SESSION_SRC) -pthread -lm \
+		-Wl,--wrap=ioctl,--wrap=open,--unresolved-symbols=ignore-all
+	$(BUILD)/$(1)-isp-session-test
+endef
+.PHONY: isp-session
+check-main: isp-session
+isp-session: isp_session_test.c $(ISP_SESSION_SRC)
+	@mkdir -p $(BUILD)
+ifneq ($(and $(T32_VUI_HEADERS),$(T33_VUI_HEADERS)),)
+	$(call isp_session_run,t32,-DPLATFORM_T32,$(T32_VUI_HEADERS))
+	$(call isp_session_run,t33,-DPLATFORM_T32 -DPLATFORM_T33,$(T33_VUI_HEADERS))
+else
+	@echo "WARNING: isp session test SKIPPED: no vendor headers"
+endif
+
 snapraw: snapraw_test.c $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c
 ifneq ($(and $(T32_VUI_HEADERS),$(T33_VUI_HEADERS)),)
 	@mkdir -p $(BUILD)
