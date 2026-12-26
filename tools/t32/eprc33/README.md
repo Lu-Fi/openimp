@@ -28,6 +28,9 @@ Nothing from the vendor library is stored here; every tool reads the library / G
   slice block. Group A keeps the inputs in the ranges the vendor encoder produces (rule 0..2 / level 0..3 through
   P+0x26c/0x26d with the still map on, out-of-range values at VIDEO_CFG, motion mode cur+0x7d4 0..71): 0 differing
   calls. Group B (`rand6.py SEED N K0 VB B`, exploratory) goes past the copied .data and differs by design.
+- `pinrec.py SCRIPT ARGS` (both codecs, #2507): runs one scenario of the scripts here and writes the vendor's calls as
+  replay vectors for `tests/t32/eprc33pin_test.c` (`OUT=file`, `CALLS=n` keeps the first n calls; no C build needed).
+  The `S` lines of `tests/t32/vendor-2.2.0-eprc33pin-*.txt.gz` name script, arguments and calls of each pinned scenario.
 
 ## H.265 (eprc_default_set_T33, JZ_VPU_RC_*_T33)
 

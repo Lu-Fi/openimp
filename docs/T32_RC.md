@@ -142,6 +142,12 @@ check` runs OpenIMP on the same model: `rc33_test` drives the port through the i
 parameters, `rc_test` through the IMP attribute mapping; both require the vendor's QP of every picture, and get it
 for every mode (CBR, VBR, SMART, CVBR, AVBR) and every run. The port itself is checked per call against the vendor
 functions under unicorn (`tools/t32/eprc33`, README there: 208 random scenarios, memory equal byte for byte).
+`vendor-2.2.0-eprc33pin-h264.txt.gz` / `-h265.txt.gz` (#2507) pin 17 + 18 of such scenarios for `make check`
+(`eprc33pin_test`, recorded with `tools/t32/eprc33/pinrec.py`): every controller call with its input bytes, all of the
+controller's memory compared after it. They reach what the QP vectors do not: hardware revision 7 (every T33), the I
+share with engine statistics, still vote, intra refresh. Line coverage of `eprc_t33_h264.c` 66.9 -> 89.5 %,
+`eprc_t33_h265.c` 63.3 -> 81.4 % (194 of the 604 open H.265 lines need the second reference cur+0x315, which no
+recorded scenario sets).
 
 vendor i264e defaults (2.2.0 `i264e_param_default`, offsets in the i264e parameter block): mode +0xdc 1 (CBR), FIXQP
 I/P +0xe0/+0xe4 35/35, QP +0xec/+0xf0 15..45, initial QP +0xf8 35, I QP +0x100/+0xfc 15..45, bit rate +0x110 2000
