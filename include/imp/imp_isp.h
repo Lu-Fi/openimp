@@ -405,7 +405,7 @@ typedef enum {
 } IMPISPIrqType;
 #endif
 typedef struct {
-    uint32_t timeout;   /* ms */
+    uint32_t timeout;   /* ms; T32 / T33: kernel ticks (10 ms at HZ 100), passed on as in the vendor module */
     uint64_t cnt;       /* frame-done count */
 #if defined(PLATFORM_T32) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
     IMPISPIrqType irqtype;
@@ -900,7 +900,7 @@ int IMP_ISP_Tuning_GetBcshHue(IMPVI_NUM num, unsigned char *hue);
 int IMP_ISP_Tuning_SetModuleControl(IMPVI_NUM num, IMPISPModuleCtl *ispmodule);
 int IMP_ISP_Tuning_GetModuleControl(IMPVI_NUM num, IMPISPModuleCtl *ispmodule);
 int IMP_ISP_Tuning_GetSensorAttr(IMPVI_NUM num, IMPISPSENSORAttr *attr);
-/** Waits for the next frame-done interrupt (attr->timeout in ms) */
+/** Waits for the next frame-done interrupt (attr->timeout in ms, on T32 / T33 in kernel ticks of 10 ms) */
 int IMP_ISP_Tuning_WaitFrameDone(IMPVI_NUM num, IMPISPWaitFrameAttr *attr);
 #else /* T10..T31 */
 /**

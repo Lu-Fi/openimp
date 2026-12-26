@@ -1,6 +1,7 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- Header: the timeout of `IMP_ISP_Tuning_WaitFrameDone` on T32 / T33 is in kernel ticks, 10 ms at HZ 100, not in ms (2026-12-26, #2483, comment only): the vendor kernel modules pass the word to the scheduler as it is (tx-isp-t32.ko 0xb1dc, tx-isp-t33.ko 0x9aa8), and the library hands it on unchanged.
 - T23: `maxSameSceneCnt` of the skip attribute stretches the IDR distance in SMART rate control only (2026-12-26, #2296, vendor-equal: T23 1.3.0 `i264e_validate_parameters`, as T21; host-tested): with CBR or VBR and the value 6 of the Ingenic sample code a channel had one IDR in 6 GOPs, so a client waited up to 6 GOPs for its first picture. timps and prudynt leave the field 0 and are not affected.
 - T10 / T20 / T21 / T23 / T30 `IMP_Encoder_GetStream` with `block` set waits until a stream is there, like the vendor and like T31 / T40 / T41 (2026-12-26, #2335, review E1b-09, vendor-equal; host-tested): it returned -1 after one second without a picture. `StopRecvPic`, `UnRegisterChn` and `DestroyChn` end the wait.
 - `SetCCMAttr`: a colour matrix coefficient between -1/1024 and -0.00001 is written as 0 on all SoCs (2026-12-26, #2401, beyond vendor, 6.x (#2401); host-tested): the vendor conversion gives only the sign bit (0x2000), which the driver reads as -8.0 and which turns the colours upside down. The T23 comments now say two's complement.
