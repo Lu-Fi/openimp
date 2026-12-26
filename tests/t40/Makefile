@@ -60,26 +60,8 @@ $(IVS_FRAMEWORK_TEST_BIN): ../t23/ivs_framework_test.c $(IVS_SRC)/openimp_t31_iv
 		../t23/ivs_framework_test.c $(IVS_SRC)/openimp_t31_ivs.c \
 		$(IVS_SRC)/openimp_t31_ivs_move.c $(IVS_SRC)/openimp_ivs_move_v2.c -pthread $(PROJECT_DIR)/src/core/imp_log_emit.c -o "$@"
 
-.PHONY: p3-controls
-P3_CONTROLS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p3-controls-test
-
-# ISP tuning controls with the vendor T40 control numbers (request envelope,
-# pass-through, CCM conversion).  Needs the vendor T40 1.3.1 headers;
-# skipped when T40_HEADERS is not set.
-p3-controls:
-ifneq ($(T40_HEADERS),)
-	mkdir -p "$(dir $(P3_CONTROLS_TEST_BIN))"
-	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 -I$(T40_HEADERS) \
-		p3_controls_test.c $(PROJECT_DIR)/src/t40/openimp_p3_controls.c \
-		$(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread \
-		-o "$(P3_CONTROLS_TEST_BIN)"
-	$(P3_CONTROLS_TEST_BIN)
-else
-	@echo "t40 p3 controls test skipped (set T40_HEADERS)"
-endif
-
-# Vendor headers for isp-osd / osd-exit-cycle: T40 1.3.1 / T41 1.2.6 en of
-# ingenic-sdk-tg (or T40_HEADERS / T41_HEADERS).  Both tests are part of the
+# Vendor headers for p3-controls / isp-osd / osd-exit-cycle: T40 1.3.1 / T41 1.2.6 en of
+# ingenic-sdk-tg (or T40_HEADERS / T41_HEADERS).  They are part of the
 # gate: missing headers fail the step (#2225 rule).  T40_VENDOR_HEADERS_OPTIONAL=1
 # turns that into a warning for hosts that cannot have the headers; never set
 # it where `make check` is the gate.
@@ -91,11 +73,28 @@ define t40_vendor_hdr_missing
 	@$(if $(T40_VENDOR_HEADERS_OPTIONAL),true,false)
 endef
 
+.PHONY: p3-controls
+P3_CONTROLS_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-p3-controls-test
+
+# ISP tuning controls with the vendor T40 control numbers (request envelope,
+# pass-through, CCM conversion).  Needs the vendor T40 1.3.1 headers.
+p3-controls:
+ifneq ($(OSD_EXIT_T40_H),)
+	mkdir -p "$(dir $(P3_CONTROLS_TEST_BIN))"
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T40 -I$(OSD_EXIT_T40_H) \
+		p3_controls_test.c $(PROJECT_DIR)/src/t40/openimp_p3_controls.c \
+		$(PROJECT_DIR)/src/core/imp_log_emit.c -lpthread \
+		-o "$(P3_CONTROLS_TEST_BIN)"
+	$(P3_CONTROLS_TEST_BIN)
+else
+	$(call t40_vendor_hdr_missing,t40 p3 controls,T40_HEADERS,T40 1.3.1)
+endif
+
 .PHONY: isp-osd
 ISP_OSD_TEST_BIN := $(PROJECT_DIR)/build/tests/t40-isp-osd-test
 
 # ISP-drawn OSD region table and the 0x080000a2 driver control (vendor T40
-# libimp 1.3.x).  Needs the vendor T40 1.3.1 headers; skipped without them.
+# libimp 1.3.x).  Needs the vendor T40 1.3.1 headers.
 isp-osd:
 ifneq ($(OSD_EXIT_T40_H),)
 	mkdir -p "$(dir $(ISP_OSD_TEST_BIN))"
@@ -125,18 +124,18 @@ osd-exit-cycle:
 		"$(OSD_EXIT_TEST_BIN)-$$p"; \
 	done
 
-# #2225 rule guard: without headers isp-osd / osd-exit-cycle fail, with the
+# #2225 rule guard: without headers these tests fail, with the
 # opt-out they pass
 .PHONY: vendor-hdr-guard
 vendor-hdr-guard:
-	@for t in isp-osd osd-exit-cycle; do \
+	@for t in p3-controls isp-osd osd-exit-cycle isp-mask-clip-t40 isp-mask-wire-t40; do \
 		if $(MAKE) --no-print-directory $$t OSD_EXIT_T40_H= OSD_EXIT_T41_H= \
 			T40_VENDOR_HEADERS_OPTIONAL= >/dev/null 2>&1; then \
 			echo "FAIL: make $$t passes without vendor headers (#2225)"; exit 1; fi; \
 		$(MAKE) --no-print-directory $$t OSD_EXIT_T40_H= OSD_EXIT_T41_H= \
 			T40_VENDOR_HEADERS_OPTIONAL=1 >/dev/null 2>&1 || { \
 			echo "FAIL: make $$t T40_VENDOR_HEADERS_OPTIONAL=1 fails without headers"; exit 1; }; \
-	done; echo "vendor-hdr-guard: missing vendor headers fail isp-osd / osd-exit-cycle (#2225)"
+	done; echo "vendor-hdr-guard: missing vendor headers fail p3-controls / isp-osd / osd-exit-cycle / isp-mask-* (#2225)"
 
 # Encoder_Query status block (vendor T40 1.3.1 semantics), host only
 $(QUERY_TEST_BIN): query_test.c $(PROJECT_DIR)/src/t40/p2_query.h
@@ -349,7 +348,7 @@ clean:
 
 # Struct sizes and offsets against the vendor T40 1.3.1 headers and OpenIMP's
 # own T40 ABI headers.  Compile-only with a 32-bit MIPS compiler; skipped when
-# T40_CC or T40_HEADERS is missing.
+# T40_CC is missing.
 T40_CC ?= mipsel-linux-gcc
 abi-layout:
 ifeq ($(shell command -v $(T40_CC) 2>/dev/null),)
@@ -358,12 +357,12 @@ else
 	mkdir -p "$(PROJECT_DIR)/build/tests"
 	$(T40_CC) -std=gnu99 -Wall -Wextra -Werror -DPLATFORM_T40 -I$(PROJECT_DIR)/src \
 		-c abi_internal_test.c -o "$(PROJECT_DIR)/build/tests/t40-abi-internal.o"
-ifneq ($(T40_HEADERS),)
-	$(T40_CC) -std=gnu99 -Wall -Wextra -Werror -I$(T40_HEADERS) \
+ifneq ($(OSD_EXIT_T40_H),)
+	$(T40_CC) -std=gnu99 -Wall -Wextra -Werror -I$(OSD_EXIT_T40_H) \
 		-c abi_layout_test.c -o "$(PROJECT_DIR)/build/tests/t40-abi-layout.o"
 	@echo "t40 abi layout: vendor headers and OpenIMP headers agree"
 else
-	@echo "t40 abi layout vs vendor headers skipped (set T40_HEADERS)"
+	$(call t40_vendor_hdr_missing,t40 abi layout,T40_HEADERS,T40 1.3.1)
 endif
 endif
 

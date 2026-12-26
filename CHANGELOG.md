@@ -1,6 +1,7 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- tests: steps of `make check` that need the vendor headers fail without them instead of printing SKIPPED (2026-12-26, #2479, daily review, rule of #2225): isp-mask-clip / isp-mask-wire (T32, T40, T41), T32 / T33 snapraw, T40 p3-controls and abi-layout, T41 isp-osd, rawvic, rawrow and p3-controls. The T40 p3-controls test never ran in the gate, it finds the headers itself now. `T32_VENDOR_HEADERS_OPTIONAL=1` / `T40_VENDOR_HEADERS_OPTIONAL=1` keep the warning.
 - T23 / T40 / T41 OSD: a picture as wide as a 1080 or 360 wide (rotated) frame is drawn (2026-12-26, #2481, daily review; host-tested, not yet device tested): the padding of the picture to 16 pixels was held against the frame width instead of the line pitch, the x position went below 0 and the IPU got x = 65528. Narrower pictures near the right edge no longer move left when their padding fits into the line pitch.
 - T33 OSD: a shown mosaic above or below the picture gets its log line also when nothing else is drawn (2026-12-26, #2480, daily review, follow-up of #2447; host-tested): the T33 drawer returned before the check.
 - T32 / T33: a buffer from a media memory pool is written back and invalidated before it is freed, like a buffer from the common memory (2026-12-26, #2476, daily review, follow-up of #2322; host-tested, not yet device tested): dirty cache lines of the old owner could later overwrite what the ISP or the encoder wrote for the next one.
