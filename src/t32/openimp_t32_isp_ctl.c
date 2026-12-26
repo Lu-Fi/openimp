@@ -70,6 +70,7 @@
 
 static pthread_mutex_t ctl_lock = PTHREAD_MUTEX_INITIALIZER;
 static int ldc_mode_rec = 2;                    /* no mode set yet: GetMode refuses */
+static int ldc_off_open(void);                  /* the offline LDC node is open (ctl_lock held) */
 static IMPISPCameraInputMode cam_input;         /* last mode the driver accepted */
 static int cam_input_set;
 static struct {
@@ -233,9 +234,13 @@ int32_t IMP_ISP_LDC_SetMode(IMPISPLDCMode mode)
         return E_STATE;
     }
 #endif
-    ldc_mode_rec = m;
+    if (isp_ioctl(IOC_LDC_MODE, &m, "LDC_MODE") != 0) {     /* not recorded: the caller can try again */
+        pthread_mutex_unlock(&ctl_lock);
+        return E_IOCTL;
+    }
+    ldc_mode_rec = (int)mode;
     pthread_mutex_unlock(&ctl_lock);
-    return isp_ioctl(IOC_LDC_MODE, &m, "LDC_MODE") ? E_IOCTL : 0;
+    return 0;
 }
 
 int32_t IMP_ISP_LDC_GetMode(IMPISPLDCMode *mode)
@@ -443,8 +448,8 @@ int32_t IMP_ISP_GetInternalChnAttr(IMPVI_NUM num, IMPISPInternalChnAttr *attr)
 
 /* ---- AddSensor helpers -------------------------------------------------- */
 /* The vendor keeps per-VI requests made before AddSensor (bin paths, ISP bypass, WDR enable,
- * night mode, LDC init) and replays them here; this library applies those requests at once,
- * so nothing is pending: the replay returns 0 and the free is empty, as the vendor without
+ * night mode, LDC init) and replays them here; this library applies those requests at once or in
+ * IMP_ISP_AddSensor (bin paths, ISP bypass, LDC init), so nothing is pending: the replay returns 0 and the free is empty, as the vendor without
  * pending requests. */
 void IMP_ISP_AddSensor_Free(int vinum)
 {
@@ -778,6 +783,19 @@ static struct {
     double strength;
     char lut[128];
 } ldc_on[VI_MAX];
+
+/* IMP_ISP_Close (lock of the ISP held): camera input mode, LDC mode and the online LDC requests end
+ * with the session; offline jobs keep their node and with it the offline mode */
+void OpenIMP_T32_CtlIspClosed(void)
+{
+    pthread_mutex_lock(&ctl_lock);
+    memset(ldc_on, 0, sizeof(ldc_on));
+    memset(&cam_input, 0, sizeof(cam_input));
+    cam_input_set = 0;
+    if (!ldc_off_open())
+        ldc_mode_rec = 2;
+    pthread_mutex_unlock(&ctl_lock);
+}
 
 static int ldc_on_check(int vinum, int need_unadded)
 {
@@ -1150,12 +1168,12 @@ int OpenIMP_T32_LdcAddSensor(int fd, int vinum, uint32_t w, uint32_t h)
 
 /* ---- offline LDC jobs (#491) ---------------------------------------------------------------------
  * Vendor 2.0.2.1 (disassembly, no code copied).  OfflineInit(1): mode record 1 (f009), the device
- * block and /dev/offline_ldc (f008); OfflineInit(0): closes it when no job was ever created (f009 when
- * one was; the vendor then destroys the mutex of the freed block and crashes, here not).
+ * block and /dev/offline_ldc (f008); OfflineInit(0): closes it when no job is left (vendor: was ever
+ * created, f009; it then destroys the mutex of the freed block and crashes, here not).
  * CreateJob(attr {func mask, u16 w, u16 h, block size, .., job handle out at word 36}): f009 mode,
  * f008 not initialised, f004 NULL; the creation count goes up, the first free of 12 job slots takes
- * w, h, the func mask and the block size and its handle goes to attr word 36 and to every free entry
- * of the handle list.  The vendor then still returns f004 (also on success; kept: callers of the
+ * w, h, the func mask and the block size and its handle goes to attr word 36 and to the handle list
+ * (vendor: to every free entry, so that no later job is found; #2340).  The vendor then still returns f004 (also on success; kept: callers of the
  * vendor library see the same code and use the handle).  No LUT memory is allocated (as the vendor).
  * DestroyJob(handle): f008 / f004 unknown; the job slot is freed and its LUT memory block given to
  * ioctl 1 (f001 when that fails).  SubmitTask(task {handle, Y in, UV in, Y out, UV out, strides
@@ -1183,12 +1201,26 @@ struct ldc_job {
 
 static struct {
     int open;
-    uint8_t created;
+    uint8_t created;            /* jobs alive (vendor: every CreateJob ever, OfflineInit(0) never closes) */
     int fd;
     pthread_mutex_t lock;
     struct ldc_job job[LDC_JOBS];
     uint32_t list[LDC_JOBS];
 } ldc_off = { .fd = -1, .lock = PTHREAD_MUTEX_INITIALIZER };
+
+static int ldc_off_open(void) { return ldc_off.open; }
+
+/* the engine lock around a job call: a running task keeps its job and its parameter block (#2340); taken before ctl_lock */
+#define LDC_WITH_ENGINE(name, arg, val, body)          \
+    int32_t name(arg)                                  \
+    {                                                  \
+        int32_t rc;                                    \
+                                                       \
+        pthread_mutex_lock(&ldc_off.lock);                       \
+        rc = body(val);                                \
+        pthread_mutex_unlock(&ldc_off.lock);                     \
+        return rc;                                     \
+    }
 
 static struct ldc_job *ldc_off_find(uint32_t h)
 {
@@ -1200,7 +1232,7 @@ static struct ldc_job *ldc_off_find(uint32_t h)
     return NULL;
 }
 
-int32_t IMP_ISP_LDC_OfflineInit(int mode)
+static int32_t ldc_offline_init(int mode)
 {
     int32_t rc = 0;
 
@@ -1234,6 +1266,8 @@ int32_t IMP_ISP_LDC_OfflineInit(int mode)
     return rc;
 }
 
+LDC_WITH_ENGINE(IMP_ISP_LDC_OfflineInit, int mode, mode, ldc_offline_init)
+
 int32_t IMP_ISP_LDC_OfflineCreateJob(void *attr)
 {
     uint32_t *a = attr;
@@ -1253,7 +1287,6 @@ int32_t IMP_ISP_LDC_OfflineCreateJob(void *attr)
         pthread_mutex_unlock(&ctl_lock);
         return E_FIELD;
     }
-    ldc_off.created++;
     for (i = 0; i < LDC_JOBS && ldc_off.job[i].used; i++)
         ;
     if (i == LDC_JOBS) {
@@ -1270,15 +1303,14 @@ int32_t IMP_ISP_LDC_OfflineCreateJob(void *attr)
     j->func = a[0];
     j->block = a[2];
     a[36] = j->self;
-    for (i = 0; i < LDC_JOBS; i++)
-        if (!ldc_off.list[i])
-            ldc_off.list[i] = j->self;
+    ldc_off.list[i] = j->self;  /* its own entry; the vendor fills every free one, so only job 1 is found later */
+    ldc_off.created++;
     pthread_mutex_unlock(&ctl_lock);
     IMP_LOG_INFO(TAG, "LDC_OfflineCreateJob: job 0x%x %ux%u func %u", j->self, j->w, j->h, j->func);
     return E_FIELD;             /* vendor 2.0.2.1 returns 0xfffff004 after creating the job */
 }
 
-int32_t IMP_ISP_LDC_OfflineDestroyJob(uint32_t job)
+static int32_t ldc_destroy_job(uint32_t job)
 {
     struct ldc_job *j;
     uint32_t m[5];
@@ -1292,6 +1324,8 @@ int32_t IMP_ISP_LDC_OfflineDestroyJob(uint32_t job)
         rc = E_FIELD;
     } else {
         j->used = 0;
+        ldc_off.list[j - ldc_off.job] = 0;
+        ldc_off.created--;
         m[0] = (uint32_t)j->h << 16 | j->w;
         m[1] = j->lut_pa;
         m[2] = j->lut_size;
@@ -1304,11 +1338,14 @@ int32_t IMP_ISP_LDC_OfflineDestroyJob(uint32_t job)
     return rc;
 }
 
-int32_t IMP_ISP_LDC_OfflineSubmitTask(void *task)
+LDC_WITH_ENGINE(IMP_ISP_LDC_OfflineDestroyJob, uint32_t job, job, ldc_destroy_job)
+
+static int32_t ldc_submit_task(void *task)
 {
     const uint32_t *t = task;
     struct ldc_job *j;
     uint32_t b[10];
+    int32_t rc = 0;
     int fd;
 
     pthread_mutex_lock(&ctl_lock);
@@ -1338,23 +1375,18 @@ int32_t IMP_ISP_LDC_OfflineSubmitTask(void *task)
         IMP_LOG_ERR(TAG, "LDC_OfflineSubmitTask: func %u of job mask %u", t[7], j->func);
         return E_FUNC;
     }
-    j->busy++;
     fd = ldc_off.fd;
     pthread_mutex_unlock(&ctl_lock);
-    pthread_mutex_lock(&ldc_off.lock);
     if (ioctl(fd, 2, b) == -1) {
-        pthread_mutex_unlock(&ldc_off.lock);
         IMP_LOG_ERR(TAG, "LDC_OfflineSubmitTask: %s", strerror(errno));
-        return E_IOCTL;
+        rc = E_IOCTL;
     }
-    pthread_mutex_unlock(&ldc_off.lock);
-    pthread_mutex_lock(&ctl_lock);
-    j->busy--;
-    pthread_mutex_unlock(&ctl_lock);
-    return 0;
+    return rc;
 }
 
-int32_t IMP_ISP_LDC_OfflineUpdateLutToJob(void *attr)
+LDC_WITH_ENGINE(IMP_ISP_LDC_OfflineSubmitTask, void *task, task, ldc_submit_task)
+
+static int32_t ldc_update_lut(void *attr)
 {
     const uint32_t *p = attr;
     struct ldc_job *j;
@@ -1375,6 +1407,8 @@ int32_t IMP_ISP_LDC_OfflineUpdateLutToJob(void *attr)
     pthread_mutex_unlock(&ctl_lock);
     return rc;
 }
+
+LDC_WITH_ENGINE(IMP_ISP_LDC_OfflineUpdateLutToJob, void *attr, attr, ldc_update_lut)
 #else /* T32: vendor libimp 2.2.0 on a T32 (get_cpu_id below 0xd: its "mode 0") */
 /* Vendor 2.2.0 (disassembly, no code copied).  OfflineInit(1) opens /dev/offline_ldc and /dev/i2d
  * (f008); OfflineInit(0) closes both when no job is left (f009).  CreateJob(attr {func mask, u16 w,
@@ -1407,6 +1441,20 @@ static struct {
     pthread_mutex_t lock;
     struct ldc_job32 job[LDC_JOBS2];
 } ldc32 = { .fd = -1, .i2d = -1, .lock = PTHREAD_MUTEX_INITIALIZER };
+
+static int ldc_off_open(void) { return ldc32.open; }
+
+/* the engine lock around a job call: a running task keeps its job and its parameter block (#2340); taken before ctl_lock */
+#define LDC_WITH_ENGINE(name, arg, val, body)          \
+    int32_t name(arg)                                  \
+    {                                                  \
+        int32_t rc;                                    \
+                                                       \
+        pthread_mutex_lock(&ldc32.lock);                       \
+        rc = body(val);                                \
+        pthread_mutex_unlock(&ldc32.lock);                     \
+        return rc;                                     \
+    }
 
 static struct ldc_job32 *ldc32_find(uint32_t h)
 {
@@ -1482,7 +1530,7 @@ int32_t OpenIMP_T32_LdcParFileCheck(const char *name)
     return ldc32_rows_refused(name, buf) ? E_FIELD : 0;
 }
 
-int32_t IMP_ISP_LDC_OfflineInit(int mode)
+static int32_t ldc_offline_init(int mode)
 {
     int32_t rc = 0;
     int i;
@@ -1524,6 +1572,8 @@ int32_t IMP_ISP_LDC_OfflineInit(int mode)
     pthread_mutex_unlock(&ctl_lock);
     return rc;
 }
+
+LDC_WITH_ENGINE(IMP_ISP_LDC_OfflineInit, int mode, mode, ldc_offline_init)
 
 int32_t IMP_ISP_LDC_OfflineCreateJob(void *attr)
 {
@@ -1589,7 +1639,7 @@ int32_t IMP_ISP_LDC_OfflineCreateJobExt(void *attr)
     return -1;
 }
 
-int32_t IMP_ISP_LDC_OfflineDestroyJob(uint32_t job)
+static int32_t ldc_destroy_job(uint32_t job)
 {
     struct ldc_job32 *j;
 
@@ -1610,7 +1660,9 @@ int32_t IMP_ISP_LDC_OfflineDestroyJob(uint32_t job)
     return 0;
 }
 
-int32_t IMP_ISP_LDC_OfflineSubmitTask(void *task)
+LDC_WITH_ENGINE(IMP_ISP_LDC_OfflineDestroyJob, uint32_t job, job, ldc_destroy_job)
+
+static int32_t ldc_submit_task(void *task)
 {
     static const uint8_t rot[6][4] = {   /* rotate_enable, angle / 90, flip, mirror */
         { 1, 0, 0, 0 }, { 1, 1, 0, 0 }, { 1, 2, 0, 0 }, { 1, 3, 0, 0 }, { 0, 0, 0, 1 }, { 0, 0, 1, 0 } };
@@ -1665,9 +1717,7 @@ int32_t IMP_ISP_LDC_OfflineSubmitTask(void *task)
         return E_FUNC2;
     }
     pthread_mutex_unlock(&ctl_lock);
-    pthread_mutex_lock(&ldc32.lock);
     r = ioctl(fd, req, b);
-    pthread_mutex_unlock(&ldc32.lock);
     if (r == -1) {
         IMP_LOG_ERR(TAG, "LDC_OfflineSubmitTask: %s", strerror(errno));
         return E_IOCTL;
@@ -1675,7 +1725,9 @@ int32_t IMP_ISP_LDC_OfflineSubmitTask(void *task)
     return 0;
 }
 
-int32_t IMP_ISP_LDC_OfflineUpdateLutToJob(void *attr)
+LDC_WITH_ENGINE(IMP_ISP_LDC_OfflineSubmitTask, void *task, task, ldc_submit_task)
+
+static int32_t ldc_update_lut(void *attr)
 {
     const uint32_t *p = attr;
     struct ldc_job32 *j;
@@ -1691,4 +1743,6 @@ int32_t IMP_ISP_LDC_OfflineUpdateLutToJob(void *attr)
     pthread_mutex_unlock(&ctl_lock);
     return rc;
 }
+
+LDC_WITH_ENGINE(IMP_ISP_LDC_OfflineUpdateLutToJob, void *attr, attr, ldc_update_lut)
 #endif /* PLATFORM_T33 */

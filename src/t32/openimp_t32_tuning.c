@@ -809,6 +809,29 @@ _Static_assert(sizeof(IMPISPCameraInputMode) == 108, "IMPISPCameraInputMode");
 _Static_assert(sizeof(IMPISPSensorRegister) == 8, "IMPISPSensorRegister");
 
 static int32_t isp_bypass[T32_VI_MAX];
+static uint8_t isp_bypass_wait[T32_VI_MAX];     /* set while the ISP was closed: AddSensor sends it (vendor) */
+
+void OpenIMP_T32_BypassReplay(int fd, int num)
+{
+    int32_t b[2];
+
+    if ((unsigned)num >= T32_VI_MAX || !isp_bypass_wait[num])
+        return;
+    b[0] = isp_bypass[num];
+    b[1] = num;
+    if (ioctl(fd, T32X_IOC_BYPASS_SENSOR, b) != 0) {
+        IMP_LOG_ERR(TAG, "BYPASS_SENSOR: %s", strerror(errno));
+        isp_bypass[num] = 0;
+    }
+    isp_bypass_wait[num] = 0;
+}
+
+/* IMP_ISP_Close (lock of the ISP held): the vendor frees the ISP object that holds these */
+void OpenIMP_T32_TuningIspClosed(void)
+{
+    memset(isp_bypass, 0, sizeof(isp_bypass));
+    memset(isp_bypass_wait, 0, sizeof(isp_bypass_wait));
+}
 
 static int32_t ispx_check(int num, const void *p)
 {
@@ -954,6 +977,7 @@ int32_t IMP_ISP_SetISPBypass(IMPVI_NUM num, IMPISPOpsMode *enable)
             return E_SENSOR;
         }
     }
+    isp_bypass_wait[num] = fd < 0;
     isp_bypass[num] = (int32_t)*enable;
     return 0;
 }

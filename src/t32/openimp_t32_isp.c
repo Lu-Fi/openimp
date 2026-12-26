@@ -255,6 +255,10 @@ static int t32_version_ok(const T32IocDriverVersion *v)
 extern void OpenIMP_ISP_MaskReset(void) __attribute__((weak));    /* openimp_isp_mask.h */
 extern void OpenIMP_ISP_MaskSensorOn(int num, int restart) __attribute__((weak));
 
+extern void OpenIMP_T32_BypassReplay(int fd, int num) __attribute__((weak));    /* openimp_t32_tuning.c */
+extern void OpenIMP_T32_TuningIspClosed(void) __attribute__((weak));
+extern void OpenIMP_T32_CtlIspClosed(void) __attribute__((weak));               /* openimp_t32_isp_ctl.c */
+
 int IMP_ISP_Open(void)
 {
     /* the vendor tx-isp-t32.ko copies 96 bytes (its driver_version buffer),
@@ -305,6 +309,11 @@ int IMP_ISP_Close(void)
         close(t32.isp_fd);
         t32.isp_fd = -1;
         t32.open = 0;
+        /* the next session starts without the settings of this one */
+        if (OpenIMP_T32_TuningIspClosed)
+            OpenIMP_T32_TuningIspClosed();
+        if (OpenIMP_T32_CtlIspClosed)
+            OpenIMP_T32_CtlIspClosed();
     }
     pthread_mutex_unlock(&t32.lock);
     return 0;
@@ -384,6 +393,8 @@ int IMP_ISP_AddSensor(IMPVI_NUM num, IMPSensorInfo *info)
     if (T32_IOCTL(t32.isp_fd, REGISTER_SENSOR, info) < 0)
         goto fail;
     t32.vinum = num;
+    if (OpenIMP_T32_BypassReplay)       /* SetISPBypass before IMP_ISP_Open */
+        OpenIMP_T32_BypassReplay(t32.isp_fd, (int)num);
     /* IQ bin: DEFAULT_BIN, MEMORY_MALLOC, SET_TIZIANO_PAR (#289) */
     if (OpenIMP_T32_BinAddSensor(num, info->name) < 0)
         goto fail_release;
@@ -393,7 +404,7 @@ int IMP_ISP_AddSensor(IMPVI_NUM num, IMPSensorInfo *info)
     in.enable = 1;
     in.vinum = index;
     if (T32_IOCTL(t32.isp_fd, S_INPUT, &in) < 0)
-        goto fail_release;
+        goto fail_bin;
     t32.width = (uint32_t)in.vinum >> 16;
     t32.height = (uint32_t)in.vinum & 0xffffu;
     t32.input_index = index;
@@ -488,7 +499,8 @@ int IMP_ISP_EnableSensor(IMPVI_NUM num, IMPSensorInfo *info)
 #define T32_ON(req) (in.enable = 1, in.vinum = (int32_t)num, T32_IOCTL(t32.isp_fd, req, &in))
     rc = T32_ON(G_INPUT);
 #ifdef PLATFORM_T33
-    if (rc == 0)                    /* vendor 0x1052cc: custom AE / AWB open between G_INPUT and STREAMON */
+    int algo = rc == 0;
+    if (algo)                       /* vendor 0x1052cc: custom AE / AWB open between G_INPUT and STREAMON */
         OpenIMP_P1_AlgoStart(t32.isp_fd, (int)num);
 #endif
     if (rc == 0)
@@ -508,6 +520,10 @@ int IMP_ISP_EnableSensor(IMPVI_NUM num, IMPSensorInfo *info)
         }
     }
 #undef T32_ON
+#ifdef PLATFORM_T33
+    if (rc < 0 && algo)             /* no frames: the custom AE / AWB threads do not stay */
+        OpenIMP_P1_AlgoStop(t32.isp_fd, (int)num);
+#endif
     if (rc == 0)
         t32.sensor_enabled = 1;
     pthread_mutex_unlock(&t32.lock);
