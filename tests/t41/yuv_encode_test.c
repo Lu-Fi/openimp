@@ -409,12 +409,9 @@ int main(void)
               ch->attr.rcAttr.attrRcMode.attrCbr.iMinQP == 20 &&
               ch->attr.rcAttr.attrRcMode.attrCbr.iMaxQP == 40,
               "cbr attr");
-#if defined(PLATFORM_T41)
-        /* GOP 50 x same-scene 2 at 25 fps: the stored GOP is the IDR distance (#475) */
-        CHECK(ch->attr.gopAttr.uGopLength == 100, "gop");
-#else
+        /* GOP 50, same-scene 2: the attribute holds the length; T41 held the
+         * IDR distance 100 before #2422 (vendor 1.2.5 imp_encoder.c.o 0x1f48-0x1f58) */
         CHECK(ch->attr.gopAttr.uGopLength == 50, "gop");
-#endif
     }
     CHECK(IMP_Encoder_CreateChn(P2_MAX_CHANNELS, NULL) == P2_EC_CHN,
           "hidden slot not public");
