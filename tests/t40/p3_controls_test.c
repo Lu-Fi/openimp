@@ -594,6 +594,11 @@ int main(void)
         before = last.calls;
         assert(IMP_ISP_Tuning_GetHVFlip(IMPVI_MAIN, &g) == 0 && g == IMPISP_FLIP_NORMAL_MODE);
         assert(last.calls == before);
+        {   /* with masks known, a flip sends them once more (#2465, mask_gap_test.c); here: a new session */
+            void OpenIMP_ISP_MaskReset(void);
+
+            OpenIMP_ISP_MaskReset();
+        }
         /* SetHVFLIP: pointer to the mode, control 0x08000073 */
         EXPECT(IMP_ISP_Tuning_SetHVFLIP(IMPVI_MAIN, &f), 0, 0x08000073, &f);
         { uint32_t w; memcpy(&w, last.copy, 4); assert(w == IMPISP_FLIP_H_MODE); }
