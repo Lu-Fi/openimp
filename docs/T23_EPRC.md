@@ -653,3 +653,10 @@ for CBR/VBR), T21 default.  Each run 3 min, recorded via RTSP.
 
 Default on since #986 (T23 light-box enc A/B 2026-11-28, items 2-4 on the
 T23; items 1, 5, 6, the 30 min soak and the T21 run (#1000) are open).
+
+## Vendor debug files, not implemented
+
+The vendor libraries look for files in `/tmp` that change the rate control. They are debug switches, absent on a normal
+system, and OpenIMP does not read them: T21 1.0.33 / T23 1.3.0 `/tmp/rcattr` and `/tmp/rc.config` (replace the
+rate-control attributes, `i264e_ratecontrol_init` 0x1efc), T20 3.12.0 `/tmp/smac0` and `/tmp/smac1`, T30 1.0.5
+`/tmp/openskin` and `/tmp/openfrmdiff` (H.265 QP map for skin and frame differences, `eprc_default_set_T30` 0xaa70).

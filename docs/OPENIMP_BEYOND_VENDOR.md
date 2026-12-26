@@ -1074,3 +1074,7 @@ What (`src/t40/openimp_t40_mask_hold.h`, `openimp_p1.c`): the open driver writes
 - `SetMask` itself is not covered: a new or moved mask takes effect one or two frames after the call, as before.
 - Masks that were all removed came back at a channel or sensor restart (driver side #2471); the repeated send keeps them away too. One of several masks that is removed is still a driver matter (#2471).
 - Can go when the driver is fixed (#2468). Test: `tests/t40/mask_gap_test.c`.
+
+### 6.x (#2344) T21 / T23, T32 / T33 QVBR: a huge GOP length does not crash (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: `EPRC_Init` / `EPRC21_Init` limit the GOP length to 65535 before the arrays are made, and the helix encoder (T10 to T30 H.264) codes an IDR after 65535 pictures at the latest (44 minutes at 25 fps).
+Vendor: runs with 0xffff too (T23 1.3.0 VIDEO_CFG 0x9f30, 0xa468, 0x9ac4; T21 1.0.33 0x8ee4, 0x9188), but sizes the arrays from the raw value before that (T23 0x8040): from 2^30 on it writes outside the block and crashes. Its IDR distance for such a value was not compared. Test: tests/eprc `huge_gop_check`.
