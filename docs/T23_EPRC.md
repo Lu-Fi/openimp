@@ -161,6 +161,15 @@ log line ends in `qp-down<=1` only when the limit is active.
 noise-cliff scene, that it removes every fall > 1 and keeps the slice
 fields consistent.
 
+## GOP length 1 (OpenIMP extra, on in the encoders)
+With GOP 1 the OEM controller keeps the QP of the first picture (0xc9328:
+no GOP planning at GOP 1, the QP is that of the last IDR); only a
+re-encoded picture raises it.  `EprcParams.gop1_rc` (0 = OEM, bit-exact)
+plans the next QP from the size of the last IDR, `src/eprc/eprc_gop1.h`;
+the same helper serves the T21 and T30 revisions.  See
+docs/OPENIMP_BEYOND_VENDOR.md 6.x (#2445); `tests/eprc` holds the OEM GOP 1
+vectors and the rate check.
+
 ## IDR period and long-term references (i264e, not eprc)
 
 `i264e_decide_slice_type_and_rd` (0x34d78): IDR every GOP; with

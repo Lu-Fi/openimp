@@ -64,6 +64,10 @@ typedef struct {
      * gets a QP at most this much below the previous picture's coded QP
      * (stops the static-scene QP sawtooth; rises are not limited). */
     uint32_t qp_down_max;
+    /* OpenIMP extra, not OEM (0 = OEM): with GOP length 1 the picture QP
+     * follows the bit rate (eprc_gop1.h, #2445; the OEM keeps it constant).
+     * No effect with any other GOP or with FIXQP. */
+    uint32_t gop1_rc;
     /* T30 (eprc_t30.c) H.265: codec 1 selects the H.265 branches, set up as
      * the OEM I265eRatectrl::rcInit does; fluct_lvl = i265e +0xac (CBR
      * fluctuation level), ip_ratio = i265e +0x60 (FIXQP I-QP offset,
@@ -72,6 +76,15 @@ typedef struct {
     uint32_t fluct_lvl;
     double ip_ratio;
 } EprcParams;
+
+/* OpenIMP extra state of EprcParams.gop1_rc (eprc_gop1.h) */
+typedef struct {
+    int on, cbr, planned;
+    double hi, lo;              /* picture budgets, bits */
+    double window;              /* pictures to pay the level back over */
+    double level;               /* bits over (under) the budget */
+    int32_t up, down, next;
+} EprcGop1;
 
 /* Per-picture inputs (i264e_ratecontrol_start, 0x420e8). */
 typedef struct {
@@ -124,6 +137,7 @@ typedef struct Eprc {
     /* OpenIMP extra state (EprcParams.qp_down_max) */
     uint32_t qp_down_max;
     int32_t cur_type, prev_type, prev_qp;
+    EprcGop1 gop1;
 } Eprc;
 
 /* i264e_ratecontrol_init + eprc_default_set_T21 + JZ_VPU_RC_VIDEO_CFG_T21.
@@ -210,6 +224,7 @@ typedef struct Eprc30 {
                                  * bytes, NULL: none */
     int32_t bu_tgt[128];        /* H.264 basic-unit bit targets of the last
                                  * picture (h264_get_mb_qp's local array) */
+    EprcGop1 gop1;              /* OpenIMP extra (EprcParams.gop1_rc) */
 } Eprc30;
 
 /* The 25 Helix registers the OEM T30 encoder reads after each picture

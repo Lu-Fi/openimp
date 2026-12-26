@@ -737,6 +737,10 @@ def main_h265(lib, args):
     if len(args) > 2 and args[0] == '--random':
         scenarios = random_scenarios_265(int(args[1]), int(args[2]))
         frames = int(args[3]) if len(args) > 3 else 150
+    if len(args) > 1 and args[0] == '--sc':
+        # explicit scenarios: --sc "16 numbers;16 numbers" [FRAMES]
+        scenarios = [tuple(int(x) for x in t.split()) for t in args[1].split(';')]
+        frames = int(args[2]) if len(args) > 2 else frames
     for n, sc in enumerate(scenarios):
         (mode, w, h, gop, fps, minqp, maxqp, br, fstep, gstep, bias, static, cpos,
          qual, qp0, fluct) = sc

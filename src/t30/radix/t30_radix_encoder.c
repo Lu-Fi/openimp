@@ -188,6 +188,7 @@ static void radix_eprc_params(const HWEncoderParams *hp, uint32_t w,
                    ? ((hp->rc_flags & HW_RC_FLAG_SMART) ? EPRC_MODE_SMART : EPRC_MODE_VBR)
                    : EPRC_MODE_CQP;
     p->gop = hp->gop_length;
+    p->gop1_rc = 1u;                    /* #2445 */
     p->fps_num = hp->fps_num;
     p->fps_den = hp->fps_den;
     p->max_qp = max_qp > 51u ? 51u : max_qp;

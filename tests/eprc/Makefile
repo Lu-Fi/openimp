@@ -14,6 +14,8 @@ check: $(EPRC_TEST) $(EPRC30_TEST)
 	$(EPRC_TEST) eprc_t21_ext_vectors.txt t21
 	$(EPRC_TEST) eprc_random_vectors.txt
 	$(EPRC_TEST) eprc_t21_random_vectors.txt t21
+	$(EPRC_TEST) eprc_gop1_vectors.txt
+	$(EPRC_TEST) eprc_t21_gop1_vectors.txt t21
 	$(EPRC_TEST) eprc_mbrc_vectors.txt
 	$(EPRC_TEST) eprc_t21_mbrc_vectors.txt t21
 	$(EPRC30_TEST) eprc_t30_vectors.txt
@@ -29,16 +31,20 @@ check: $(EPRC_TEST) $(EPRC30_TEST)
 	$(EPRC30_TEST) eprc_t30_h265_random_vectors.txt
 	$(EPRC30_TEST) eprc_t30_h265_reconf_vectors.txt
 	$(EPRC30_TEST) eprc_t30_reconf_vectors.txt
+	$(EPRC30_TEST) eprc_t30_gop1_vectors.txt
+	$(EPRC30_TEST) eprc_t30_h265_gop1_vectors.txt
 
 $(EPRC_TEST): eprc_test.c $(PROJECT_DIR)/src/eprc/eprc.c $(PROJECT_DIR)/src/eprc/eprc_t21.c $(PROJECT_DIR)/src/eprc/eprc_mbrc.c \
-		$(PROJECT_DIR)/src/eprc/eprc.h $(PROJECT_DIR)/src/eprc/eprc_internal.h
+		$(PROJECT_DIR)/src/eprc/eprc.h $(PROJECT_DIR)/src/eprc/eprc_internal.h \
+		$(PROJECT_DIR)/src/eprc/eprc_gop1.h gop1_check.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -I$(PROJECT_DIR)/src -o $@ eprc_test.c \
 		$(PROJECT_DIR)/src/eprc/eprc.c $(PROJECT_DIR)/src/eprc/eprc_t21.c \
 		$(PROJECT_DIR)/src/eprc/eprc_mbrc.c -lm
 
 $(EPRC30_TEST): eprc_t30_test.c $(PROJECT_DIR)/src/eprc/eprc_t30.c \
-		$(PROJECT_DIR)/src/eprc/eprc.h $(PROJECT_DIR)/src/eprc/eprc_internal.h
+		$(PROJECT_DIR)/src/eprc/eprc.h $(PROJECT_DIR)/src/eprc/eprc_internal.h \
+		$(PROJECT_DIR)/src/eprc/eprc_gop1.h gop1_check.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -fwrapv -I$(PROJECT_DIR)/src -o $@ eprc_t30_test.c \
 		$(PROJECT_DIR)/src/eprc/eprc_t30.c -lm

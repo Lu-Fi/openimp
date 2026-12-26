@@ -2549,6 +2549,7 @@ static void helix_eprc_start(T30HelixEncoder *encoder)
     encoder->eprc_idr_gops =
         helix_eprc_idr_gops(hp, p.rc_mode == EPRC_MODE_SMART);
     p.bg_interval_gops = encoder->eprc_idr_gops;
+    p.gop1_rc = encoder->eprc_idr_gops <= 1u;   /* all IDR (#2445) */
     {
         /* the OEM slice block lives in the hwicodec layer and outlives an
          * i264e_idr_reconfig: the first picture after a restart (no
@@ -3093,6 +3094,7 @@ static void t30_eprc_begin(T30HelixEncoder *encoder, int restart_qp)
     p.rc_mode = hp->rc_mode == HW_RC_MODE_CBR ? EPRC_MODE_CBR
               : smart ? EPRC_MODE_SMART : EPRC_MODE_VBR;
     p.gop = hp->gop_length;
+    p.gop1_rc = hp->same_scene_gops <= 1u;      /* all IDR (#2445) */
     p.fps_num = hp->fps_num;
     p.fps_den = hp->fps_den;
     p.max_qp = t30_eprc_clip(encoder->eprc30_max_qp, 0, 51);
