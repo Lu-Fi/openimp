@@ -39,6 +39,10 @@ int OpenIMP_T23_HelixHelperAvailable(void)
 
 #define T23_HELIX_PAGE_SIZE 4096u
 #define T23_HELIX_MAX_RECOVERIES 8u
+/* Good pictures in a row after which the restart budget is full again:
+ * sporadic errors over days never use it up, a worker that keeps failing
+ * still stops after T23_HELIX_MAX_RECOVERIES restarts. */
+#define T23_HELIX_RECOVERY_RESET_FRAMES 250u
 #define T23_HELIX_INIT_TIMEOUT_MS 5000
 #define T23_HELIX_ENCODE_TIMEOUT_MS 3000
 #define T23_HELIX_EXIT_TIMEOUT_MS 250
@@ -888,6 +892,8 @@ static int t23_recover_worker(T23HelixBridge *bridge)
     if (!bridge || bridge->recoveries >= T23_HELIX_MAX_RECOVERIES)
         return -1;
     bridge->recoveries++;
+    bridge->restarts++;
+    bridge->good_frames = 0u;
     t23_log(LOG_WARNING,
             "openimp/T23: restarting Helix helper (%u/%u)",
             bridge->recoveries, T23_HELIX_MAX_RECOVERIES);
@@ -970,6 +976,15 @@ static int t23_encode_frame(T23HelixBridge *bridge, const IMPFrameInfo *frame,
                 frame_number, response.output_length);
     t23_trace_annexb(frame_number, encoded, response.output_length);
     t23_check_idr(bridge, encoded, response.output_length);
+    if (bridge->recoveries &&
+        ++bridge->good_frames >= T23_HELIX_RECOVERY_RESET_FRAMES) {
+        t23_log(LOG_NOTICE,
+                "openimp/T23: Helix helper stable for %u frames after %u "
+                "restart(s); restart budget reset",
+                bridge->good_frames, bridge->recoveries);
+        bridge->recoveries = 0u;
+        bridge->good_frames = 0u;
+    }
     *encoded_out = encoded;
     *length_out = response.output_length;
     return 0;
@@ -1175,6 +1190,8 @@ int OpenIMP_T23_HelixSetParam(T23HelixBridge *bridge, uint32_t id,
 {
     T23HelixParamCache *cache;
     T23HelixParam *param;
+    T23HelixParam previous;
+    int had_previous;
     int ret = 0;
 
     if (!bridge || !data || !size || size > T23_HELIX_PARAM_MAX)
@@ -1182,6 +1199,9 @@ int OpenIMP_T23_HelixSetParam(T23HelixBridge *bridge, uint32_t id,
     pthread_mutex_lock(&t23_ipc_lock);
     cache = cache_of(bridge);
     param = cache_find(cache, id, key);
+    had_previous = param != NULL;
+    if (had_previous)
+        previous = *param;
     if (!param && cache && cache->count < T23_HELIX_MAX_PARAMS)
         param = &cache->params[cache->count++];
     if (!param) {
@@ -1194,7 +1214,12 @@ int OpenIMP_T23_HelixSetParam(T23HelixBridge *bridge, uint32_t id,
     memset(param->data, 0, sizeof(param->data));
     memcpy(param->data, data, size);
     if (bridge->worker_pid > 0 && t23_send_param(bridge, param) != 0) {
-        cache_drop(cache, param);
+        /* A refused value keeps the last accepted one for the replay
+         * after a worker restart. */
+        if (had_previous)
+            *param = previous;
+        else
+            cache_drop(cache, param);
         ret = -1;
     }
     pthread_mutex_unlock(&t23_ipc_lock);

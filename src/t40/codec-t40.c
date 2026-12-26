@@ -13590,7 +13590,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
             }
         }
         if (enc->t23_helix.worker_pid > 0) {
-            uint32_t recoveries = enc->t23_helix.recoveries;
+            uint32_t restarts = enc->t23_helix.restarts;
             int forced = 0;
             int encoded;
 
@@ -13609,7 +13609,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                               &hw_stream);
             if (forced)
                 t23_helix_idr_check(enc, encoded,
-                                    enc->t23_helix.recoveries != recoveries);
+                                    enc->t23_helix.restarts != restarts);
             if (encoded != 0)
                 return -1;
             if (hw_stream)
