@@ -186,18 +186,6 @@ int IMP_ISP_Open(void)
 
     kmsg_trace("libimp/ISP: Open entry gISP=%p\n", (void *)gISP);
 
-    /* Early kmsg trace — confirm this port's IMP_ISP_Open is the one invoked. */
-    {
-        int kfd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
-        if (kfd >= 0) {
-            char buf[128];
-            int n = snprintf(buf, sizeof(buf),
-                "libimp/ISP: Open entry, gISP=%p (before)\n", (void *)gISP);
-            if (n > 0) write(kfd, buf, (size_t)n);
-            close(kfd);
-        }
-    }
-
     if (gISP == NULL) {
 #if defined(PLATFORM_T23)
         void *v0_2 = calloc(0xf0, 1);
@@ -205,16 +193,6 @@ int IMP_ISP_Open(void)
         void *v0_2 = calloc(0xe0, 1);
 #endif
         gISP = v0_2;
-        {
-            int kfd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
-            if (kfd >= 0) {
-                char buf[128];
-                int n = snprintf(buf, sizeof(buf),
-                    "libimp/ISP: Open calloc'd gISP=%p\n", (void *)v0_2);
-                if (n > 0) write(kfd, buf, (size_t)n);
-                close(kfd);
-            }
-        }
         if (v0_2 == NULL) {
             result = -1;
             imp_log_fun(6, IMP_Log_Get_Option(), 2, "IMP-ISP",
@@ -240,6 +218,8 @@ int IMP_ISP_Open(void)
             imp_log_fun(6, IMP_Log_Get_Option(), 2, "IMP-ISP",
                 "/home/user/git/proj/sdk-lv3/src/imp/isp/isp_tseries.c", 0x145,
                 "IMP_ISP_Open", "Cannot open %s\n", gISP);
+            free(gISP);         /* the next call tries again (vendor: 0 with a dead fd) */
+            gISP = NULL;
             return result;
         }
 
@@ -5883,9 +5863,12 @@ static int ts_algo_close(TSeriesAlgo *a, unsigned int close_cmd)
         pthread_mutex_unlock(&ts_algo_lock);
         return 0;
     }
+    /* without the lock: the handle callback may call SetSensorFPS, which takes it */
+    a->running = 0;
+    pthread_mutex_unlock(&ts_algo_lock);
     pthread_cancel(a->thread);
     pthread_join(a->thread, NULL);
-    a->running = 0;
+    pthread_mutex_lock(&ts_algo_lock);
     if (ioctl(a->fd, close_cmd, req) == 0) {
         a->pending = 0;
         if (a->rec.close)
@@ -6356,7 +6339,7 @@ int IMP_ISP_EnableSensor(void)
         kmsg_trace("libimp/ISP: EnableSensor T20 STREAMON failed errno=%d\n", errno);
         return -1;
     }
-    isp->opened += 2;
+    isp->opened = 3;                    /* running; vendor += 2 counts a repeated call */
     tseries_isp_stream_started = 1;
     tseries_bypass_link_setup_done = 1;
     kmsg_trace("libimp/ISP: EnableSensor T20 STREAMON ok idx=%d\n", sensor_index);
@@ -6400,7 +6383,7 @@ int IMP_ISP_EnableSensor(void)
 #if defined(PLATFORM_T30)
     tseries_t30_temper_alloc(isp);
 #endif
-    isp->opened += 2;
+    isp->opened = 3;                    /* running; vendor += 2 counts a repeated call */
     ts_mask_sensor_on(0, 1);            /* the masks of the application (#2456) */
     return 0;
 }
@@ -6427,7 +6410,7 @@ int IMP_ISP_DisableSensor(void)
     }
     tseries_isp_stream_started = 0;
     tseries_bypass_link_setup_done = 0;
-    isp->opened -= 2;
+    isp->opened = 1;
     kmsg_trace("libimp/ISP: DisableSensor T20 STREAMOFF ok idx=%d\n", sensor_index);
     return 0;
 #endif
@@ -6488,7 +6471,7 @@ int IMP_ISP_DisableSensor(void)
 
     tseries_isp_stream_started = 0;
     tseries_bypass_link_setup_done = 0;
-    isp->opened -= 2;
+    isp->opened = 1;
     return 0;
 }
 
@@ -6870,7 +6853,7 @@ int IMP_ISP_EnableTuning(void)
     kmsg_trace("libimp/ISP: EnableTuning opened %s as fd=%d\n",
                isp->tuning_path, tfd);
     void *tune = calloc(0x1c, 1);
-    if (tune == NULL) { close(tfd); return -1; }
+    if (tune == NULL) { close(tfd); isp->tuning_fd = -1; return -1; }
     isp->tuning = tune;
     isp->tuning_state = 2;
 
@@ -6999,11 +6982,15 @@ int IMP_ISP_DisableTuning(void)
 
     tseries_stop_tuning_worker();
 
+    /* off first: a call of another thread must not meet the freed block or the closed fd */
     void *tune = isp->tuning;
-    if (tune != NULL) free(tune);
     int32_t tfd = isp->tuning_fd;
+    isp->tuning_state = 0;
     isp->tuning = NULL;
+    isp->tuning_fd = -1;
+    __sync_synchronize();
     if (tfd > 0) close(tfd);
+    free(tune);
 
     void *base = isp->isp_base;
 #if defined(PLATFORM_T20) || defined(PLATFORM_T23)
@@ -7016,6 +7003,5 @@ int IMP_ISP_DisableTuning(void)
     if (mem_fd > 0) close(mem_fd);
     isp->isp_base = NULL;
     isp->mem_fd = 0;
-    isp->tuning_state = 0;
     return 0;
 }

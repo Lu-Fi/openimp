@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "core/globals.h"
@@ -105,6 +106,7 @@ static volatile int us_mode;
 
 static int ae_open(void *p, uint32_t *init) { seen_priv = p; init_maxit = init[9]; if (open_on_enabled) c_ae_open += 100; c_ae_open++; return 0; }
 static void ae_close(void *p) { (void)p; c_ae_close++; }
+static volatile int fps_in_handle;       /* 1: the next handle call reports a new frame rate, 2: it is there */
 static void ae_handle(void *p, const uint32_t *info, uint32_t *attr)
 {
     (void)p; (void)info;
@@ -112,6 +114,15 @@ static void ae_handle(void *p, const uint32_t *info, uint32_t *attr)
     attr[1] = us_mode ? 1 : 0;          /* unit */
     attr[2] = us_mode ? 40000 : 321;    /* integration time */
     c_ae_handle++;
+    if (fps_in_handle == 1) {
+        time_t t = time(NULL) + 2;
+
+        fps_in_handle = 2;
+        while (time(NULL) < t)          /* DisableSensor is waiting for this thread by now */
+            ;
+        tseries_algo_notify_fps();      /* IMP_ISP_Tuning_SetSensorFPS from the callback */
+        fps_in_handle = 0;
+    }
 }
 static int ae_notify(void *p, int n, void *d) { (void)p; (void)d; if (n == 0) c_ae_notify++; return 0; }
 static int awb_open(void *p) { (void)p; c_awb_open++; return 0; }
@@ -257,6 +268,15 @@ int main(void)
         usleep(50000);
         CHECK(c_ae_handle == h, "ended worker stays ended");
         CHECK(IMP_ISP_DisableSensor() == 0 && n_ae_close == 2, "DisableSensor joins the ended worker");
+    }
+
+    {                                   /* I-12: SetSensorFPS from the callback while DisableSensor joins it */
+        CHECK(IMP_ISP_SetAeAlgoFunc(&ae) == 0 && IMP_ISP_EnableSensor() == 0, "register again");
+        fps_in_handle = 1;
+        wait_for(&fps_in_handle, 2);
+        alarm(60);                      /* old code: deadlock */
+        CHECK(IMP_ISP_DisableSensor() == 0 && fps_in_handle == 0, "DisableSensor while the callback sets the fps");
+        alarm(0);
     }
 
     if (failures == 0)

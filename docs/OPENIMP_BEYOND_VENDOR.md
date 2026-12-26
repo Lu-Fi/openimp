@@ -1090,3 +1090,9 @@ What (`src/isp/openimp_isp_mask_t31.h`, `isp_mask_send` in `src/isp/isp_tseries.
 - `IMP_ISP_Tuning_GetMask` returns the masks as set, cut to the picture (#2453).
 - Vertical flip in the MSCA is taken to work like the mirror; on the camera measured the sensor does the vertical flip.
 Test: `tests/t31` `isp-mask-crop`. Camera: T31 .21, 18 runs, main and sub stream with different crops, 0 px deviation in every frame with masks.
+T40 and T41: not measured. Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
+
+### 6.x (#2339) T10 to T31: ISP calls that fail say so, and leave no half-built state (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- `IMP_ISP_Open` that cannot open the device leaves nothing behind; the next call tries again. Vendor (T31 1.1.6 0x8c31c): keeps the object with fd -1 and answers 0 from then on.
+- A second `IMP_ISP_EnableSensor` or `IMP_ISP_DisableSensor` in a row does not shift the "sensor runs" state. Vendor: adds or subtracts 2 every time (T31 0x99194, 0x98bf0), so DelSensor is refused later.
+- T23 / T31 custom AE library: `IMP_ISP_Tuning_SetSensorFPS` from the handle callback cannot deadlock with `IMP_ISP_DisableSensor`.
