@@ -42,6 +42,8 @@
 
 /* The i264e parameters the OEM i264e_ratecontrol_init reads (offsets in
  * the OEM i264e parameter block in brackets). */
+#define EPRC_GOP_MAX 0xffffu    /* longest GOP of the controllers (OEM VIDEO_CFG) */
+
 typedef struct {
     uint32_t width, height;     /* [56] [60] */
     uint32_t rc_mode;           /* [200] EPRC_MODE_* */

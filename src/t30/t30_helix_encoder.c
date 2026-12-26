@@ -1853,6 +1853,13 @@ static void t30_fill_slice(T30HelixEncoder *encoder,
 #endif
 }
 
+/* the encoder's IDR distance is never longer than the GOP the rate control
+ * keeps its arrays for (EPRC_GOP_MAX, #2344) */
+static uint32_t helix_gop_cap(uint32_t gop)
+{
+    return gop > 0xffffu ? 0xffffu : gop;
+}
+
 /* Fill unset or out-of-range rate-control fields from `fallback`, then from
  * the encoder defaults. */
 static void t30_normalize_params(HWEncoderParams *params,
@@ -1866,6 +1873,7 @@ static void t30_normalize_params(HWEncoderParams *params,
     }
     if (!params->gop_length)
         params->gop_length = fallback ? fallback->gop_length : 25u;
+    params->gop_length = helix_gop_cap(params->gop_length);
     if (!params->bitrate && fallback)
         params->bitrate = fallback->bitrate;
     if (!params->qp || params->qp > 51u)
@@ -3444,6 +3452,7 @@ static void t30_gop_create(T30HelixEncoder *encoder)
         encoder->params.gop_requests, encoder->params.fps_num,
         encoder->params.fps_den, T2X_GOP_UNIT_NUM_DEN);
 #endif
+    encoder->params.gop_length = helix_gop_cap(encoder->params.gop_length);
     encoder->gop_pending = 0;
     encoder->sps_pending = 0;
 }
@@ -3461,7 +3470,7 @@ static void t30_gop_update(T30HelixEncoder *encoder, HWEncoderParams *next,
                                    next->fps_den, requested_gop, requests);
 
     if (g) {
-        encoder->gop_next = g;
+        encoder->gop_next = helix_gop_cap(g);
         encoder->gop_pending = 1;
         /* channel +0xe0 -> picture +8 -> fenc +0x44:
          * i264e_decide_slice_type_and_rd codes the next picture as an IDR,
@@ -5996,7 +6005,7 @@ int OpenIMP_T30_HelixReconfigure(T30HelixEncoder *encoder,
         return -1;
     next = encoder->params;
     if (params->gop_length)
-        next.gop_length = params->gop_length;
+        next.gop_length = helix_gop_cap(params->gop_length);
     if (params->fps_num && params->fps_den) {
         next.fps_num = params->fps_num;
         next.fps_den = params->fps_den;
@@ -6388,7 +6397,7 @@ int OpenIMP_T30_HelixUpdateParams(T30HelixEncoder *encoder,
 #endif
     t30_normalize_params(&next, &encoder->params);
 #if defined(HELIX_VENDOR_GOP)
-    t30_gop_update(encoder, &next, requested->gop_length,
+    t30_gop_update(encoder, &next, helix_gop_cap(requested->gop_length),
                    requested->gop_requests);
 #endif
 #if defined(PLATFORM_T20)
