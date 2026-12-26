@@ -4005,7 +4005,8 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
     return 0;
 }
 
-static void p2_drop_unread_stream(P2EncoderChannel *ch);
+static int p2_drop_unread_stream(P2EncoderChannel *ch, int *idr);
+static int p2_request_idr_locked(int channel, void *codec);
 
 /* GetFd's pipe: called with ch->lock held when the ready stream is gone */
 static void p2_evt_clear(P2EncoderChannel *ch)
@@ -4480,7 +4481,7 @@ int IMP_Encoder_UnRegisterChn(int channel)
          * took is dropped (libimp releases its stream queue too) */
         pthread_mutex_unlock(&ch->lock);
         p2_fd_stop(ch);
-        p2_drop_unread_stream(ch);
+        (void)p2_drop_unread_stream(ch, NULL);
         pthread_mutex_lock(&ch->lock);
     }
     p2_wait_poll_idle(ch);
@@ -4620,6 +4621,15 @@ int IMP_Encoder_StartRecvPic(int channel)
             mark_src = ch->source_channel;
     }
 #endif
+    /* #2499: the first picture after a start is an IDR.  StopRecvPic drops
+     * the streams nobody took, so the next P picture may refer to one the
+     * application never got.  Every vendor StartRecvPic sets the word of
+     * RequestIDR next to the receive word, also on a running channel: T20
+     * 3.12.0 0x46500 (+240), T21 1.0.33 0x43f34 (+260), T23 1.3.0 0x50e7c
+     * (+300), T30 1.0.5 0xaf424 (+224), T31 1.1.6 0x856a0 (+372), T40 1.3.1
+     * 0x6a2a8 (+676), T41 1.2.5 0x37ef8 (+416). */
+    if (ch->codec && ch->codec_type != IMP_ENC_TYPE_JPEG)
+        (void)p2_request_idr_locked(channel, ch->codec);
     ch->receiving = 1;
 #if defined(P2_PUSH)
     __atomic_store_n(&ch->push_on,
@@ -4650,6 +4660,7 @@ int IMP_Encoder_StartRecvPic(int channel)
 int IMP_Encoder_StopRecvPic(int channel)
 {
     P2EncoderChannel *ch;
+    int dropped, idr = 0;
 
     /* T41 1.2.6 0x8dc8: channel >= 8 0x80040001 (0x8e44), not created
      * 0x80040008 (0x8f14) */
@@ -4685,7 +4696,11 @@ int IMP_Encoder_StopRecvPic(int channel)
     __atomic_store_n(&ch->push_on, 0, __ATOMIC_RELEASE);
 #endif
     pthread_mutex_unlock(&ch->lock);
-    p2_drop_unread_stream(ch);
+    dropped = p2_drop_unread_stream(ch, &idr);
+    if (dropped && ch->codec_type != IMP_ENC_TYPE_JPEG)
+        IMP_LOG_INFO("Encoder", "StopRecvPic: chn %d dropped %d unread "
+                     "picture(s)%s; the next start begins with an IDR",
+                     channel, dropped, idr ? ", one of them an IDR" : "");
 #if defined(PLATFORM_T41)
     /* vendor StopRecvPic 0x88d0: channel 0 in direct mode stops VPU0's
      * IVDC reader after the drain (#1221) */
@@ -7067,6 +7082,33 @@ int IMP_Encoder_PollingModuleStream(uint32_t *channel_bitmap,
     return ready ? 0 : -1;
 }
 
+/* An IDR access unit?  ch->lock held, raw still belongs to the channel. */
+static int p2_stream_is_idr(const P2EncoderChannel *ch, const P2HWStream *raw)
+{
+    return ch->codec_type != IMP_ENC_TYPE_JPEG &&
+#if defined(PLATFORM_T41)
+        raw->frame_type == 0u;
+#elif defined(PLATFORM_T31)
+        /* HEVC NAL headers are not H.264 ones; the AVPU codec marks its
+         * IDR access units itself. */
+        (ch->codec_type == IMP_ENC_TYPE_HEVC
+            ? raw->frame_type == 0u
+            : p2_h264_stream_is_idr(
+                  (const uint8_t *)(uintptr_t)raw->virt_addr, raw->length));
+#elif defined(PLATFORM_T30) || defined(PLATFORM_T40)
+        /* #2213: on T40 too the codec's picture type is the IDR mark
+         * (vendor 1.3.1 copies nal/slice type from the encoder's stream
+         * section); byte0 & 0x1f never matches an HEVC NAL header. */
+        (ch->codec_type == IMP_ENC_TYPE_HEVC
+            ? raw->frame_type == 0u
+            : p2_h264_stream_is_idr(
+                  (const uint8_t *)(uintptr_t)raw->virt_addr, raw->length));
+#else
+        p2_h264_stream_is_idr((const uint8_t *)(uintptr_t)raw->virt_addr,
+                              raw->length);
+#endif
+}
+
 /* block != 0 waits without a limit in every vendor library (sem_wait: T31
  * 1.1.6 0x85da4, T40 1.3.1 0x6a760, T41 1.2.6 0x3a9bc); StopRecvPic,
  * UnRegisterChn and DestroyChn end the wait (#2356).  T10 to T30: 1 s until
@@ -7139,28 +7181,7 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
         pthread_mutex_unlock(&ch->lock);
         return P2_EC_NOSTRM;
     }
-    is_idr = ch->codec_type != IMP_ENC_TYPE_JPEG &&
-#if defined(PLATFORM_T41)
-        raw->frame_type == 0u;
-#elif defined(PLATFORM_T31)
-        /* HEVC NAL headers are not H.264 ones; the AVPU codec marks its
-         * IDR access units itself. */
-        (ch->codec_type == IMP_ENC_TYPE_HEVC
-            ? raw->frame_type == 0u
-            : p2_h264_stream_is_idr(
-                  (const uint8_t *)(uintptr_t)raw->virt_addr, raw->length));
-#elif defined(PLATFORM_T30) || defined(PLATFORM_T40)
-        /* #2213: on T40 too the codec's picture type is the IDR mark
-         * (vendor 1.3.1 copies nal/slice type from the encoder's stream
-         * section); byte0 & 0x1f never matches an HEVC NAL header. */
-        (ch->codec_type == IMP_ENC_TYPE_HEVC
-            ? raw->frame_type == 0u
-            : p2_h264_stream_is_idr(
-                  (const uint8_t *)(uintptr_t)raw->virt_addr, raw->length));
-#else
-        p2_h264_stream_is_idr((const uint8_t *)(uintptr_t)raw->virt_addr,
-                              raw->length);
-#endif
+    is_idr = p2_stream_is_idr(ch, raw);
     memset(stream, 0, P2_ENCODER_STREAM_ABI_SIZE);
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
 #if defined(PLATFORM_T23)
@@ -8088,6 +8109,7 @@ int IMP_Encoder_SetDefaultParam(IMPEncoderChnAttr *attr, IMPEncoderProfile profi
 int IMP_Encoder_FlushStream(int channel)
 {
     P2EncoderChannel *ch;
+    int idr = 0;
 
     /* T41 1.2.6 0x9640: 0x80040001 (0x9664), 0x80040008 (0x96f4), then the
      * code of Query / RequestIDR (0x975c, 0x97c8) */
@@ -8099,14 +8121,18 @@ int IMP_Encoder_FlushStream(int channel)
     if (code < 0)
         return code;
     ch = &p2_channels[channel];
-    p2_drop_unread_stream(ch);
-    return 0;
+    /* #2499: an IDR coded since the request can be among the dropped
+     * streams (a second thread encodes): ask again, or the rest of the GOP
+     * refers to a picture the application never got */
+    p2_drop_unread_stream(ch, &idr);
+    return idr ? IMP_Encoder_RequestIDR(channel) : 0;
 }
 
-/* A ready stream the application has not taken (GetStream) goes back to
- * the codec. */
-static void p2_drop_unread_stream(P2EncoderChannel *ch)
+/* Streams the application has not taken (GetStream) go back to the codec.
+ * Returns how many; *idr (may be NULL) is set when one was an IDR. */
+static int p2_drop_unread_stream(P2EncoderChannel *ch, int *idr)
 {
+    int dropped = 0;
     void *raw = NULL;
     void *user = NULL;
     void *frame = NULL;
@@ -8118,6 +8144,9 @@ static void p2_drop_unread_stream(P2EncoderChannel *ch)
         raw = ch->raw_stream;
         user = ch->codec_user;
         frame = ch->source_frame;
+        dropped++;
+        if (idr && p2_stream_is_idr(ch, raw))
+            *idr = 1;
         ch->raw_stream = NULL;
         ch->codec_user = NULL;
         ch->source_frame = NULL;
@@ -8150,10 +8179,14 @@ static void p2_drop_unread_stream(P2EncoderChannel *ch)
         frame = ch->push_ring[slot].frame;
         ch->push_head = (slot + 1u) % P2_PUSH_RING_MAX;
         ch->push_count--;
+        dropped++;
+        if (idr && p2_stream_is_idr(ch, raw))
+            *idr = 1;
         (void)p2_give_back(ch, raw, user, frame);
         pthread_mutex_unlock(&ch->lock);
     }
 #endif
+    return dropped;
 }
 
 /* IMP_Encoder_SetbufshareChn(encChn, shareChn).

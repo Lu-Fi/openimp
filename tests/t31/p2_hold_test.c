@@ -599,7 +599,10 @@ int main(void)
             CHECK(IMP_Encoder_ReleaseStream(0, &s[k]) == 0, "N=%d release %d", n, k);
         CHECK(stub_released - rel0 == h + (h >= 2), "N=%d released %d", n, stub_released - rel0);
         stub_expire_calls = 0;
+        p2_channels[0].gop_restart = 0;
         CHECK(IMP_Encoder_StartRecvPic(0) == 0, "N=%d restart", n);
+        /* #2499: vendor 1.1.6 0x856a0 sets the RequestIDR word with the receive word */
+        CHECK(p2_channels[0].gop_restart == 1, "N=%d #2499 no IDR asked for by StartRecvPic", n);
         CHECK(stub_expire_calls == 1, "N=%d #974 restart gave back old frames: calls %d", n, stub_expire_calls);
         /* a second StartRecvPic of a receiving channel takes nothing from its own queue */
         CHECK(IMP_Encoder_StartRecvPic(0) == 0 && stub_expire_calls == 1, "N=%d #974 repeated start: calls %d", n,

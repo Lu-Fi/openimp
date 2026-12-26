@@ -88,6 +88,7 @@ void t32_rc_free(void);
 void t32_rc_free(void) { }
 
 static int fails;
+static int last_nal;                    /* type of the last pack of picture(): 5 IDR, 1 P */
 static IMPFrameInfo frame;
 
 /* one picture through the frame sink; the stream length, 0 = none */
@@ -112,6 +113,7 @@ static uint32_t picture(int chn)
         return 0;
     for (uint32_t i = 0; i < st.packCount; i++)
         len += st.pack[i].length;
+    last_nal = st.packCount ? (int)st.pack[st.packCount - 1].dataType.h264Type : -1;
     (void)IMP_Encoder_ReleaseStream(chn, &st);
     return len;
 }
@@ -135,6 +137,18 @@ static void index_is(const char *what, unsigned run, uint32_t want)
     }
     fails++;
     printf("FAIL %s: run %u index %u, want %u\n", what, run, job_index[run], want);
+}
+
+static void nal_is(const char *what, int nal)
+{
+    uint32_t len = picture(0);
+
+    if (len && last_nal == nal) {
+        printf("ok   H.264 %s: NAL %d\n", what, nal);
+        return;
+    }
+    fails++;
+    printf("FAIL H.264 %s: %u bytes, NAL %d, want %d (#2499)\n", what, len, last_nal, nal);
 }
 
 #define SCRIPT(...) do { static const struct { long rc; uint32_t status, len; } s_[] = { __VA_ARGS__ }; \
@@ -217,6 +231,23 @@ int main(void)
     SCRIPT({ 0, 0x1, 4000 });
     expect("H.264, mode on", picture(0), 1, 0, 1, 1, 0);
     drop(0);
+
+    /* #2499: a stop drops the stream nobody took, FlushStream too: the next picture refers to nothing before */
+    if (channel(0, IMP_ENC_PROFILE_AVC_MAIN, 0))
+        return 2;
+    SCRIPT({ 0, 0x1, 4000 });
+    nal_is("first picture", 5);
+    nal_is("second picture", 1);
+    if (IMP_Encoder_StopRecvPic(0) != 0 || IMP_Encoder_StartRecvPic(0) != 0)
+        return 2;
+    nal_is("first picture after StopRecvPic / StartRecvPic", 5);
+    nal_is("second picture after the start", 1);
+    if (IMP_Encoder_FlushStream(0) != 0)
+        return 2;
+    nal_is("first picture after FlushStream", 5);
+    nal_is("second picture after FlushStream", 1);
+    drop(0);
+
     /* #2487: SetJpegQp 40 = index 58, steps of 8 when over the limit */
     whole_bytes = 65536;
     if (channel(0, IMP_ENC_PROFILE_JPEG, 0))

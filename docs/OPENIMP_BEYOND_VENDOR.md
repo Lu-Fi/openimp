@@ -1127,3 +1127,6 @@ What (`src/isp/openimp_isp_mask_t31.h`, `isp_mask_send` in `src/isp/isp_tseries.
 - `IMP_ISP_Tuning_GetMask` returns the masks as set, cut to the picture (#2453).
 - Vertical flip in the MSCA is taken to work like the mirror; on the camera measured the sensor does the vertical flip.
 Test: `tests/t31` `isp-mask-crop`. Camera: T31 .21, 18 runs, main and sub stream with different crops, 0 px deviation in every frame with masks.
+
+### 6.x (#2499) T10 to T31, T40, T41: `IMP_Encoder_FlushStream` asks again when it dropped an IDR (2026-12-26; standing beyond-vendor OK 2026-12-22)
+The vendor asks for an IDR and then drops the queued streams. When the encoder codes that IDR before the drain ends, it is dropped as well and the rest of the GOP does not decode. OpenIMP looks at the dropped streams and asks once more if one was an IDR. `StopRecvPic` and `StartRecvPic` are vendor-equal: the unread streams are dropped (the number is logged) and the first picture after the start is an IDR.

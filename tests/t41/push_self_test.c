@@ -146,8 +146,17 @@ int AL_Codec_Encode_GetStream(void *codec, void **stream, void **user)
     *user = NULL;
     return 0;
 }
+static int idr_wanted;              /* #2499: the codec's RequestIDR latch (T40) */
+static int release_eats_idr;        /* #2499: Encoder-0 took the request before the drop */
 int AL_Codec_Encode_ReleaseStream(void *codec, void *stream, void *user)
-{ (void)codec; (void)stream; (void)user; return 0; }
+{
+    (void)stream; (void)user;
+    if (release_eats_idr) {
+        ((P2EncoderChannel *)codec)->gop_restart = 0;
+        __sync_lock_test_and_set(&idr_wanted, 0);
+    }
+    return 0;
+}
 int AL_Codec_Encode_Create(void **codec, void *params)
 { (void)params; *codec = NULL; return -1; }
 int AL_Codec_Encode_Destroy(void *codec) { (void)codec; return 0; }
@@ -160,8 +169,8 @@ int AL_Codec_Encode_JpegSkipped(void *codec) { (void)codec; return 0; }
 
 #define STUB0(name) int name(void *codec) { (void)codec; return 0; }
 #define STUB1(name, t) int name(void *codec, t a) { (void)codec; (void)a; return 0; }
-STUB0(AL_Codec_Encode_RequestIDR)
-STUB0(AL_Codec_Encode_RestartGop)
+int AL_Codec_Encode_RequestIDR(void *codec) { (void)codec; idr_wanted = 1; return 0; }
+int AL_Codec_Encode_RestartGop(void *codec) { (void)codec; idr_wanted = 1; return 0; }   /* T41: Encoder-0 took the latch */
 int AL_Codec_Encode_SetBitRate(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetFisheye(void *c, int e) { (void)c; (void)e; return 0; }
 int openimp_t31_enc_fisheye(int c) { (void)c; return 0; }
@@ -206,6 +215,9 @@ int AL_Codec_Encode_SetMapRoi(void *c, const void *a) { (void)c; (void)a; return
 int AL_Codec_Encode_SetJpegQl(void *c, int e, const uint8_t t[128])
 { (void)c; (void)e; (void)t; return 0; }
 void openimp_t23_osd_apply(int group, void *frame) { (void)group; (void)frame; }
+
+static void idr_clear(P2EncoderChannel *ch) { ch->gop_restart = 0; idr_wanted = 0; }
+static int idr_latched(P2EncoderChannel *ch) { return ch->gop_restart || idr_wanted; }
 
 static int counter(const int *v)
 {
@@ -432,6 +444,34 @@ int main(void)
     drain_ring(video);
     test_ivdc_on = 0;
 #endif
+    /* 8. #2499: a start asks for an IDR (vendor T40 1.3.1 0x6a2a8, T41 1.2.5
+     * 0x37ef8), and FlushStream asks again when it dropped an IDR */
+    drain_ring(video);
+    video->codec_type = IMP_ENC_TYPE_HEVC;      /* IDR = frame_type 0 */
+    streams[0].frame_type = 0;
+    idr_clear(video);
+    CHECK(!IMP_Encoder_StopRecvPic(0) && !IMP_Encoder_StartRecvPic(0), "stop / start");
+    /* Encoder-0 runs: it may be between taking the latch and RestartGop */
+    for (i = 0; i < 400 && !idr_latched(video); i++)
+        usleep(5000);
+    CHECK(idr_latched(video), "StartRecvPic asks for no IDR (#2499)");
+    CHECK(!IMP_Encoder_StopRecvPic(0), "stop");
+    for (i = 1; i >= 0; i--) {
+        pthread_mutex_lock(&video->lock);
+        video->push_head = 0;
+        video->push_count = 1;
+        video->push_ring[0].stream = &streams[0];
+        video->push_ring[0].user = NULL;
+        video->push_ring[0].frame = &frames[0];
+        streams[0].frame_type = i ? 0 : 1;
+        pthread_mutex_unlock(&video->lock);
+        release_eats_idr = 1;
+        CHECK(!IMP_Encoder_FlushStream(0), "FlushStream");
+        release_eats_idr = 0;
+        CHECK(idr_latched(video) == i, "FlushStream after dropping %s: IDR request %d (#2499)",
+              i ? "an IDR" : "a P picture", idr_latched(video));
+    }
+    video->codec_type = IMP_ENC_TYPE_AVC;
     for (i = 0; i < 2; ++i)
         p2_channels[i].created = 0;
     CHECK(!EncoderExit(), "EncoderExit with joined threads");
