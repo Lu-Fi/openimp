@@ -1,0 +1,78 @@
+# Known differences of include/imp to the vendor T21 headers (abi_probe.py; see Makefile).  Remove a line with its fix;
+# do not add one without an issue.
+
+# declared, but not letter by letter
+proto-arg IMP_Encoder_GetStream.2  # #2316: int in the library, same o32 register; a vendor caller passes 0 / 1
+
+# #2311: vendor type not in include/imp yet
+missing-type IMPDecoderAttr
+missing-type IMPDecoderCHNAttr
+missing-type IMPDecoderNal
+missing-type IMPDecoderStream
+missing-type IMPDeviceID
+missing-type IMPEncoderEnIDRCfg
+missing-type IMPISPAEHist
+missing-type IMPISPAEMin
+missing-type IMPISPAERoi
+missing-type IMPISPAFHist
+missing-type IMPISPAWBHist
+missing-type IMPISPCOEFFTWB
+missing-type IMPISPGamma
+missing-type IMPISPWeight
+missing-type IMPISPZone
+
+# #2316: the library exports the function, include/imp does not declare it yet
+missing-proto IMP_Decoder_CreateChn
+missing-proto IMP_Decoder_DestroyChn
+missing-proto IMP_Decoder_GetFrame
+missing-proto IMP_Decoder_PollingFrame
+missing-proto IMP_Decoder_ReleaseFrame
+missing-proto IMP_Decoder_SendStreamTimeout
+missing-proto IMP_Decoder_StartRecvPic
+missing-proto IMP_Decoder_StopRecvPic
+missing-proto IMP_Encoder_GetChangeRef
+missing-proto IMP_Encoder_GetChnFrmUsedMode
+missing-proto IMP_Encoder_GetFisheyeEnableStatus
+missing-proto IMP_Encoder_GetGOPSize
+missing-proto IMP_Encoder_SetChangeRef
+missing-proto IMP_Encoder_SetChnFrmUsedMode
+missing-proto IMP_Encoder_SetChnHSkipBlackEnhance
+missing-proto IMP_ISP_GetSensorRegister
+missing-proto IMP_ISP_SetSensorRegister
+missing-proto IMP_ISP_Tuning_AE_GetROI
+missing-proto IMP_ISP_Tuning_AE_SetROI
+missing-proto IMP_ISP_Tuning_Awb_GetRgbCoefft
+missing-proto IMP_ISP_Tuning_Awb_SetRgbCoefft
+missing-proto IMP_ISP_Tuning_DisableMovestate
+missing-proto IMP_ISP_Tuning_EnableMovestate
+missing-proto IMP_ISP_Tuning_GetAFMetrices
+missing-proto IMP_ISP_Tuning_GetAeHist
+missing-proto IMP_ISP_Tuning_GetAeMin
+missing-proto IMP_ISP_Tuning_GetAeWeight
+missing-proto IMP_ISP_Tuning_GetAeZone
+missing-proto IMP_ISP_Tuning_GetAfHist
+missing-proto IMP_ISP_Tuning_GetAfWeight
+missing-proto IMP_ISP_Tuning_GetAwbHist
+missing-proto IMP_ISP_Tuning_GetAwbWeight
+missing-proto IMP_ISP_Tuning_GetGamma
+missing-proto IMP_ISP_Tuning_GetISPHflip
+missing-proto IMP_ISP_Tuning_GetISPVflip
+missing-proto IMP_ISP_Tuning_GetMaxAgain
+missing-proto IMP_ISP_Tuning_GetMaxDgain
+missing-proto IMP_ISP_Tuning_GetTotalGain
+missing-proto IMP_ISP_Tuning_SetAeHist
+missing-proto IMP_ISP_Tuning_SetAeMin
+missing-proto IMP_ISP_Tuning_SetAeWeight
+missing-proto IMP_ISP_Tuning_SetAfHist
+missing-proto IMP_ISP_Tuning_SetAfWeight
+missing-proto IMP_ISP_Tuning_SetAwbHist
+missing-proto IMP_ISP_Tuning_SetAwbWeight
+missing-proto IMP_ISP_Tuning_SetFWFreeze
+missing-proto IMP_ISP_Tuning_SetGamma
+missing-proto IMP_ISP_Tuning_SetVideoDrop
+missing-proto IMP_Log_Get_Option
+missing-proto IMP_Log_Set_Option
+missing-proto IMP_OSD_SetRgnAttrWithTimestamp
+
+# #2316: in the vendor header, not exported by the library and not declared
+missing-proto IMP_ISP_Tuning_SaveAllParam

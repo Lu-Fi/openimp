@@ -152,6 +152,13 @@ Default installation paths:
 - Headers: `$(PREFIX)/include/imp/` and `$(PREFIX)/include/sysutils/`
 - Libraries: `$(PREFIX)/lib/`
 
+A program built against `include/imp` selects the SoC with the same define as the library build, because the types and
+prototypes differ per SoC (as the vendor headers do): `-DPLATFORM_T20` (also T10), `T21`, `T23`, `T30`, `T31`, `T40`, `T41`,
+`T32`, and `-DPLATFORM_T32 -DPLATFORM_T33` for the T33. On T41 `IMPOSDRgnAttr` has the size the library was built for
+(`OPENIMP_T41_OSD_RGN_ATTR`, 256 by default or 432): pass the same define; `make install` with the option set writes it into
+the installed `imp_osd.h`. `make -C tests/abi check` compares the headers with the vendor headers of every SoC;
+`tests/abi/known/<SOC>.txt` lists what is still missing.
+
 ### Device Installation
 
 To deploy to an Ingenic device:

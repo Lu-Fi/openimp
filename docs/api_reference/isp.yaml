@@ -69,7 +69,7 @@ functions:
     params:
       pinfo: "Sensor description (`IMPSensorInfo`), with the sensor name that the driver knows (for example `gc2053`). On T40 and T41 the first argument is the video input (`IMPVI_NUM`, normally `IMPVI_MAIN`)."
     returns: "0 on success, -1 on a NULL argument, when the ISP device is not open, when a sensor is already running (call `DisableSensor` first), when the driver refuses the registration, or when no sensor of that name is known to the driver. On T40 and T41 a second `AddSensor` without `DelSensor` also returns -1."
-    notes: "The sensor driver module has to be loaded first. Dual-sensor SoCs also have `IMP_ISP_AddSensor_VI(vi, pinfo)` for the second input."
+    notes: "The sensor driver module has to be loaded first."
     see_also: [ISP_EnableSensor, ISP_DelSensor]
   ISP_DelSensor:
     group: life
