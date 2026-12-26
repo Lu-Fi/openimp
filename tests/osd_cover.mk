@@ -34,17 +34,19 @@ $$(PROJECT_DIR)/build/tests/$(1)-osd-mask-ipu-test: $$(PROJECT_DIR)/tests/osd_ma
 		-Wl,--wrap=open,--wrap=close,--wrap=ioctl -Wl,--unresolved-symbols=ignore-all -o "$$@"
 endef
 
-# Lock, handle limit and return codes of openimp_t31_services.c (#2457):
-# tests/osd_lock_test.c.  $(call osd_lock,SOC,DEFINES) adds osd-lock-SOC.
+# Lock, handle limit and return codes of openimp_t31_services.c (#2457) and, with
+# -DOSD_T23 in DEFINES, openimp_t23_osd.c (#2466): tests/osd_lock_test.c.
+# $(call osd_lock,SOC,DEFINES[,MORE SOURCES]) adds osd-lock-SOC.
 define osd_lock
 .PHONY: osd-lock-$(1)
 osd-lock-$(1): $$(PROJECT_DIR)/build/tests/$(1)-osd-lock-test
 	$$<
 
 $$(PROJECT_DIR)/build/tests/$(1)-osd-lock-test: $$(PROJECT_DIR)/tests/osd_lock_test.c $$(PROJECT_DIR)/src/t31/openimp_t31_services.c \
+	$$(PROJECT_DIR)/src/t23/openimp_t23_osd.c $$(addprefix $$(PROJECT_DIR)/src/,$(3)) \
 	$$(wildcard $$(PROJECT_DIR)/src/t23/openimp_*osd*.h $$(PROJECT_DIR)/src/t31/openimp_t31_osd*.h)
 	@mkdir -p "$$(dir $$@)"
 	$$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror $(2) '-D_Static_assert(c,m)=' \
 		-Wno-unused-function -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast -fno-pie -no-pie \
-		-I$$(PROJECT_DIR)/include -I$$(PROJECT_DIR)/src -I$$(PROJECT_DIR)/tests $$< -pthread -o "$$@"
+		-I$$(PROJECT_DIR)/include -I$$(PROJECT_DIR)/src -I$$(PROJECT_DIR)/tests $$< $$(addprefix $$(PROJECT_DIR)/src/,$(3)) -pthread -o "$$@"
 endef

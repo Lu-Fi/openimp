@@ -27,6 +27,7 @@
 #include "t23/openimp_osd_clip.h"
 #include "t23/openimp_osd_cover_cpu.h"
 #include "t23/openimp_t23_osd_ipu.h"
+#include "t23/openimp_osd_ipu_file.h"
 #endif
 #include "imp/imp_system.h"
 
@@ -205,54 +206,6 @@ static int t31_osd_backend_enabled(void)
             IMP_LOG_INFO("OSD", "T31 IPU OSD backend disabled by OPENIMP_T31_OSD=0: no pictures, covers are drawn by the CPU");
     }
     return state > 0;
-}
-
-/* Open /dev/ipu files.  One that is closed while another thread has a job on
- * it stays open until that job ends: its number must not name another file
- * under the ioctl. */
-static struct {
-    int open, fd, users, closing;
-} osd_ipu_files[8];
-
-static int t31_ipu_open(void)
-{
-    unsigned int i;
-
-    for (i = 0; i < sizeof(osd_ipu_files) / sizeof(osd_ipu_files[0]); i++)
-        if (!osd_ipu_files[i].open) {
-            int fd = open("/dev/ipu", O_RDWR | O_CLOEXEC);
-
-            if (fd >= 0) {
-                osd_ipu_files[i].open = 1;
-                osd_ipu_files[i].fd = fd;
-                osd_ipu_files[i].users = osd_ipu_files[i].closing = 0;
-            }
-            return fd;
-        }
-    errno = EMFILE;
-    return -1;
-}
-
-/* use: +1 a job starts, -1 it ended, 0 close */
-static void t31_ipu_file(int fd, int use)
-{
-    unsigned int i;
-
-    for (i = 0; i < sizeof(osd_ipu_files) / sizeof(osd_ipu_files[0]); i++)
-        if (osd_ipu_files[i].open && osd_ipu_files[i].fd == fd) {
-            osd_ipu_files[i].users += use;
-            osd_ipu_files[i].closing |= !use;
-            if (osd_ipu_files[i].closing && !osd_ipu_files[i].users) {
-                osd_ipu_files[i].open = 0;
-                (void)close(fd);
-            }
-            return;
-        }
-}
-
-static void t31_ipu_close(int fd)
-{
-    t31_ipu_file(fd, 0);
 }
 
 static void t31_ipu_log_event(int ev, int err)
@@ -916,10 +869,10 @@ draw:
         int err;
 
         pthread_mutex_lock(&osd_ipu_lock);
-        ipu_fd = t23_osd_ipu_get(&osd_ipu, t31_ipu_open, &ev);
+        ipu_fd = t23_osd_ipu_get(&osd_ipu, osd_ipu_dev_open, &ev);
         err = errno;
         if (ipu_fd >= 0) {
-            t31_ipu_file(ipu_fd, 1);
+            osd_ipu_dev_use(ipu_fd, 1);
             retry_active = osd_retry_tick();
         }
         pthread_mutex_unlock(&osd_ipu_lock);
@@ -1060,7 +1013,7 @@ draw:
         errors = osd_ipu.errors + 1;
         ev = T23_OSD_IPU_OK;
         if (ipu_fd == osd_ipu.fd) {
-            if (t23_osd_ipu_done(&osd_ipu, ipu_ret, t31_ipu_close, &ev))
+            if (t23_osd_ipu_done(&osd_ipu, ipu_ret, osd_ipu_dev_close, &ev))
                 ipu_enabled = 0;    /* the remaining covers: CPU */
         } else if (ipu_ret < 0) {
             ipu_enabled = 0;        /* another thread closed it: counted there */
@@ -1081,7 +1034,7 @@ draw:
     }
     if (ipu_fd >= 0) {
         pthread_mutex_lock(&osd_ipu_lock);
-        t31_ipu_file(ipu_fd, -1);
+        osd_ipu_dev_use(ipu_fd, -1);
         pthread_mutex_unlock(&osd_ipu_lock);
     }
 
@@ -1165,7 +1118,7 @@ void openimp_t31_osd_exit(void)
     osd_pool_size = 0;
     pthread_mutex_unlock(&osd_lock);
     pthread_mutex_lock(&osd_ipu_lock);
-    t23_osd_ipu_release(&osd_ipu, t31_ipu_close);
+    t23_osd_ipu_release(&osd_ipu, osd_ipu_dev_close);
     pthread_mutex_unlock(&osd_ipu_lock);
     __atomic_store_n(&osd_backend_state, 0, __ATOMIC_RELAXED);
     openimp_t31_osd_pool_reset();
@@ -1321,7 +1274,7 @@ int IMP_OSD_DestroyGroup(int group)
     pthread_mutex_unlock(&osd_lock);
     if (i == T31_OSD_GROUPS) {
         pthread_mutex_lock(&osd_ipu_lock);
-        t23_osd_ipu_release(&osd_ipu, t31_ipu_close);
+        t23_osd_ipu_release(&osd_ipu, osd_ipu_dev_close);
         pthread_mutex_unlock(&osd_ipu_lock);
     }
     return 0;

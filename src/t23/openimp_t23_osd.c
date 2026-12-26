@@ -30,6 +30,7 @@
 #include "t23/openimp_t23_osd_pack.h"
 #include "t23/openimp_osd_cover_cpu.h"
 #include "t23/openimp_t23_osd_ipu.h"
+#include "t23/openimp_osd_ipu_file.h"
 #include "t23/openimp_t23_osd_place.h"
 
 #if defined(PLATFORM_T32)
@@ -114,15 +115,17 @@ struct t23_osd_bitmap {
     uint8_t *virt;
     uint32_t phys;
     uint32_t size;
+    int pins;                       /* pictures being drawn from it */
 };
 
-struct t23_osd_region {
+/* What a region shows.  It does not change while a picture may use it: a call
+ * that sets an attribute fills a free one and swaps the pointer. */
+struct osd_contents {
+    int refs;                       /* the region, pictures being drawn */
+    int heap;                       /* malloc()ed, not in the region */
+    int foreign;                    /* drawn from the caller's memory */
     IMPOSDRgnAttr attr;
-    IMPOSDGrpRgnAttr grp[T23_OSD_GROUPS];
-    uint32_t registered;            /* bit per group */
-    struct t23_osd_bitmap bitmap[2];
-    int active;                     /* bitmap[] drawn, -1 none */
-    int last;                       /* bitmap[] written last, -1 none */
+    int active;                     /* bitmap[] drawn, 2 foreign, -1 none */
     uint32_t pic_phys;              /* IPU source of the active picture */
     uint32_t pic_pitch;             /* its pitch in pixels = IPU src_w */
 #if defined(PLATFORM_T32)
@@ -130,6 +133,19 @@ struct t23_osd_region {
 #endif
     uint32_t cover_word;            /* A,Y,U,V for COVER */
     uint8_t line_y, line_u, line_v, line_visible;
+};
+
+struct t23_osd_region {
+    int created;
+    int busy;                       /* a call prepares or removes contents */
+    int jobs;                       /* pictures being drawn with it */
+    unsigned int gen;               /* changes with an attribute */
+    struct osd_contents *cur;
+    struct osd_contents own[2];
+    IMPOSDGrpRgnAttr grp[T23_OSD_GROUPS];
+    uint32_t registered;            /* bit per group */
+    struct t23_osd_bitmap bitmap[2];
+    int last;                       /* bitmap[] written last, -1 none */
     uint32_t mask_out;              /* bit per group: osd_mask_note() reported */
 };
 
@@ -143,12 +159,55 @@ struct t23_osd_group {
 #endif
 };
 
+/*
+ * Locks (#2466, as openimp_t31_services.c since #2457).  osd_lock guards the
+ * tables below for a few microseconds: nobody holds it across an ioctl, CPU
+ * drawing, a cache flush or a bitmap copy.  A picture is drawn from a snapshot
+ * of its regions taken in one go, so a region change is in a picture
+ * completely or not at all.  What the snapshot points to stays: contents are
+ * counted, rmem bitmaps pinned.  An API call that replaces the contents of a
+ * region marks it busy, prepares them without the lock and swaps them in;
+ * until then the old contents are drawn.  A picture in the caller's memory
+ * (OSD_REG_PIC_RMEM drawn in place, every T33 picture) may be freed after the
+ * call that takes it away, so that call waits for the pictures using it.
+ * osd_idle: a picture or a busy call ended.
+ * osd_ipu_lock guards the /dev/ipu state, not the jobs (the kernel driver runs
+ * one at a time).  The two locks are never held together.
+ */
 static pthread_mutex_t osd_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t osd_idle = PTHREAD_COND_INITIALIZER;
 static struct t23_osd_group osd_groups[T23_OSD_GROUPS];
 static struct t23_osd_region *osd_regions[T23_OSD_REGIONS];
+static int osd_region_top;          /* highest handle used so far + 1 */
+static unsigned int osd_region_gen;
 static int osd_pool_size;
-static struct t23_osd_ipu osd_ipu = T23_OSD_IPU_INIT;
+static pthread_mutex_t osd_ipu_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct t23_osd_ipu osd_ipu = T23_OSD_IPU_INIT;   /* under osd_ipu_lock */
 static int osd_state;               /* 0 unknown, 1 on, -1 off */
+
+/* One shown region of the picture's group, as it was when the picture came. */
+struct osd_snap {
+    int handle, group;
+    unsigned int gen;
+    struct t23_osd_region *r;       /* stays: jobs is counted */
+    struct osd_contents *c;
+    IMPOSDGrpRgnAttr g;
+    int mask_out;
+    struct t23_osd_box box;         /* IPU regions: where it is drawn */
+    int order, cpu_cover;           /* [k]: index of the k-th one */
+};
+#define OSD_SNAP_STACK 8
+static struct osd_snap osd_snap_spare[T23_OSD_REGIONS];     /* without heap memory only */
+static pthread_mutex_t osd_snap_spare_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* A picture being drawn; two threads never draw into the same one. */
+struct osd_job {
+    struct osd_job *next;
+    uint32_t phys, virt;
+    int group, n;
+    const struct osd_snap *snap;
+};
+static struct osd_job *osd_jobs;
 
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40) || defined(PLATFORM_T32)
 /* T41 and T40 build this OSD for their IPU path (/dev/ipu, the same
@@ -184,14 +243,17 @@ static void isp_region_apply(IMPOSDRgnAttr *attr, int show)
 
 static int t23_osd_enabled(void)
 {
-    if (osd_state == 0) {
+    int state = __atomic_load_n(&osd_state, __ATOMIC_RELAXED);
+
+    if (state == 0) {
         const char *v = getenv("OPENIMP_T23_OSD");
 
-        osd_state = v && v[0] == '0' && v[1] == '\0' ? -1 : 1;
-        if (osd_state < 0)
+        state = v && v[0] == '0' && v[1] == '\0' ? -1 : 1;
+        __atomic_store_n(&osd_state, state, __ATOMIC_RELAXED);
+        if (state < 0)
             IMP_LOG(LOG_ERR, "OSD", "OPENIMP_T23_OSD=0: no OSD drawing, covers and mosaics (privacy masks) are missing");
     }
-    return osd_state > 0;
+    return state > 0;
 }
 
 static int valid_group(int group)
@@ -234,11 +296,12 @@ static void rgn_attr_export(IMPOSDRgnAttr *dst, const IMPOSDRgnAttr *src)
 #endif
 }
 
+/* Called with osd_lock held. */
 static struct t23_osd_region *region_of(IMPRgnHandle handle)
 {
     if (handle < 0 || handle >= T23_OSD_REGIONS)
         return NULL;
-    return osd_regions[handle];
+    return osd_regions[handle] && osd_regions[handle]->created ? osd_regions[handle] : NULL;
 }
 
 static int rect_size(const IMPOSDRgnAttr *attr, uint32_t *w, uint32_t *h)
@@ -285,8 +348,68 @@ static void free_bitmaps(struct t23_osd_region *r)
             DMA_FreePhys(r->bitmap[i].phys);
         memset(&r->bitmap[i], 0, sizeof(r->bitmap[i]));
     }
-    r->active = r->last = -1;
-    r->pic_phys = 0;
+    r->last = -1;
+}
+
+/* Called with osd_lock held. */
+static void contents_put(struct osd_contents *c)
+{
+    if (--c->refs == 0 && c->heap)
+        free(c);
+}
+
+/* Empty contents for a region that the caller marked busy, called with
+ * osd_lock held.  Never fails: without heap memory it waits for the picture
+ * that still uses the second own one, a mask change is not lost. */
+static struct osd_contents *contents_get(struct t23_osd_region *r)
+{
+    struct osd_contents *c;
+    int heap;
+
+    for (;;) {
+        heap = 0;
+        c = !r->own[0].refs ? &r->own[0] : !r->own[1].refs ? &r->own[1] : NULL;
+        if (!c) {
+            heap = 1;
+            c = malloc(sizeof(*c));
+        }
+        if (c)
+            break;
+        pthread_cond_wait(&osd_idle, &osd_lock);
+    }
+    memset(c, 0, sizeof(*c));
+    c->refs = 1;
+    c->heap = heap;
+    c->active = -1;
+    return c;
+}
+
+/* Is a picture being drawn from the caller's memory: that of c (NULL any), in
+ * the group (< 0 any)?  Called with osd_lock held. */
+static int foreign_in_use(const struct osd_contents *c, int group)
+{
+    const struct osd_job *job;
+    int i;
+
+    for (job = osd_jobs; job; job = job->next)
+        for (i = 0; (group < 0 || job->group == group) && i < job->n; i++)
+            if (job->snap[i].c->foreign && (!c || job->snap[i].c == c))
+                return 1;
+    return 0;
+}
+
+/* The region left the group or is hidden in it: wait for its last picture if
+ * that reads the caller's memory.  Called with osd_lock held. */
+static void foreign_wait(struct t23_osd_region *r, int group)
+{
+    struct osd_contents *c = r->cur;
+
+    if (!c->foreign)
+        return;
+    c->refs++;
+    while (foreign_in_use(c, group))
+        pthread_cond_wait(&osd_idle, &osd_lock);
+    contents_put(c);
 }
 
 static int picture_format_ok(int type, int fmt)
@@ -302,32 +425,44 @@ static int picture_format_ok(int type, int fmt)
            fmt == T23_OSD_PIX_RGB555LE || fmt == T23_OSD_PIX_BGR555LE;
 }
 
-/* Called with osd_lock held after attr changed. */
-static void load_region(struct t23_osd_region *r)
+/* does load_contents() write a bitmap of the region? */
+static int needs_bitmap(const IMPOSDRgnAttr *a)
 {
-    const IMPOSDRgnAttr *a = &r->attr;
+#if defined(PLATFORM_T33)
+    (void)a;
+    return 0;
+#else
+    return a->type == OSD_REG_PIC || a->type == OSD_REG_PIC_RMEM || a->type == OSD_REG_BITMAP;
+#endif
+}
+
+/* Prepare what c->attr shows.  The caller marked the region busy, so its
+ * second bitmap belongs to this thread; no lock is held. */
+static void load_contents(struct t23_osd_region *r, struct osd_contents *c)
+{
+    const IMPOSDRgnAttr *a = &c->attr;
     const uint8_t *src = NULL;
     uint32_t w, h, size, pitch;
     struct t23_osd_bitmap *b;
     int fmt = a->type == OSD_REG_BITMAP ? T23_OSD_PIX_MONOWHITE : a->fmt;
-    int next;
+    int next = r->last == 0 ? 1 : 0;
 
     switch (a->type) {
     case OSD_REG_COVER:
-        r->cover_word = cover_word(a->data.coverData.color);
+        c->cover_word = cover_word(a->data.coverData.color);
         return;
     case OSD_REG_HORIZONTAL_LINE:
     case OSD_REG_VERTICAL_LINE:
     case OSD_REG_RECT:
     case OSD_REG_FOUR_CORNER_RECT:
     case OSD_REG_SLASH:
-        argb_to_yuv(a->data.lineRectData.color, &r->line_y, &r->line_u,
-                    &r->line_v);
+        argb_to_yuv(a->data.lineRectData.color, &c->line_y, &c->line_u,
+                    &c->line_v);
 #if defined(PLATFORM_T32)
         /* vendor 2.2.0 osd_draw_line: the cover formula, Y without +16 */
-        r->line_y = (uint8_t)(cover_word(a->data.lineRectData.color) >> 16);
+        c->line_y = (uint8_t)(cover_word(a->data.lineRectData.color) >> 16);
 #endif
-        r->line_visible = (a->data.lineRectData.color >> 24) != 0u;
+        c->line_visible = (a->data.lineRectData.color >> 24) != 0u;
         return;
     case OSD_REG_PIC:
     case OSD_REG_PIC_RMEM:
@@ -335,6 +470,7 @@ static void load_region(struct t23_osd_region *r)
 #if defined(PLATFORM_T33)
         /* T33 (#675): no IPU; the vendor draws from the caller's buffer at
          * every frame (osd_draw_pic), nothing to convert or copy here */
+        c->foreign = 1;
         return;
 #endif
         break;
@@ -344,8 +480,6 @@ static void load_region(struct t23_osd_region *r)
 
     /* Until a picture matching the current rect is loaded draw nothing: the
      * old one may be smaller than the new rect. */
-    r->active = -1;
-    r->pic_phys = 0;
     if (rect_size(a, &w, &h) != 0 || !picture_format_ok(a->type, a->fmt))
         return;
 #if defined(PLATFORM_T32)
@@ -355,8 +489,8 @@ static void load_region(struct t23_osd_region *r)
      * IPU itself (format 0x1c, line stride w / 4) in the two colours of
      * bitAttr; kept as is in rmem instead of converted to BGRA.
      */
-    r->pic_2bit = a->type != OSD_REG_BITMAP && a->fmt == T23_OSD_PIX_2BIT;
-    if (r->pic_2bit) {
+    c->pic_2bit = a->type != OSD_REG_BITMAP && a->fmt == T23_OSD_PIX_2BIT;
+    if (c->pic_2bit) {
         uintptr_t p = (uintptr_t)a->data.picData.pData;
         uint32_t phys;
 
@@ -369,14 +503,14 @@ static void load_region(struct t23_osd_region *r)
             phys = src ? DMA_VirtToPhys(src) : 0;
             if (phys && phys != (uint32_t)(uintptr_t)src) {
                 DMA_RmemFlushCache((void *)(uintptr_t)src, size, 1);
-                r->pic_phys = phys;
-                r->pic_pitch = w;
-                r->active = 2;
+                c->pic_phys = phys;
+                c->pic_pitch = w;
+                c->active = 2;
+                c->foreign = 1;
             }
             return;
         }
         src = (const uint8_t *)p;
-        next = r->last == 0 ? 1 : 0;
         b = &r->bitmap[next];
         if (b->size < size) {
             IMPDMABufferInfo info;
@@ -396,9 +530,9 @@ static void load_region(struct t23_osd_region *r)
         }
         memcpy(b->virt, src, size);
         DMA_RmemFlushCache(b->virt, size, 1);
-        r->active = r->last = next;
-        r->pic_phys = b->phys;
-        r->pic_pitch = w;
+        c->active = next;
+        c->pic_phys = b->phys;
+        c->pic_pitch = w;
         return;
     }
 #endif
@@ -418,14 +552,15 @@ static void load_region(struct t23_osd_region *r)
             src = (const uint8_t *)p;
         }
         if (fmt == T23_OSD_PIX_BGRA && (!OSD_PIC_PADDED || t23_osd_pic_pitch(w) == w)) {
-            r->pic_phys = DMA_VirtToPhys(src);
-            if (r->pic_phys && r->pic_phys != (uint32_t)(uintptr_t)src) {
+            c->pic_phys = DMA_VirtToPhys(src);
+            if (c->pic_phys && c->pic_phys != (uint32_t)(uintptr_t)src) {
                 /* make CPU writes of the caller visible to the IPU */
                 DMA_RmemFlushCache((void *)(uintptr_t)src, w * h * 4u, 1);
-                r->pic_pitch = w;
-                r->active = 2;      /* in place, no own bitmap */
+                c->pic_pitch = w;
+                c->active = 2;      /* in place, no own bitmap */
+                c->foreign = 1;
             } else {
-                r->pic_phys = 0;
+                c->pic_phys = 0;
             }
             return;
         }
@@ -438,7 +573,6 @@ static void load_region(struct t23_osd_region *r)
 
     pitch = osd_pic_pitch(w);
     size = pitch * h * 4u;
-    next = r->last == 0 ? 1 : 0;
     b = &r->bitmap[next];
     if (b->size < size) {
         IMPDMABufferInfo info;
@@ -458,9 +592,58 @@ static void load_region(struct t23_osd_region *r)
     }
     t23_osd_pack(b->virt, pitch, src, w, h, fmt);
     DMA_RmemFlushCache(b->virt, size, 1 /* write back */);
-    r->active = r->last = next;
-    r->pic_phys = b->phys;
-    r->pic_pitch = pitch;
+    c->active = next;
+    c->pic_phys = b->phys;
+    c->pic_pitch = pitch;
+}
+
+/* New attribute (or only new data) of a region; *shown: is it shown now?
+ * The lock is not held while a picture is copied; a second picture update of
+ * the same region within one frame waits until that frame is drawn. */
+static int region_update(IMPRgnHandle handle, const IMPOSDRgnAttr *attr, const IMPOSDRgnAttrData *data, int *shown)
+{
+    struct t23_osd_region *r;
+    struct osd_contents *c, *old;
+
+    pthread_mutex_lock(&osd_lock);
+    while ((r = region_of(handle)) && r->busy)
+        pthread_cond_wait(&osd_idle, &osd_lock);
+    if (!r) {
+        pthread_mutex_unlock(&osd_lock);
+        return T23_OSD_ERR_UNEXIST;
+    }
+    r->busy = 1;                    /* nobody destroys it now */
+    c = contents_get(r);
+    if (attr) {
+        rgn_attr_copy(&c->attr, attr);
+    } else {
+        c->attr = r->cur->attr;
+        c->attr.data = *data;
+    }
+    while (needs_bitmap(&c->attr) && r->bitmap[r->last == 0 ? 1 : 0].pins)
+        pthread_cond_wait(&osd_idle, &osd_lock);
+    pthread_mutex_unlock(&osd_lock);
+
+    load_contents(r, c);
+
+    pthread_mutex_lock(&osd_lock);
+    old = r->cur;
+    r->cur = c;
+    if (c->active == 0 || c->active == 1)
+        r->last = c->active;
+    if (attr)
+        r->mask_out = 0;
+    r->gen = ++osd_region_gen;
+    *shown = 0;
+    for (int g = 0; g < T23_OSD_GROUPS; g++)
+        *shown |= (r->registered & (1u << g)) && r->grp[g].show;
+    while (old->foreign && foreign_in_use(old, -1))
+        pthread_cond_wait(&osd_idle, &osd_lock);
+    contents_put(old);
+    r->busy = 0;
+    pthread_cond_broadcast(&osd_idle);
+    pthread_mutex_unlock(&osd_lock);
+    return 0;
 }
 
 /*
@@ -468,45 +651,151 @@ static void load_region(struct t23_osd_region *r)
  * application gets one warning per region and group (why != NULL), again after
  * it was drawn in between or its attribute was set (#2447): LOG_WARNING
  * outside the picture, LOG_ERR when it is in the picture and nothing could
- * draw it (#2452).  Called with osd_lock held.
+ * draw it (#2452).
  */
-static void osd_mask_note(int handle, int group, int prio, const char *why, uint32_t w, uint32_t h)
+static void osd_mask_note(struct osd_snap *s, int prio, const char *why, uint32_t w, uint32_t h)
 {
     static unsigned int notes;
-    struct t23_osd_region *r = osd_regions[handle];
-    uint32_t bit = 1u << group;
+    const IMPOSDRgnAttr *a = &s->c->attr;
+    int report;
 
-    if (!why) {
-        r->mask_out &= ~bit;
+    if (s->mask_out == (why != NULL))
         return;
-    }
-    if (r->mask_out & bit)
-        return;
-    r->mask_out |= bit;
+    s->mask_out = why != NULL;
+    pthread_mutex_lock(&osd_lock);
+    /* an attribute was set meanwhile: the next picture tells */
+    report = s->r->gen == s->gen && (int)(s->r->mask_out >> s->group & 1u) != s->mask_out;
+    if (report)
+        s->r->mask_out ^= 1u << s->group;
     /* a group drawn into two kinds of pictures in turn must not flood the log */
-    if (notes++ >= 64u && notes % 1000u)
+    report = report && why && (notes++ < 64u || notes % 1000u == 0u);
+    pthread_mutex_unlock(&osd_lock);
+    if (!report)
         return;
-    if (r->attr.type == OSD_REG_MOSAIC)
-        IMP_LOG(prio, "OSD", "group %d region %d: mosaic (%d,%d) %dx%d not drawn, %s (frame %ux%u)", group,
-                handle, r->attr.mosaicAttr.x, r->attr.mosaicAttr.y, r->attr.mosaicAttr.mosaic_width,
-                r->attr.mosaicAttr.mosaic_height, why, w, h);
+    if (a->type == OSD_REG_MOSAIC)
+        IMP_LOG(prio, "OSD", "group %d region %d: mosaic (%d,%d) %dx%d not drawn, %s (frame %ux%u)", s->group,
+                s->handle, a->mosaicAttr.x, a->mosaicAttr.y, a->mosaicAttr.mosaic_width,
+                a->mosaicAttr.mosaic_height, why, w, h);
     else
-        IMP_LOG(prio, "OSD", "group %d region %d: cover (%d,%d)-(%d,%d) not drawn, %s (frame %ux%u)", group,
-                handle, r->attr.rect.p0.x, r->attr.rect.p0.y, r->attr.rect.p1.x, r->attr.rect.p1.y, why, w, h);
+        IMP_LOG(prio, "OSD", "group %d region %d: cover (%d,%d)-(%d,%d) not drawn, %s (frame %ux%u)", s->group,
+                s->handle, a->rect.p0.x, a->rect.p0.y, a->rect.p1.x, a->rect.p1.y, why, w, h);
 }
 
 /* every shown mask of the group is missing from this picture */
-static void osd_mask_note_all(int group, const char *why, uint32_t w, uint32_t h)
+static void osd_mask_note_all(struct osd_snap *snap, int n, const char *why, uint32_t w, uint32_t h)
 {
     int i;
 
-    for (i = 0; i < T23_OSD_REGIONS; i++) {
-        const struct t23_osd_region *r = osd_regions[i];
+    for (i = 0; i < n; i++)
+        if (snap[i].c->attr.type == OSD_REG_COVER || snap[i].c->attr.type == OSD_REG_MOSAIC)
+            osd_mask_note(&snap[i], LOG_ERR, why, w, h);
+}
 
-        if (r && (r->registered & (1u << group)) && r->grp[group].show &&
-            (r->attr.type == OSD_REG_COVER || r->attr.type == OSD_REG_MOSAIC))
-            osd_mask_note(i, group, LOG_ERR, why, w, h);
+/* ---- snapshot of the shown regions ------------------------------------ */
+
+static int osd_rgn_shown(const struct t23_osd_region *r, int group)
+{
+    return r && r->created && (r->registered & (1u << group)) && r->grp[group].show;
+}
+
+static void osd_snap_free(struct osd_snap *snap, const struct osd_snap *few)
+{
+    if (snap == osd_snap_spare)
+        pthread_mutex_unlock(&osd_snap_spare_lock);
+    else if (snap != few)
+        free(snap);
+}
+
+/* Copy the shown regions of the group, all at one moment, in handle order and
+ * keep what they point to.  Returns their number; 0 = nothing to draw, no job. */
+static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, struct osd_snap **out)
+{
+    struct osd_snap *snap = few;
+    int cap = OSD_SNAP_STACK, i, n;
+
+    pthread_mutex_lock(&osd_lock);
+    for (;;) {
+        const struct osd_job *other;
+
+        n = 0;
+        if (osd_groups[group].created && osd_groups[group].started)
+            for (i = 0; i < osd_region_top; i++)
+                n += osd_rgn_shown(osd_regions[i], group);
+        if (!n) {
+            pthread_mutex_unlock(&osd_lock);
+            osd_snap_free(snap, few);
+            return 0;
+        }
+        /* The same picture for two channels: one after the other.  The CPU
+         * writes whole cache lines and would put back what the IPU covered. */
+        for (other = osd_jobs; other; other = other->next)
+            if ((job->phys && other->phys == job->phys) || (job->virt && other->virt == job->virt))
+                break;
+        if (other) {
+            pthread_cond_wait(&osd_idle, &osd_lock);
+            continue;
+        }
+        if (n <= cap)
+            break;
+        pthread_mutex_unlock(&osd_lock);
+        osd_snap_free(snap, few);
+        cap = n;
+        snap = malloc((size_t)cap * sizeof(*snap));
+        if (!snap) {                /* a privacy mask must not depend on the heap */
+            pthread_mutex_lock(&osd_snap_spare_lock);
+            snap = osd_snap_spare;
+            cap = T23_OSD_REGIONS;
+        }
+        pthread_mutex_lock(&osd_lock);
     }
+    for (i = 0, n = 0; i < osd_region_top; i++) {
+        struct t23_osd_region *r = osd_regions[i];
+        struct osd_snap *s = &snap[n];
+
+        if (!osd_rgn_shown(r, group))
+            continue;
+        n++;
+        s->handle = i;
+        s->group = group;
+        s->gen = r->gen;
+        s->r = r;
+        s->c = r->cur;
+        s->g = r->grp[group];
+        s->mask_out = (int)(r->mask_out >> group & 1u);
+        r->jobs++;
+        r->cur->refs++;
+        if (r->cur->active == 0 || r->cur->active == 1)
+            r->bitmap[r->cur->active].pins++;
+    }
+    job->group = group;
+    job->snap = snap;
+    job->n = n;
+    job->next = osd_jobs;
+    osd_jobs = job;
+    pthread_mutex_unlock(&osd_lock);
+    *out = snap;
+    return n;
+}
+
+static void osd_job_end(struct osd_job *job)
+{
+    struct osd_job **at;
+    int i;
+
+    pthread_mutex_lock(&osd_lock);
+    for (i = 0; i < job->n; i++) {
+        const struct osd_snap *s = &job->snap[i];
+
+        if (s->c->active == 0 || s->c->active == 1)
+            s->r->bitmap[s->c->active].pins--;
+        contents_put(s->c);
+        s->r->jobs--;
+    }
+    for (at = &osd_jobs; *at != job; at = &(*at)->next)
+        ;
+    *at = job->next;
+    pthread_cond_broadcast(&osd_idle);
+    pthread_mutex_unlock(&osd_lock);
 }
 
 /* ---- CPU drawing into the NV12 frame --------------------------------- */
@@ -586,7 +875,7 @@ static int line_box(const IMPOSDRgnAttr *a, const IMPOSDGrpRgnAttr *g, uint32_t 
     return 0;
 }
 
-static void draw_line_region(T23Frame *f, const struct t23_osd_region *r,
+static void draw_line_region(T23Frame *f, const struct osd_contents *r,
                              const IMPOSDGrpRgnAttr *g)
 {
     const IMPOSDRgnAttr *a = &r->attr;
@@ -694,9 +983,9 @@ static int mosaic(uint8_t *frame, const IMPOSDMosaicAttr *m, int stride)
 /* A mosaic region of the group: the part in the frame is drawn (#2447, beyond
  * vendor: one row or column over the edge and the vendor draws nothing).
  * -1: not drawn. */
-static int mosaic_region(int handle, int group, T23Frame *f, IMPOSDMosaicAttr *m)
+static int mosaic_region(struct osd_snap *s, T23Frame *f, IMPOSDMosaicAttr *m)
 {
-    const IMPOSDMosaicAttr *a = &osd_regions[handle]->attr.mosaicAttr;
+    const IMPOSDMosaicAttr *a = &s->c->attr.mosaicAttr;
     long long x1 = (long long)a->x + a->mosaic_width, y1 = (long long)a->y + a->mosaic_height;
 
     *m = *a;
@@ -708,17 +997,17 @@ static int mosaic_region(int handle, int group, T23Frame *f, IMPOSDMosaicAttr *m
         x1 = x1 > m->frame_width ? m->frame_width : x1;
         y1 = y1 > m->frame_height ? m->frame_height : y1;
         if (x1 <= m->x || y1 <= m->y) {
-            osd_mask_note(handle, group, LOG_WARNING, "outside the frame", f->w, f->h);
+            osd_mask_note(s, LOG_WARNING, "outside the frame", f->w, f->h);
             return -1;
         }
         m->mosaic_width = (int)(x1 - m->x);
         m->mosaic_height = (int)(y1 - m->y);
     }
     if (mosaic(f->y, m, (int)f->pitch) != 0) {
-        osd_mask_note(handle, group, LOG_ERR, "odd or empty size", f->w, f->h);
+        osd_mask_note(s, LOG_ERR, "odd or empty size", f->w, f->h);
         return -1;
     }
-    osd_mask_note(handle, group, 0, NULL, 0, 0);
+    osd_mask_note(s, 0, NULL, 0, 0);
     return 0;
 }
 
@@ -731,16 +1020,6 @@ int IMP_OSD_SetMosaic(unsigned char *frame_virAddr, IMPOSDMosaicAttr *attr)
 
 /* ---- per-frame application -------------------------------------------- */
 
-static int ipu_dev_open(void)
-{
-    return open("/dev/ipu", O_RDWR | O_CLOEXEC);
-}
-
-static void ipu_dev_close(int fd)
-{
-    (void)close(fd);
-}
-
 static void ipu_log_event(int ev)
 {
     if (ev == T23_OSD_IPU_WENT_DOWN)
@@ -750,23 +1029,51 @@ static void ipu_log_event(int ev)
         IMP_LOG(LOG_NOTICE, "OSD", "T23 OSD: /dev/ipu works again");
 }
 
-/* O-10: retried open, see openimp_t23_osd_ipu.h */
-static int ipu_open_locked(void)
+/* /dev/ipu for the jobs of one picture (ipu_end() after them) or -1.
+ * O-10: retried open, see openimp_t23_osd_ipu.h */
+static int ipu_begin(void)
 {
-    int ev;
+    int ev, fd;
 
 #if defined(PLATFORM_T33)
     /* T33 (#675): no IPU block; vendor 2.0.2.1 never uses /dev/ipu there */
     return -1;
 #endif
-    if (t23_osd_ipu_get(&osd_ipu, ipu_dev_open, &ev) < 0) {
+    pthread_mutex_lock(&osd_ipu_lock);
+    fd = t23_osd_ipu_get(&osd_ipu, osd_ipu_dev_open, &ev);
+    if (fd >= 0)
+        osd_ipu_dev_use(fd, 1);
+    pthread_mutex_unlock(&osd_ipu_lock);
+    if (fd < 0)
         ipu_log_event(ev);
-        return -1;
-    }
-    return 0;
+    return fd;
 }
 
-static int region_draws_ipu(const struct t23_osd_region *r)
+/* The result of a job; 1: no more jobs for this picture. */
+static int ipu_done(int fd, int rc)
+{
+    int ev = T23_OSD_IPU_OK, stop;
+
+    pthread_mutex_lock(&osd_ipu_lock);
+    if (fd == osd_ipu.fd)
+        stop = t23_osd_ipu_done(&osd_ipu, rc, osd_ipu_dev_close, &ev);
+    else
+        stop = rc < 0;              /* another thread closed it: counted there */
+    pthread_mutex_unlock(&osd_ipu_lock);
+    ipu_log_event(ev);
+    return stop;
+}
+
+static void ipu_end(int fd)
+{
+    if (fd < 0)
+        return;
+    pthread_mutex_lock(&osd_ipu_lock);
+    osd_ipu_dev_use(fd, -1);
+    pthread_mutex_unlock(&osd_ipu_lock);
+}
+
+static int region_draws_ipu(const struct osd_contents *r)
 {
     if (r->attr.type == OSD_REG_COVER)
         return 1;
@@ -782,7 +1089,7 @@ static int region_draws_ipu(const struct t23_osd_region *r)
  * Pictures osd_draw_pic, covers and bitmaps as in the update itself
  * (openimp_t33_osd_sw.c), lines / rectangles / slashes and mosaics with the
  * CPU drawers below; the four-corner rectangle and the ISP types are not drawn
- * by this update (the ISP draws its own).  Called with osd_lock held.
+ * by this update (the ISP draws its own).
  */
 /* T33 (#737): the cache work of one row band [y0, y1) of the frame (luma
  * rows and their chroma rows), dir 2 invalidate before / 1 write back after */
@@ -794,7 +1101,7 @@ static void osd_t33_flush_band(const T23Frame *f, uint32_t y0, uint32_t y1, int 
     DMA_RmemFlushCache(f->uv + y0 / 2u * f->pitch, (y1 - y0) / 2u * f->pitch, dir);
 }
 
-static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint32_t virt, uint32_t pitch)
+static void osd_apply_draw_t33(struct osd_snap *snap, int total, uint32_t width, uint32_t height, uint32_t virt, uint32_t pitch)
 {
     int order[T23_OSD_REGIONS];
     uint16_t bands[T23_OSD_REGIONS][2];     /* merged even-aligned row bands, ascending */
@@ -805,13 +1112,10 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
 
     if (!virt)
         return;
-    for (i = 0; i < T23_OSD_REGIONS; i++) {
-        const struct t23_osd_region *r = osd_regions[i];
+    for (i = 0; i < total; i++) {
         int j;
 
-        if (!r || !(r->registered & (1u << group)) || !r->grp[group].show)
-            continue;
-        for (j = count; j > 0 && osd_regions[order[j - 1]]->grp[group].layer > r->grp[group].layer; j--)
+        for (j = count; j > 0 && snap[order[j - 1]].g.layer > snap[i].g.layer; j--)
             order[j] = order[j - 1];
         order[j] = i;
         count++;
@@ -832,8 +1136,8 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
         uint32_t lo = height, hi = 0;
 
         for (i = 0; i < count; i++) {
-            const struct t23_osd_region *r = osd_regions[order[i]];
-            const IMPOSDGrpRgnAttr *g = &r->grp[group];
+            const struct osd_contents *r = snap[order[i]].c;
+            const IMPOSDGrpRgnAttr *g = &snap[order[i]].g;
             float sy = g->scaley == 0.0f ? 1.0f : g->scaley;
             int32_t a, b;
 
@@ -871,10 +1175,10 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
                     struct t23_osd_box c;
 
                     if (t23_osd_place_cover(&r->attr, g, (int)width, (int)height, &c) != 0) {
-                        osd_mask_note(order[i], group, LOG_WARNING, "outside the frame", width, height);
+                        osd_mask_note(&snap[order[i]], LOG_WARNING, "outside the frame", width, height);
                         continue;
                     }
-                    osd_mask_note(order[i], group, 0, NULL, 0, 0);
+                    osd_mask_note(&snap[order[i]], 0, NULL, 0, 0);
                     a = c.y0;
                     b = c.y1 + 1;
                 }
@@ -921,8 +1225,8 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
     for (i = 0; i < nb; i++)
         osd_t33_flush_band(&f, bands[i][0], bands[i][1], 2);
     for (i = 0; i < count; i++) {
-        struct t23_osd_region *r = osd_regions[order[i]];
-        IMPOSDGrpRgnAttr *g = &r->grp[group];
+        struct osd_contents *r = snap[order[i]].c;
+        IMPOSDGrpRgnAttr *g = &snap[order[i]].g;    /* the drawers set scale 0 to 1 */
         T33OsdRgn *v = (T33OsdRgn *)(void *)&r->attr;
         IMPOSDMosaicAttr m;
 
@@ -950,7 +1254,7 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
             (void)t33_osd_draw_bitmap(&sf, v, (const T33OsdGrp *)(const void *)g);
             break;
         case OSD_REG_MOSAIC:
-            (void)mosaic_region(order[i], group, &f, &m);
+            (void)mosaic_region(&snap[order[i]], &f, &m);
             break;
         case OSD_REG_HORIZONTAL_LINE:
         case OSD_REG_VERTICAL_LINE:
@@ -985,7 +1289,7 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
  * above 1).  Here a picture keeps its own width and pitch: it is never
  * scaled, only its height is limited to the vendor's box (beyond vendor).
  */
-static int area_box(const struct t23_osd_region *r, const IMPOSDGrpRgnAttr *g, uint32_t width,
+static int area_box(const struct osd_contents *r, const IMPOSDGrpRgnAttr *g, uint32_t width,
                     uint32_t height, struct t23_osd_box *b)
 {
     const IMPOSDRgnAttr *a = &r->attr;
@@ -1026,7 +1330,7 @@ static int area_box(const struct t23_osd_region *r, const IMPOSDGrpRgnAttr *g, u
 
 /* The IPU did not draw this cover (#2452): the CPU does.  The ISP wrote the
  * picture, the encoder and the next IPU job read memory. */
-static void osd_cover_cpu(const struct t23_osd_region *r, const IMPOSDGrpRgnAttr *g, uint32_t virt, uint32_t pitch,
+static void osd_cover_cpu(const struct osd_contents *r, const IMPOSDGrpRgnAttr *g, uint32_t virt, uint32_t pitch,
                           uint32_t width, uint32_t height)
 {
     uint8_t *y = (uint8_t *)(uintptr_t)virt, *uv = y + pitch * ((height + 15u) & ~15u);
@@ -1064,20 +1368,23 @@ static void osd_apply_draw(int group, void *frame)
 {
     const uint8_t *fi = frame;
     uint32_t width, height, phys, virt, bg_h, pitch, fsize;
-    int order[T23_OSD_REGIONS];
-    uint32_t band_y0[T23_OSD_REGIONS], band_y1[T23_OSD_REGIONS];
-    int ipu_ok;
+    struct osd_snap few[OSD_SNAP_STACK], *snap;
+    struct osd_job job;
+    int ipu_fd = -1, ipu_ok;
     int known = 0;                  /* the pitch comes from FrameSource */
-    int count = 0, i, cpu_cover[T23_OSD_REGIONS], cpu_covers = 0;
+    int total, count = 0, i, cpu_covers = 0;
     T23Frame f;
 
     if (!valid_group(group) || !t23_osd_enabled())
         return;
     if (!frame) {                   /* IVDC: the picture never is in memory */
-        pthread_mutex_lock(&osd_lock);
-        if (osd_groups[group].created && osd_groups[group].started)
-            osd_mask_note_all(group, "the channel runs in direct (IVDC) mode", 0, 0);
-        pthread_mutex_unlock(&osd_lock);
+        job.phys = job.virt = 0;
+        total = osd_job_begin(group, &job, few, &snap);
+        if (total) {
+            osd_mask_note_all(snap, total, "the channel runs in direct (IVDC) mode", 0, 0);
+            osd_job_end(&job);
+            osd_snap_free(snap, few);
+        }
         return;
     }
     memcpy(&width, fi + 0x08, 4);
@@ -1106,54 +1413,54 @@ static void osd_apply_draw(int group, void *frame)
     bg_h = (height + 15u) & ~15u;
     memcpy(&fsize, fi + 0x14, 4);
 
-    pthread_mutex_lock(&osd_lock);
-    if (!osd_groups[group].created || !osd_groups[group].started) {
-        pthread_mutex_unlock(&osd_lock);
+    job.phys = phys;
+    job.virt = virt;
+    total = osd_job_begin(group, &job, few, &snap);
+    if (!total)
         return;
-    }
     if (!virt || (pitch & 15u) ||
         (!known && (width & 15u) && fsize && fsize < pitch * bg_h + pitch * ((height + 1u) / 2u))) {
-        osd_mask_note_all(group, !virt ? "no picture in memory" : "line pitch not supported", width, height);
-        pthread_mutex_unlock(&osd_lock);
+        osd_mask_note_all(snap, total, !virt ? "no picture in memory" : "line pitch not supported", width, height);
+        osd_job_end(&job);
+        osd_snap_free(snap, few);
         return;
     }
 #if defined(PLATFORM_T33)
-    osd_apply_draw_t33(group, width, height, virt, pitch);
-    pthread_mutex_unlock(&osd_lock);
+    osd_apply_draw_t33(snap, total, width, height, virt, pitch);
+    osd_job_end(&job);
+    osd_snap_free(snap, few);
     return;
 #endif
 
     /* 1. IPU: covers and pictures, sorted by layer, four per request */
-    for (i = 0; i < T23_OSD_REGIONS; i++) {
-        const struct t23_osd_region *r = osd_regions[i];
-        struct t23_osd_box b;
+    for (i = 0; i < total; i++) {
+        struct osd_snap *s = &snap[i];
         int j;
 
-        if (!r || !(r->registered & (1u << group)) || !r->grp[group].show ||
-            !region_draws_ipu(r))
+        if (!region_draws_ipu(s->c))
             continue;
-        if (area_box(r, &r->grp[group], width, height, &b) != 0) {
-            if (r->attr.type == OSD_REG_COVER)
-                osd_mask_note(i, group, LOG_WARNING, "outside the frame", width, height);
-            continue;
-        }
-        if (OSD_IPU_NO_SIZE(&b, pitch, bg_h)) {
-            if (r->attr.type == OSD_REG_COVER)
-                cpu_cover[cpu_covers++] = i;
+        if (area_box(s->c, &s->g, width, height, &s->box) != 0) {
+            if (s->c->attr.type == OSD_REG_COVER)
+                osd_mask_note(s, LOG_WARNING, "outside the frame", width, height);
             continue;
         }
-        for (j = count; j > 0 &&
-             osd_regions[order[j - 1]]->grp[group].layer >
-                 r->grp[group].layer; j--)
-            order[j] = order[j - 1];
-        order[j] = i;
+        if (OSD_IPU_NO_SIZE(&s->box, pitch, bg_h)) {
+            if (s->c->attr.type == OSD_REG_COVER)
+                snap[cpu_covers++].cpu_cover = i;
+            continue;
+        }
+        for (j = count; j > 0 && snap[snap[j - 1].order].g.layer > s->g.layer; j--)
+            snap[j].order = snap[j - 1].order;
+        snap[j].order = i;
         count++;
     }
     /* no IPU or no bus address: the CPU draws the covers (#2452) */
-    ipu_ok = count > 0 && phys && ipu_open_locked() == 0;
+    if (count > 0 && phys)
+        ipu_fd = ipu_begin();
+    ipu_ok = ipu_fd >= 0;
     for (i = 0; i < count; i++)
-        if (osd_regions[order[i]]->attr.type == OSD_REG_COVER)
-            osd_mask_note(order[i], group, 0, NULL, 0, 0);
+        if (snap[snap[i].order].c->attr.type == OSD_REG_COVER)
+            osd_mask_note(&snap[snap[i].order], 0, NULL, 0, 0);
 #if defined(PLATFORM_T32)
     /* vendor 2.2.0 issues one IPU job per region (channel 0 only) */
 #define T23_OSD_IPU_PER_JOB 1
@@ -1171,21 +1478,19 @@ static void osd_apply_draw(int group, void *frame)
         p.out_fmt = T23_IPU_FMT_NV12;
         p.bg_buf_p = phys;
         for (int k = 0; k < n; k++) {
-            const struct t23_osd_region *r = osd_regions[order[i + k]];
-            const IMPOSDGrpRgnAttr *g = &r->grp[group];
+            const struct osd_snap *s = &snap[snap[i + k].order];
+            const struct osd_contents *r = s->c;
+            const IMPOSDGrpRgnAttr *g = &s->g;
             struct t23_ipu_osd_ch *c = &p.ch[k];
             int global = g->gAlphaEn > 0;
             uint32_t alpha = global ? (uint32_t)g->fgAlhpa & 0xffu : 0xffu;
-            struct t23_osd_box b;
+            const struct t23_osd_box b = s->box;
 
-            (void)area_box(r, g, width, height, &b);
             c->fmt = T23_IPU_FMT_BGRA_8888;
             c->pos_x = (uint32_t)b.x0;
             c->pos_y = (uint32_t)b.y0;
             c->src_w = (uint32_t)(b.x1 - b.x0) + 1u;
             c->src_h = (uint32_t)(b.y1 - b.y0) + 1u;
-            band_y0[i + k] = c->pos_y;
-            band_y1[i + k] = c->pos_y + c->src_h;
 #if defined(PLATFORM_T32)
             /*
              * Vendor libimp 2.2.0 (osd.c OSD_Draw_Layer_Cover_Pic_RectLine,
@@ -1256,38 +1561,37 @@ static void osd_apply_draw(int group, void *frame)
             p.cmd |= 1u << k;
         }
         {
-            int ev, rc = ipu_ok ? ioctl(osd_ipu.fd, T23_IPU_START, &p) : -1;
+            int rc = ipu_ok ? ioctl(ipu_fd, T23_IPU_START, &p) : -1;
 
             if (rc < 0) {
-                static unsigned int fails;
+                static unsigned int fail_count;
+                unsigned int fails = ipu_ok ? __atomic_add_fetch(&fail_count, 1u, __ATOMIC_RELAXED) : 0u;
 
-                if (ipu_ok && (fails++ < 8u || fails % 1000u == 0u))
+                if (ipu_ok && (fails <= 8u || fails % 1000u == 0u))
                     IMP_LOG(LOG_WARNING, "OSD", "IPU job failed (errno=%d %s, %u in total): covers drawn by the CPU",
                             errno, strerror(errno), fails);
                 for (int k = 0; k < n; k++) {
-                    const struct t23_osd_region *r = osd_regions[order[i + k]];
+                    const struct osd_snap *s = &snap[snap[i + k].order];
 
-                    if (r->attr.type == OSD_REG_COVER)
-                        osd_cover_cpu(r, &r->grp[group], virt, pitch, width, height);
+                    if (s->c->attr.type == OSD_REG_COVER)
+                        osd_cover_cpu(s->c, &s->g, virt, pitch, width, height);
                 }
             }
-            if (ipu_ok) {
-                if (t23_osd_ipu_done(&osd_ipu, rc, ipu_dev_close, &ev))
-                    ipu_ok = 0;     /* the remaining covers: CPU */
-                ipu_log_event(ev);
-            }
+            if (ipu_ok && ipu_done(ipu_fd, rc))
+                ipu_ok = 0;         /* the remaining covers: CPU */
         }
     }
+    ipu_end(ipu_fd);
     /* The IPU wrote the frame behind the CPU cache; drop stale lines of the
      * blended bands before anything reads or draws them with the CPU. */
     if (virt) {
         for (i = 0; i < count; i++) {
-            DMA_RmemFlushCache((void *)(uintptr_t)(virt + band_y0[i] * pitch),
-                               (band_y1[i] - band_y0[i]) * pitch, 2);
-            DMA_RmemFlushCache((void *)(uintptr_t)(virt + pitch * bg_h +
-                                                   (band_y0[i] / 2u) * pitch),
-                               ((band_y1[i] + 1u) / 2u - band_y0[i] / 2u) *
-                                   pitch, 2);
+            const struct t23_osd_box *b = &snap[snap[i].order].box;
+            uint32_t y0 = (uint32_t)b->y0, y1 = (uint32_t)b->y1 + 1u;
+
+            DMA_RmemFlushCache((void *)(uintptr_t)(virt + y0 * pitch), (y1 - y0) * pitch, 2);
+            DMA_RmemFlushCache((void *)(uintptr_t)(virt + pitch * bg_h + (y0 / 2u) * pitch),
+                               ((y1 + 1u) / 2u - y0 / 2u) * pitch, 2);
         }
     }
 
@@ -1301,24 +1605,20 @@ static void osd_apply_draw(int group, void *frame)
     f.band_y0 = height;
     if (f.y) {
         for (i = 0; i < cpu_covers; i++) {
-            const struct t23_osd_region *r = osd_regions[cpu_cover[i]];
-            uint32_t word = r->cover_word;
-            struct t23_osd_box b;
+            const struct osd_snap *s = &snap[snap[i].cpu_cover];
+            const struct t23_osd_box *b = &s->box;
+            uint32_t word = s->c->cover_word;
 
             /* one column or row the IPU cannot draw: opaque */
-            if ((word >> 24) && area_box(r, &r->grp[group], width, height, &b) == 0)
-                fill_box(&f, b.x0, b.y0, b.x1, b.y1, (uint8_t)(word >> 16), (uint8_t)(word >> 8), (uint8_t)word);
+            if (word >> 24)
+                fill_box(&f, b->x0, b->y0, b->x1, b->y1, (uint8_t)(word >> 16), (uint8_t)(word >> 8), (uint8_t)word);
         }
-        for (i = 0; i < T23_OSD_REGIONS; i++) {
-            const struct t23_osd_region *r = osd_regions[i];
+        for (i = 0; i < total; i++) {
             IMPOSDMosaicAttr m;
 
-            if (!r || !(r->registered & (1u << group)) ||
-                !r->grp[group].show)
-                continue;
-            switch (r->attr.type) {
+            switch (snap[i].c->attr.type) {
             case OSD_REG_MOSAIC:
-                if (mosaic_region(i, group, &f, &m) == 0) {
+                if (mosaic_region(&snap[i], &f, &m) == 0) {
                     if ((uint32_t)m.y < f.band_y0)
                         f.band_y0 = (uint32_t)m.y;
                     if ((uint32_t)(m.y + m.mosaic_height) > f.band_y1)
@@ -1330,14 +1630,13 @@ static void osd_apply_draw(int group, void *frame)
             case OSD_REG_RECT:
             case OSD_REG_FOUR_CORNER_RECT:
             case OSD_REG_SLASH:
-                draw_line_region(&f, r, &r->grp[group]);
+                draw_line_region(&f, snap[i].c, &snap[i].g);
                 break;
             default:
                 break;
             }
         }
     }
-    pthread_mutex_unlock(&osd_lock);
 
     /* Write CPU-drawn lines back so a later DMA reuse of the buffer cannot
      * be overwritten by their eviction (and DMA readers see them). */
@@ -1347,6 +1646,8 @@ static void osd_apply_draw(int group, void *frame)
         DMA_RmemFlushCache(f.uv + (f.band_y0 / 2u) * pitch,
                            ((f.band_y1 + 1u) / 2u - f.band_y0 / 2u) * pitch, 1);
     }
+    osd_job_end(&job);
+    osd_snap_free(snap, few);
 }
 
 /* ---- public API ------------------------------------------------------- */
@@ -1554,8 +1855,10 @@ int IMP_OSD_CreateGroup(int group)
 #endif
     pthread_mutex_lock(&osd_lock);
     osd_groups[group].created = 1;
-    t23_osd_ipu_rearm(&osd_ipu);
     pthread_mutex_unlock(&osd_lock);
+    pthread_mutex_lock(&osd_ipu_lock);
+    t23_osd_ipu_rearm(&osd_ipu);
+    pthread_mutex_unlock(&osd_ipu_lock);
     return 0;
 }
 
@@ -1571,7 +1874,7 @@ int IMP_OSD_DestroyGroup(int group)
         return T23_OSD_ERR_UNEXIST;
     }
     /* like the OEM, regions still registered are dropped from the group */
-    for (i = 0; i < T23_OSD_REGIONS; i++) {
+    for (i = 0; i < osd_region_top; i++) {
         if (osd_regions[i])
             osd_regions[i]->registered &= ~(1u << group);
     }
@@ -1580,12 +1883,17 @@ int IMP_OSD_DestroyGroup(int group)
     /* GetRegionLuma must not read the frame of a group that is gone (O-19) */
     memset(&osd_luma[group ? 1 : 0], 0, sizeof(osd_luma[0]));
 #endif
+    while (foreign_in_use(NULL, group))
+        pthread_cond_wait(&osd_idle, &osd_lock);
     /* vendor ipu_deinit in DestroyGroup: close /dev/ipu with the last group */
     for (i = 0; i < T23_OSD_GROUPS && !osd_groups[i].created; i++)
         ;
-    if (i == T23_OSD_GROUPS)
-        t23_osd_ipu_release(&osd_ipu, ipu_dev_close);
     pthread_mutex_unlock(&osd_lock);
+    if (i == T23_OSD_GROUPS) {
+        pthread_mutex_lock(&osd_ipu_lock);
+        t23_osd_ipu_release(&osd_ipu, osd_ipu_dev_close);
+        pthread_mutex_unlock(&osd_ipu_lock);
+    }
 #if defined(PLATFORM_T32)
     (void)OpenIMP_FrameSource_RegisterSink(DEV_ID_OSD, group, NULL, NULL);
 #endif
@@ -1595,7 +1903,8 @@ int IMP_OSD_DestroyGroup(int group)
 /* IMP_System_Exit.  Vendor OSDExit (T23 1.3.0 osd.c.o 0x19dc, the same in
  * T32 2.2.0, T33 2.0.2.1, T40 1.3.1 and T41 1.2.5) frees the whole OSD
  * context: groups, regions and pictures of the old session are gone and the
- * next IMP_System_Init starts empty (O-18; T20..T31: #2327). */
+ * next IMP_System_Init starts empty (O-18; T20..T31: #2327).  Waits for a
+ * picture still being drawn. */
 void openimp_t23_osd_exit(void)
 {
 #if defined(PLATFORM_T32)
@@ -1604,25 +1913,33 @@ void openimp_t23_osd_exit(void)
     int i;
 
     pthread_mutex_lock(&osd_lock);
-    for (i = 0; i < T23_OSD_REGIONS; i++) {
-        if (!osd_regions[i])
-            continue;
-        free_bitmaps(osd_regions[i]);
-        free(osd_regions[i]);
-        osd_regions[i] = NULL;
-    }
 #if defined(PLATFORM_T32)
     for (i = 0; i < T23_OSD_GROUPS; i++)
         if (osd_groups[i].created)
             created |= 1u << i;
 #endif
-    memset(osd_groups, 0, sizeof(osd_groups));
+    memset(osd_groups, 0, sizeof(osd_groups));      /* no new picture */
+    while (osd_jobs)
+        pthread_cond_wait(&osd_idle, &osd_lock);
+    for (i = 0; i < osd_region_top; i++) {
+        while (osd_regions[i] && osd_regions[i]->busy)
+            pthread_cond_wait(&osd_idle, &osd_lock);
+        if (!osd_regions[i])
+            continue;
+        free_bitmaps(osd_regions[i]);
+        contents_put(osd_regions[i]->cur);
+        free(osd_regions[i]);
+        osd_regions[i] = NULL;
+    }
+    osd_region_top = 0;
     osd_pool_size = 0;
 #if defined(PLATFORM_T41)
     memset(osd_luma, 0, sizeof(osd_luma));
 #endif
-    t23_osd_ipu_release(&osd_ipu, ipu_dev_close);
     pthread_mutex_unlock(&osd_lock);
+    pthread_mutex_lock(&osd_ipu_lock);
+    t23_osd_ipu_release(&osd_ipu, osd_ipu_dev_close);
+    pthread_mutex_unlock(&osd_ipu_lock);
 #if defined(PLATFORM_T32)
     for (i = 0; i < T23_OSD_GROUPS; i++)
         if (created & (1u << i))
@@ -1697,12 +2014,24 @@ IMPRgnHandle IMP_OSD_CreateRgn(IMPOSDRgnAttr *attr)
         pthread_mutex_unlock(&osd_lock);
         return T23_OSD_ERR_NOMEM;
     }
-    r->active = r->last = -1;
+    r->last = -1;
+    r->busy = 1;
+    r->cur = contents_get(r);
+    r->gen = ++osd_region_gen;
+    osd_regions[handle] = r;        /* the handle is taken, not yet created */
+    if (handle >= osd_region_top)
+        osd_region_top = handle + 1;
+    pthread_mutex_unlock(&osd_lock);
     if (attr) {
-        rgn_attr_copy(&r->attr, attr);
-        load_region(r);
+        rgn_attr_copy(&r->cur->attr, attr);
+        load_contents(r, r->cur);
+        if (r->cur->active == 0)
+            r->last = 0;
     }
-    osd_regions[handle] = r;
+    pthread_mutex_lock(&osd_lock);
+    r->created = 1;
+    r->busy = 0;
+    pthread_cond_broadcast(&osd_idle);
     pthread_mutex_unlock(&osd_lock);
     return handle;
 }
@@ -1712,13 +2041,22 @@ void IMP_OSD_DestroyRgn(IMPRgnHandle handle)
     struct t23_osd_region *r;
 
     pthread_mutex_lock(&osd_lock);
-    r = region_of(handle);
+    while ((r = region_of(handle)) && r->busy)
+        pthread_cond_wait(&osd_idle, &osd_lock);
     if (r) {
+        r->created = 0;             /* in no new picture, gone for other calls */
+        r->busy = 1;
+        while (r->jobs)
+            pthread_cond_wait(&osd_idle, &osd_lock);
         osd_regions[handle] = NULL;
+        contents_put(r->cur);
+        pthread_cond_broadcast(&osd_idle);
+    }
+    pthread_mutex_unlock(&osd_lock);
+    if (r) {
         free_bitmaps(r);
         free(r);
     }
-    pthread_mutex_unlock(&osd_lock);
 }
 
 static int check_region_group(IMPRgnHandle handle, int group,
@@ -1731,7 +2069,7 @@ static int check_region_group(IMPRgnHandle handle, int group,
         return T23_OSD_ERR_PARAM;
     if (!valid_group(group))
         return T23_OSD_ERR_CHNID;
-    r = osd_regions[handle];
+    r = region_of(handle);
     if (!r || !osd_groups[group].created ||
         (need_reg && !(r->registered & (1u << group))))
         return T23_OSD_ERR_NOT_CONFIG;
@@ -1756,11 +2094,11 @@ int IMP_OSD_RegisterRgn(IMPRgnHandle handle, int group,
         else
             memset(&r->grp[group], 0, sizeof(r->grp[group]));
         if (attr && attr->show &&
-            (r->attr.type == OSD_REG_ISP_LINE_RECT ||
-             r->attr.type == OSD_REG_ISP_COVER)) {
+            (r->cur->attr.type == OSD_REG_ISP_LINE_RECT ||
+             r->cur->attr.type == OSD_REG_ISP_COVER)) {
             /* a copy: DestroyRgn may free r once the lock is dropped */
             isp = 1;
-            isp_attr = r->attr;
+            isp_attr = r->cur->attr;
         }
     }
     pthread_mutex_unlock(&osd_lock);
@@ -1779,6 +2117,7 @@ int IMP_OSD_UnRegisterRgn(IMPRgnHandle handle, int group)
     if (ret == 0) {
         r->registered &= ~(1u << group);
         memset(&r->grp[group], 0, sizeof(r->grp[group]));
+        foreign_wait(r, group);
     }
     pthread_mutex_unlock(&osd_lock);
     return ret;
@@ -1786,32 +2125,17 @@ int IMP_OSD_UnRegisterRgn(IMPRgnHandle handle, int group)
 
 int IMP_OSD_SetRgnAttr(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
 {
-    struct t23_osd_region *r;
-    int isp_show = 0;
     IMPOSDRgnAttr isp_attr;
+    int shown, ret;
 
     if (handle < 0 || handle >= T23_OSD_REGIONS || !attr)
         return T23_OSD_ERR_PARAM;
-    pthread_mutex_lock(&osd_lock);
-    r = osd_regions[handle];
-    if (!r) {
-        pthread_mutex_unlock(&osd_lock);
-        return T23_OSD_ERR_UNEXIST;
-    }
-    rgn_attr_copy(&r->attr, attr);
-    r->mask_out = 0;
-    load_region(r);
-    if (attr->type == OSD_REG_ISP_LINE_RECT ||
-        attr->type == OSD_REG_ISP_COVER) {
-        for (int g = 0; g < T23_OSD_GROUPS; g++)
-            if ((r->registered & (1u << g)) && r->grp[g].show)
-                isp_show = 1;
+    ret = region_update(handle, attr, NULL, &shown);
+    if (ret == 0 && shown && (attr->type == OSD_REG_ISP_LINE_RECT || attr->type == OSD_REG_ISP_COVER)) {
         rgn_attr_copy(&isp_attr, attr);
-    }
-    pthread_mutex_unlock(&osd_lock);
-    if (isp_show)
         isp_region_apply(&isp_attr, 1);
-    return 0;
+    }
+    return ret;
 }
 
 int IMP_OSD_SetRgnAttrWithTimestamp(IMPRgnHandle handle,
@@ -1844,32 +2168,23 @@ int IMP_OSD_GetRgnAttr(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
     if (handle < 0 || handle >= T23_OSD_REGIONS || !attr)
         return T23_OSD_ERR_PARAM;
     pthread_mutex_lock(&osd_lock);
-    r = osd_regions[handle];
+    r = region_of(handle);
     if (!r) {
         pthread_mutex_unlock(&osd_lock);
         return T23_OSD_ERR_UNEXIST;
     }
-    rgn_attr_export(attr, &r->attr);
+    rgn_attr_export(attr, &r->cur->attr);
     pthread_mutex_unlock(&osd_lock);
     return 0;
 }
 
 int IMP_OSD_UpdateRgnAttrData(IMPRgnHandle handle, IMPOSDRgnAttrData *data)
 {
-    struct t23_osd_region *r;
+    int shown;
 
     if (handle < 0 || handle >= T23_OSD_REGIONS || !data)
         return T23_OSD_ERR_PARAM;
-    pthread_mutex_lock(&osd_lock);
-    r = osd_regions[handle];
-    if (!r) {
-        pthread_mutex_unlock(&osd_lock);
-        return T23_OSD_ERR_UNEXIST;
-    }
-    r->attr.data = *data;
-    load_region(r);
-    pthread_mutex_unlock(&osd_lock);
-    return 0;
+    return region_update(handle, NULL, data, &shown);
 }
 
 int IMP_OSD_SetGrpRgnAttr(IMPRgnHandle handle, int group,
@@ -1885,6 +2200,9 @@ int IMP_OSD_SetGrpRgnAttr(IMPRgnHandle handle, int group,
     if (ret == 0) {
         r->grp[group] = *attr;
         r->mask_out &= ~(1u << group);
+        r->gen = ++osd_region_gen;
+        if (!attr->show)
+            foreign_wait(r, group);
     }
     pthread_mutex_unlock(&osd_lock);
     return ret;
@@ -1917,11 +2235,13 @@ int IMP_OSD_ShowRgn(IMPRgnHandle handle, int group, int show)
     ret = check_region_group(handle, group, &r, 1);
     if (ret == 0) {
         r->grp[group].show = !!show;
-        if (r->attr.type == OSD_REG_ISP_LINE_RECT ||
-            r->attr.type == OSD_REG_ISP_COVER) {
+        if (r->cur->attr.type == OSD_REG_ISP_LINE_RECT ||
+            r->cur->attr.type == OSD_REG_ISP_COVER) {
             isp = 1;
-            isp_attr = r->attr;
+            isp_attr = r->cur->attr;
         }
+        if (!show)
+            foreign_wait(r, group);
     }
     pthread_mutex_unlock(&osd_lock);
     if (isp)
@@ -1945,6 +2265,8 @@ int IMP_OSD_Stop(int group)
         return T23_OSD_ERR_CHNID;
     pthread_mutex_lock(&osd_lock);
     osd_groups[group].started = 0;
+    while (foreign_in_use(NULL, group))
+        pthread_cond_wait(&osd_idle, &osd_lock);
     pthread_mutex_unlock(&osd_lock);
     return 0;
 }
@@ -1956,7 +2278,7 @@ int IMP_OSD_RgnCreate_Query(IMPRgnHandle handle, IMPOSDRgnCreateStat *stat)
     if (handle < 0 || handle >= T23_OSD_REGIONS)
         return T23_OSD_ERR_PARAM;
     pthread_mutex_lock(&osd_lock);
-    stat->status = osd_regions[handle] ? 1 : 0;
+    stat->status = region_of(handle) ? 1 : 0;
     pthread_mutex_unlock(&osd_lock);
     return 0;
 }
@@ -1971,7 +2293,7 @@ int IMP_OSD_RgnRegister_Query(IMPRgnHandle handle, int group,
     if (!valid_group(group))
         return T23_OSD_ERR_CHNID;
     pthread_mutex_lock(&osd_lock);
-    stat->status = osd_regions[handle] &&
+    stat->status = region_of(handle) &&
                    (osd_regions[handle]->registered & (1u << group)) ? 1 : 0;
     pthread_mutex_unlock(&osd_lock);
     return 0;
