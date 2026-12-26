@@ -18,6 +18,10 @@ JD_BIN := $(BUILD)/t33-jpeg-detach1442-test
 
 OSD_BIN := $(BUILD)/t33-osd-sw-test
 OSD_SRC := osd_sw_test.c $(PROJECT_DIR)/src/t32/openimp_t33_osd_sw.c
+# #2342: cache work of the line regions, OSD end with IMP_System_Exit
+OSDB_BIN := $(BUILD)/t33-osd-bands-test
+OSDB_SRC := osd_bands_test.c $(PROJECT_DIR)/src/t23/openimp_t23_osd.c $(PROJECT_DIR)/src/t32/openimp_t33_osd_sw.c \
+	$(PROJECT_DIR)/src/core/imp_log_emit.c
 
 YUV_BIN := $(BUILD)/t33-yuv-rc-test
 
@@ -71,7 +75,7 @@ H23_SRC := hera2373_test.c $(filter-out maproi99_test.c,$(MR_SRC))
 ALGO_BIN := $(BUILD)/t33-algo805-test
 ALGO_SRC := algo805_test.c $(PROJECT_DIR)/src/t40/openimp_p1_algo.c algo805_inc/imp/imp_isp.h
 
-check: $(HERA_BIN) $(OSD_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5_BIN) $(RC_BIN) $(MS_BIN) $(YP_BIN) $(MQ_BIN) $(MR_BIN) $(H23_BIN) $(AUX08_BIN) $(ALGO_BIN) $(JD_BIN)
+check: $(HERA_BIN) $(OSD_BIN) $(OSDB_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5_BIN) $(RC_BIN) $(MS_BIN) $(YP_BIN) $(MQ_BIN) $(MR_BIN) $(H23_BIN) $(AUX08_BIN) $(ALGO_BIN) $(JD_BIN)
 	$(JD_BIN)
 	sh check_jpeg_detach1442.sh
 	$(ALGO_BIN)
@@ -91,10 +95,16 @@ check: $(HERA_BIN) $(OSD_BIN) $(YUV_BIN) $(HDR_BIN) $(GDR_BIN) $(PSK_BIN) $(PSK5
 	$(HERA_BIN) $(BUILD)/t33-hera-lists.txt
 	gzip -dc vendor-2.0.2.1-osd-sw.txt.gz > $(BUILD)/t33-osd-sw.txt
 	$(OSD_BIN) $(BUILD)/t33-osd-sw.txt
+	$(OSDB_BIN)
 
 $(JD_BIN): jpeg_detach1442_test.c $(PROJECT_DIR)/src/t32/openimp_t32_ivdc.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) $(INC) -o $@ jpeg_detach1442_test.c
+
+$(OSDB_BIN): $(OSDB_SRC) $(PROJECT_DIR)/src/t23/openimp_t23_osd.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror $(INC) '-D_Static_assert(c,m)=' -Wno-unused-result \
+		-Wno-unused-function -fno-pie -no-pie -o $@ $(OSDB_SRC) -pthread -Wl,--unresolved-symbols=ignore-all
 
 # software OSD (#675) vs vendor libimp 2.0.2.1 (tools/t33_osd_oracle.py)
 $(OSD_BIN): $(OSD_SRC) $(PROJECT_DIR)/src/t32/openimp_t33_osd_sw.h

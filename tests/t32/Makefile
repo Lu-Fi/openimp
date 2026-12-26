@@ -106,7 +106,7 @@ FSPM_DEPS := $(FSPM_SRC) $(PROJECT_DIR)/src/t32/openimp_t32_fs.c $(PROJECT_DIR)/
 FSPM_BIN := $(BUILD)/t32-fs-pm2307-test
 FSPM33_BIN := $(BUILD)/t33-fs-pm2307-test
 
-.PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes snapraw
+.PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes isp-osd snapraw
 # check = check-main + check-timing.  The top-level `make check` runs check-main in its parallel part and
 # check-timing (encoder stream queue drain, encoder lock / E1 API threads, encoder codes with PollingStream waits:
 # timing-sensitive under host load) alone in its serial part (#2348).
@@ -126,6 +126,7 @@ check-timing: $(ENCQ_BIN)
 	$(ENCQ_BIN)
 	$(MAKE) enc-lock
 	$(MAKE) enc-codes
+	$(MAKE) isp-osd
 
 check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN) $(FSPM_BIN) $(FSPM33_BIN)
 	$(YUVRC_BIN)
@@ -373,6 +374,26 @@ endif
 # #2266 #2267 #2268 (review E3-19..21): every channel call with a channel out of range / not created and the other
 # refusals -> the vendor 2.2.0 / 2.0.2.1 code; PollingStream(chn, 0) waits without limit, StopRecvPic /
 # UnRegisterChn / DestroyChn end the wait.  Same objects as enc-lock (own build dirs), enc_codes_test.c as the test.
+# #2342: ISP-drawn OSD regions (sensor number, hide on destroy, NULL picture)
+define isp_osd_run
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -Werror -DPLATFORM_T32 $(2) '-D_Static_assert(c,m)=' -fno-pie -no-pie \
+		-I$(3) -I$(PROJECT_DIR)/src isp_osd2342_test.c $(PROJECT_DIR)/src/t32/openimp_t32_isp_osd.c \
+		$(PROJECT_DIR)/src/core/imp_log_emit.c -Wl,--unresolved-symbols=ignore-all -lpthread -o $(BUILD)/$(1)-isp-osd2342-test
+	$(BUILD)/$(1)-isp-osd2342-test
+endef
+isp-osd: isp_osd2342_test.c $(PROJECT_DIR)/src/t32/openimp_t32_isp_osd.c
+ifneq ($(T32_VUI_HEADERS),)
+	$(call isp_osd_run,t32,,$(T32_VUI_HEADERS))
+else
+	$(call vendor_hdr_missing,t32 isp-osd,T32_HEADERS,T32 2.2.0)
+endif
+ifneq ($(T33_VUI_HEADERS),)
+	$(call isp_osd_run,t33,-DPLATFORM_T33,$(T33_VUI_HEADERS))
+else
+	$(call vendor_hdr_missing,t33 isp-osd,T33_HEADERS,T33 2.0.2.1)
+endif
+
 enc-codes: enc_codes_test.c $(ENC_LOCK_SRC)
 ifneq ($(T32_VUI_HEADERS),)
 	$(call enc_lock_run,t32-codes,,$(T32_VUI_HEADERS),enc_codes_test.c,)
