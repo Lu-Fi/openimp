@@ -42,9 +42,19 @@
                      "xorv $vr%0, $vr%1, $vr%2" OPENIMP_V_POST \
                      :: "i"(d), "i"(a), "i"(b))
 
+/* In every function that uses the V* macros: the compiler does not know that
+ * they write vector registers.  Those share their low half with $f0..$f31
+ * (as with MSA), of which $f20..$f31 belong to the caller. */
+#define OPENIMP_MXU2_CLOBBER() __asm__ volatile("" ::: \
+    "$f0", "$f1", "$f2", "$f3", "$f4", "$f5", "$f6", "$f7", \
+    "$f8", "$f9", "$f10", "$f11", "$f12", "$f13", "$f14", "$f15", \
+    "$f16", "$f17", "$f18", "$f19", "$f20", "$f21", "$f22", "$f23", \
+    "$f24", "$f25", "$f26", "$f27", "$f28", "$f29", "$f30", "$f31")
+
 #else /* host model: 32 registers x 16 bytes */
 
 #define OPENIMP_MXU2_ASM 0
+#define OPENIMP_MXU2_CLOBBER() ((void)0)
 struct openimp_vreg { uint8_t b[16]; };
 extern struct openimp_vreg openimp_vr[32];
 /* host tests: corrupt one SHUFV result byte when set (selftest check) */

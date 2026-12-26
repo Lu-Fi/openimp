@@ -579,6 +579,7 @@ static void rot90_mxu2(const uint8_t *src, uint32_t ss, uint8_t *dst,
     const uint32_t odd = ((yhi - ylo) / n) & 1u;
     uint32_t x, y, j;
 
+    OPENIMP_MXU2_CLOBBER();
     mxu2_load_idx();
     for (y = ylo; y < yhi; ) {
         /* CW: the single band first (top), CCW: last (bottom) */
@@ -637,6 +638,7 @@ static void rot180_mxu2(const uint8_t *src, uint32_t ss, uint8_t *dst,
     const uint32_t full = rb & ~15u;
     uint32_t y, xb, x;
 
+    OPENIMP_MXU2_CLOBBER();
     mxu2_load_idx();
     for (y = 0; y < h; y++) {
         const uint8_t *s = src + (size_t)y * ss;
