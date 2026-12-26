@@ -261,5 +261,4 @@ static void ofp_user_set(IMPISPAntiflickerAttr attr)
 }
 #else
 #define ofp_user_set(a) ((void)(a))
-#define ofp_tuning_enabled() ((void)0)
 #endif
