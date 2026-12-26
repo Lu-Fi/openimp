@@ -111,6 +111,11 @@ sp_alloc_form_test: sp_alloc_form_test.c $(ROOT)/src/dma_alloc.c \
 	$(CC) $(CFLAGS) -Wno-unused-function -I$(ROOT)/include -I$(ROOT)/src \
 		-o $@ sp_alloc_form_test.c -pthread
 
+alloc_form_test: alloc_form_test.c $(ROOT)/src/dma_alloc.c \
+	$(ROOT)/src/dma_alloc.h $(ROOT)/src/rmem_arena.h
+	$(CC) $(CFLAGS) -Wno-unused-function -I$(ROOT)/include -I$(ROOT)/src \
+		-o $@ alloc_form_test.c -pthread -Wl,--wrap=ioctl
+
 flush_cache_form_test: flush_cache_form_test.c $(ROOT)/src/dma_alloc.c \
 	$(ROOT)/src/dma_alloc.h $(ROOT)/src/rmem_arena.h
 	$(CC) $(CFLAGS) -Wno-unused-function -I$(ROOT)/include -I$(ROOT)/src \
@@ -465,7 +470,7 @@ check-jpeg: helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23
 	./helix_jpeg_test_t20
 	./helix_jpeg_test_t23
 
-check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test dma_lookup_uaf_test sp_alloc_form_test flush_cache_form_test ref_ring_test ref_ring_test_t23 descriptor_test t21_stock_list_test t23_stock_list_test annexb_test level_test nv12_compact_test helix_encoder_test \
+check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test dma_lookup_uaf_test sp_alloc_form_test alloc_form_test flush_cache_form_test ref_ring_test ref_ring_test_t23 descriptor_test t21_stock_list_test t23_stock_list_test annexb_test level_test nv12_compact_test helix_encoder_test \
 	helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
 	t21_sinter_map_test t21_front_crop_test \
 	ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
@@ -496,6 +501,7 @@ check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_
 	./rmem_highwater_test
 	./dma_lookup_uaf_test
 	./sp_alloc_form_test
+	./alloc_form_test
 	./flush_cache_form_test
 	./ref_ring_test
 	./ref_ring_test_t23

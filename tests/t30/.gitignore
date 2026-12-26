@@ -71,4 +71,5 @@ p2_t30_enc_test
 ncu_test
 dma_lookup_uaf_test
 sp_alloc_form_test
+alloc_form_test
 flush_cache_form_test
