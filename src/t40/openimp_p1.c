@@ -414,9 +414,19 @@ static void trace_p1(const char *text)
 
 static void lock_p1(void)
 {
+    unsigned int spin = 0;
+
     while (__sync_lock_test_and_set(&p1_lock, 1)) {
-        while (p1_lock)
-            ;
+        /* EnableChn holds the lock over the zero fill of the buffers and the
+         * STREAMON (10 ms at 4K): a waiter that only spins takes a core from
+         * the holder when the CPU is busy (#2473) */
+        while (p1_lock) {
+            if (++spin > 200u) {
+                struct timespec nap = { 0, 100000L };
+
+                nanosleep(&nap, NULL);
+            }
+        }
     }
 }
 
@@ -2335,6 +2345,51 @@ static void *p1_dqw_main(void *arg)
     return NULL;
 }
 
+#if defined(PLATFORM_T40)
+/* The open T40 driver never sleeps in DQBUF beyond t40_dqbuf_wait_ms (1 s at
+ * the most, default 0): the consumer asks it itself.  With the worker in
+ * between a channel restart on a busy camera could end without one DQBUF
+ * ioctl: 3 of 480 starts, one finished frame in the done ring of the driver,
+ * "NO SENSOR SIGNAL" after 2 s and until the next restart (#2473).  Another
+ * driver (vendor: DQBUF blocks until a frame is there) keeps the worker. */
+#ifndef P1_T40_OPEN_DQBUF
+#define P1_T40_OPEN_DQBUF "/sys/module/tx_isp_t40/parameters/t40_dqbuf_wait_ms"
+#endif
+static int p1_dq_answers(void)
+{
+    static int known = -1;
+    int k = __atomic_load_n(&known, __ATOMIC_RELAXED);
+
+    if (k < 0) {
+        k = access(P1_T40_OPEN_DQBUF, F_OK) == 0;
+        __atomic_store_n(&known, k, __ATOMIC_RELAXED);
+    }
+    return k;
+}
+
+/* DQBUF every 1 ms until a frame is there, wait_us is over or the channel is
+ * switched off; -1 with errno EAGAIN: no frame. */
+static int p1_dqbuf_direct(const struct openimp_fs_channel *chn, uint32_t *words, uint32_t wait_us)
+{
+    const uint64_t until = p1_monotonic_us() + wait_us;
+    struct timespec nap = { 0, 1000000L };
+
+    for (;;) {
+        if (ioctl(chn->fd, TISP_VIDIOC_DQBUF, words) >= 0)
+            return 0;
+        if (errno != EAGAIN && errno != ENODATA && errno != EINTR) {
+            p1.last_errno = errno;
+            return -1;
+        }
+        if (!__atomic_load_n(&chn->enabled, __ATOMIC_RELAXED) || p1_monotonic_us() + 1000u > until) {
+            errno = EAGAIN;
+            return -1;
+        }
+        nanosleep(&nap, NULL);
+    }
+}
+#endif
+
 /* DQBUF with a limit.  0: words filled; -1 with errno EAGAIN: nothing yet
  * (the request stays outstanding); other errno: the ioctl failed. */
 static int p1_dqbuf_timed(int channel, int fd, uint32_t *words, uint32_t wait_us)
@@ -2344,6 +2399,10 @@ static int p1_dqbuf_timed(int channel, int fd, uint32_t *words, uint32_t wait_us
     uint32_t epoch;
     int rc;
 
+#if defined(PLATFORM_T40)
+    if (p1_dq_answers())
+        return p1_dqbuf_direct(&p1.channels[channel], words, wait_us);
+#endif
     pthread_mutex_lock(&w->mu);
     if (!w->started) {
         struct p1_dqw_arg *arg = malloc(sizeof(*arg));
@@ -2420,6 +2479,10 @@ static int p1_dqbuf_timed(int channel, int fd, uint32_t *words, uint32_t wait_us
  * result it holds must not be lost when the fallback is switched off). */
 static int p1_dq_use_worker(int channel)
 {
+#if defined(PLATFORM_T40)
+    if (p1_dq_answers())
+        return 1;                       /* p1_dqbuf_direct */
+#endif
     return __atomic_load_n(&p1_fb[channel].enabled, __ATOMIC_RELAXED) ||
            __atomic_load_n(&p1_dqw[channel].started, __ATOMIC_RELAXED);
 }

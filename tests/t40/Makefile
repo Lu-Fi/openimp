@@ -660,3 +660,13 @@ unwritten-frame:
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src ../t41/unwritten_frame_test.c $(PROJECT_DIR)/src/openimp_profile.c \
 		-pthread -Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-unwritten-frame-test
 	$(PROJECT_DIR)/build/tests/t40-unwritten-frame-test
+
+# #2473: a channel start needs no second thread for DQBUF, a lock waiter sleeps
+.PHONY: restart-dqbuf
+check: restart-dqbuf
+restart-dqbuf:
+	mkdir -p $(PROJECT_DIR)/build/tests
+	$(CC) -std=gnu99 -D_GNU_SOURCE -O2 -DPLATFORM_T40 '-D_Static_assert(c,m)=' -w -fno-pie -no-pie \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src restart_dqbuf_test.c $(PROJECT_DIR)/src/openimp_profile.c \
+		-pthread -Wl,--unresolved-symbols=ignore-all -o $(PROJECT_DIR)/build/tests/t40-restart-dqbuf-test
+	$(PROJECT_DIR)/build/tests/t40-restart-dqbuf-test
