@@ -17,6 +17,12 @@ T41_ISP_HEADERS := $(T41_ISP_SDK)
 endif
 endif
 T41_P3_HEADERS := $(or $(T41_HEADERS),$(lastword $(sort $(wildcard $(PROJECT_DIR)/../../thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/T41/1.2.0/en $(HOME)/thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/T41/1.2.0/en /mnt/NVMe/git/thingino-out/*/build/thingino-raptor-hal-*/ingenic-headers/T41/1.2.0/en))))
+# Missing headers fail the step (#2225 rule, #2479); T40_VENDOR_HEADERS_OPTIONAL=1
+# keeps the warning on hosts that cannot have them, never where `make check` is the gate.
+define t41_vendor_hdr_missing
+	@echo "$(if $(T40_VENDOR_HEADERS_OPTIONAL),WARNING,ERROR): $(1) test SKIPPED: no vendor headers (set T41_HEADERS to the vendor $(2) en headers, #2225)"
+	@$(if $(T40_VENDOR_HEADERS_OPTIONAL),true,false)
+endef
 COMMAND_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-command-layout-test
 RATE_CONTROL_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-rate-control-test
 EP1_TEST_BIN := $(PROJECT_DIR)/build/tests/t41-ep1-layout-test
@@ -344,7 +350,7 @@ ifneq ($(T41_ISP_HEADERS),)
 		-pthread -o "$(ISP_OSD_TEST_BIN)"
 	$(ISP_OSD_TEST_BIN)
 else
-	@echo "t41 isp osd test skipped (set T41_HEADERS to vendor T41 1.2.5/1.2.6 en headers)"
+	$(call t41_vendor_hdr_missing,t41 isp osd,T41 1.2.5/1.2.6)
 endif
 
 # IMP_ISP_SetVicDoneCbFunc / IMP_ISP_RAW_RwControl (vendor 1.2.5 codes, ioctls,
@@ -358,7 +364,7 @@ ifneq ($(T41_ISP_HEADERS),)
 		$(PROJECT_DIR)/src/t40/openimp_t41_rawvic.c -pthread -o "$(RAWVIC_TEST_BIN)"
 	$(RAWVIC_TEST_BIN)
 else
-	@echo "t41 rawvic test skipped (set T41_HEADERS to vendor T41 1.2.5/1.2.6 en headers)"
+	$(call t41_vendor_hdr_missing,t41 rawvic,T41 1.2.5/1.2.6)
 endif
 
 # IMP_ISP_RAW_RowControl (vendor 1.2.5 codes, payload of control 0x80000a9,
@@ -372,7 +378,7 @@ ifneq ($(T41_ISP_HEADERS),)
 		$(PROJECT_DIR)/src/t40/openimp_t41_rawrow.c -o "$(RAWROW_TEST_BIN)"
 	$(RAWROW_TEST_BIN)
 else
-	@echo "t41 rawrow test skipped (set T41_HEADERS to vendor T41 1.2.5/1.2.6 en headers)"
+	$(call t41_vendor_hdr_missing,t41 rawrow,T41 1.2.5/1.2.6)
 endif
 
 p3-controls:
@@ -384,8 +390,21 @@ ifneq ($(T41_P3_HEADERS),)
 		-o "$(P3_CONTROLS_TEST_BIN)"
 	$(P3_CONTROLS_TEST_BIN)
 else
-	@echo "WARNING: t41 p3 controls test SKIPPED (set T41_HEADERS to the vendor T41 1.2.0 en headers)"
+	$(call t41_vendor_hdr_missing,t41 p3 controls,T41 1.2.0)
 endif
+
+# without headers these tests fail, with the opt-out they pass
+.PHONY: vendor-hdr-guard
+check: vendor-hdr-guard
+vendor-hdr-guard:
+	@for t in isp-osd rawvic rawrow p3-controls isp-mask-clip-t41 isp-mask-wire-t41; do \
+		if $(MAKE) --no-print-directory $$t T41_ISP_HEADERS= T41_P3_HEADERS= \
+			T40_VENDOR_HEADERS_OPTIONAL= T32_VENDOR_HEADERS_OPTIONAL= >/dev/null 2>&1; then \
+			echo "FAIL: make $$t passes without vendor headers (#2225)"; exit 1; fi; \
+		$(MAKE) --no-print-directory $$t T41_ISP_HEADERS= T41_P3_HEADERS= \
+			T40_VENDOR_HEADERS_OPTIONAL=1 >/dev/null 2>&1 || { \
+			echo "FAIL: make $$t T40_VENDOR_HEADERS_OPTIONAL=1 fails without headers"; exit 1; }; \
+	done; echo "vendor-hdr-guard: missing vendor headers fail isp-osd / rawvic / rawrow / p3-controls / isp-mask-* (#2225)"
 
 # IMP_Encoder_SetbufshareChn (vendor argument checks, return codes, stored
 # value over CreateChn / DestroyChn); the test source is shared with tests/t31.

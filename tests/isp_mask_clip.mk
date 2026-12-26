@@ -1,15 +1,17 @@
 # ISP masks past the picture edge (#2453) and after a sensor restart (#2456): tests/isp_mask_clip_test.c, included
 # by tests/{t23,t31,t32,t40,t41}.  $(call isp_mask_clip,NAME,DEFINES,SOURCES,CHECK,HEADERS)
 # adds the target isp-mask-clip-NAME to CHECK.  HEADERS: the vendor en headers
-# (T32, T40, T41; "repo" = include/ is enough); skipped with a warning when
-# empty, the shared part runs on T23 and T31 in any case.
+# (T32, T40, T41; "repo" = include/ is enough).  Without them the step fails
+# (#2225 rule, #2479); T32_VENDOR_HEADERS_OPTIONAL=1 / T40_VENDOR_HEADERS_OPTIONAL=1
+# turns that into a warning on hosts that cannot have the headers.
+ISP_MASK_OPT := $(or $(T32_VENDOR_HEADERS_OPTIONAL),$(T40_VENDOR_HEADERS_OPTIONAL))
 comma_ := ,
 define isp_mask_clip
 .PHONY: isp-mask-clip-$(1)
 $(4): isp-mask-clip-$(1)
 ifeq ($(5),)
 isp-mask-clip-$(1):
-	@echo "WARNING: isp mask clip test $(1) SKIPPED: no vendor headers"
+	@echo "$(if $(ISP_MASK_OPT),WARNING,ERROR): isp mask clip test $(1) SKIPPED: no vendor headers (#2225)"; $(if $(ISP_MASK_OPT),true,false)
 else
 isp-mask-clip-$(1): $$(PROJECT_DIR)/build/tests/$(1)-isp-mask-clip-test
 	$$<
@@ -32,7 +34,7 @@ define isp_mask_wire
 $(4): isp-mask-wire-$(1)
 ifeq ($(5),)
 isp-mask-wire-$(1):
-	@echo "WARNING: isp mask wire test $(1) SKIPPED: no vendor headers"
+	@echo "$(if $(ISP_MASK_OPT),WARNING,ERROR): isp mask wire test $(1) SKIPPED: no vendor headers (#2225)"; $(if $(ISP_MASK_OPT),true,false)
 else
 isp-mask-wire-$(1): $$(PROJECT_DIR)/build/tests/$(1)-isp-mask-wire-test
 	$$<
