@@ -1173,3 +1173,8 @@ The vendor library reports 0 in every pack (T31 1.1.6 and T41 1.2.6 read on came
 ### 6.x (#2290) T31 / T40 / T41: coherent AVPU buffers go back to the driver (2026-12-26; standing beyond-vendor OK 2026-12-22)
 - Only used when the reserved memory is full. The vendor library takes every encoder buffer from `IMP_Alloc`; the vendor driver has no way to free a `GET_DMA_MMAP` buffer (T40 1.3.1 / T41 1.2.5 `avpu_main.c:145-161`: release frees the list node only).
 - With a driver that has `FREE_DMA_MMAP` the buffer is freed after munmap; with any other driver it is kept and used again by the next channel.
+
+### 6.x (#2515) T31 / T40 / T41: the encoder also runs with buffers outside the reserved memory (2026-12-26; standing beyond-vendor OK 2026-12-22)
+- Vendor: every encoder buffer comes from `IMP_Alloc`, `CreateChn` fails when the reserved memory is full; the T31 1.1.6, T40 1.3.1 and T41 1.2.6 libraries never use `GET_DMA_MMAP`. OpenIMP takes the buffer from the AVPU driver (`dma_mmap_coherent`, uncached) and encodes from it; reads of a stream in such a buffer are slower.
+- OpenIMP takes the buffers with the first picture, not at `CreateChn` (except with `IMP_Encoder_SetPool`). When neither memory has room, the channel gives no picture, an error line names the missing buffers, and the next picture tries again.
+- Test: `make -C tests/t40 coherent-reuse`.
