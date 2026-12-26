@@ -31,7 +31,9 @@
 #include "openimp_ready_event.h"
 #if defined(PLATFORM_T23)
 #include "t23/openimp_t23_ivdc.h"
-/* isp/openimp_isp_mask.h: 1 = a frame without the ISP masks of the channel */
+#endif
+#if defined(PLATFORM_T23) || defined(PLATFORM_T31)
+/* T23 isp/openimp_isp_mask.h, T31 isp/isp_tseries.c: 1 = a frame without the ISP masks of the channel */
 extern int OpenIMP_ISP_MaskDropFrame(int chn) __attribute__((weak));
 #endif
 #endif
@@ -2744,15 +2746,19 @@ int VBMKernelDequeue(int chn, int fd, void **frame_out) {
         memcpy(fb + T23_FRAME_THRESHOLD, &thr, 4);
         fb[T23_FRAME_TYPE] = (uint8_t)dq_meta[1];
         fb[T23_FRAME_SENSOR] = (uint8_t)(dq_meta[1] >> 16);
-    } else if (OpenIMP_ISP_MaskDropFrame && OpenIMP_ISP_MaskDropFrame(chn)) {
-        /* #2456: a privacy mask is not in the picture yet: no consumer gets it */
+    } else
+#endif
+#if defined(PLATFORM_T23) || defined(PLATFORM_T31)
+    if (OpenIMP_ISP_MaskDropFrame && OpenIMP_ISP_MaskDropFrame(chn)) {
+        /* #2456, #2488: a privacy mask is not in the picture yet or at the wrong place: no consumer gets it */
         if (pool->buf_in_userspace)
             pool->buf_in_userspace[idx] = 1;
         VBMReleaseFrame(chn, &pool->frames[idx]);
         *frame_out = NULL;
         return VBM_DQ_HELD;
     }
-#else
+#endif
+#if !defined(PLATFORM_T23)
     memcpy(pool->frames[idx].data, &frame_timestamp,
            sizeof(frame_timestamp));
 #endif

@@ -1503,6 +1503,17 @@ static int tseries_v4l2_set(int32_t id, int32_t value);
 static int tseries_v4l2_get(int32_t id, int32_t *value);
 #endif /* !PLATFORM_T23 */
 
+#if defined(PLATFORM_T31)
+extern void OpenIMP_FS_IspWindowZoom(int chn, int crop_on, int left, int top) __attribute__((weak));
+/* around every mirror / flip / zoom: the ISP masks stay where they are in the
+ * picture (#2488) */
+static void isp_mask_move_begin(void);
+static void isp_mask_move_end(void);
+#else
+#define isp_mask_move_begin() do { } while (0)
+#define isp_mask_move_end() do { } while (0)
+#endif
+
 static int tseries_get_isp(ISPDevice **out)
 {
     ISPDevice *isp = gISP;
@@ -2562,8 +2573,11 @@ int IMP_ISP_Tuning_SetISPHflip(IMPISPTuningOpsMode mode)
 #ifdef TSERIES_FLIP_GUARD
     return tseries_flip_one(TISP_V4L2_CID_HFLIP, mode);
 #else
-    int result = tseries_v4l2_set(TISP_V4L2_CID_HFLIP, mode);
+    int result;
 
+    isp_mask_move_begin();
+    result = tseries_v4l2_set(TISP_V4L2_CID_HFLIP, mode);
+    isp_mask_move_end();
     if (result == 0) {
         tseries_hvflip = (tseries_hvflip & 2) | (mode ? 1 : 0);
     }
@@ -2595,8 +2609,11 @@ int IMP_ISP_Tuning_SetISPVflip(IMPISPTuningOpsMode mode)
 #ifdef TSERIES_FLIP_GUARD
     return tseries_flip_one(TISP_V4L2_CID_VFLIP, mode);
 #else
-    int result = tseries_v4l2_set(TISP_V4L2_CID_VFLIP, mode);
+    int result;
 
+    isp_mask_move_begin();
+    result = tseries_v4l2_set(TISP_V4L2_CID_VFLIP, mode);
+    isp_mask_move_end();
     if (result == 0) {
         tseries_hvflip = (tseries_hvflip & 1) | (mode ? 2 : 0);
     }
@@ -4303,7 +4320,25 @@ int IMP_ISP_Tuning_GetFrontCrop(IMPISPFrontCrop *ispfrontcrop)
 
 int IMP_ISP_Tuning_SetAutoZoom(void *zoom_attr)
 {
+#if defined(PLATFORM_T31)
+    /* nine words: channel, scaler on / width / height, crop on / left / top /
+     * width / height (driver tisp_s_autozoom_control); the size of the
+     * picture stays, the corner of the crop moves (#2488) */
+    int32_t z[9];
+    int ret;
+
+    if (zoom_attr == NULL)
+        return tseries_tuning_set_ptr(TISP_CID_AUTO_ZOOM, zoom_attr);
+    memcpy(z, zoom_attr, sizeof(z));
+    isp_mask_move_begin();
+    ret = tseries_tuning_set_ptr(TISP_CID_AUTO_ZOOM, zoom_attr);
+    if (ret == 0 && OpenIMP_FS_IspWindowZoom)
+        OpenIMP_FS_IspWindowZoom(z[0], z[4], z[5], z[6]);
+    isp_mask_move_end();
+    return ret;
+#else
     return tseries_tuning_set_ptr(TISP_CID_AUTO_ZOOM, zoom_attr);
+#endif
 }
 
 int IMP_ISP_Tuning_SetAeTargetList(IMPISPAETargetList *at_list)
@@ -4405,12 +4440,11 @@ int IMP_ISP_Tuning_SetHVFLIP(IMPISPHVFLIP hvflip)
 {
     int result;
 
+    isp_mask_move_begin();
     result = tseries_v4l2_set(TISP_V4L2_CID_HFLIP, hvflip & 1);
-    if (result != 0) {
-        return result;
-    }
-
-    result = tseries_v4l2_set(TISP_V4L2_CID_VFLIP, (hvflip >> 1) & 1);
+    if (result == 0)
+        result = tseries_v4l2_set(TISP_V4L2_CID_VFLIP, (hvflip >> 1) & 1);
+    isp_mask_move_end();
     if (result == 0) {
         tseries_hvflip = hvflip;
     }
@@ -4839,31 +4873,152 @@ int IMP_ISP_Tuning_SetScalerLv(void *scaler_level)
 #if defined(PLATFORM_T31)
 #include "openimp_isp_mask.h"
 
-/* the masks as the application gave them (colours in YUV) and as sent */
-static uint8_t isp_mask_raw[ISP_MASK_ATTR_SIZE], isp_mask_sent[ISP_MASK_ATTR_SIZE];
+#include "openimp_isp_mask_t31.h"
+
+/* FrameSource: the picture of a channel as the driver set it up; known = 0
+ * before IMP_FrameSource_EnableChn */
+extern void OpenIMP_FS_IspWindow(int chn, struct fs_isp_window *w) __attribute__((weak));
+
+/* what a mask position depends on besides the mask */
+struct isp_mask_view {
+    int flip;                   /* mirror (1) and flip (2) of the MSCA */
+    struct fs_isp_window win[3];
+};
+
+/* the masks as the application gave them (colours in YUV), cut to the
+ * picture, and as sent */
+static uint8_t isp_mask_raw[ISP_MASK_ATTR_SIZE], isp_mask_cut[ISP_MASK_ATTR_SIZE], isp_mask_sent[ISP_MASK_ATTR_SIZE];
+static struct isp_mask_view isp_mask_view_sent;
 static int isp_mask_set, isp_mask_stale;    /* stale: the driver may not have them (#2456) */
 
-/* called with isp_mask_lock held */
+/* Mirror / flip done by the MSCA.  A sensor that flips itself (sc4336p,
+ * vertical) does it before the mask unit: the driver says who does what
+ * (msca_flip_state, bits 2 and 3).  Without that parameter: the request. */
+static int isp_mask_flip(void)
+{
+    char b[16] = "";
+    int32_t h = 0, v = 0;
+    int fd = open("/sys/module/tx_isp_t31/parameters/msca_flip_state", O_RDONLY | O_CLOEXEC);
+
+    if (fd >= 0) {
+        ssize_t n = read(fd, b, sizeof(b) - 1);
+
+        close(fd);
+        if (n > 0)
+            return (atoi(b) >> 2) & 3;
+    }
+    (void)tseries_v4l2_get(TISP_V4L2_CID_HFLIP, &h);
+    (void)tseries_v4l2_get(TISP_V4L2_CID_VFLIP, &v);
+    return (h ? 1 : 0) | (v ? 2 : 0);
+}
+
+static void isp_mask_view_get(struct isp_mask_view *v)
+{
+    int c;
+
+    memset(v, 0, sizeof(*v));
+    v->flip = isp_mask_flip();
+    for (c = 0; c < 3 && OpenIMP_FS_IspWindow; c++)
+        OpenIMP_FS_IspWindow(c, &v->win[c]);
+}
+
+/* called with isp_mask_lock held.  A channel that was not started yet gets
+ * its masks as given (cut); IMP_FrameSource_EnableChn sends them again */
 static int isp_mask_send(uint8_t *raw)
 {
-    uint8_t out[ISP_MASK_ATTR_SIZE];
+    uint8_t cut[ISP_MASK_ATTR_SIZE], out[ISP_MASK_ATTR_SIZE];
+    struct isp_mask_view view;
     int c, b, ret;
 
-    memcpy(out, raw, sizeof(out));
+    isp_mask_view_get(&view);
+    memcpy(cut, raw, sizeof(cut));
     for (c = 0; c < 3; c++)
         for (b = 0; b < 4; b++) {
-            uint8_t *blk = out + (c * 4 + b) * ISP_MASK_BLOCK_SIZE;
+            uint8_t *blk = cut + (c * 4 + b) * ISP_MASK_BLOCK_SIZE;
 
             isp_mask_clip_block(c, b, blk, blk + 2);
         }
-    if (isp_mask_set && !isp_mask_stale && raw == isp_mask_raw && memcmp(out, isp_mask_sent, sizeof(out)) == 0)
+    memcpy(out, cut, sizeof(out));
+    for (c = 0; c < 3; c++)
+        for (b = 0; b < 4 && view.win[c].known; b++) {
+            uint8_t *blk = out + (c * 4 + b) * ISP_MASK_BLOCK_SIZE;
+            uint16_t v[4];      /* top, left, width, height */
+
+            if (!blk[0])
+                continue;
+            memcpy(v, blk + 2, sizeof(v));
+            v[1] = isp_mask_t31_axis(&view.win[c], 0, view.flip & 1, v[1]);
+            v[0] = isp_mask_t31_axis(&view.win[c], 1, view.flip & 2, v[0]);
+            memcpy(blk + 2, v, sizeof(v));
+        }
+    if (isp_mask_set && !isp_mask_stale && raw == isp_mask_raw && memcmp(out, isp_mask_sent, sizeof(out)) == 0 &&
+        memcmp(&view, &isp_mask_view_sent, sizeof(view)) == 0)
         return 0;
     ret = tseries_tuning_set_ptr(TISP_CID_MASK, memcmp(out, raw, sizeof(out)) ? out : raw);
     if (ret == 0) {
+        memcpy(isp_mask_cut, cut, sizeof(cut));
         memcpy(isp_mask_sent, out, sizeof(out));
+        isp_mask_view_sent = view;
         isp_mask_stale = 0;
     }
     return ret;
+}
+
+/* A mirror change makes the driver turn the masks at once, but in its own
+ * frame: with crop + scaler they are at the wrong place until they are sent
+ * again.  Nobody gets the frames in between (OpenIMP_ISP_MaskDropFrame). */
+#define ISP_MASK_DROP 3
+#define ISP_MASK_HOLD 0xff
+static uint8_t isp_mask_drop[3];
+
+/* capture thread of the channel, one call per frame: 1 = nobody may see it */
+int OpenIMP_ISP_MaskDropFrame(int chn);
+int OpenIMP_ISP_MaskDropFrame(int chn)
+{
+    uint8_t n;
+
+    if (chn < 0 || chn > 2)
+        return 0;
+    n = __atomic_load_n(&isp_mask_drop[chn], __ATOMIC_ACQUIRE);
+    if (n == ISP_MASK_HOLD)
+        return 1;
+    return n && __atomic_compare_exchange_n(&isp_mask_drop[chn], &n, n - 1, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
+
+static void isp_mask_move_begin(void)
+{
+    int c, b;
+
+    pthread_mutex_lock(&isp_mask_lock);
+    for (c = 0; c < 3 && isp_mask_set; c++) {
+        struct fs_isp_window w = { 0 };
+
+        if (OpenIMP_FS_IspWindow)
+            OpenIMP_FS_IspWindow(c, &w);
+        if (!w.known || (!w.org[0] && !w.org[1] && w.frame[0] == w.len[0] && w.frame[1] == w.len[1]))
+            continue;
+        for (b = 0; b < 4; b++)
+            if (isp_mask_cut[(c * 4 + b) * ISP_MASK_BLOCK_SIZE])
+                __atomic_store_n(&isp_mask_drop[c], ISP_MASK_HOLD, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&isp_mask_lock);
+}
+
+static void isp_mask_move_end(void)
+{
+    uint8_t hold;
+    int c;
+
+    pthread_mutex_lock(&isp_mask_lock);
+    if (isp_mask_set && isp_mask_send(isp_mask_raw) != 0) {
+        isp_mask_stale = 1;
+        IMP_LOG(LOG_ERR, "IMP-ISP", "ISP masks not taken by the driver after a mirror / zoom change");
+    }
+    for (c = 0; c < 3; c++) {
+        hold = ISP_MASK_HOLD;
+        (void)__atomic_compare_exchange_n(&isp_mask_drop[c], &hold, ISP_MASK_DROP, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+    }
+    pthread_mutex_unlock(&isp_mask_lock);
 }
 
 static int isp_mask_tuning_up(void)
@@ -4958,6 +5113,13 @@ int IMP_ISP_Tuning_GetMask(void *attr)
         return -1;
     }
     ret = tseries_tuning_get_ptr(TISP_CID_MASK, attr);
+    if (ret == 0) {
+        /* the driver has the coordinates of the mask unit (#2488) */
+        pthread_mutex_lock(&isp_mask_lock);
+        if (isp_mask_set && memcmp(attr, isp_mask_sent, ISP_MASK_ATTR_SIZE) == 0)
+            memcpy(attr, isp_mask_cut, ISP_MASK_ATTR_SIZE);
+        pthread_mutex_unlock(&isp_mask_lock);
+    }
     if (ret != 0) {
         imp_log_fun(6, IMP_Log_Get_Option(), 2, "IMP-ISP",
             "/home/user/git/proj/sdk-lv3/src/imp/isp/isp_tseries.c", 0x10c4,
