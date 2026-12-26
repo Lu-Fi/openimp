@@ -15,10 +15,14 @@ static int failures;
 
 static int poll_done, poll_ret;
 
+static int get_block;                   /* 1: GetStream(block) instead of PollingStream(chn, 0) */
+
 static void *poller(void *arg)
 {
     (void)arg;
-    poll_ret = IMP_Encoder_PollingStream(0, 0);
+    IMPEncoderStream st;
+
+    poll_ret = get_block ? IMP_Encoder_GetStream(0, &st, 1) : IMP_Encoder_PollingStream(0, 0);
     __atomic_store_n(&poll_done, 1, __ATOMIC_RELEASE);
     return NULL;
 }
@@ -82,8 +86,16 @@ int main(void)
     CHECK(IMP_Encoder_UnRegisterChn(0) == 0);
     CHECK(poll_ends(t) && poll_ret == -1);
 
-    /* a timed poll still ends */
+    /* #2335: GetStream(block) waits longer than its old limit of 1 s, too */
     ch->registered = 1;
+    get_block = 1;
+    CHECK(poll_waits(&t));
+    usleep(1300000);
+    CHECK(!__atomic_load_n(&poll_done, __ATOMIC_ACQUIRE));
+    CHECK(IMP_Encoder_StopRecvPic(0) == 0);
+    CHECK(poll_ends(t) && poll_ret != 0);
+
+    /* a timed poll still ends */
     t0 = p2_monotonic_us();
     CHECK(IMP_Encoder_PollingStream(0, 20) == -1);
     CHECK(p2_monotonic_us() - t0 < 1000000u);

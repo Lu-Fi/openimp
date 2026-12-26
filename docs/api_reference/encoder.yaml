@@ -97,7 +97,7 @@ functions:
     params:
       encChn: "Channel number."
       stream: "Receives the pack list and the stream description."
-      block: "Non-zero waits for a stream (up to 1 second, as `PollingStream` does), zero returns at once."
+      block: "Non-zero waits without a limit until a stream is there (StopRecvPic, UnRegisterChn and DestroyChn end the wait with an error), zero returns at once."
     returns: "0 on success, -1 when there is no stream (timeout or `block` 0 without a ready stream), the channel is invalid, or on error."
     notes: "A stream is one picture, in several packs (parameter sets and slices). Return it with `ReleaseStream` before you take the next one: OpenIMP keeps one outstanding stream per channel."
     diff: "On T40 and T41 the picture is encoded when the application polls, not ahead of time; the encoder keeps at most one finished stream."
