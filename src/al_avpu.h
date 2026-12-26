@@ -273,6 +273,7 @@ typedef struct ALAvpuContext {
     volatile int irq_thread_started;
     volatile int irq_thread_exited;
     volatile int irq_wait_errno;
+    volatile unsigned int irq_wait_failures; /* WAIT_IRQ errors in a row */
     volatile int last_irq_id;
     int t31_irq_dispatch;        /* T31: callback runs for a delivered IRQ */
 

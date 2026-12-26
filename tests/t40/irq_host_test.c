@@ -44,6 +44,20 @@ static int irq_n;
 static int unblocked[NFD];
 static int unblock_calls;
 static int waiters;
+static volatile int wait_errors;
+static int create_errors;
+
+/* pthread_create that fails create_errors times (#2234) */
+int __real_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg)
+{
+    if (create_errors > 0) {
+        create_errors--;
+        return EAGAIN;
+    }
+    return __real_pthread_create(t, a, f, arg);
+}
 /* register file + write log of the fake core */
 static uint32_t regs[0x10000 / 4];
 static int mask_zero_writes, reset_writes, gate_writes, pool_closes;
@@ -83,6 +97,12 @@ long fake_syscall(long nr, ...)
         unblock_calls++;
         pthread_cond_broadcast(&fc);
     } else if (cmd == AL_CMD_IP_WAIT_IRQ) {
+        if (wait_errors > 0) {          /* #2234: WAIT_IRQ fails */
+            wait_errors--;
+            pthread_mutex_unlock(&fm);
+            errno = EIO;
+            return -1;
+        }
         waiters++;
         while (!irq_n && !unblocked[fd])
             pthread_cond_wait(&fc, &fm);
@@ -379,6 +399,50 @@ static void many_channel_cases(void)
     CHECK(g_tseries_irq_host == NULL);
 }
 
+/* #2234: an ioctl error does not end the shared waiter, and a channel that
+ * could not join is refused instead of waiting for pictures without IRQs */
+static void waiter_error_cases(void)
+{
+    ALAvpuContext *a = mk(6), *b = mk(7);
+
+    CHECK(g_tseries_irq_host == NULL);
+    pthread_mutex_lock(&fm);
+    wait_errors = 3;
+    pthread_mutex_unlock(&fm);
+    CHECK(avpu_t41_irq_host_get(a) == 0);
+    own(a);
+    inject(0);
+    settle();
+    CHECK(wait_errors == 0 && hits[6] == 1);
+    CHECK(g_tseries_irq_host && g_tseries_irq_host->irq_thread_running &&
+          g_tseries_irq_host->irq_wait_failures == 0);
+    CHECK(avpu_t41_irq_host_put(a) == 0);
+    /* it also ends on request while every WAIT_IRQ fails */
+    pthread_mutex_lock(&fm);
+    wait_errors = 1 << 30;
+    pthread_mutex_unlock(&fm);
+    CHECK(avpu_t41_irq_host_get(a) == 0);
+    usleep(30000);
+    CHECK(avpu_t41_irq_host_put(a) == 0 && g_tseries_irq_host == NULL);
+    pthread_mutex_lock(&fm);
+    wait_errors = 0;
+    unblocked[7] = 0;
+    pthread_mutex_unlock(&fm);
+
+    create_errors = 1;
+    CHECK(avpu_t40_require_irq_waiter(b) != 0 && !b->irq_thread_started);
+    CHECK(avpu_t40_require_irq_waiter(b) == 0 && b->irq_thread_started);
+    CHECK(avpu_t40_require_irq_waiter(b) == 0);
+    own(b);
+    inject(0);
+    settle();
+    CHECK(hits[7] == 1);
+    CHECK(avpu_t41_irq_host_put(b) == 0);
+    unblocked[6] = unblocked[7] = 0;
+    unblock_calls = 0;
+    hits[6] = hits[7] = 0;
+}
+
 int main(void)
 {
     /* b's fd only tells the callbacks apart: the waiter keeps a's fd */
@@ -453,6 +517,7 @@ int main(void)
     }
     destroy_cases();
     many_channel_cases();
+    waiter_error_cases();
     if (fails)
         return 1;
     printf("t40 irq host: OK\n");

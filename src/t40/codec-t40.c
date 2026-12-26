@@ -8031,6 +8031,7 @@ static void* avpu_irq_thread(void* arg)
     ctx->irq_thread_started = 1;
     ctx->irq_thread_exited = 0;
     ctx->irq_wait_errno = 0;
+    ctx->irq_wait_failures = 0;
     ctx->last_irq_id = -1;
 
     LOG_CODEC("IRQ thread: started for fd=%d", fd);
@@ -8056,15 +8057,20 @@ static void* avpu_irq_thread(void* arg)
                 }
                 continue;
             }
-            if (errno != EINTR) {
-                ctx->irq_wait_errno = errno;
-                LOG_CODEC("IRQ thread: WAIT_IRQ failed: %s (%d)", strerror(errno), errno);
-            }
-            break;
+            /* The channels share this thread for as long as they live: when
+             * it ended here, nobody started a new one and every picture ran
+             * into the 2 s limit (#2234).  Try again, 100 times a second. */
+            ctx->irq_wait_errno = errno;
+            if (ctx->irq_wait_failures++ % 1000u == 0u)
+                IMP_LOG_ERR("Codec", "IRQ thread: WAIT_IRQ failed: %s (%d), trying again",
+                            strerror(errno), errno);
+            usleep(10000);
+            continue;
         }
 
         uint32_t irq_id = *p_irq;
         ctx->irq_wait_errno = 0;
+        ctx->irq_wait_failures = 0;
         eintr_streak = 0;
 
         /* OEM: if (var_28 u>= 0x14) fprintf(stderr, ...) */
@@ -8210,6 +8216,22 @@ static int avpu_t41_irq_host_get(ALAvpuContext *ctx)
     pthread_mutex_unlock(&g_tseries_irq_host_lock);
     return 0;
 }
+
+#if defined(AVPU_T40_NATIVE)
+/* T40 has no completion polling (T31 has): a channel without the shared
+ * waiter would run every picture into the 2 s limit with the core lock held.
+ * 0: joined, else the encoder setup fails and the next picture tries again
+ * (#2234). */
+static int avpu_t40_require_irq_waiter(ALAvpuContext *ctx)
+{
+    static unsigned int failed;
+    int ret = avpu_t41_irq_host_get(ctx);
+
+    if (ret && failed++ % 250u == 0u)
+        IMP_LOG_ERR("Codec", "AVC: cannot join the AVPU IRQ waiter (%d), no pictures", ret);
+    return ret;
+}
+#endif
 
 static unsigned int avpu_t41_irq_host_put(ALAvpuContext *ctx)
 {
@@ -12796,7 +12818,9 @@ static int t31_hwjpeg_irq_waiter_running(void)
     int running;
 
     pthread_mutex_lock(&g_tseries_irq_host_lock);
-    running = g_tseries_irq_host != NULL && g_tseries_irq_host->irq_thread_running;
+    /* a waiter that has failed for a second does not count (#2234) */
+    running = g_tseries_irq_host != NULL && g_tseries_irq_host->irq_thread_running &&
+              g_tseries_irq_host->irq_wait_failures < 100u;
     pthread_mutex_unlock(&g_tseries_irq_host_lock);
     return running;
 }
@@ -14026,11 +14050,9 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                                 IMP_LOG_ERR("Codec", "AVC: cannot join the AVPU IRQ waiter, completions only by polling");
 #elif defined(AVPU_T40_NATIVE)
                             /* Same shape on T40: the waiter must outlive
-                             * the channel that started it. */
-                            if (avpu_t41_irq_host_get(&enc->avpu) == 0)
-                                LOG_CODEC("AVPU: joined shared WaitInterruptThread");
-                            else
-                                IMP_LOG_ERR("Codec", "AVC: cannot join the AVPU IRQ waiter, completions only by polling");
+                             * the channel that started it. A failure is
+                             * handled with the buffers, below. */
+                            (void)avpu_t41_irq_host_get(&enc->avpu);
 #else
                             int start_irq_thread = 1;
 #if defined(PLATFORM_T40) || defined(PLATFORM_T31)
@@ -14472,6 +14494,12 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                             required_dma_ok = required_dma_ok &&
                                 enc->avpu.ref_buf.map &&
                                 enc->avpu.rec_trace_buf.map;
+#if defined(AVPU_T40_NATIVE)
+                            if (required_dma_ok &&
+                                (!enc->avpu.irq_mutex ||
+                                 avpu_t40_require_irq_waiter(&enc->avpu)))
+                                required_dma_ok = 0;
+#endif
 #elif defined(PLATFORM_T41)
                             required_dma_ok = required_dma_ok &&
                                 enc->avpu.rec_trace_buf.map &&
@@ -14503,7 +14531,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
 
                                 /* tried again with every picture */
                                 if (__sync_fetch_and_add(&refused, 1u) % 250u == 0u)
-                                    IMP_LOG_ERR("Codec", "AVPU: no memory for the encoder buffers of a %ux%u channel (stream %d of %d, cl %d, interm %d, rec %d, ref %d, ep3 %d), no pictures\n",
+                                    IMP_LOG_ERR("Codec", "AVPU: no memory or no IRQ waiter for the encoder buffers of a %ux%u channel (stream %d of %d, cl %d, interm %d, rec %d, ref %d, ep3 %d), no pictures\n",
                                                 width, height,
                                                 enc->avpu.stream_bufs_used,
                                                 enc->avpu.stream_buf_count, cl_ok,
