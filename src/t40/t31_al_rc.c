@@ -992,6 +992,16 @@ static int32_t overflow_delta(const T31AlRcState *st, int32_t static_flag)
     return v * st->step;
 }
 
+/* Predicted bits of the @remaining pictures of the GOP, @n of size @a to one
+ * of size @b (0x54004).  The OEM keeps the low 32 bits: with a long GOP and
+ * the large P pictures of a scene that gets busy at a low QP (330 x 6.6 Mbit
+ * at 1080p, 80 x 26 Mbit at 4K) the budget then reads as large and the QP
+ * stays at the minimum for the GOP (#2436). */
+static int64_t gop_need(int32_t remaining, uint32_t n, int32_t a, int32_t b)
+{
+    return (int64_t)udiv64(U64(remaining) * U64(n * (uint32_t)a + (uint32_t)b), n + 1u);
+}
+
 /* Ioii 0x54820: picture analysis, yields the QP delta */
 static void analyse(T31AlRcState *st, const T31AlRcPicture *pic,
                     const T31AlRcStatus *status, uint32_t size_in,
@@ -1210,7 +1220,8 @@ remaining_pictures:
             goto clamp_only;
         } else {
             int32_t q = st->qp + *delta + st->ip_delta;
-            int32_t pred_i, need, avail, v;
+            int32_t pred_i;
+            int64_t need, avail, v;     /* 64 bits: see gop_need */
             uint32_t a2;
 
             if (q < 0) q = 0;
@@ -1221,13 +1232,11 @@ remaining_pictures:
             if (a2 == 0 && st->flag320) {
                 uint32_t k = st->flag321;
 
-                need = (int32_t)LO32(udiv64(U64(remaining) * U64(k * (uint32_t)pred_p + (uint32_t)pred_3),
-                                            (uint64_t)(int64_t)(int32_t)(k + 1u)));
+                need = gop_need(remaining, k, pred_p, pred_3);
             } else {
-                need = (int32_t)LO32(udiv64(U64(remaining) * U64(a2 * (uint32_t)pred_b + (uint32_t)pred_p),
-                                            (uint64_t)(int64_t)(int32_t)(a2 + 1u)));
+                need = gop_need(remaining, a2, pred_b, pred_p);
             }
-            avail = (int32_t)((uint32_t)remaining * st->max_frame + (uint32_t)level);
+            avail = (int64_t)remaining * st->max_frame + level;
             v = avail - need;
             if (v < sdiv4((int32_t)cpb) + pred_i) {
                 if (*delta > 0)
@@ -1342,7 +1351,8 @@ static void cbr_update(T31AlRcState *st, const T31AlRcPicture *pic,
     uint32_t type = pic->type;          /* t2 */
     uint32_t gl, gop_mode, nb, s5 = 0, target = 1u, sum = 0, s4k = 0, v1u, v0u;
     int32_t static_flag, delta = 0, v, qp;
-    int32_t level0, tf, il_old, remaining, budget, cpb, m, tb10;
+    int32_t level0, tf, il_old, remaining, cpb, m, tb10;
+    int64_t budget;                     /* 64 bits: see gop_need */
     int32_t extra_i = 0;                /* sp116 */
     int32_t pb = 0, pp = 0, p3 = 0, npc = 0;
     uint8_t opt, f320;
@@ -1508,7 +1518,7 @@ remaining_pictures:
         v = sdiv32((int32_t)((uint32_t)st->flag321 * (uint32_t)pp + (uint32_t)p3),
                    (int32_t)st->flag321 + 1);
     /* 0x53894 */
-    budget = (int32_t)((uint32_t)level0 + (uint32_t)(tf - v) * (uint32_t)remaining);
+    budget = (int64_t)level0 + (int64_t)(tf - v) * remaining;
     tb10 = (int32_t)st->target_bitrate / 10;
     m = tb10;
     if (!(m < (int32_t)(h->cpb_bits - (uint32_t)il_old)))
@@ -1564,7 +1574,7 @@ remaining_pictures:
     }
     (void)size;
 #ifdef T31_AL_RC_DEBUG
-    fprintf(stderr, "iiii: lvl0=%d tf=%d target=%u size_in=%u rem=%d budget=%d m=%d delta=%d static=%d\n", level0, tf, target, size_in, remaining, budget, m, delta, static_flag);
+    fprintf(stderr, "iiii: lvl0=%d tf=%d target=%u size_in=%u rem=%d budget=%d m=%d delta=%d static=%d\n", level0, tf, target, size_in, remaining, (int)budget, m, delta, static_flag);
 #endif
     /* 0x53a30 */
     predict3(st, delta, cpb, &pb, &pp, &p3);
@@ -1622,7 +1632,7 @@ remaining_pictures:
         s5 = nb;
     } else {
         /* 0x53f6c */
-        uint32_t base = (uint32_t)tf * (uint32_t)remaining + (uint32_t)level0;
+        int64_t base = (int64_t)tf * remaining + level0;
         int32_t c4;
 
         if (!st->opt_flag)
@@ -1630,12 +1640,10 @@ remaining_pictures:
         if (nb == 0u && f320) {
             uint32_t k = st->flag321;
 
-            budget = (int32_t)(base - LO32(udiv64(U64(remaining) * U64((uint32_t)pp * k + (uint32_t)p3),
-                                                  (uint64_t)(int64_t)(int32_t)(k + 1u))));
+            budget = base - gop_need(remaining, k, pp, p3);
             s5 = 0;
         } else {
-            budget = (int32_t)(base - LO32(udiv64(U64(remaining) * U64(nb * (uint32_t)pb + (uint32_t)pp),
-                                                  (uint64_t)(int64_t)(int32_t)(nb + 1u))));
+            budget = base - gop_need(remaining, nb, pb, pp);
             s5 = nb;
         }
         /* 0x54024 */
@@ -1651,7 +1659,7 @@ remaining_pictures:
     }
     /* 0x53b70 */
 #ifdef T31_AL_RC_DEBUG
-    fprintf(stderr, "iiii: b70 delta=%d budget=%d s5=%u\n", delta, budget, s5);
+    fprintf(stderr, "iiii: b70 delta=%d budget=%d s5=%u\n", delta, (int)budget, s5);
 #endif
     gl = st->gop_length;
     type = pic->type;
