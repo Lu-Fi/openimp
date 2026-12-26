@@ -6,6 +6,7 @@
  */
 #include <errno.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,19 @@
 #include "isp/isp_tseries_dev.h"
 
 static int ioctl_calls, last_val = -1;
+static int app_call;                    /* an application call lands inside the next one of AUTO */
+static uint16_t ccm[9];                 /* last table write (0x8000161) */
+static int ccm_writes;
+static int af_calls, af_val;             /* anti-flicker controls only (0x980918) */
+
+int IMP_Log_Get_Option(void) { return 0; }
+void imp_log_fun(int level, int option, int type, ...) { (void)level; (void)option; (void)type; }
+
+static void *app_thread(void *arg)
+{
+    IMP_ISP_Tuning_SetAntiFlickerAttr(IMPISP_ANTIFLICKER_60HZ);
+    return arg;
+}
 
 int __wrap_ioctl(int fd, unsigned long req, ...)
 {
@@ -31,6 +45,23 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
     __builtin_va_end(ap);
     ioctl_calls++;
     last_val = p[1];
+    if (p[0] == 0x980918) {
+        af_calls++;
+        af_val = p[1];
+    }
+    if (p[0] == 0 && p[1] == 0x8000161) {
+        char *table = *(char **)&p[2];
+
+        memcpy(ccm, *(void **)(table + 24), sizeof(ccm));
+        ccm_writes++;
+    }
+    if (app_call) {
+        pthread_t t;
+
+        app_call = 0;
+        pthread_create(&t, NULL, app_thread, NULL);
+        pthread_join(t, NULL);
+    }
     return 0;
 }
 
@@ -122,17 +153,21 @@ int main(int argc, char **argv)
         CHECK(state_val("analyses=") == 99999, "off: no state file");
         /* re-exec in each mode (the env is read once) */
         {
-            static const char *const cmds[5][2] = {
+            static const char *const cmds[9][2] = {
                 { "OPENIMP_FLICKER_PLUS=1 OPENIMP_FLICKER_PLUS_INTERVAL=0", "detect" },
                 { "OPENIMP_FLICKER_PLUS=2 OPENIMP_FLICKER_PLUS_INTERVAL=0 OPENIMP_FLICKER_PLUS_HOLD=0", "auto" },
                 { "OPENIMP_FLICKER_PLUS=2 OPENIMP_FLICKER_PLUS_INTERVAL=0 OPENIMP_FLICKER_PLUS_HOLD=0", "user" },
                 { "OPENIMP_FLICKER_PLUS=1 OPENIMP_FLICKER_PLUS_INTERVAL=0", "blind" },
                 { "OPENIMP_FLICKER_PLUS=1 OPENIMP_FLICKER_PLUS_INTERVAL=0", "drop" },
+                { "OPENIMP_FLICKER_PLUS=2 OPENIMP_FLICKER_PLUS_INTERVAL=0", "retry" },
+                { "OPENIMP_FLICKER_PLUS=2 OPENIMP_FLICKER_PLUS_INTERVAL=0", "race" },
+                { "OPENIMP_FLICKER_PLUS=1 OPENIMP_FLICKER_PLUS_INTERVAL=0 OPENIMP_FLICKER_PLUS_THR=-5 OPENIMP_FLICKER_PLUS_AMP=-1", "env" },
+                { "OPENIMP_CCM_FILE=/tmp/openimp_ccm_test.txt", "ccm" },
             };
             char cmd[512];
             int k;
 
-            for (k = 0; k < 5; k++) {
+            for (k = 0; k < 9; k++) {
                 snprintf(cmd, sizeof(cmd), "%s %s %s", cmds[k][0], argv[0], cmds[k][1]);
                 if (system(cmd))
                     failures++;
@@ -185,6 +220,50 @@ int main(int argc, char **argv)
             frame(50);
         CHECK(state_val("pair_drops=") == 1 && state_val("decision=") == 50, "drop: one drop, then decided");
         printf("flicker glue drop: %s\n", failures ? "FAIL" : "ok");
+    } else if (!strcmp(argv[1], "retry")) {
+        /* I-44: tuning is off when the flicker is seen; AUTO tries again when it is on */
+        dev.tuning_state = 0;
+        for (i = 0; i < 14; i++)
+            frame(50);
+        CHECK(state_val("decision=") == 50 && af_calls == 0 && state_val("auto_set=") == 0, "retry: refused");
+        dev.tuning_state = 2;
+        for (i = 0; i < 6; i++)
+            frame(50);
+        CHECK(af_calls == 1 && af_val == IMPISP_ANTIFLICKER_50HZ && state_val("auto_set=") == 1, "retry: set");
+        /* a new tuning session starts from the bin: the grid is set again */
+        dev.tuning = NULL;
+        CHECK(IMP_ISP_EnableTuning() == 0, "retry: new session");
+        af_calls = 0;
+        for (i = 0; i < 6; i++)
+            frame(50);
+        CHECK(af_calls == 1 && af_val == IMPISP_ANTIFLICKER_50HZ, "retry: set in the new session");
+        IMP_ISP_DisableTuning();
+        printf("flicker glue retry: %s\n", failures ? "FAIL" : "ok");
+    } else if (!strcmp(argv[1], "race")) {
+        /* I-43: the application's call during AUTO's own call is the application's */
+        app_call = 1;
+        for (i = 0; i < 14; i++)
+            frame(50);
+        CHECK(app_call == 0 && state_val("user_fixed=") == 1, "race: 60 Hz of the application counts");
+        printf("flicker glue race: %s\n", failures ? "FAIL" : "ok");
+    } else if (!strcmp(argv[1], "env")) {
+        /* I-46: values that are no threshold fall back to the default */
+        for (i = 0; i < 14; i++)
+            frame(0);
+        CHECK(state_val("raised50=") == 0 && state_val("raised60=") == 0 && state_val("analyses=") >= 6, "env: no flag");
+        printf("flicker glue env: %s\n", failures ? "FAIL" : "ok");
+    } else if (!strcmp(argv[1], "ccm")) {
+        /* I-47: a bad second line of a light source does not mix into the good first one */
+        FILE *f = fopen("/tmp/openimp_ccm_test.txt", "w");
+
+        if (!f)
+            return 77;
+        fputs("A 1 0 0 0 1 0 0 0 1\nA 2 2 2 2 99 2 2 2 2\n", f);
+        fclose(f);
+        IMP_ISP_Tuning_SetISPRunningMode(IMPISP_RUNNING_MODE_NIGHT);
+        CHECK(ccm_writes == 1 && ccm[0] == 0x100 && ccm[1] == 0 && ccm[4] == 0x100, "ccm: the good line only");
+        unlink("/tmp/openimp_ccm_test.txt");
+        printf("t20 ccm file: %s\n", failures ? "FAIL" : "ok");
     } else {
         IMP_ISP_Tuning_SetAntiFlickerAttr(IMPISP_ANTIFLICKER_50HZ);
         ioctl_calls = 0;
