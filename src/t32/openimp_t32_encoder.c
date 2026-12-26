@@ -101,6 +101,9 @@ int OpenIMP_T32_EncQpgAIOn(int encChn);         /* SetChnQpgAIEnable (openimp_t3
 /* vendor T32 2.2.0 (libimp 98071ecd) CreateGroup `slti a0,12` 0xdaa18, CreateChn `slti a0,16` 0xdbec4, RegisterChn
  * 0xdd488 / 0xdd4ac; T33 2.0.2.1 (uclibc libimp 86fb2851) CreateGroup 0xe136c, CreateChn 0xe27d0 (#2301 #2302) */
 #define T32_ENC_GROUPS      12
+/* engine status words: bit 0 end of the picture, the BSFULL bit of each (kernel soc_vpu helix.h / hera.h) */
+#define T33_JPEG_ST_BSFULL  (1u << 4)
+#define T32_HERA_ST_BSFULL  (1u << 1)
 #define T32_ENC_CHNS        16
 #define T32_ENC_MAX_STREAMS T32_ENCQ_MAX
 #define T32_ENC_DEF_STREAMS 3
@@ -632,6 +635,21 @@ static void jpeg_fill_job(struct t32_enc_chn *e, const IMPFrameInfo *f, const T3
 static inline int sec_take(struct t32_enc_chn *e, uint8_t *out, uint32_t cap, uint32_t *at,
                            uint32_t from, uint32_t to, int half);
 
+/*
+ * Section mode off (#2409): the whole picture in one CHANNEL_RUN, as vendor 2.0.2.1 for all three codecs (byte
+ * "section mode" 0: JPEG 0x47598, H.264 0x4682c, H.265 0x637f8; 2.2.0 H.264 0x43ae8, JPEG 0x448c8).  The driver
+ * waits, resets and releases the engine on every result, so no job is left stopped at a section.
+ * @part: the engine stopped at a full section without the end of the picture (status bit 0), the data is not whole.
+ */
+static int whole_run(struct t32_enc_chn *e, uint32_t vpu_id, const T32VpuBuf *job, uint32_t bsfull, T32VpuResult *r,
+                     int *part)
+{
+    if (OpenIMP_T32_VpuRun(&e->vpu, vpu_id, t32_vpu_buf_pa(job), r) != 0)
+        return -1;
+    *part = r->rc == 0 && (r->status & bsfull) && !(r->status & 1u);
+    return 0;
+}
+
 #ifdef PLATFORM_T33
 /*
  * T33 (#391): vendor libimp 2.0.2.1 runs the JPEG engine in sections:
@@ -664,17 +682,17 @@ static int jpeg_encode_sections(struct t32_enc_chn *e, const IMPFrameInfo *f, st
         j->limit_bs_len = t33_jpeg_limit(e->avc.section_kb, e->avc.bs_bytes);
         j->bsfull_jpeg_intr_size = e->avc.section_kb;
         OpenIMP_T32_VpuFlush(j, T32_JPEG_JOB_BYTES, OI_T32_VPU_FLUSH_WBACK);
-        if (OpenIMP_T32_VpuStart(&e->vpu, T32_JPEG_VPU_ID, t32_vpu_buf_pa(&e->job)) != 0)
+        if (!sec) {
+            if (whole_run(e, T32_JPEG_VPU_ID, &e->job, T33_JPEG_ST_BSFULL, &r, &full) != 0)
+                return -1;
+        } else if (OpenIMP_T32_VpuStart(&e->vpu, T32_JPEG_VPU_ID, t32_vpu_buf_pa(&e->job)) != 0) {
             return -1;
-        for (;;) {
+        }
+        while (sec) {
             if (OpenIMP_T32_VpuWaitBsFull(&e->vpu, &r) != 0)
                 return -1;
             if (r.rc != OI_T32_VPU_RET_HERA_BSFULL)
                 break;
-            if (!sec) {                 /* no section stop is set (#784): not expected */
-                full = 1;
-                break;
-            }
             /* a full half, as vendor ijpege_encode (#742) */
             if (r.output_len >= (k + 1u) * sec) {
                 if (sec_take(e, t32_vpu_buf_va(&s->bs), s->bs.size, &at, k * sec, (k + 1u) * sec,
@@ -691,7 +709,10 @@ static int jpeg_encode_sections(struct t32_enc_chn *e, const IMPFrameInfo *f, st
             *len = at;
             return 0;
         }
-        if (r.rc != 0 || !r.output_len || index >= T32_JPEG_MAX_QP) {
+        /* over limit_bs_len (mode off): no data, a lower quality as on the T32 */
+        if ((r.rc != 0 || !r.output_len) && r.rc != OI_T32_VPU_RET_JPEG_BSLESS)
+            index = T32_JPEG_MAX_QP;
+        if (index >= T32_JPEG_MAX_QP) {
             IMP_LOG_ERR(TAG, "JPEG job: result 0x%lx status 0x%x length %u", r.rc, r.status,
                         r.output_len);
             return -1;
@@ -1425,17 +1446,17 @@ static int hera_run(struct t32_enc_chn *e, uint32_t pairs, uint8_t *out, uint32_
 
     OpenIMP_T32_VpuFlush(t32_vpu_buf_va(&a->list), pairs * 8u, OI_T32_VPU_FLUSH_WBACK);
     a->have_ref = 0;                    /* the reconstruction overwrites the reference */
-    if (OpenIMP_T32_VpuStart(&e->vpu, T32_HERA_VPU_ID, t32_vpu_buf_pa(&a->list)) != 0)
+    if (!sec) {
+        if (whole_run(e, T32_HERA_VPU_ID, &a->list, T32_HERA_ST_BSFULL, &r, &full) != 0)
+            return -1;
+    } else if (OpenIMP_T32_VpuStart(&e->vpu, T32_HERA_VPU_ID, t32_vpu_buf_pa(&a->list)) != 0) {
         return -1;
-    for (;;) {
+    }
+    while (sec) {
         if (OpenIMP_T32_VpuWaitBsFull(&e->vpu, &r) != 0)
             return -1;
         if (r.rc != OI_T32_VPU_RET_HERA_BSFULL)
             break;
-        if (!sec) {                     /* no section stop is set (#784): not expected */
-            full = 1;
-            break;
-        }
         /* vendor i264e (#742): the length at a BSFULL stop already counts
          * the first bytes of the next half (T33L: 256033 at the first
          * 256000 byte stop), so each stop takes exactly one full half;

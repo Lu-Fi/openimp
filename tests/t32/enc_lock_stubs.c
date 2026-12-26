@@ -24,12 +24,14 @@ void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
     va_end(ap);
 }
 #define Z(f) int f(void); int f(void) { return 0; }
+/* a test may bring its own (enc_whole_test.c, #2409) */
+#define W(f) int f(void); int __attribute__((weak)) f(void) { return 0; }
 Z(IMP_FrameSource_GetChnAttr) Z(OpenIMP_FrameSource_ReleaseSinkFrame) Z(OpenIMP_T32_EncJpegMultiSection)
-Z(OpenIMP_T32_EncSections) Z(OpenIMP_T32_EncTakeRdBufShareOff) Z(OpenIMP_T32_FsFrameLayout)
+W(OpenIMP_T32_EncSections) Z(OpenIMP_T32_EncTakeRdBufShareOff) Z(OpenIMP_T32_FsFrameLayout)
 Z(OpenIMP_T32_IvdcEncStart) Z(OpenIMP_T32_IvdcEncStop) Z(OpenIMP_T32_IvdcMode) Z(OpenIMP_T32_SystemInitDone)
 Z(OpenIMP_T32_VpuClose) Z(OpenIMP_T32_VpuFlush) Z(OpenIMP_T32_VpuOpen) Z(OpenIMP_T32_VpuReadReg)
-Z(OpenIMP_T32_VpuRelease) Z(OpenIMP_T32_VpuRequest) Z(OpenIMP_T32_VpuRun) Z(OpenIMP_T32_VpuSetBsFull)
-Z(OpenIMP_T32_VpuStart) Z(OpenIMP_T32_VpuWait) Z(OpenIMP_T32_VpuWaitBsFull) Z(OpenIMP_T32_VpuWriteReg)
+Z(OpenIMP_T32_VpuRelease) Z(OpenIMP_T32_VpuRequest) W(OpenIMP_T32_VpuRun) W(OpenIMP_T32_VpuSetBsFull)
+W(OpenIMP_T32_VpuStart) Z(OpenIMP_T32_VpuWait) W(OpenIMP_T32_VpuWaitBsFull) Z(OpenIMP_T32_VpuWriteReg)
 Z(openimp_t33_resize_c) Z(t32_h264_escape) Z(t32_h264_pps) Z(t32_h264_sar_idc) Z(t32_h264_slice_head)
 Z(t32_h264_sps) Z(t32_h265_slice_head)
 /* #2299: an H.265 channel needs non-empty VPS / SPS / PPS lengths (the sf check creates one) */
@@ -39,6 +41,6 @@ Z(t32_hera_h264_list)  Z(t32_hera_h265_list) Z(t32_hera_ring_prev)
 Z(t32_rc_default_attr) Z(t32_rc_end) Z(t32_rc_end_rows) Z(t32_rc_fixqp_take) Z(t32_rc_gdr)
 Z(t32_rc_h265_tables) Z(t32_rc_idr_params) Z(t32_rc_idr_rows) Z(t32_rc_map) Z(t32_rc_map_roi) Z(t32_rc_motion) Z(t32_rc_pskip)
 Z(t32_rc_qpgai) Z(t32_rc_roi) Z(t32_rc_row_regs) Z(t32_rc_set_param)
-Z(t32_rc_slice) Z(t32_rc_start) Z(t32_rc_vendor_rate) Z(t32_rc_yuv_h264_defaults) Z(t33_hera_h264_list)
+Z(t32_rc_slice) Z(t32_rc_start) Z(t32_rc_vendor_rate) Z(t32_rc_yuv_h264_defaults) W(t33_hera_h264_list)
 Z(t33_hera_h265_hdr) Z(t33_hera_h265_list)  
 

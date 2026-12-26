@@ -106,7 +106,7 @@ FSPM_DEPS := $(FSPM_SRC) $(PROJECT_DIR)/src/t32/openimp_t32_fs.c $(PROJECT_DIR)/
 FSPM_BIN := $(BUILD)/t32-fs-pm2307-test
 FSPM33_BIN := $(BUILD)/t33-fs-pm2307-test
 
-.PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes snapraw
+.PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes enc-whole snapraw
 # check = check-main + check-timing.  The top-level `make check` runs check-main in its parallel part and
 # check-timing (encoder stream queue drain, encoder lock / E1 API threads, encoder codes with PollingStream waits:
 # timing-sensitive under host load) alone in its serial part (#2348).
@@ -126,6 +126,7 @@ check-timing: $(ENCQ_BIN)
 	$(ENCQ_BIN)
 	$(MAKE) enc-lock
 	$(MAKE) enc-codes
+	$(MAKE) enc-whole
 
 check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN) $(FSPM_BIN) $(FSPM33_BIN)
 	$(YUVRC_BIN)
@@ -383,6 +384,14 @@ ifneq ($(T33_VUI_HEADERS),)
 	$(call enc_lock_run,t33-codes,-DPLATFORM_T33,$(T33_VUI_HEADERS),enc_codes_test.c,)
 else
 	$(call vendor_hdr_missing,t33 enc-codes,T33_HEADERS,T33 2.0.2.1)
+endif
+
+# #2409 (review E3-39): T33 section mode off = one CHANNEL_RUN a picture, as vendor 2.0.2.1 (same objects as enc-lock)
+enc-whole: enc_whole_test.c $(ENC_LOCK_SRC)
+ifneq ($(T33_VUI_HEADERS),)
+	$(call enc_lock_run,t33-whole,-DPLATFORM_T33,$(T33_VUI_HEADERS),enc_whole_test.c,)
+else
+	$(call vendor_hdr_missing,t33 enc-whole,T33_HEADERS,T33 2.0.2.1)
 endif
 
 # #2222 / #2235 / #2311: include/imp against the vendor T32 2.2.0 / T33 2.0.2.1 headers: tests/abi (its own check step for
