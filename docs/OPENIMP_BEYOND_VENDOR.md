@@ -1100,3 +1100,4 @@ T40 and T41: not measured. Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
 - `IMP_ISP_Tuning_DisableMovestate` without a captured block (no EnableMovestate before, or its read failed) only asks for the IDR picture. Vendor (T31 1.1.6 0x933c8): sends a zero block with all enable bytes, that is maximum integration time 0 and sinter / temper limits 0, which the open T10 / T20 / T30 drivers apply. `EnableMovestate` with a zero divisor in the captured block does not trap (T10 to T31).
 - T10, T20, T30 `IMP_ISP_Tuning_SetISPHVflip` sends the horizontal and the vertical flip as two controls (vendor: one word, 0x80000e2); one frame with only one flip is possible, and if the second fails the first stays.
 - T23 also exports `Set/GetSceneMode` and `Set/GetColorfxMode` (not in vendor 1.3.0).
+- T30 NCU bin (1.0.4 and 1.0.5 layout) with a zero block size: the parameter update stops and the last committed values stay. Vendor: integer divide trap, the streamer dies.
