@@ -214,7 +214,7 @@ FS_DEPS := $(FS_SOURCES) $(ROOT)/src/kernel_interface.h \
 	$(ROOT)/src/video_drop.h $(ROOT)/src/vbm_delay.h
 FS_FLAGS = -Wno-unused-result '-D_Static_assert(c,m)=' -fno-pie -no-pie \
 	-I$(ROOT)/include -I$(ROOT)/src \
-	-Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=select
+	-Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=select,--wrap=poll
 # alignment: the 32-bit module layout stores pointers at 4-byte offsets
 FS_SANITIZE_ASAN := -O1 -g -fno-omit-frame-pointer \
 	-fsanitize=address,undefined -fno-sanitize=alignment \
