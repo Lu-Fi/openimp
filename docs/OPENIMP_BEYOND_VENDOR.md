@@ -895,3 +895,8 @@ Why: OpenIMP codes no non-IDR I picture; all-IDR keeps the vendor's all-intra st
 What: `IMP_FrameSource_DisableChn` of a channel that was created but never enabled (or already disabled) returns 0 and changes nothing.
 Vendor: T32 2.2.0 (framesource_tseries.c.o 0xcdf8-0xce00) and T33 2.0.2.1 (libimp.so 0x140370-0x140378) return 0x80010040 when the channel state is not 2 (enabled).
 Why: streamer cleanup paths call DisableChn on every created channel, also on ones that were never enabled; an error there helps no caller. A suspended channel (PM_Suspend) is still refused with 0x80010040 like the vendor (#2307).
+
+### 6.x (#2427) T41 CBR rate history does not wrap when a channel stays over its rate (T41, 2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: the level of the T41 software rate controller's bit-rate history (`openimp_t41_rate_control_window_target`) is held inside +-INT32_MAX / 3 bits. Inside this range nothing changes.
+Vendor: libimp 1.2.6 lI1i (0x102c4c) returns a plain 32-bit value and o1II / iIIo form 3 * level. A channel that cannot keep its rate at its maximum QP (low rate, low iMaxQP, busy scene) overdraws the history without a limit; at 2^31 bits (4 Mbit/s produced at a target of 1 Mbit/s: about 12 minutes) the debt turns into a credit and the QP falls to the minimum. The credit side is bounded by the filler accounting, which OpenIMP now has too (vendor-equal, #2427).
+Why: a rate burst at the minimum QP on a channel that is already over its rate. Test: tests/t41 rate_control_test test_long_run_history.

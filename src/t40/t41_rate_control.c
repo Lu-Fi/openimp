@@ -190,6 +190,12 @@ static int32_t openimp_t41_divide_signed(int32_t numerator,
     return numerator / denominator;
 }
 
+/* Beyond vendor (#2427): the OEM level is a 32-bit value.  A channel that
+ * cannot keep its rate at the maximum QP overdraws the history without a
+ * limit, the level wraps to a large credit and the QP falls to the minimum.
+ * Hold it well inside the range (3 * level is formed later). */
+#define OPENIMP_T41_RC_LEVEL_MAX (INT32_MAX / 3)
+
 int32_t openimp_t41_rate_control_window_target(
     const OpenIMPT41RateControlWindow *window)
 {
@@ -225,17 +231,21 @@ int32_t openimp_t41_rate_control_window_target(
              (uint64_t)measured_fraction * window->words[3])) {
         int32_t fractional =
             (int32_t)(target_fraction - measured_fraction);
-        uint32_t whole = (uint32_t)(((uint64_t)
-            (target_time - measured_time) * window->words[4]) / 90000u);
+        uint64_t whole = (uint64_t)
+            (target_time - measured_time) * window->words[4] / 90000u;
 
+        if (whole > OPENIMP_T41_RC_LEVEL_MAX)
+            return OPENIMP_T41_RC_LEVEL_MAX;
         return openimp_t41_divide_signed(fractional, 90000) +
                (int32_t)whole;
     } else {
         int32_t fractional =
             (int32_t)(measured_fraction - target_fraction);
-        uint32_t whole = (uint32_t)(((uint64_t)
-            (measured_time - target_time) * window->words[4]) / 90000u);
+        uint64_t whole = (uint64_t)
+            (measured_time - target_time) * window->words[4] / 90000u;
 
+        if (whole > OPENIMP_T41_RC_LEVEL_MAX)
+            return -OPENIMP_T41_RC_LEVEL_MAX;
         return openimp_t41_divide_signed(fractional, -90000) -
                (int32_t)whole;
     }
@@ -1090,6 +1100,64 @@ static int openimp_t41_rate_control_steer_to_start(
              (int32_t)feedback->field_14_bit_percent < 70));
 }
 
+/* A picture of a channel with P pictures that needs filler: the OEM updates
+ * model and history (filler included) and takes the fixed QP step instead of
+ * the search (o1II 0x105240). */
+static int openimp_t41_rate_control_complete_filler(
+    OpenIMPT41RateController *controller, uint32_t completed_bits,
+    uint32_t filler_bits, int is_idr,
+    const OpenIMPT41RateControlFeedback *feedback,
+    OpenIMPT41RateControlSelection *selection)
+{
+    OpenIMPT41RateControlWindow window = controller->window;
+    OpenIMPT41RateControlPSelector selector = controller->selector;
+    OpenIMPT41RateControlPModelUpdater updater = controller->updater;
+    int32_t qp = selector.models.current_qp;
+    int32_t step = openimp_t41_rate_control_filler_step(
+        openimp_t41_rate_control_steer_to_start(controller, feedback), qp,
+        (int32_t)controller->initial_i_qp);
+
+    if (is_idr) {
+        if (openimp_t41_rate_control_update_idr_picture_model(
+                &selector, &updater, completed_bits, feedback, 1) != 0)
+            return -1;
+        updater.gop_picture_count = 1u;
+    } else {
+        if (openimp_t41_rate_control_update_p_picture_model(
+                &selector, &updater, completed_bits, feedback, 1) != 0 ||
+            openimp_t41_rate_control_adjust_model(
+                &selector.adaptive_model_bits,
+                &updater.feedback_model_bound_distance,
+                selector.models.current_qp, updater.feedback_min_qp,
+                updater.feedback_max_qp, updater.feedback_model.scale,
+                (int32_t)updater.max_model_adjustment,
+                feedback->field_1c_percent) != 0)
+            return -1;
+        ++updater.gop_picture_count;
+        updater.feedback_reference_percent = feedback->field_20_percent;
+    }
+    if (openimp_t41_rate_control_window_update(
+            &window, completed_bits + filler_bits) != 0)
+        return -1;
+    selector.pictures_remaining =
+        updater.gop_picture_count < selector.gop_length
+            ? selector.gop_length - updater.gop_picture_count : 1u;
+    selector.history_target_bits =
+        openimp_t41_rate_control_window_target(&window);
+    selector.models.current_qp = openimp_t41_rate_control_clamp_qp_signed(
+        (int64_t)qp + step, selector.min_qp, selector.max_qp);
+
+    memset(selection, 0, sizeof(*selection));
+    selection->picture_target_bits = selector.residual_picture_bits;
+    selection->adjusted_completed_bits = completed_bits;
+    selection->qp_delta = step;
+    selection->selected_qp = selector.models.current_qp;
+    controller->window = window;
+    controller->selector = selector;
+    controller->updater = updater;
+    return 0;
+}
+
 /* GOP length < 2: every picture is an IDR and runs the whole OEM update
  * (o0OI 0xff7a4, OIIo, o1II 0x105148, libimp T41 1.2.6), bit-exact against
  * tests/t41/oracle/rc_cbr_oracle.py (#2417).  Differences to a P picture:
@@ -1412,7 +1480,10 @@ int openimp_t41_rate_controller_complete(
     if (!controller || !controller->initialized || !completed_bits)
         return -1;
     effective_feedback = feedback ? *feedback : controller->feedback;
-    /* The stream gets no filler NAL, the controller counts it (GOP 1) */
+    /* The stream gets no filler NAL, but the controller has to count it like
+     * the OEM: without it the history of a scene that cannot use its rate
+     * grows until its 32-bit level wraps, and the QP jumps to the maximum
+     * for minutes. */
     filler = openimp_t41_rate_control_filler(&controller->window,
                                              completed_bits);
     filler_bits = openimp_t41_rate_control_filler_bits(filler);
@@ -1426,6 +1497,10 @@ int openimp_t41_rate_controller_complete(
         result = openimp_t41_rate_control_complete_intra_only(
             controller, completed_bits, filler_bits, &effective_feedback,
             &selection);
+    } else if (filler_bits != 0u) {
+        result = openimp_t41_rate_control_complete_filler(
+            controller, completed_bits, filler_bits, is_idr,
+            &effective_feedback, &selection);
     } else if (is_idr) {
         result = openimp_t41_rate_control_complete_idr_picture(
             &controller->window, &controller->selector,
