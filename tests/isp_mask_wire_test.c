@@ -2,12 +2,15 @@
  * isp_mask_wire_test - IMP_ISP_EnableSensor and IMP_ISP_EnableTuning tell the
  * ISP mask code that the masks have to go out again (#2456).  The sensor calls
  * of T32 / T33, T40 and T41 against a driver that answers 0 (T31 and T23
- * share isp_tseries.c: isp_mask_clip_test.c).
+ * share isp_tseries.c: isp_mask_clip_test.c).  And the lock order: the mask code
+ * is never entered with the ISP lock held.
  */
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <imp/imp_common.h>
 #include <imp/imp_isp.h>
 
@@ -20,15 +23,38 @@ void OpenIMP_T32_LdcAddSensor(int fd, int num, uint32_t w, uint32_t h) { (void)f
 
 #define FAKE_FD 977
 static int restarts, tunings, last = -9, ioctls;
+/* The mask code holds its own lock while it asks for the picture size and
+ * sends, so it is entered without the ISP lock: a second thread takes that lock
+ * while the first is inside the mask code. */
+static int held, resets;
+#if defined(PLATFORM_T32)
+int OpenIMP_T32_SensorState(int num);
+static void *isp_lock_user(void *arg) { (void)OpenIMP_T32_SensorState(0); return arg; }
+#else
+int OpenIMP_P1_TuningEnabled(void);
+static void *isp_lock_user(void *arg) { (void)OpenIMP_P1_TuningEnabled(); return arg; }
+#endif
+static void lock_check(void)
+{
+    struct timespec until;
+    pthread_t th;
+
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 3;
+    if (pthread_create(&th, NULL, isp_lock_user, NULL) != 0 || pthread_timedjoin_np(th, NULL, &until) != 0)
+        held++;
+}
+
 void OpenIMP_ISP_MaskSensorOn(int num, int restart)
 {
+    lock_check();
     last = num;
     if (restart)
         restarts++;
     else
         tunings++;
 }
-void OpenIMP_ISP_MaskReset(void) {}
+void OpenIMP_ISP_MaskReset(void) { resets++; lock_check(); }
 
 int openimp_log_level;
 int IMP_Log_Get_Option(void) { return 0; }
@@ -69,6 +95,8 @@ int main(void)
     strcpy(s.i2c.type, "gc2053");
     s.i2c.addr = 0x37;
     CHECK(IMP_ISP_Open() == 0);
+    CHECK(resets == 1 && !held);        /* lock order: isp_mask_lock, then the ISP lock */
+    CHECK(IMP_ISP_Open() == 0 && resets == 1);
     CHECK(IMP_ISP_AddSensor(IMPVI_MAIN, &s) == 0);
     CHECK(IMP_ISP_EnableSensor(IMPVI_MAIN, &s) == 0);
     CHECK(restarts == 1 && last == 0);
@@ -77,6 +105,7 @@ int main(void)
 #if !defined(PLATFORM_T32)     /* there in openimp_t32_tuning.c */
     CHECK(IMP_ISP_EnableTuning() == 0 && tunings == 1);
 #endif
+    CHECK(!held);
     puts("isp mask wire: ok");
     return 0;
 }

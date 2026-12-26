@@ -271,8 +271,15 @@ int IMP_ISP_Open(void)
         pthread_mutex_unlock(&t32.lock);
         return 0;
     }
+    /* lock order: isp_mask_lock (openimp_isp_mask.h) before t32.lock */
+    pthread_mutex_unlock(&t32.lock);
     if (OpenIMP_ISP_MaskReset)
         OpenIMP_ISP_MaskReset();
+    pthread_mutex_lock(&t32.lock);
+    if (t32.open) {
+        pthread_mutex_unlock(&t32.lock);
+        return 0;
+    }
     fd = open("/dev/tx-isp", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         IMP_LOG_ERR(TAG, "open /dev/tx-isp: %s", strerror(errno));
