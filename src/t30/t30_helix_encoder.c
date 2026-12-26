@@ -2517,12 +2517,11 @@ static uint32_t helix_eprc_idr_gops(const HWEncoderParams *hp, int smart)
 
     if (smart && env)
         gops = (uint32_t)strtoul(env, NULL, 0);
-#else
-    /* T21 1.0.33 i264e_validate_parameters: maxSameSceneCnt counts in SMART rate control only, every other mode
-     * sets it to 1 (hskip_t21_validate) */
+#endif
+    /* T21 1.0.33 / T23 1.3.0 i264e_validate_parameters: maxSameSceneCnt counts in SMART rate control only, every
+     * other mode sets it to 1 (hskip_t21_validate) */
     if (!smart)
         gops = 0;
-#endif
     return gops > 100u ? 100u : gops;
 }
 

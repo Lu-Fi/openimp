@@ -197,9 +197,11 @@ controller the same multiplier.
 **Streamer note (review H-3, 2026-10-03): maxSameSceneCnt sets the IDR
 period.**  This is vendor-identical and stays the default, but it is a
 visible change against older OpenIMP builds, which ignored the field: a
-channel created with skip type N1X / H1M and maxSameSceneCnt = n > 1 (the
-Ingenic sample code uses 6) gets an IDR only every n GOPs on T21 (eprc on
-by default) and on T23, apart from scene-cut IDRs.  RTSP clients
+SMART channel created with skip type N1X / H1M and maxSameSceneCnt = n > 1
+(the Ingenic sample code uses 6) gets an IDR only every n GOPs on T21 (eprc
+on by default) and on T23, apart from scene-cut IDRs.  In every other rate
+control mode the field counts as 1, an IDR every GOP
+(`i264e_validate_parameters`, T21 and T23 alike).  RTSP clients
 then wait up to n x GOP for the first decodable picture and recorders
 segment on IDRs n times less often.  Since #2296 the native encoder codes
 the HSkip reference structure itself (T21 1.0.33 code, SMART rate control
@@ -229,7 +231,7 @@ its own number, pic+392; OpenIMP never does).  Host proof:
 `tests/t23` `helix-stream-test hskip`.
 
 Scene-cut IDR (`i264e_decide_slice_type_and_rd` 0x34f94, T21 0x2c018, the
-same rule): with maxSameSceneCnt n > 0 and the skip type 0, 5 or 6, the
+same rule): with maxSameSceneCnt n > 0 (SMART) and the skip type 0, 5 or 6, the
 picture after v0 pictures since the IDR is an IDR when (v0 + 1) % GOP == 0,
 the mode is not FIXQP, the class E+1596 (T21 E+1592) that FRAME_START of
 the previous picture reported is 5 and v0 >= GOP (not at the first GOP

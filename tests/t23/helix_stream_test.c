@@ -1693,6 +1693,51 @@ static void hs_parse(const uint8_t *d, uint32_t n, HsPic *p)
     }
 }
 
+/* #2296: maxSameSceneCnt 3 with the OEM controller: an IDR every 3 GOPs in SMART only; T23 1.3.0
+ * i264e_validate_parameters (as T21) sets it to 1 in every other mode, so CBR has one IDR per GOP */
+static int same_scene_test(void)
+{
+    uint8_t *mem = rmem + RMEM_SIZE - FRAME_BYTES - 4096u;
+    unsigned smart, frame;
+
+    unsetenv("OPENIMP_T23_EPRC");
+    for (smart = 0; smart < 2u; smart++) {
+        HWEncoderParams params;
+        T30HelixEncoder *encoder = NULL;
+
+        rc_params(&params, smart ? HW_RC_MODE_VBR : HW_RC_MODE_CBR);
+        params.gop_length = 5;
+        params.rc_flags = HW_RC_FLAG_APP | (smart ? HW_RC_FLAG_SMART : 0u);
+        params.same_scene_gops = 3;
+        assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+        for (frame = 0; frame < 30u; frame++) {
+            IMPFrameInfo info;
+            HWStreamBuffer *out = NULL;
+            HsPic p;
+
+            make_frame(mem, 0);         /* one scene: no scene-cut IDR */
+            memset(&info, 0, sizeof(info));
+            info.width = WIDTH;
+            info.height = HEIGHT;
+            info.pixfmt = 0x3231564eu;
+            info.size = FRAME_BYTES;
+            info.virAddr = (uint32_t)(uintptr_t)mem;
+            info.phyAddr = phys_of(mem);
+            info.timeStamp = (int64_t)frame * 66666;
+            assert(OpenIMP_T30_HelixEncode(encoder, &info, &out) == 0);
+            hs_parse((const uint8_t *)(uintptr_t)out->virt_addr, out->length, &p);
+            if (p.idr != (frame % (smart ? 15u : 5u) == 0u)) {
+                fprintf(stderr, "same scene FAIL smart %u frame %u: idr %d\n", smart, frame, p.idr);
+                return 1;
+            }
+            free((void *)(uintptr_t)out->virt_addr);
+            free(out);
+        }
+        OpenIMP_T30_HelixDestroy(encoder);
+    }
+    return 0;
+}
+
 static int hskip_test(const char *vectors)
 {
     static const unsigned types[4] = { 1u, 2u, 5u, 6u };
@@ -1776,7 +1821,7 @@ static int hskip_test(const char *vectors)
     }
     printf("hskip: %u pictures as tests/hskip vectors (T23 = T21 1.0.33), %u black pictures\n", checked,
            blacks_total);
-    return blacks_total ? 0 : 1;
+    return blacks_total ? same_scene_test() : 1;
 }
 
 int main(int argc, char **argv)
