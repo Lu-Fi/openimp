@@ -1293,10 +1293,14 @@ static uint32_t t31_register_access(uint32_t address,
     page_mask = (uint32_t)page_size - 1U;
     page_address = address & ~page_mask;
     page_offset = address & page_mask;
-    fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+    /* vendor regrw (T31 1.1.6 sys_core.c.o +0x174..+0x298): a read opens and
+     * maps read-only, a write is one store without a read-back (#2345) */
+    fd = open("/dev/mem", (write_value ? O_RDWR : O_RDONLY) | O_SYNC |
+                          O_CLOEXEC);
     if (fd < 0)
         return 0;
-    mapping = mmap(NULL, (size_t)page_size, PROT_READ | PROT_WRITE,
+    mapping = mmap(NULL, (size_t)page_size,
+                   write_value ? PROT_READ | PROT_WRITE : PROT_READ,
                    MAP_SHARED, fd, (off_t)page_address);
     if (mapping == MAP_FAILED) {
         close(fd);
@@ -1306,8 +1310,9 @@ static uint32_t t31_register_access(uint32_t address,
     if (write_value) {
         *reg = *write_value;
         __sync_synchronize();
+    } else {
+        result = *reg;
     }
-    result = *reg;
     munmap(mapping, (size_t)page_size);
     close(fd);
     return result;

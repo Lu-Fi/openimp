@@ -471,22 +471,24 @@ int IMP_System_Exit(void)
     return 0;
 }
 
+/* "IMP-<release>" like the vendor library this build follows: its version
+ * string through "IMP-%s". The T40 1.3.1 library says 1.3.0. */
 int IMP_System_GetVersion(char *version)
 {
 #if defined(PLATFORM_T20)
-    static const char text[] = "libimp.so T20 openimp";
+    static const char text[] = "IMP-3.12.0";
 #elif defined(PLATFORM_T21)
-    static const char text[] = "libimp.so T21 openimp";
+    static const char text[] = "IMP-1.0.33";
 #elif defined(PLATFORM_T23)
-    static const char text[] = "libimp.so T23 openimp";
+    static const char text[] = "IMP-1.3.0";
 #elif defined(PLATFORM_T30)
-    static const char text[] = "libimp.so T30 openimp";
+    static const char text[] = "IMP-1.0.5";
 #elif defined(PLATFORM_T31)
-    static const char text[] = "libimp.so T31 openimp";
+    static const char text[] = "IMP-1.1.6";
 #elif defined(PLATFORM_T41)
-    static const char text[] = "libimp.so T41 openimp";
+    static const char text[] = "IMP-1.2.6";
 #else
-    static const char text[] = "libimp.so T40 openimp-p0";
+    static const char text[] = "IMP-1.3.0";
 #endif
 
     if (!version)
@@ -692,18 +694,18 @@ const char *IMP_System_GetCPUInfo(void)
 #endif
 }
 
+/* vendor system_gettime(0): now - base with no test of the base, so the raw
+ * clock before the first IMP_System_Init, and 0 when the clock fails */
 int64_t IMP_System_GetTimeStamp(void)
 {
     uint64_t now = monotonic_us();
     uint64_t base;
 
     if (!now)
-        return -1;
-    /* the 64-bit base is two words on MIPS32: read (and set) it under
-     * the lock, as Init and RebaseTimeStamp write it */
+        return 0;
+    /* the 64-bit base is two words on MIPS32: read it under the lock, as
+     * Init and RebaseTimeStamp write it */
     lock_state();
-    if (!state.timestamp_base_us)
-        state.timestamp_base_us = now;
     base = state.timestamp_base_us;
     unlock_state();
     return (int64_t)(now - base);
@@ -750,11 +752,16 @@ int IMP_System_RebaseTimeStamp(int64_t timestamp)
 int OpenIMP_P0_GetState(uint32_t *generation, uint32_t *roots,
                         int32_t *main_process, int32_t *cpu_id)
 {
+    int initialized;
+
     if (!generation || !roots || !main_process || !cpu_id)
         return -1;
+    lock_state();
     *generation = state.generation;
     *roots = state.initialized_roots;
     *main_process = state.main_process;
     *cpu_id = state.cpu_id;
-    return (int)state.initialized;
+    initialized = (int)state.initialized;
+    unlock_state();
+    return initialized;
 }
