@@ -359,14 +359,14 @@ define enc_lock_run
 endef
 # #2225 guard: without headers vui / enc-lock / enc-abi fail, with the opt-out they pass
 vendor-hdr-guard:
-	@for t in vui enc-lock enc-abi; do \
+	@for t in vui enc-lock enc-abi snapraw isp-mask-clip-t32 isp-mask-wire-t32; do \
 		if $(MAKE) --no-print-directory $$t T32_VUI_HEADERS= T33_VUI_HEADERS= ENC_ABI_T32= ENC_ABI_T33= \
 			T32_VENDOR_HEADERS_OPTIONAL= >/dev/null 2>&1; then \
 			echo "FAIL: make $$t passes without vendor headers (#2225)"; exit 1; fi; \
 		$(MAKE) --no-print-directory $$t T32_VUI_HEADERS= T33_VUI_HEADERS= ENC_ABI_T32= ENC_ABI_T33= \
 			T32_VENDOR_HEADERS_OPTIONAL=1 >/dev/null 2>&1 || { \
 			echo "FAIL: make $$t T32_VENDOR_HEADERS_OPTIONAL=1 fails without headers"; exit 1; }; \
-	done; echo "vendor-hdr-guard: missing vendor headers fail vui / enc-lock / enc-abi (#2225)"
+	done; echo "vendor-hdr-guard: missing vendor headers fail vui / enc-lock / enc-abi / snapraw / isp-mask-* (#2225)"
 
 enc-lock: $(ENC_LOCK_SRC)
 ifneq ($(T32_VUI_HEADERS),)
@@ -458,7 +458,7 @@ ifneq ($(and $(T32_VUI_HEADERS),$(T33_VUI_HEADERS)),)
 	$(call snapraw_run,t32,-DPLATFORM_T32,$(T32_VUI_HEADERS))
 	$(call snapraw_run,t33,-DPLATFORM_T32 -DPLATFORM_T33,$(T33_VUI_HEADERS))
 else
-	@echo "WARNING: t32/t33 SnapRaw test SKIPPED (set T32_HEADERS / T33_HEADERS to the vendor en headers)"
+	$(call vendor_hdr_missing,t32/t33 SnapRaw,T32_HEADERS / T33_HEADERS,T32 2.2.0 / T33 2.0.2.1)
 endif
 
 # OSD group attributes offPos / scalex / scaley vs vendor 2.2.0 (#2441)
