@@ -667,3 +667,21 @@ $(eval $(call osd_lock,t20,-DPLATFORM_T20 -DPLATFORM_T21))
 $(eval $(call osd_lock,t21,-DPLATFORM_T21))
 $(eval $(call osd_lock,t30,-DPLATFORM_T30))
 check-main: osd-lock-t20 osd-lock-t21 osd-lock-t30
+
+# #2482: PollingStream(chn, 0) waits without a limit (vendor sem_wait)
+POLL0_TESTS := poll_nolimit_test_t20 poll_nolimit_test_t21 poll_nolimit_test_t23 poll_nolimit_test_t30
+poll_nolimit_test_t20: POLL0_DEFS := -DPLATFORM_T20 -DPLATFORM_T21 $(ROOT)/src/demask/demask.c
+poll_nolimit_test_t21: POLL0_DEFS := -DPLATFORM_T21
+poll_nolimit_test_t23: POLL0_DEFS := -DPLATFORM_T23 -Wno-unused-function
+poll_nolimit_test_t30: POLL0_DEFS := -DPLATFORM_T30
+$(POLL0_TESTS): poll_nolimit_test.c p2_gap_stubs.c $(ROOT)/src/t40/openimp_p2_encoder.c $(ROOT)/src/demask/demask.c
+	$(CC) $(CFLAGS) $(P2_GAP_FLAGS) $(POLL0_DEFS) -o $@ poll_nolimit_test.c \
+		p2_gap_stubs.c $(ROOT)/src/openimp_profile.c $(ROOT)/src/core/imp_log_emit.c -pthread
+.PHONY: poll-nolimit
+poll-nolimit: $(POLL0_TESTS)
+	for t in $(POLL0_TESTS); do ./$$t || exit 1; done
+check-main: poll-nolimit
+clean: clean-poll-nolimit
+.PHONY: clean-poll-nolimit
+clean-poll-nolimit:
+	$(RM) $(POLL0_TESTS)

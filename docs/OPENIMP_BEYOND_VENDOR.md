@@ -540,6 +540,10 @@ What: a frame passed to `IMP_Encoder_YuvEncode` with a non-zero `frame.size` sma
 Vendor: `YuvEncode` never reads `frame.size` (T41 1.2.6 `imp_encoder.c.o` 0xc084-0xc0c4, T40 1.3.1 0x8b28-0x8b78); the codec places the chroma plane behind the height rounded to 16. With size 0 OpenIMP does the same (vendor-equal, pinned by a host test).
 Why: the caller states a smaller buffer, so the chroma is not looked for behind its end.
 
+### 6.x (#2482) T10/T20/T21/T23/T30 `IMP_Encoder_PollingStream(chn, 0)` waits without a limit, but teardown ends the wait (T10, T20, T21, T23, T30, 2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: the same as 6.x (#2356) on the remaining SoCs. Timeout 0 waits until a stream is ready, like the vendor `sem_wait` (T10/T20 3.12.0 0x46b38 -> 0x46b40; T21 1.0.33 0x447c4 -> 0x44834; T23 1.3.0 0x51be4 -> 0x51bf0; T30 1.0.5 0xaf7ac -> 0xaf7b8); OpenIMP used to return at once. Beyond vendor: `StopRecvPic`, `UnRegisterChn` and `DestroyChn` end the wait with -1, where the vendor thread stays asleep.
+Why: as #2356. No known streamer passes 0: timps limits the value to 10..10000 ms, prudynt to 1..5000 ms, raptor passes 1000. Status: host test `tests/t30` `poll-nolimit` (T20, T21, T23, T30 builds) fails on the old code and passes.
+
 ## 7. Environment variables
 
 User-facing = safe for a streamer to set in production. Debug-only = diagnostics or A/B rollback; do **not**
@@ -766,7 +770,7 @@ Why: the T30 overran exactly this way and hung the encoder (#697). Status: `test
 
 ### 6.x (#2356) T31/T40/T41 `IMP_Encoder_PollingStream(chn, 0)` waits without a limit, but teardown ends the wait (T31, T40, T41, 2026-12-25, review E1b-43; standing beyond-vendor OK 2026-12-22)
 What: timeout 0 now waits until a stream is ready, like the vendor (T41 1.2.6 `IMP_Encoder_PollingStream` 0x8d78 `beqz a1` -> 0x8db8 `sem_wait`; T40 1.3.1 0x5c7c -> 0x5cbc; T31 1.1.6 0x6430 -> 0x6438); OpenIMP used to return at once. Beyond vendor, as on T32/T33 (#2267, 6.33): `StopRecvPic`, `UnRegisterChn` and `DestroyChn` end the wait with -1, where the vendor `sem_wait` stays asleep. The wait runs in 50 ms slices so that teardown (which waits for every poll in progress) is held up for at most one slice; a channel that is not receiving yet is re-checked every 50 ms.
-Why: a caller that blocks on timeout 0 (legal with the vendor) no longer spins at 100 % CPU, and a stuck stream can still be stopped. Status: host tests `tests/t41` `poll-nolimit` (T41 + T40) and `tests/t31` p2-hold (all streams held) fail on the old code and pass. T20/T21/T23/T30 keep the old meaning (their vendor libs not compared yet).
+Why: a caller that blocks on timeout 0 (legal with the vendor) no longer spins at 100 % CPU, and a stuck stream can still be stopped. Status: host tests `tests/t41` `poll-nolimit` (T41 + T40) and `tests/t31` p2-hold (all streams held) fail on the old code and pass. T10/T20/T21/T23/T30: 6.x (#2482).
 
 ### 6.x (#2357) T31/T40/T41 `IMP_Encoder_DestroyChn` keeps a channel whose stream the application still holds (T31, T40, T41, 2026-12-25, review E1b-44; standing beyond-vendor OK 2026-12-22)
 What: `DestroyChn` of a running, registered channel now stops and unregisters it itself and returns 0, vendor-equal (T40 1.3.1 imp_encoder.c.o 0x6040-0x6070: receiving -> `IMP_Encoder_StopRecvPic`, registered -> `IMP_Encoder_UnRegisterChn`, return values not tested; T41 1.2.6 0x9200 / 0x9220; T31 1.1.6 0x6a2c / 0x6a0c). Where OpenIMP differs: while the application still holds a stream of the channel (GetStream without ReleaseStream) `DestroyChn` stops and unregisters it but returns -1 and keeps the codec; the vendor frees the channel under the held stream.
