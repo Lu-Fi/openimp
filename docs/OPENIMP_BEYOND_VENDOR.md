@@ -1059,3 +1059,8 @@ What (`src/isp/openimp_isp_mask.h`): a mask the application set stays until the 
 - **T23 first frames:** the driver writes a mask at the end of a frame, so the library keeps the first two frames of a channel with masks back (no encoder, IVS or GetFrame reader sees them; the stream starts 80 ms later at 25 fps). Not in direct (IVDC) mode, where the frame is never in memory. Driver side: #2460.
 - A mask changed while the stream runs takes effect one or two frames later, as before.
 T40 and T41: not measured. Test: `isp-mask-clip-*`, `isp-mask-wire-*`.
+
+### 6.x (#2477) T40 / T41: `IMP_Free` cleans the cache before the memory gets a new owner (2026-12-26; standing beyond-vendor OK 2026-12-22)
+What (`src/t40/openimp_p2_dma.c`): the buffer is written back and invalidated (rmem ioctl, direction 0) before its ledger entry (arena or pool) is cleared. A free of the same buffer from a second thread in that time returns -1.
+Vendor (T40 1.3.1 `IMP_Free` 0x16c58 -> `continuous_free` 0x16064; T41 1.2.5 0x19318): only the ledger changes, no cache call.
+Why: a dirty line of the old owner that is evicted later overwrites what a device wrote for the next owner. T10 to T33 do the same in `src/dma_alloc.c`. Cost: one cache ioctl per free, never per frame. Host-tested (`tests/t40` rmem-lock), no test on a camera yet.

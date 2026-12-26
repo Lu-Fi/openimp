@@ -34,6 +34,7 @@ struct p2_dma_allocation {
     uint32_t start;
     uint32_t size;
     int active;
+    int freeing;                    /* IMP_Free is in the cache ioctl for it (#2477) */
     char tag[16];
 };
 
@@ -457,7 +458,7 @@ static int p2_dma_ready(void)
 
 /* Runs without the allocator lock (#2458).  The range lies in the arena
  * mapping, which stays until the process ends, so a parallel IMP_Free only
- * changes the ledger, never the memory under the ioctl; the rmem driver keeps
+ * syncs and changes the ledger, never unmaps the memory under the ioctl; the rmem driver keeps
  * no state per call.  As before the caller must own the buffer it syncs. */
 int DMA_RmemFlushCache(void *address, uint32_t length, int direction)
 {
@@ -677,7 +678,7 @@ struct p2_mempool {
     uint32_t start;                 /* arena offset */
     uint32_t size;                  /* page aligned */
     char name[32];
-    struct { uint32_t start, size; } buf[P2_POOL_ALLOCS];   /* pool offsets, size 0 = free */
+    struct { uint32_t start, size; int freeing; } buf[P2_POOL_ALLOCS];   /* pool offsets, size 0 = free */
 };
 
 static struct p2_mempool p2_pools[P2_MEMPOOLS];
@@ -863,21 +864,20 @@ int DMA_PoolAllocDescriptor(int pool_id, IMPDMABufferInfo *out, int size,
     return 0;
 }
 
-/* Under p2_lock: free the pool buffer at arena offset off.  1 = it was a
- * pool address (result in *result), 0 = not inside a pool. */
-static int p2_pool_free_locked(uint32_t off, int *result)
+/* Under p2_lock: the pool buffer at arena offset off.  1 = a pool address
+ * (pointers untouched when no buffer starts there), 0 = not inside a pool. */
+static int p2_pool_find_locked(uint32_t off, uint32_t **start, uint32_t **size, int **freeing)
 {
     struct p2_mempool *pool = p2_pool_at(off);
     unsigned int i;
 
     if (!pool)
         return 0;
-    *result = -1;
     for (i = 0; i < P2_POOL_ALLOCS; ++i) {
         if (pool->buf[i].size && pool->start + pool->buf[i].start == off) {
-            pool->buf[i].start = 0;
-            pool->buf[i].size = 0;
-            *result = 0;
+            *start = &pool->buf[i].start;
+            *size = &pool->buf[i].size;
+            *freeing = &pool->buf[i].freeing;
             break;
         }
     }
@@ -885,12 +885,19 @@ static int p2_pool_free_locked(uint32_t off, int *result)
 }
 #endif
 
+/* The pages go to the next owner, which may be a DMA device: write our dirty
+ * lines back and drop them first, or a later eviction overwrites what the
+ * device wrote there (#2477, as src/dma_alloc.c does).  The ioctl runs without
+ * the lock (#2458); the entry stays taken until it is done, and a second free
+ * of the same buffer meanwhile finds nothing. */
 int IMP_Free(uintptr_t address)
 {
+    struct p2_dma_allocation *allocation = NULL;
+    uint32_t *start = NULL, *size = NULL;
+    int *freeing = NULL;
     uintptr_t virtual_base;
-    uint32_t offset;
+    uint32_t offset, length;
     unsigned int i;
-    int result = -1;
 
     if (!address)
         return -1;
@@ -910,29 +917,40 @@ int IMP_Free(uintptr_t address)
     }
 
 #if defined(PLATFORM_T40) || defined(PLATFORM_T41)
-    if (p2_pool_free_locked(offset, &result)) {
-        p2_unlock();
-        return result;
-    }
+    if (!p2_pool_find_locked(offset, &start, &size, &freeing))
 #endif
     for (i = 0; i < P2_DMA_MAX_ALLOCS; ++i) {
-        struct p2_dma_allocation *allocation = &p2_dma.allocations[i];
-
-        if (!allocation->active || offset != allocation->start)
+        if (!p2_dma.allocations[i].active || offset != p2_dma.allocations[i].start)
             continue;
+        allocation = &p2_dma.allocations[i];
+        start = &allocation->start;
+        size = &allocation->size;
+        freeing = &allocation->freeing;
+        break;
+    }
+    if (!size || *freeing) {
+        p2_unlock();
+        return -1;
+    }
+    *freeing = 1;
+    length = *size;
+    p2_unlock();
+    (void)DMA_RmemFlushCache((unsigned char *)virtual_base + offset, length, 0 /* wb + inv */);
+    p2_lock();
 #if defined(P2_DMA_TRACE)
+    if (allocation)
         syslog(LOG_INFO, "openimp-dma: free  +0x%07x %u B %s",
                allocation->start, allocation->size, allocation->tag);
 #endif
+    *start = 0;
+    *size = 0;
+    *freeing = 0;
+    if (allocation) {
         allocation->active = 0;
-        allocation->start = 0;
-        allocation->size = 0;
         p2_dma_recompute_next();
-        result = 0;
-        break;
     }
     p2_unlock();
-    return result;
+    return 0;
 }
 
 int DMA_FreePhys(uint32_t phys_addr)

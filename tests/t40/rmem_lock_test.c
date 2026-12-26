@@ -5,6 +5,8 @@
  *   2. threads allocate, flush, translate and free: no overlap, no ioctl under
  *      the lock, nothing left at the end
  *   3. a fixed alloc / free sequence gives the addresses of the code before
+ *   4. IMP_Free writes back and invalidates a buffer (arena and pool) while the
+ *      buffer is still taken, without the lock (#2477)
  * "--bench" prints lock hold and wait times (P2_SRC selects another source). */
 #include <errno.h>
 #include <pthread.h>
@@ -52,6 +54,7 @@ static __thread int park_me, held;
 static int no_wait;                             /* a wait for the lock is a failure */
 static int bench;
 static unsigned int ioctls;
+static void (*in_ioctl)(uint32_t off, uint32_t len, uint32_t dir);
 
 static uint64_t t_hold_max, t_hold_sum, t_holds;        /* bench, updated under the lock */
 static __thread uint64_t t_got;
@@ -160,6 +163,12 @@ static int fake_ioctl(int fd, unsigned long req, ...)
             ;
         return 0;
     }
+    if (in_ioctl) {
+        if (held)
+            fail("the cache ioctl of IMP_Free runs under the allocator lock");
+        in_ioctl(info.address - (uint32_t)lo, info.length, info.direction);
+        return 0;
+    }
     if (park_me) {
         pthread_mutex_lock(&gate);
         parked = 1;
@@ -256,7 +265,8 @@ static void test_stress(void)
         pthread_create(&t[i], NULL, stress, (void *)(intptr_t)(i + 1));
     for (i = 0; i < 6; ++i)
         pthread_join(t[i], NULL);
-    if (ioctls != 6U * 4000U || OpenIMP_P2_DMAState(NULL, &used) || used)
+    if (ioctls != 2U * 6U * 4000U ||        /* one flush, one free each */
+        OpenIMP_P2_DMAState(NULL, &used) || used)
         fail("stress result");
 }
 
@@ -295,6 +305,75 @@ static void test_sequence(void)
         fprintf(stderr, "FAIL: allocation results changed: 0x%08x, expected 0x%08x\n", hash, want);
         exit(1);
     }
+}
+
+static IMPDMABufferInfo freed;
+static int freed_pool;
+static unsigned int freed_syncs;
+
+/* What another thread sees while IMP_Free is in the ioctl for "freed". */
+static void check_free_sync(uint32_t off, uint32_t len, uint32_t dir)
+{
+    void (*self)(uint32_t, uint32_t, uint32_t) = in_ioctl;
+    IMPDMABufferInfo b;
+    int r;
+
+    if (dir != 0)
+        fail("IMP_Free: not write-back + invalidate");
+    if (off != freed.phys_addr - RMEM_BASE || len != align_page(freed.size))
+        fail("IMP_Free: the sync does not cover the buffer");
+    freed_syncs++;
+    in_ioctl = NULL;
+    if (IMP_Free(freed.phys_addr) != -1)
+        fail("a second free of a buffer in the ioctl succeeds");
+    if (freed_pool >= 0 && OpenIMP_P2_PoolRelease(freed_pool) != -1)
+        fail("the pool goes while a buffer of it is in the ioctl");
+    r = freed_pool < 0 ? DMA_AllocDescriptor(&b, (int)freed.size, "enc")
+                       : DMA_PoolAllocDescriptor(freed_pool, &b, (int)freed.size, "enc");
+    if (!r) {
+        if (b.phys_addr == freed.phys_addr)
+            fail("the buffer has a new owner before the sync is done");
+        if (IMP_Free(b.phys_addr))
+            fail("free of the other buffer");
+    }
+    in_ioctl = self;
+}
+
+static void test_free_sync(void)
+{
+    IMPDMABufferInfo b;
+    uint32_t used = 1;
+    int by_virt;
+
+    for (by_virt = 0; by_virt < 2; ++by_virt) {
+        freed_pool = -1;
+        freed_syncs = 0;
+        if (DMA_AllocDescriptor(&freed, 5000, "enc"))
+            fail("alloc");
+        in_ioctl = check_free_sync;
+        if (IMP_Free(by_virt ? (uintptr_t)(arena + (freed.phys_addr - RMEM_BASE)) : freed.phys_addr))
+            fail("free");
+        in_ioctl = NULL;
+        if (freed_syncs != 1)
+            fail("IMP_Free hands an arena buffer back without a cache sync");
+        if (DMA_AllocDescriptor(&b, 5000, "enc") || b.phys_addr != freed.phys_addr || IMP_Free(b.phys_addr))
+            fail("the buffer is not free after IMP_Free");
+    }
+    freed_pool = 3;
+    freed_syncs = 0;
+    if (IMP_MemPool_InitPool(3, 65536, "p") || DMA_PoolAllocDescriptor(3, &freed, 5000, "enc"))
+        fail("pool alloc");
+    in_ioctl = check_free_sync;
+    if (IMP_Free(freed.phys_addr))
+        fail("pool free");
+    in_ioctl = NULL;
+    if (freed_syncs != 1)
+        fail("IMP_Free hands a pool buffer back without a cache sync");
+    if (IMP_Free(freed.phys_addr) != -1)
+        fail("a pool address without a buffer is freed");
+    if (DMA_PoolAllocDescriptor(3, &b, 5000, "enc") || b.phys_addr != freed.phys_addr || IMP_Free(b.phys_addr) ||
+        OpenIMP_P2_PoolRelease(3) || OpenIMP_P2_DMAState(NULL, &used) || used)
+        fail("pool after the free");
 }
 
 static uint64_t wait_max[4], wait_sum[4];
@@ -354,6 +433,7 @@ int main(int argc, char **argv)
     }
     test_sequence();
     test_parked();
+    test_free_sync();
     test_stress();
     printf("rmem-lock: OK\n");
     return 0;
