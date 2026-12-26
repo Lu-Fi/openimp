@@ -23,10 +23,6 @@ FrameSourceState *gFrameSource;
 ISPDevice *gISP;
 Module *g_modules[6][IMP_MAX_GROUPS];
 
-/* group.c uses this symbol only as the historical end marker in a legacy
- * clear helper. The shared System lifecycle does not call that helper. */
-uint32_t g_block_info_addr;
-
 uint64_t system_gettime(int clock_type)
 {
     struct timespec now;
