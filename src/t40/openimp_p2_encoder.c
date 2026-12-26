@@ -425,7 +425,9 @@ typedef struct {
      * channel would share, -1 none (the vendor's default and its value
      * after DestroyChn).  Bookkeeping only, see the function. */
     int bufshare_chn;
+#if !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
     int pool_id;
+#endif
     int entropy_mode;
     int entropy_mode_set;
     int resize_mode;
@@ -1936,6 +1938,10 @@ static uint32_t t23_fill_section_packs(P2EncoderChannel *channel,
 
 extern int AL_Codec_Encode_SetDefaultParam(void *param);
 extern int AL_Codec_Encode_Create(void **codec, void *params);
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+extern int AL_Codec_Encode_SetPool(void *codec, int pool_id);
+extern void *IMP_MemPool_GetById(int pool_id);
+#endif
 extern int AL_Codec_Encode_SetStreamBufferCount(void *codec, int count);
 #if defined(PLATFORM_T41)
 extern int AL_Codec_Encode_SetAvpuBsShare(int enable, uint32_t size);
@@ -2855,7 +2861,9 @@ int EncoderInit(void)
             p2_channels[i].source_channel = -1;
             p2_channels[i].max_stream_count = P2_DEFAULT_STREAM_COUNT;
             p2_channels[i].bufshare_chn = -1;
+#if !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
             p2_channels[i].pool_id = -1;
+#endif
             pthread_mutex_init(&p2_channels[i].lock, NULL);
             openimp_cond_init_mono(&p2_channels[i].jpeg_frame_ready);
             pthread_cond_init(&p2_channels[i].poll_idle, NULL);
@@ -3817,6 +3825,22 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         AL_Codec_Encode_Destroy(ch->codec);
         ch->codec = NULL;
         return p2_create_fail(ch, channel, (int)0x80048008u);
+    }
+#endif
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    {
+        /* #2454: the buffers of a bound channel come from its pool, a pool
+         * without room for all of them fails the create (vendor
+         * AL_Codec_Encode_Create) */
+        int pool_id = IMP_Encoder_GetPool(channel);
+
+        if (pool_id >= 0 && AL_Codec_Encode_SetPool(ch->codec, pool_id) != 0) {
+            IMP_LOG_ERR("Encoder", "CreateChn(%d): pool %d has no room for "
+                        "the encoder buffers\n", channel, pool_id);
+            (void)AL_Codec_Encode_Destroy(ch->codec);
+            ch->codec = NULL;
+            return p2_create_fail(ch, channel, P2_EC_CODEC);
+        }
     }
 #endif
     ch->attr = *attr;
@@ -9485,6 +9509,64 @@ int IMP_Encoder_GetChnEncType(int channel, IMPEncoderEncType *type)
     return 0;
 }
 
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/* IMP_Encoder_SetPool / GetPool as vendor T40 1.3.1 (0x74050 / 0x74248) and
+ * T41 1.2.5 (0x3ea50 / 0x3ec48): a table for channels 0..32, independent of
+ * CreateChn / DestroyChn.  -1 for a channel above 32, a pool that does not
+ * exist (IMP_System_MemPoolRequest) and a channel that has one already;
+ * GetPool -1 when none is bound.  The buffers follow at CreateChn. */
+#define P2_POOL_CHANNELS 33
+static int p2_pool_ref[P2_POOL_CHANNELS];       /* pool id + 1, 0 = none */
+static pthread_mutex_t p2_pool_ref_lock = PTHREAD_MUTEX_INITIALIZER;
+
+int IMP_Encoder_SetPool(int channel, int pool_id)
+{
+    int ret = -1;
+
+    if ((unsigned int)channel >= P2_POOL_CHANNELS) {
+        IMP_LOG_ERR("Encoder", "SetPool(%d, %d): no such channel\n", channel,
+                    pool_id);
+        return -1;
+    }
+    pthread_mutex_lock(&p2_pool_ref_lock);
+    if (!IMP_MemPool_GetById(pool_id)) {
+        IMP_LOG_ERR("Encoder", "SetPool(%d, %d): no such pool\n", channel,
+                    pool_id);
+    } else if (p2_pool_ref[channel]) {
+        IMP_LOG_ERR("Encoder", "SetPool(%d, %d): channel has pool %d\n",
+                    channel, pool_id, p2_pool_ref[channel] - 1);
+    } else {
+        p2_pool_ref[channel] = pool_id + 1;
+        ret = 0;
+    }
+    pthread_mutex_unlock(&p2_pool_ref_lock);
+    return ret;
+}
+
+int IMP_Encoder_GetPool(int channel)
+{
+    int pool_id;
+
+    if ((unsigned int)channel >= P2_POOL_CHANNELS)
+        return -1;
+    pthread_mutex_lock(&p2_pool_ref_lock);
+    pool_id = p2_pool_ref[channel] - 1;
+    pthread_mutex_unlock(&p2_pool_ref_lock);
+    return pool_id;
+}
+
+/* IMP_System_MemPoolFree released the pool: unbind its channels */
+void OpenIMP_P2_EncPoolReleased(int pool_id)
+{
+    unsigned int i;
+
+    pthread_mutex_lock(&p2_pool_ref_lock);
+    for (i = 0; i < P2_POOL_CHANNELS; i++)
+        if (p2_pool_ref[i] == pool_id + 1)
+            p2_pool_ref[i] = 0;
+    pthread_mutex_unlock(&p2_pool_ref_lock);
+}
+#else
 int IMP_Encoder_SetPool(int channel, int pool_id)
 {
     if (!p2_valid_channel(channel) || pool_id < -1)
@@ -9501,6 +9583,7 @@ int IMP_Encoder_GetPool(int channel)
     EncoderInit();
     return p2_channels[channel].pool_id;
 }
+#endif
 
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
 static P2EncoderChannel *p2_legacy_config_channel(int channel)

@@ -270,6 +270,11 @@ STUB1(AL_Codec_Encode_SetGopLength, int)
 static int stub_jpeg_quality;
 int AL_Codec_Encode_SetJpegQuality(void *c, int q) { (void)c; stub_jpeg_quality = q; return 0; }
 int AL_Codec_Encode_SetQp(void *c, void *a) { (void)c; (void)a; return 0; }
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+/* #2454: no channel has a pool here (enc_pool_test.c covers it) */
+void *IMP_MemPool_GetById(int id) { (void)id; return NULL; }
+int AL_Codec_Encode_SetPool(void *codec, int id) { (void)codec; (void)id; return -1; }
+#endif
 static int stub_stream_count;
 int AL_Codec_Encode_SetStreamBufferCount(void *codec, int a)
 { (void)codec; stub_stream_count = a; return 0; }

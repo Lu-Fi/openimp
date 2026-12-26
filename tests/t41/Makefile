@@ -574,3 +574,10 @@ check: osd-mask-ipu-t41
 # ISP masks over the picture edges (#2453)
 include $(PROJECT_DIR)/tests/isp_mask_clip.mk
 $(eval $(call isp_mask_clip,t41,-DPLATFORM_T41 -DP1_STUB,t40/openimp_p3_controls.c,check,$(T41_P3_HEADERS)))
+
+# IMP_Encoder_SetPool (#2454)
+ENC_POOL_SOC := t41
+ENC_POOL_DEFS := -DPLATFORM_T41
+ENC_POOL_SRCS := $(addprefix $(PROJECT_DIR)/src/t40/,t41_command_layout.c t41_command_builder.c t41_hw_rate_control.c t41_rate_control.c t41_stream_layout.c openimp_t41_ivdc.c)
+include $(PROJECT_DIR)/tests/enc_pool.mk
+check: enc-pool
