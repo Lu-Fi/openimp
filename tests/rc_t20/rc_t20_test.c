@@ -190,6 +190,19 @@ static int maxqp_check(void)
     return 0;
 }
 
+#define LR(name) RCT20_##name
+#define LR_RC RcT20
+#define LR_PARAMS RcT20Params
+#define LR_PIC RcT20Picture
+#define LR_STATS RcT20Stats
+#define LR_LEFT 216u
+#define LR_START(rc, idr, pic) RCT20_Start(rc, idr, NULL, 0, pic)
+#define LR_FREE(rc) RCT20_Free(rc)
+#define LR_SETUP(p) do { (p).mb_rc = 0; (p).iaware = (p).method == 1; } while (0)
+#define LR_MOTION(st, x) ((st).reg[0] = (uint32_t)((x) * 2000), (st).reg[1] = (uint32_t)((x) * 4000), \
+                          (st).reg[2] = (uint32_t)((x) * 8000))
+#include "../rc_t20/longrun.h"
+
 int main(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "rc_t20_vectors.txt";
@@ -334,5 +347,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "rc_t20 iaware check failed\n");
         return 1;
     }
+    if (!strstr(path, "vectors_") && longrun_check("rc_t20"))
+        return 1;
     return failed ? 1 : 0;
 }

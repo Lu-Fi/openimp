@@ -2870,6 +2870,7 @@ static void t20_rc_start(T30HelixEncoder *encoder)
          * docs/T20_RC.md */
         env = getenv("OPENIMP_T10_RC_SUPERFRM");
         q.superfrm_bits = !(env && env[0] == '0');
+        q.rate_guard = 1u;      /* no walk to the minimum QP (#2434) */
         if (RCT10_Init(&encoder->t10rc, &q) != 0) {
             IMP_LOG_WARN("Encoder", "T10: OEM rate control init failed, "
                          "using the GOP controller");
@@ -2906,6 +2907,7 @@ static void t20_rc_start(T30HelixEncoder *encoder)
      * it on in every mode, =0 off (OEM decisions). */
     env = getenv("OPENIMP_T20_RC_IAWARE");
     p.iaware = env ? env[0] == '1' : p.method == 1u;
+    p.rate_guard = 1u;          /* GOP 3 may raise the QP (#2434) */
     encoder->t20rc.e = NULL;
     if (RCT20_Init(&encoder->t20rc, &p) != 0) {
         IMP_LOG_WARN("Encoder", "T20: OEM rate control init failed, using "

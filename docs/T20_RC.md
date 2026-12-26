@@ -406,6 +406,11 @@ Environment:
   checks that the OEM setting keeps the OEM decisions (vectors) and both
   settings.
 
+- `rate_guard` (`RcT10Params` / `RcT20Params`, no environment switch): an
+  OpenIMP extra, on in the encoder, 0 in the OEM vectors.  It lets the QP
+  rise again with GOP length 3 and limits the SMART budget (#2434,
+  docs/OPENIMP_BEYOND_VENDOR.md).
+
 The log shows `T20 rc: OEM <mode> ...` with the effective parameters when
 the controller starts.  `tests/t30` (helix_encoder_test_t20) checks the
 plumbing: every slice QP of the encoder against a second controller fed the

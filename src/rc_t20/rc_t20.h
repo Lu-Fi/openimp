@@ -30,7 +30,8 @@
 /* E+RCT20_RX_BASE+o: the OEM state block E+0x90000+o (400 bytes) */
 #define RCT20_RX_BASE 336u
 #define RCT20_P_SIZE 128u
-#define RCT20_S_SIZE 872u
+#define RCT20_S_SIZE 876u    /* OEM 872 + RCT20_S_OVER */
+#define RCT20_S_OVER 872u    /* the last GOP was over its budget (rate_guard) */
 
 /* OEM rate control modes (E+0) */
 #define RCT20_MODE_CBR   0
@@ -77,6 +78,12 @@ typedef struct {
      * nominal / 8.  Keeps the last I size in rcSt+868 (unused by the OEM
      * code; stays 0 when off). */
     uint32_t iaware;
+    /* OpenIMP extra (0 = OEM): 1 lets the I QP rise with GOP length 3 when
+     * the last GOP was over its budget.  The OEM takes the average P QP - 1,
+     * which is never above the last I QP there (two P pictures, +2 each at
+     * most), so the QP only ever falls, down to the minimum (#2434).  It also
+     * limits the SMART budget taken from the size of the last GOP, as on T10. */
+    uint32_t rate_guard;
 } RcT20Params;
 
 void RCT20_DefaultParams(RcT20Params *params);
@@ -100,6 +107,7 @@ typedef struct RcT20 {
     uint32_t frames;            /* pictures started */
     RcT20Stats last;            /* statistics of the last coded picture */
     int hs_cond;                /* RCT20_HSkipClass */
+    uint64_t gop_bits;          /* coded bits of the GOP in work (rate_guard) */
 } RcT20;
 
 /* Picture decision. */

@@ -126,6 +126,8 @@ void RCT20_QpLimit(uint8_t *P, uint8_t *S)
 
     if (type == 1) {
         mx = (RI32(S, 0) != 0 && RI32(S, 80) != 0) ? RI32(S, 76) : RI32(P, 28);
+        if (RI32(S, RCT20_S_OVER) > 0 && qp <= RI32(S, 36))
+            qp = rct20_add(RI32(S, 36), 1);             /* rate_guard */
     } else if (type == 3) {
         if (RI32(S, 64) < qp)
             qp = RI32(S, 64);
@@ -281,7 +283,7 @@ void RCT20_CalcPFrameQp(uint8_t *P, uint8_t *S)
         double half = (double)rct20_add(tgt, dev) * 0.5;
         int32_t est = rct20_trunc_d((double)per * 0.5 + half);
 
-        if (!(est < rct20_div(rct20_mul(tgt, 3), 5))) {   /* 0xa4358 */
+        if (!(est < rct20_muldiv(tgt, 3, 5))) {   /* 0xa4358 */
             int32_t last = RI32(S, 124);
 
             if (!(tgt < last)) {
@@ -289,7 +291,7 @@ void RCT20_CalcPFrameQp(uint8_t *P, uint8_t *S)
             } else if ((double)tgt * 1.5 < (double)est) {
             } else if (rct20_mul(tgt, 2) < last) {
             } else {
-                int32_t floor_ = rct20_div(rct20_mul(last, 2), 3);
+                int32_t floor_ = rct20_muldiv(last, 2, 3);
 
                 if (tgt < floor_)
                     tgt = floor_;
@@ -300,7 +302,7 @@ void RCT20_CalcPFrameQp(uint8_t *P, uint8_t *S)
         }
     }
     if (lo)                                             /* 0xa445c */
-        tgt = rct20_div(rct20_mul(tgt, 3), 5);
+        tgt = rct20_muldiv(tgt, 3, 5);
 model:                                                  /* 0xa4238 */
     mad = (float)RI32(S, 172);
     f27 = mad * RF32(S, 476) + RF32(S, 480);
@@ -682,7 +684,7 @@ static int32_t rct20_vbr_gop_target(uint8_t *P, uint8_t *S, int32_t n)
 
         RI32(S, 828) = (int32_t)(d ? mad / d : 0);
     }
-    RI32(S, 808) = rct20_div(rct20_mul(RI32(P, 0), RI32(S, 132)), n);
+    RI32(S, 808) = rct20_muldiv(RI32(P, 0), RI32(S, 132), n);
     sum_a = 0;
     sum_b = 0;
     sum_c = 0;
@@ -715,7 +717,7 @@ static int32_t rct20_vbr_gop_target(uint8_t *P, uint8_t *S, int32_t n)
         adj = (k < 6) ? ((double)rct20_vbr_pct[k] + 100.0) / 100.0 : 1.0;
     }
     t0 = rct20_trunc_d(ratio * adj *
-                       (double)rct20_div(rct20_mul(n, avg_b), RI32(P, 0)));
+                       (double)rct20_muldiv(n, avg_b, RI32(P, 0)));
     switch (RU32(S, 176)) {
     case 0:
     case 1:
@@ -804,7 +806,7 @@ void RCT20_VbrUpdateGopInfo(uint8_t *P, uint8_t *S)
         return;
     fps = RI32(P, 0);
     {
-        int32_t cap = rct20_div(rct20_mul(RI32(P, 116), gop), fps);
+        int32_t cap = rct20_muldiv(RI32(P, 116), gop, fps);
 
         if (!(RI32(S, 780) < cap))
             return;
@@ -813,7 +815,7 @@ void RCT20_VbrUpdateGopInfo(uint8_t *P, uint8_t *S)
             RI32(S, 780) = cap;
             target = cap;
         } else if (RI32(S, 780) <
-                       rct20_div(rct20_mul(gop, RI32(P, 108)), fps) &&
+                       rct20_muldiv(gop, RI32(P, 108), fps) &&
                    RI32(S, 176) == 2) {                 /* 0xa61a4 */
             target = rct20_trunc_d((double)RI32(P, 116) * rct20_qual_lvl[1] *
                                    (double)gop / (double)fps);
@@ -971,10 +973,10 @@ void RCT20_VideoCfg(uint8_t *E, uint8_t *P, uint8_t *S)
         mn = rct20_trunc_d((double)RI32(P, 116) *
                            rct20_qual_lvl[RI32(P, 124)]);
         RI32(S, 776) = mn;
-        a = rct20_div(rct20_mul(RI32(P, 116), gop), fps);
+        a = rct20_muldiv(RI32(P, 116), gop, fps);
         RI32(S, 152) = a;
         if (vbr) {
-            half = rct20_div(rct20_mul(gop, RI32(P, 108)), fps);
+            half = rct20_muldiv(gop, RI32(P, 108), fps);
             RI32(S, 160) = half;
             RI32(S, 780) = half;
             RI32(S, 216) = half;
@@ -982,7 +984,7 @@ void RCT20_VideoCfg(uint8_t *E, uint8_t *P, uint8_t *S)
             half = (int32_t)((uint32_t)a + ((uint32_t)a >> 31)) >> 1;
             RI32(S, 780) = half;
             RI32(S, 216) = half;
-            RI32(S, 160) = rct20_div(rct20_mul(gop, RI32(P, 108)), fps);
+            RI32(S, 160) = rct20_muldiv(gop, RI32(P, 108), fps);
             RI32(S, 16) = 0;
             RI32(S, 8) = 0;
             RI32(S, 756) = 0;
@@ -995,7 +997,7 @@ void RCT20_VideoCfg(uint8_t *E, uint8_t *P, uint8_t *S)
             mn = 2000000;
             RI32(S, 776) = mn;
         }
-        RI32(S, 156) = rct20_div(rct20_mul(gop, mn), fps);
+        RI32(S, 156) = rct20_muldiv(gop, mn, fps);
         RI32(S, 128) = rct20_div(RI32(S, 780), gop);
         if (vbr) {
             RU32(S, 856) = 0;
@@ -1224,8 +1226,13 @@ static void rct20_frame_smart(uint8_t *E, uint8_t *P, uint8_t *S)
                 rest = rct20_sub(rest, d < 0 ? rct20_sub(0, d) : d);
                 RI32(S, 216) = rest;
             }
-            if (rest < 0)                               /* 0xaae4c */
+            if (rest < 0) {                             /* 0xaae4c */
                 rest = rct20_add(bits, RI32(S, 164));
+                /* rate_guard: the size of the last GOP is no budget when
+                 * that GOP was already too large (gopRelation debt) */
+                if (RI32(S, RCT20_S_OVER) >= 0 && RI32(S, 780) < rest)
+                    rest = RI32(S, 780);
+            }
             per = rct20_div(rest, RI32(P, 4));
             RI32(S, 128) = per;
         } else if (RI32(S, 28) == 3) {                  /* 0xaaec8 */
@@ -1611,6 +1618,7 @@ int RCT20_Init(RcT20 *rc, const RcT20Params *params)
     RCT20_DefaultSet(e);
     RCT20_SetupE(e, params);
     RCT20_VideoCfg(e, rc->p, rc->s);
+    RI32(rc->s, RCT20_S_OVER) = params->rate_guard ? 0 : -1;
     return 0;
 }
 
@@ -1658,6 +1666,16 @@ void RCT20_Start(RcT20 *rc, int idr, const uint8_t *luma, uint32_t stride,
         RU32(E, 244) = rc->last.bits;
         RU32(E, 252) = ((r0 >> 16) & 0x7fff) + (r0 & 0x7fff);
         RU32(E, 256) = (r2 & 0x7ffffff) + (r1 & 0x7ffffff);
+    }
+    if (rc->params.rate_guard && idr) {
+        RI32(rc->s, RCT20_S_OVER) =
+            rct20_gop_over(rc->gop_bits + rc->last.bits, rc->params.gop,
+                           rc->params.method == 1 ? rc->params.bitrate
+                                                  : rc->params.max_bitrate,
+                           rc->params.fps_num, rc->params.fps_den);
+        rc->gop_bits = 0;
+    } else {
+        rc->gop_bits += rc->last.bits;
     }
     if (rc->hs_cond)
         RI8(E, RX(384)) = 2;

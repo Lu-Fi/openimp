@@ -15,7 +15,7 @@ check: $(RC_T20_TEST)
 	RC_MB_RC2=0 $(RC_T20_TEST) rc_t20_vectors_changeref0.txt
 	RC_MB_RC2=0 $(RC_T20_TEST) rc_t20_vectors_hskip_changeref0.txt
 
-$(RC_T20_TEST): rc_t20_test.c $(SRCS) $(PROJECT_DIR)/src/rc_t20/rc_t20.h \
+$(RC_T20_TEST): rc_t20_test.c longrun.h $(SRCS) $(PROJECT_DIR)/src/rc_t20/rc_t20.h \
 		$(PROJECT_DIR)/src/rc_t20/rc_t20_internal.h $(PROJECT_DIR)/src/hskip/hskip.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -I$(PROJECT_DIR)/src -o $@ rc_t20_test.c $(SRCS) -lm

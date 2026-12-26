@@ -900,3 +900,13 @@ Why: streamer cleanup paths call DisableChn on every created channel, also on on
 What: the level of the T41 software rate controller's bit-rate history (`openimp_t41_rate_control_window_target`) is held inside +-INT32_MAX / 3 bits. Inside this range nothing changes.
 Vendor: libimp 1.2.6 lI1i (0x102c4c) returns a plain 32-bit value and o1II / iIIo form 3 * level. A channel that cannot keep its rate at its maximum QP (low rate, low iMaxQP, busy scene) overdraws the history without a limit; at 2^31 bits (4 Mbit/s produced at a target of 1 Mbit/s: about 12 minutes) the debt turns into a credit and the QP falls to the minimum. The credit side is bounded by the filler accounting, which OpenIMP now has too (vendor-equal, #2427).
 Why: a rate burst at the minimum QP on a channel that is already over its rate. Test: tests/t41 rate_control_test test_long_run_history.
+
+### 6.x (#2433) T10 / T20 rate control stops at the ends of the 32-bit range instead of wrapping (T10, T20, 2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: `src/rc_t20/rc_t20_internal.h` `rct20_add` / `_sub` / `_mul` saturate, and bit rate * GOP / fps is formed in 64 bits (`rct20_muldiv`). Same decisions as long as nothing leaves the range (all vectors of tests/rc_t10 and tests/rc_t20).
+Vendor: libimp 3.12.0 (md5 da38e940) uses mul / addu / subu: GOP budget T10 RC_H264_VBR_init 0xa0b4c / 0xa0b90 / 0xa0bd4, T20 0xa9efc with the division at 0xa9f78; history rcSt+188 (T10, 0xa041c) and rcSt+216 (T20, 0xa518c-0xa51bc).
+Why: with gopRelation 1 the history turned from debt to credit (or back) at 2^31 bits, and long GOPs at a high bit rate started with a garbage budget. Test: tests/rc_t10, tests/rc_t20 longrun check.
+
+### 6.x (#2434) T10 / T20 `rate_guard`: the QP can rise again with GOP length 3 and in T10 SMART (T10, T20, 2026-12-26; standing beyond-vendor OK 2026-12-22)
+What: OpenIMP extra `RcT10Params.rate_guard` / `RcT20Params.rate_guard` (0 = OEM decisions, 1 set by the encoder). GOP length 3: after a GOP over its budget the next I QP is at least the last I QP + 1. SMART (T10, T20): the budget taken from the size of the last GOP is limited to the GOP budget.
+Vendor: libimp 3.12.0 takes the average P QP - 1 as I QP (T10 RC_H264_calcIFrameQp 0xa0098, T20 0xa639c); with two P pictures of at most +2 each that is never above the last I QP. T10 SMART RC_H264_SMART_updateGopInfo 0xa1404 `bltz` -> 0xa1530 stores I bits + P bits of the last GOP as the new budget; T20 does the same at 0xaae4c (reached with gopRelation 1).
+Why: both loops only go down, to the minimum QP: 28 of 2 Mbit/s (T20 CBR, GOP 3) and 180 Mbit/s (T10 SMART, busy scene) in the host simulation. Test: tests/rc_t10, tests/rc_t20 longrun check.
