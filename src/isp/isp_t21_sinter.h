@@ -12,7 +12,7 @@
  *     p = min(v, 200)               (vendor cap)
  *     p == 100 -> AUTO block         (exactly the stock picture)
  *     otherwise -> MANUAL block, strength = min(p * 128 / 100, 255)
- * GetSinterStrength returns round(block[43] * 100 / 128) when MANUAL, else 100.
+ * GetSinterStrength returns ceil(block[43] * 100 / 128) when MANUAL (the percent that was set), else 100.
  *
  * Block (112 bytes, zeroed): [70] = 1 valid; MANUAL also [10] = [98] = 1 and
  * [43] = strength.
@@ -59,7 +59,7 @@ static inline void t21_sinter_strength_block(uint32_t v, uint8_t *blk)
 static inline uint32_t t21_sinter_block_strength(const uint8_t *blk)
 {
     return blk[T21_SINTER_B_MANUAL]
-               ? ((uint32_t)blk[T21_SINTER_B_STRENGTH] * 100u + 64u) / 128u
+               ? ((uint32_t)blk[T21_SINTER_B_STRENGTH] * 100u + 127u) / 128u
                : T21_SINTER_NEUTRAL;
 }
 
