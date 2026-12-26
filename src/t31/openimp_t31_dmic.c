@@ -75,6 +75,7 @@
 #define DMIC_EXT_DISABLE_AEC      0x40045064UL /* SNDCTL_EXT_DISABLE_AEC */
 #define DMIC_EXT_ENABLE_AEC       0x40045065UL /* SNDCTL_EXT_ENABLE_AEC */
 #define DMIC_EXT_ENABLE_STREAM    0x40045070UL /* ..._ENABLE_DMIC_STREAM */
+#define DMIC_EXT_DISABLE_STREAM   0x40045071UL /* ..._DISABLE_DMIC_STREAM */
 #define DMIC_SET_GAIN             0x200UL      /* DMIC_SET_DMIC_GAIN */
 #define DMIC_GET_STREAM           0x300UL      /* DMIC_GET_AI_STREAM */
 #define DMIC_MAX_MICS             4
@@ -89,6 +90,13 @@
 #endif
 #define DMIC_DEFAULT_VOLUME       60
 #define DMIC_READ_RETRY_US        20000
+/* Longest wait for a read in flight, on top of two frame times (#2245). The
+ * OSS3 drivers give up a read after 800 ms; the oss2 driver (T30/T31,
+ * xb_snd_dsp.c dsp_ioctl_dmic_stream) waits without a limit and restarts the
+ * wait on signals. */
+#ifndef DMIC_STALL_MS
+#define DMIC_STALL_MS             2000
+#endif
 
 #if defined(DMIC_OSS3)
 typedef struct {
@@ -187,7 +195,9 @@ static struct {
     DmicList free_list;
     DmicList ready_list;
     pthread_t thread;
-    int thread_running;
+    int thread_running;    /* created and not joined yet */
+    int thread_done;       /* the record thread is past its last access */
+    int stream_off;        /* the stalled stream was switched off (#2245) */
     int stop;
     int reading;           /* the record thread uses ref buffer / aec */
     unsigned int cycles;   /* record cycles finished (#342) */
@@ -418,8 +428,25 @@ static void *dmic_record_main(void *argument)
             pthread_mutex_lock(&dmic.lock);
         }
     }
+    dmic.thread_done = 1;
+    pthread_cond_broadcast(&dmic.cond);
     pthread_mutex_unlock(&dmic.lock);
     return NULL;
+}
+
+static void dmic_stall_deadline(struct timespec *deadline)
+{
+    int64_t ms = DMIC_STALL_MS;
+
+    if (dmic.attr.samplerate > 0)
+        ms += 2000LL * dmic.attr.numPerFrm / dmic.attr.samplerate;
+    clock_gettime(CLOCK_MONOTONIC, deadline);
+    deadline->tv_sec += (time_t)(ms / 1000);
+    deadline->tv_nsec += (long)(ms % 1000) * 1000000L;
+    if (deadline->tv_nsec >= 1000000000L) {
+        deadline->tv_sec++;
+        deadline->tv_nsec -= 1000000000L;
+    }
 }
 
 /* lock held; waits until the record cycle in flight (ioctl + AEC step) has
@@ -427,14 +454,21 @@ static void *dmic_record_main(void *argument)
  * the lock, so every later cycle runs without the ref buffer and AEC handle.
  * Waiting for "reading == 0" alone never returns while frames flow: the
  * record thread sets reading again for the next frame before it drops
- * dmic.lock (#342), hence the cycle counter. */
-static void dmic_wait_idle(void)
+ * dmic.lock (#342), hence the cycle counter.  -1: the read is stalled and
+ * still owns the ref buffer and the AEC handle (#2245). */
+static int dmic_wait_idle(void)
 {
     unsigned int cycle = dmic.cycles;
+    struct timespec deadline;
 
+    dmic_stall_deadline(&deadline);
     while (dmic.reading && dmic.cycles == cycle)
-        pthread_cond_wait(&dmic.cond, &dmic.lock);
+        if (pthread_cond_timedwait(&dmic.cond, &dmic.lock, &deadline) != 0)
+            return dmic.reading && dmic.cycles == cycle ? -1 : 0;
+    return 0;
 }
+
+static int dmic_reap_locked(void);
 
 int IMP_DMIC_SetUserInfo(int dmicDevId, int aecDmicId, int need_aec)
 {
@@ -458,7 +492,8 @@ int IMP_DMIC_SetPubAttr(int dmicDevId, IMPDmicAttr *attr)
          (unsigned int)attr->samplerate) % 10u != 0)
         return -1;
     pthread_mutex_lock(&dmic.lock);
-    if (dmic.enabled) {
+    /* a read that never came back still works with the old frame size */
+    if (dmic.enabled || dmic_reap_locked() != 0) {
         pthread_mutex_unlock(&dmic.lock);
         return -1;
     }
@@ -557,6 +592,7 @@ int IMP_DMIC_Enable(int dmicDevId)
     }
 #endif
     dmic.fd = fd;
+    dmic.stream_off = 0;
     dmic.enabled = 1;
     pthread_mutex_unlock(&dmic.lock);
     return 0;
@@ -645,10 +681,20 @@ int IMP_DMIC_EnableChn(int dmicDevId, int dmicChnId)
         pthread_mutex_unlock(&dmic.lock);
         return 0;
     }
-    if (dmic.depth < 2 || dmic.depth > dmic.attr.frmNum) {
+    if (dmic.depth < 2 || dmic.depth > dmic.attr.frmNum ||
+        dmic_reap_locked() != 0) {
         pthread_mutex_unlock(&dmic.lock);
         return -1;
     }
+#if !defined(DMIC_OSS3)
+    if (dmic.stream_off) {
+        if (ioctl(dmic.fd, DMIC_EXT_ENABLE_STREAM, 1) != 0) {
+            pthread_mutex_unlock(&dmic.lock);
+            return -1;
+        }
+        dmic.stream_off = 0;
+    }
+#endif
     raw_bytes = dmic_frame_bytes();
     node_bytes = raw_bytes + dmic_mic_bytes();
     dmic.nodes = calloc((size_t)dmic.depth, sizeof(*dmic.nodes));
@@ -674,6 +720,7 @@ int IMP_DMIC_EnableChn(int dmicDevId, int dmicChnId)
     }
     dmic.volume = DMIC_DEFAULT_VOLUME;
     dmic.stop = 0;
+    dmic.thread_done = 0;
     dmic.chn_enabled = 1;
     if (pthread_create(&dmic.thread, NULL, dmic_record_main, NULL) != 0) {
         dmic.chn_enabled = 0;
@@ -697,36 +744,20 @@ static void dmic_release_aec(void)
     dmic.aec_enabled = 0;
 }
 
-static void dmic_stop_channel(void)
+/* lock held; joins a stopped record thread and frees what it used.
+ * -1: it is still inside a read, everything stays allocated for it. */
+static int dmic_reap_locked(void)
 {
-    pthread_t thread;
-    int running;
-
-    pthread_mutex_lock(&dmic.lock);
-    running = dmic.thread_running;
-    thread = dmic.thread;
-    dmic.stop = 1;
-    dmic.chn_enabled = 0;
-    pthread_cond_broadcast(&dmic.cond);
-    pthread_mutex_unlock(&dmic.lock);
-    if (running)
-        pthread_join(thread, NULL);
-    pthread_mutex_lock(&dmic.lock);
-    dmic.thread_running = 0;
-    if (dmic.aec_enabled || dmic.ref_enabled) {
-        if (dmic.fd >= 0)
-#if defined(DMIC_OSS3)
-        {
-            int off = 0;
-
-            (void)ioctl(dmic.fd, DMIC_DISABLE_AEC_IOC, &off);
-        }
-#else
-            (void)ioctl(dmic.fd, DMIC_EXT_DISABLE_AEC, 0);
-#endif
+    if (dmic.chn_enabled)
+        return 0;
+    if (dmic.thread_running) {
+        if (!dmic.thread_done)
+            return -1;
+        /* thread_done is set in its last critical section: no wait here */
+        pthread_join(dmic.thread, NULL);
+        dmic.thread_running = 0;
     }
     dmic_release_aec();
-    dmic.ref_enabled = 0;
     free(dmic.ref);
     dmic.ref = NULL;
     free(dmic.nodes);
@@ -735,6 +766,57 @@ static void dmic_stop_channel(void)
     dmic.storage = NULL;
     memset(&dmic.free_list, 0, sizeof(dmic.free_list));
     memset(&dmic.ready_list, 0, sizeof(dmic.ready_list));
+    return 0;
+}
+
+/* lock held; 0 when the record thread is past its last access */
+static int dmic_wait_done(void)
+{
+    struct timespec deadline;
+
+    dmic_stall_deadline(&deadline);
+    while (dmic.thread_running && !dmic.thread_done)
+        if (pthread_cond_timedwait(&dmic.cond, &dmic.lock, &deadline) != 0)
+            break;
+    return dmic.thread_running && !dmic.thread_done ? -1 : 0;
+}
+
+/* Returns within a bound also when the DMA of the DMIC has stopped (#2245,
+ * beyond vendor).  The oss2 driver finishes and wakes the pending read when
+ * the stream is switched off (dsp_ioctl_disable_dmic_stream), unless another
+ * /dev/dsp user keeps the pipe running; then the thread and its buffers stay
+ * until the read returns, and EnableChn / SetPubAttr answer -1.  The same
+ * holds for a frame above 8 KiB, which the driver reads in several waits. */
+static void dmic_stop_channel(void)
+{
+    int stalled;
+
+    pthread_mutex_lock(&dmic.lock);
+    dmic.stop = 1;
+    dmic.chn_enabled = 0;
+    pthread_cond_broadcast(&dmic.cond);
+    stalled = dmic_wait_done() != 0;
+    /* before the stream goes off: the driver refuses it afterwards */
+    if ((dmic.aec_enabled || dmic.ref_enabled) && dmic.fd >= 0) {
+#if defined(DMIC_OSS3)
+        int off = 0;
+
+        (void)ioctl(dmic.fd, DMIC_DISABLE_AEC_IOC, &off);
+#else
+        (void)ioctl(dmic.fd, DMIC_EXT_DISABLE_AEC, 0);
+#endif
+    }
+    dmic.aec_enabled = 0;
+    dmic.ref_enabled = 0;
+#if !defined(DMIC_OSS3)
+    if (stalled && dmic.fd >= 0) {
+        (void)ioctl(dmic.fd, DMIC_EXT_DISABLE_STREAM, 0);
+        dmic.stream_off = 1;
+        stalled = dmic_wait_done() != 0;
+    }
+#endif
+    if (!stalled)
+        (void)dmic_reap_locked();
     pthread_cond_broadcast(&dmic.cond);
     pthread_mutex_unlock(&dmic.lock);
 }
@@ -949,8 +1031,9 @@ int IMP_DMIC_GetGain(int dmicDevId, int dmicChnId, int *dmicGain)
 static int dmic_ref_enable(void)
 {
     int one = 1;
+    int fresh = !dmic.ref;      /* else kept for a stalled read (#2245) */
 
-    if (!dmic.ref) {
+    if (fresh) {
         dmic.ref = calloc((size_t)dmic.depth, dmic_mic_bytes());
         if (!dmic.ref)
             return -1;
@@ -961,24 +1044,27 @@ static int dmic_ref_enable(void)
 #else
     if (ioctl(dmic.fd, DMIC_EXT_ENABLE_AEC, &one) != 0) {
 #endif
-        free(dmic.ref);
-        dmic.ref = NULL;
+        if (fresh) {
+            free(dmic.ref);
+            dmic.ref = NULL;
+        }
         return -1;
     }
     return 0;
 }
 
 /* lock held */
-static void dmic_ref_disable(void)
+static void dmic_ref_disable(int idle)
 {
     int zero = 0;
 
-    dmic_wait_idle();
 #if defined(DMIC_OSS3)
     (void)ioctl(dmic.fd, DMIC_DISABLE_AEC_IOC, &zero);
 #else
     (void)ioctl(dmic.fd, DMIC_EXT_DISABLE_AEC, &zero);
 #endif
+    if (!idle)
+        return;     /* the stalled read owns it; the channel stop frees it */
     free(dmic.ref);
     dmic.ref = NULL;
 }
@@ -1022,6 +1108,14 @@ int IMP_DMIC_EnableAec(int dmicDevId, int dmicChnId, int aoDevId,
         pthread_mutex_unlock(&dmic.lock);
         return 0;
     }
+    /* left over from a DisableAec during a stalled read (#2245) */
+    if (dmic.aec) {
+        if (dmic.reading && dmic_wait_idle() != 0) {
+            pthread_mutex_unlock(&dmic.lock);
+            return -1;
+        }
+        dmic_release_aec();
+    }
     if (dmic_load_aec() != 0) {
         pthread_mutex_unlock(&dmic.lock);
         return -1;
@@ -1044,6 +1138,8 @@ int IMP_DMIC_EnableAec(int dmicDevId, int dmicChnId, int aoDevId,
 
 int IMP_DMIC_DisableAec(int dmicDevId, int dmicChnId)
 {
+    int idle;
+
     if (!dmic_valid(dmicDevId, dmicChnId))
         return -1;
     pthread_mutex_lock(&dmic.lock);
@@ -1052,9 +1148,10 @@ int IMP_DMIC_DisableAec(int dmicDevId, int dmicChnId)
         return -1;
     }
     dmic.aec_enabled = 0;
-    dmic_wait_idle();
-    dmic_release_aec();
-    dmic_ref_disable();
+    idle = dmic_wait_idle() == 0;
+    if (idle)
+        dmic_release_aec();
+    dmic_ref_disable(idle);
     pthread_mutex_unlock(&dmic.lock);
     return 0;
 }
@@ -1095,7 +1192,7 @@ int IMP_DMIC_DisableAecRefFrame(int dmicDevId, int dmicChnId,
         return -1;
     }
     dmic.ref_enabled = 0;
-    dmic_ref_disable();
+    dmic_ref_disable(dmic_wait_idle() == 0);
     pthread_mutex_unlock(&dmic.lock);
     return 0;
 }
