@@ -183,8 +183,19 @@ static int t21_emit_motion_estimation(T21DescriptorWriter *writer,
     MOTION_EMIT(0x5010c, T21_VRAM_ME);
     MOTION_EMIT(0x50104, T21_VRAM_TOPMV);
     MOTION_EMIT(0x50108, T21_SCH_DONE_ME);
+    /* motion search window.  T21 1.0.33 H264E_T21_SliceInit 0x1e474..0x1e504
+     * rounds slice +8 / +12 up to whole macroblocks (640x360: 0x016f027f,
+     * device list #825; T20 and T30 do the same).  With the visible size
+     * the VPU stalled on the first P picture at heights 180 and 350 (no
+     * multiple of 8), on the T21 (#2426) as on the T30 (#400).  The T23 1.3.0 builder writes
+     * the visible size (640x360: 0x0167027f, #799). */
+#if defined(T21_HELIX_T23_DELTAS)
     MOTION_EMIT(0x50060, ((uint32_t)config->height - 1u) << 16 |
                          ((uint32_t)config->width - 1u));
+#else
+    MOTION_EMIT(0x50060, ((uint32_t)config->mb_height * 16u - 1u) << 16 |
+                         ((uint32_t)config->mb_width * 16u - 1u));
+#endif
     MOTION_EMIT(0x50064, (config->stride[1] << 16) |
                          config->stride[0]);
     MOTION_EMIT(0x50010, 0x800a8021u);
@@ -212,7 +223,13 @@ static int t21_emit_motion_estimation(T21DescriptorWriter *writer,
                          (config->mb_width >= 51u && config->mb_height >= 39u) ?
                          0x08080303u : 0u);
 #else
-    MOTION_EMIT(0x5004c, vendor_me ? 0x08080303u : 0x88080303u);
+    /* T21 1.0.33: eprc_default_set_T21 0x95b0c..0x95b64 / 0x95c7c..0x95c94
+     * sets FSE = 1, PERX/PERY = 3, RECX/RECY = 8 from 51 x 39 macroblocks
+     * on (cfg +4 / +6) and all zero below, in every rate-control mode and
+     * with or without the ring; SliceInit 0x1e658..0x1e6a8 packs them. */
+    MOTION_EMIT(0x5004c,
+                (config->mb_width < 51u || config->mb_height < 39u) ? 0u :
+                vendor_me ? 0x08080303u : 0x88080303u);
 #endif
     MOTION_EMIT(0x5007c, 0);
     /* bits 14..21: the ring wrap row of the reference (vendor T23 lists:
@@ -678,11 +695,18 @@ int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
     EMIT(0x6000c, config->output_c);
     EMIT(0x60010, ((uint32_t)config->width << 16) |
                   ((uint32_t)config->width >> 1));
-    /* shared ring: ring start here and ring end below (OEM, T21 and T23) */
+    /* shared ring: ring start here and ring end below (OEM, T21 and T23);
+     * without it T21 1.0.33 writes 0 (SliceInit 0x1fab4: slice +944 / +948,
+     * which its encoder code never sets) */
+#if defined(T21_HELIX_T23_DELTAS)
     EMIT(0x60014, config->ref_share ? config->ring_start_y
                                     : config->reference_y);
     EMIT(0x60018, config->ref_share ? config->ring_start_c
                                     : config->reference_c);
+#else
+    EMIT(0x60014, config->ref_share ? config->ring_start_y : 0u);
+    EMIT(0x60018, config->ref_share ? config->ring_start_c : 0u);
+#endif
     EMIT(0x6001c, config->ref_share ? config->ring_end_y : 0);
     EMIT(0x60020, config->ref_share ? config->ring_end_c : 0);
     EMIT(0x60000, 0x20u);
@@ -705,16 +729,19 @@ int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
      * Low byte: bit 0 start, bits 1 and 6 the two SliceInit flags
      * (ctx[1054], ctx[1052]) the vendor T23 sets in its ring mode (live
      * 0x62 at rest); the vendor T23 has bits 2, 3, 4 and 7 (ctx[1056],
-     * ctx[1057], ctx[1053]) clear, the T21 template has them set. */
+     * ctx[1057], ctx[1053]) clear, the T21 template has them set.  T21
+     * 1.0.33 h264_api_enc 0x95504..0x95540 sets bits 1 and 6 for every
+     * picture that is not I, with or without the ring. */
     EMIT(0xb0000, 0x00020000u |
-                  (config->ref_share ?
-                       (config->ring_b0 ? config->ring_b0 | 1u :
+                  (config->ref_share && config->ring_b0 ?
+                       config->ring_b0 | 1u :
 #if defined(T21_HELIX_T23_DELTAS)
-                        config->slice_type ? 0x63u : 0x21u
+                   !config->ref_share ? 0xbdu :
+                   config->slice_type ? 0x63u : 0x21u
 #else
-                        config->slice_type ? 0xffu : 0xbdu
+                   config->slice_type ? 0xffu : 0xbdu
 #endif
-                       ) : 0xbdu) |
+                  ) |
                   ((config->ref_share &&
                     !(config->ring_flags & T21_RING_NO_WRAP)
                         ? (uint32_t)config->ring_wrap_rows : 0xffu) << 8));
