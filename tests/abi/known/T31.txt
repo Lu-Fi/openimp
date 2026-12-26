@@ -1,0 +1,157 @@
+# Known differences of include/imp to the vendor T31 headers (abi_probe.py; see Makefile).  Remove a line with its fix;
+# do not add one without an issue.
+
+# declared, but not letter by letter
+proto-arg IMP_Encoder_GetStream.2  # #2316: int in the library, same o32 register; a vendor caller passes 0 / 1
+proto-arg IMP_Encoder_SetDefaultParam.3  # #2316: int in the library, same o32 register / stack word
+proto-arg IMP_Encoder_SetDefaultParam.4  # #2316: int in the library, same o32 register / stack word
+proto-arg IMP_Encoder_SetDefaultParam.5  # #2316: int in the library, same o32 register / stack word
+proto-arg IMP_Encoder_SetDefaultParam.6  # #2316: int in the library, same o32 register / stack word
+proto-arg IMP_Encoder_SetDefaultParam.7  # #2316: int in the library, same o32 register / stack word
+proto-arg IMP_Encoder_SetDefaultParam.10  # #2316: int in the library, same o32 register / stack word
+proto-arg IMP_FrameSource_SetChnRotate.1  # #2316: int in the library, only the low byte is used
+
+# #2311: vendor type not in include/imp yet
+missing-type DmicXInfo
+missing-type IMPDecoderAttr
+missing-type IMPDecoderCHNAttr
+missing-type IMPDecoderNal
+missing-type IMPDecoderStream
+missing-type IMPDeviceID
+missing-type IMPEncoderAttrFixQP
+missing-type IMPEncoderCropCfg
+missing-type IMPEncoderEncAttr
+missing-type IMPEncoderEncOptions
+missing-type IMPEncoderEncTools
+missing-type IMPEncoderPicFormat
+missing-type IMPISPAEHist
+missing-type IMPISPAEHistOrigin
+missing-type IMPISPAEMin
+missing-type IMPISPAERoi
+missing-type IMPISPAEState
+missing-type IMPISPAFHist
+missing-type IMPISPAWBAlgo
+missing-type IMPISPAWBCluster
+missing-type IMPISPAWBCtTrend
+missing-type IMPISPAWBHist
+missing-type IMPISPAeAlgoFunc
+missing-type IMPISPAeAttr
+missing-type IMPISPAeInitAttr
+missing-type IMPISPAeNotify
+missing-type IMPISPAutoZoom
+missing-type IMPISPAwbAlgoFunc
+missing-type IMPISPAwbAttr
+missing-type IMPISPAwbNotify
+missing-type IMPISPBlcAttr
+missing-type IMPISPCCMAttr
+missing-type IMPISPCOEFFTWB
+missing-type IMPISPCscAttr
+missing-type IMPISPCscCgMode
+missing-type IMPISPCscParam
+missing-type IMPISPFixedContrastAttr
+missing-type IMPISPFrameDrop
+missing-type IMPISPFrameDropAttr
+missing-type IMPISPGPIO
+missing-type IMPISPGamma
+missing-type IMPISPMASKAttr
+missing-type IMPISPScalerLv
+missing-type IMPISPScalerMethod
+missing-type IMPISPTuningMode
+missing-type IMPISPWdrOutputMode
+missing-type IMPISPWeight
+missing-type IMPISP_MASK_BLOCK_PAR
+missing-type IMPISP_MASK_TYPE
+missing-type IMP_ISP_MASK_VALUE
+
+# #2316: the library exports the function, include/imp does not declare it yet
+missing-proto IMP_Encoder_GetFisheyeEnableStatus
+missing-proto IMP_Encoder_SetFrameRelease
+missing-proto IMP_FrameSource_SetSource
+missing-proto IMP_ISP_GetDefaultBinPath
+missing-proto IMP_ISP_GetFrameDrop
+missing-proto IMP_ISP_GetSensorRegister
+missing-proto IMP_ISP_SET_GPIO_INIT_OR_FREE
+missing-proto IMP_ISP_SET_GPIO_STA
+missing-proto IMP_ISP_SetAeAlgoFunc
+missing-proto IMP_ISP_SetAwbAlgoFunc
+missing-proto IMP_ISP_SetDefaultBinPath
+missing-proto IMP_ISP_SetFixedContraster
+missing-proto IMP_ISP_SetFrameDrop
+missing-proto IMP_ISP_SetSensorRegister
+missing-proto IMP_ISP_Tuning_AE_GetROI
+missing-proto IMP_ISP_Tuning_AE_SetROI
+missing-proto IMP_ISP_Tuning_Awb_GetRgbCoefft
+missing-proto IMP_ISP_Tuning_Awb_SetRgbCoefft
+missing-proto IMP_ISP_Tuning_DisableMovestate
+missing-proto IMP_ISP_Tuning_EnableDefog
+missing-proto IMP_ISP_Tuning_EnableMovestate
+missing-proto IMP_ISP_Tuning_GetAE_IT_MAX
+missing-proto IMP_ISP_Tuning_GetAFMetrices
+missing-proto IMP_ISP_Tuning_GetAWBCt
+missing-proto IMP_ISP_Tuning_GetAeHist
+missing-proto IMP_ISP_Tuning_GetAeHist_Origin
+missing-proto IMP_ISP_Tuning_GetAeMin
+missing-proto IMP_ISP_Tuning_GetAeState
+missing-proto IMP_ISP_Tuning_GetAeWeight
+missing-proto IMP_ISP_Tuning_GetAeZone
+missing-proto IMP_ISP_Tuning_GetAfHist
+missing-proto IMP_ISP_Tuning_GetAfWeight
+missing-proto IMP_ISP_Tuning_GetAfZone
+missing-proto IMP_ISP_Tuning_GetAwbClust
+missing-proto IMP_ISP_Tuning_GetAwbCtTrend
+missing-proto IMP_ISP_Tuning_GetAwbHist
+missing-proto IMP_ISP_Tuning_GetAwbWeight
+missing-proto IMP_ISP_Tuning_GetBlcAttr
+missing-proto IMP_ISP_Tuning_GetCCMAttr
+missing-proto IMP_ISP_Tuning_GetCsc_Attr
+missing-proto IMP_ISP_Tuning_GetDPC_Strength
+missing-proto IMP_ISP_Tuning_GetDefog_Strength
+missing-proto IMP_ISP_Tuning_GetGamma
+missing-proto IMP_ISP_Tuning_GetISPHflip
+missing-proto IMP_ISP_Tuning_GetISPVflip
+missing-proto IMP_ISP_Tuning_GetMask
+missing-proto IMP_ISP_Tuning_GetMaxAgain
+missing-proto IMP_ISP_Tuning_GetMaxDgain
+missing-proto IMP_ISP_Tuning_GetTotalGain
+missing-proto IMP_ISP_Tuning_GetWdr_OutputMode
+missing-proto IMP_ISP_Tuning_SetAeFreeze
+missing-proto IMP_ISP_Tuning_SetAeHist
+missing-proto IMP_ISP_Tuning_SetAeMin
+missing-proto IMP_ISP_Tuning_SetAeWeight
+missing-proto IMP_ISP_Tuning_SetAe_IT_MAX
+missing-proto IMP_ISP_Tuning_SetAfHist
+missing-proto IMP_ISP_Tuning_SetAfWeight
+missing-proto IMP_ISP_Tuning_SetAutoZoom
+missing-proto IMP_ISP_Tuning_SetAwbClust
+missing-proto IMP_ISP_Tuning_SetAwbCt
+missing-proto IMP_ISP_Tuning_SetAwbCtTrend
+missing-proto IMP_ISP_Tuning_SetAwbHist
+missing-proto IMP_ISP_Tuning_SetAwbWeight
+missing-proto IMP_ISP_Tuning_SetCCMAttr
+missing-proto IMP_ISP_Tuning_SetCsc_Attr
+missing-proto IMP_ISP_Tuning_SetGamma
+missing-proto IMP_ISP_Tuning_SetMask
+missing-proto IMP_ISP_Tuning_SetScalerLv
+missing-proto IMP_ISP_Tuning_SetVideoDrop
+missing-proto IMP_ISP_Tuning_SetWB_ALGO
+missing-proto IMP_ISP_Tuning_SetWdr_OutputMode
+missing-proto IMP_ISP_WDR_ENABLE
+missing-proto IMP_ISP_WDR_ENABLE_Get
+missing-proto IMP_Log_Get_Option
+missing-proto IMP_Log_Set_Option
+missing-proto IMP_OSD_SetRgnAttrWithTimestamp
+
+# #2316: in the vendor header, not exported by the library and not declared
+missing-proto IMP_Decoder_CreateChn
+missing-proto IMP_Decoder_DestroyChn
+missing-proto IMP_Decoder_GetFrame
+missing-proto IMP_Decoder_PollingFrame
+missing-proto IMP_Decoder_ReleaseFrame
+missing-proto IMP_Decoder_SendStreamTimeout
+missing-proto IMP_Decoder_StartRecvPic
+missing-proto IMP_Decoder_StopRecvPic
+missing-proto IMP_EmuFrameSource_CreateChn
+missing-proto IMP_EmuFrameSource_DestroyChn
+missing-proto IMP_EmuFrameSource_DisableChn
+missing-proto IMP_EmuFrameSource_EnableChn
+missing-proto IMP_EmuFrameSource_GetChnAttr

@@ -1,9 +1,0 @@
-# Allowed differences of tests/t32/enc_abi_probe.py (our include/imp/imp_encoder.h vs the vendor
-# T32 2.2.0 / T33 2.0.2.1 imp_encoder.h).  One "<kind> <type>[.<member>]" per line, with the reason.
-#
-# Our IMPEncoderRcMode keeps IMP_ENC_RC_MODE_QVBR = 6 (listed for PRJ009 / PRJ010 builds, used by
-# src/t32/openimp_t32_rc.c), so the end-of-list sentinel is 7; the 2.2.0 / 2.0.2.1 en header has no
-# QVBR and ends at 6.  No struct carries the sentinel; only the value of the name differs.  The vendor CreateChn
-# refuses rcMode 6, ours runs it as QVBR: docs/OPENIMP_BEYOND_VENDOR.md (#2222).
-enum IMPEncoderRcMode.ENC_RC_MODE_INV
-

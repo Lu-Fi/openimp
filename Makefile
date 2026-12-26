@@ -64,6 +64,7 @@ CHECK_STEPS := \
 	"-f tests/core/p2_fair_lock_cancel.mk check" \
 	"-f tests/su_time/su_time.mk check" \
 	"-f tests/t30/ts_delta.mk check" \
+	"-C tests/abi check" \
 	"-C tests/eprc check" \
 	"-C tests/rc_t20 check" \
 	"-C tests/rc_t10 check" \
@@ -163,6 +164,9 @@ install: all
 	install -d "$(DESTDIR)$(PREFIX)/lib"
 	install -m 644 include/imp/*.h "$(DESTDIR)$(PREFIX)/include/imp/"
 	install -m 644 include/openimp/*.h "$(DESTDIR)$(PREFIX)/include/openimp/"
+# a T41 library built with OPENIMP_T41_OSD_RGN_ATTR=432 gets that default in the installed header (#2315, #2311)
+	$(if $(filter 432,$(OPENIMP_T41_OSD_RGN_ATTR)),sed -i 's/^#define OPENIMP_T41_OSD_RGN_ATTR 256$$/#define OPENIMP_T41_OSD_RGN_ATTR 432/' \
+		"$(DESTDIR)$(PREFIX)/include/imp/imp_osd.h")
 	install -m 755 "build/$(shell printf '%s' '$(PLATFORM)' | tr '[:upper:]' '[:lower:]')/libimp.so" \
 		"$(DESTDIR)$(PREFIX)/lib/libimp.so"
 	install -m 755 "build/$(shell printf '%s' '$(PLATFORM)' | tr '[:upper:]' '[:lower:]')/openimp-tuningd" \
