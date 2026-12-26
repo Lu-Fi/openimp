@@ -224,6 +224,8 @@ int AL_Codec_Encode_SetQp(void *c, void *qp)
 }
 STUB1(AL_Codec_Encode_SetStreamBufferCount, int)
 STUB1(AL_Codec_Encode_SetStreamBufferSize, int)
+int AL_Codec_Encode_GetSrcStreamCntAndSize(void *codec, int *cnt, int *size)
+{ (void)codec; (void)cnt; (void)size; return -1; }
 int AL_Codec_Encode_SetDefaultParam(void *params) { (void)params; return 0; }
 int AL_Codec_Encode_SetFrameRate(void *c, int a, int b) { (void)c; (void)a; (void)b; return 0; }
 int AL_Codec_Encode_SetGopParam(void *c, void *p) { (void)c; (void)p; return 0; }

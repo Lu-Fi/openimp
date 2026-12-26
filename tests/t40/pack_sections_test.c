@@ -67,11 +67,15 @@ static void picture(const char *what, IMPEncoderEncType type, int idr,
     ch->source_frame = &frame;
     memset(ch->packs, 0xa5, sizeof(ch->packs));
 
+    /* the picture is out of the stream buffer's size (#2503) */
+    CHECK(IMP_Encoder_Query(0, &stat) == 0 &&
+          stat.leftStreamBytes == ch->stream_buf_size - len &&
+          stat.leftStreamFrames == 1, "Query leftStreamBytes %u before "
+          "GetStream, want %u", stat.leftStreamBytes, ch->stream_buf_size - len);
 #if !defined(PLATFORM_T31)
-    CHECK(IMP_Encoder_Query(0, &stat) == 0 && stat.curPacks == n,
+    CHECK(stat.curPacks == n,
           "Query curPacks %u before GetStream, want %u", stat.curPacks, n);
 #else
-    (void)stat;
     raw.reserved[3] = 1;        /* the codec has checked the picture */
 #endif
     CHECK(IMP_Encoder_GetStream(0, &st, 0) == 0, "GetStream");
@@ -97,8 +101,12 @@ static void picture(const char *what, IMPEncoderEncType type, int idr,
     frames_back = streams_back = 0;
     CHECK(IMP_Encoder_ReleaseStream(0, &st) == 0 && streams_back == 1 &&
           !ch->raw_stream, "ReleaseStream: %d streams back", streams_back);
+    CHECK(IMP_Encoder_Query(0, &stat) == 0 &&
+          stat.leftStreamBytes == ch->stream_buf_size - len,
+          "Query leftStreamBytes %u after ReleaseStream, want %u",
+          stat.leftStreamBytes, ch->stream_buf_size - len);
 #if !defined(PLATFORM_T31)
-    CHECK(IMP_Encoder_Query(0, &stat) == 0 && stat.curPacks == n,
+    CHECK(stat.curPacks == n,
           "Query curPacks %u after ReleaseStream, want %u", stat.curPacks, n);
 #endif
 }
@@ -113,6 +121,7 @@ int main(void)
     ch->created = ch->registered = ch->receiving = 1;
     ch->codec = ch;
     ch->source_channel = 0;
+    ch->stream_buf_size = 0x23000u;
     ch->attr.rcAttr.outFrmRate.frmRateNum = 25;
     ch->attr.rcAttr.outFrmRate.frmRateDen = 1;
 

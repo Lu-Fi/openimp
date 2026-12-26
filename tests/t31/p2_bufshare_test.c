@@ -271,7 +271,13 @@ uint32_t AL_Codec_Encode_BsShareSize(void) { return stub_bs_size; }
 int AL_Codec_Encode_CheckBsShare(void *codec)
 { (void)codec; return stub_bs_size && !stub_bs_fit ? -1 : 0; }
 #endif
-STUB1(AL_Codec_Encode_SetStreamBufferSize, int)
+/* the codec's own stream buffer size, or the one that was set (#2503) */
+#define STUB_BUF_SIZE 143552
+static int stub_buf_size = STUB_BUF_SIZE;
+int AL_Codec_Encode_SetStreamBufferSize(void *codec, int size)
+{ (void)codec; stub_buf_size = size; return 0; }
+int AL_Codec_Encode_GetSrcStreamCntAndSize(void *codec, int *cnt, int *size)
+{ (void)codec; *cnt = 2; *size = stub_buf_size; stub_buf_size = STUB_BUF_SIZE; return 0; }
 int AL_Codec_Encode_SetDefaultParam(void *params) { (void)params; return 0; }
 int AL_Codec_Encode_SetFrameRate(void *c, void *a) { (void)c; (void)a; return 0; }
 int AL_Codec_Encode_SetGopParam(void *c, void *p) { (void)c; (void)p; return 0; }
@@ -421,6 +427,18 @@ int main(void)
     CHECK(p2_channels[0].bufshare_chn == 1, "video channel kept %d",
           p2_channels[0].bufshare_chn);
     CHECK(IMP_Encoder_CreateChn(2, &jpeg) == 0, "JPEG CreateChn");
+    {
+        uint32_t set = 0, own = 0;
+        IMPEncoderCHNStat stat;
+
+        /* vendor: the size the codec really uses, read back after CreateChn
+         * (T31 1.1.6, T40 1.3.1, T41 1.2.5, #2503) */
+        CHECK(IMP_Encoder_GetStreamBufSize(0, &set) == 0 && set == 300000u &&
+              IMP_Encoder_GetStreamBufSize(2, &own) == 0 &&
+              own == STUB_BUF_SIZE, "GetStreamBufSize %u / %u", set, own);
+        CHECK(IMP_Encoder_Query(0, &stat) == 0 && stat.leftStreamBytes == 0,
+              "leftStreamBytes %u before the first picture", stat.leftStreamBytes);
+    }
     CHECK(p2_channels[2].bufshare_chn == 0 && p2_channels[2].created,
           "JPEG channel kept %d", p2_channels[2].bufshare_chn);
     CHECK(p2_channels[0].created && p2_channels[0].codec_type !=

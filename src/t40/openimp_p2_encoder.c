@@ -407,6 +407,9 @@ typedef struct {
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40)
     uint32_t pack_n;            /* packs of the last stream GetStream handed out */
 #endif
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
+    uint32_t last_len;          /* its bytes (Query leftStreamBytes, #2503) */
+#endif
 #if defined(PLATFORM_T23)
     /* IMP_Encoder_SetMultiSectionMode 2 (t23/t23_multisection.h): window
      * bytes latched at CreateChn (0 = off), the section of ms_raw that
@@ -1961,6 +1964,7 @@ extern uint32_t AL_Codec_Encode_BsShareSize(void);
 extern int AL_Codec_Encode_CheckBsShare(void *codec);
 #endif
 extern int AL_Codec_Encode_SetStreamBufferSize(void *codec, int size);
+extern int AL_Codec_Encode_GetSrcStreamCntAndSize(void *codec, int *cnt, int *size);
 extern int AL_Codec_Encode_SetFrameRate(void *codec, void *fps);
 extern int AL_Codec_Encode_GetFrameRate(void *codec, void *fps);
 extern int AL_Codec_Encode_SetBitRate(void *codec, int target_bitrate,
@@ -4017,6 +4021,19 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
 #endif
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40)
     ch->pack_n = 0;
+#endif
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
+    ch->last_len = 0;
+    {
+        int count, size;
+
+        /* the vendor CreateChn writes the size the codec gave the stream
+         * buffers back into the record: GetStreamBufSize and Query read it
+         * (T31 1.1.6 +0x234, T40 1.3.1 +0x364, T41 1.2.5 +0x264, #2503) */
+        if (AL_Codec_Encode_GetSrcStreamCntAndSize(ch->codec, &count, &size) == 0 &&
+            size > 0)
+            ch->stream_buf_size = (uint32_t)size;
+    }
 #endif
 #if defined(PLATFORM_T31)
     memset(ch->eval_info, 0, sizeof(ch->eval_info));
@@ -7426,6 +7443,9 @@ int IMP_Encoder_GetStream(int channel, IMPEncoderStream *stream, int block)
     stream->phyAddr = raw->phys_addr;
     stream->virAddr = raw->virt_addr;
     stream->streamSize = raw->length;
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
+    ch->last_len = raw->length;
+#endif
 #if defined(PLATFORM_T31)
     stream->pack = ch->cur_packs;
     stream->packCount = pack_count;
@@ -7742,6 +7762,28 @@ static uint32_t p2_t4x_cur_packs(const P2EncoderChannel *ch)
 }
 #endif
 
+#if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
+/* Query leftStreamBytes: the size of one stream buffer less the bytes of the
+ * last coded picture, 0 before the first one (vendor update_one_frmstrm: T31
+ * 1.1.6 0x82e14-0x82e3c, T40 1.3.1 0x68df4-0x68e10, T41 1.2.5
+ * 0x358f8-0x3590c, #2503).  ch->lock held. */
+static uint32_t p2_left_stream_bytes(const P2EncoderChannel *ch)
+{
+    const P2HWStream *raw = NULL;
+    uint32_t len;
+
+#if defined(P2_PUSH)
+    if (ch->push_count)
+        raw = (const P2HWStream *)ch->push_ring[
+            (ch->push_head + ch->push_count - 1u) % P2_PUSH_RING_MAX].stream;
+#endif
+    if (!raw && !ch->raw_stream_out)
+        raw = (const P2HWStream *)ch->raw_stream;
+    len = raw ? raw->length : ch->last_len;
+    return len && len < ch->stream_buf_size ? ch->stream_buf_size - len : 0u;
+}
+#endif
+
 int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
 {
     P2EncoderChannel *ch;
@@ -7762,6 +7804,7 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
                            ch->raw_stream_out,
                            __atomic_load_n(&ch->encoding, __ATOMIC_ACQUIRE));
     stat->curPacks = p2_t4x_cur_packs(ch);
+    stat->leftStreamBytes = p2_left_stream_bytes(ch);
     pthread_mutex_unlock(&ch->lock);
 #else
 #if defined(PLATFORM_T41)
@@ -7769,8 +7812,8 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
      * one finished stream): leftPics = the picture the codec is encoding
      * right now (1 from the hand-over of the source frame to the codec until
      * its stream is back, 0 while PollingStream only waits for the next
-     * frame), leftStreamFrames/leftStreamBytes/curPacks = the finished
-     * stream that waits for GetStream (its real byte length), work_done 0
+     * frame), leftStreamFrames = the finished stream that waits for
+     * GetStream, leftStreamBytes/curPacks of the last picture, work_done 0
      * while a picture is encoded (vendor: 0 = running, 1 = idle). */
     {
         int encoding = __atomic_load_n(&ch->encoding, __ATOMIC_ACQUIRE);
@@ -7779,10 +7822,9 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
         memset(stat, 0, sizeof(*stat));
         stat->registered = ch->registered != 0;
         stat->leftPics = encoding ? 1u : 0u;
-        if (ch->raw_stream && !ch->raw_stream_out) {
+        if (ch->raw_stream && !ch->raw_stream_out)
             stat->leftStreamFrames = 1u;
-            stat->leftStreamBytes = ((const P2HWStream *)ch->raw_stream)->length;
-        }
+        stat->leftStreamBytes = p2_left_stream_bytes(ch);
         stat->curPacks = p2_t4x_cur_packs(ch);
         stat->work_done = encoding ? 0u : 1u;
         pthread_mutex_unlock(&ch->lock);
@@ -7813,6 +7855,9 @@ int IMP_Encoder_Query(int channel, IMPEncoderCHNStat *stat)
             stat->leftStreamBytes += hw ? hw->length : 0u;
         }
     }
+#endif
+#if defined(PLATFORM_T31)
+    stat->leftStreamBytes = p2_left_stream_bytes(ch);
 #endif
     stat->work_done = ch->in_poll > 0 ? 0u : 1u;
     pthread_mutex_unlock(&ch->lock);
