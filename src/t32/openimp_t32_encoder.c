@@ -3021,13 +3021,13 @@ int IMP_Encoder_RegisterChn(int encGroup, int encChn)
     int rc;
 
     /* #2266: vendor 2.0.2.1 RegisterChn: group >= 12 (slti a0,12 +0xf330) 0x80040002 (+0xf530), then the channel
-     * (+0xf590 / +0xf5f0); a group 6..11, a group not created or a channel already registered pass there
-     * (re-register overwrites) and are refused here with -1 (BEYOND_VENDOR) */
-    if (encGroup < 0 || encGroup >= T32_ENC_API_GROUPS)
+     * (+0xf590 / +0xf5f0); a group not created or a channel already registered pass there (re-register
+     * overwrites) and are refused here with -1 (BEYOND_VENDOR) */
+    if (encGroup < 0 || encGroup >= T32_ENC_GROUPS)
         return T32_ENC_ERR_PARAM;
     pthread_mutex_lock(&enc_lock);
     rc = chn_ref_locked(encChn, &e);
-    if (!rc && (encGroup >= T32_ENC_GROUPS || e->registered || !enc_grp[encGroup].created))
+    if (!rc && (e->registered || !enc_grp[encGroup].created))
         rc = -1;
     if (!rc) {
         e->grp = encGroup;

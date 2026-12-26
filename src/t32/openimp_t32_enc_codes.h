@@ -4,7 +4,6 @@
 #define OPENIMP_T32_ENC_CODES_H
 
 #define T32_ENC_API_CHNS    16                  /* vendor: slti a0,16 in every channel call */
-#define T32_ENC_API_GROUPS  12                  /* vendor RegisterChn: slti a0,12 */
 #define T32_ENC_ERR_CHN     ((int)0x80040001)   /* channel number out of range */
 #define T32_ENC_ERR_PARAM   ((int)0x80040002)   /* bad argument (group out of range, pack not of this channel) */
 #define T32_ENC_ERR_NOCHN   ((int)0x80040008)   /* channel not created (PollingStream: not registered) */
