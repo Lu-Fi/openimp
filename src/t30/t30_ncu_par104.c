@@ -1574,16 +1574,15 @@ LAB_000ed82c:
   W(0x2a4,uVar32 & 0x1ff | 0x320000);
   iVar67 = ncu_img_h;
   iVar68 = ncu_img_w;
-  uVar10 = iVar67 / iVar11;
   if (iVar11 == 0) {
+    return -1;    /* damaged bin: the vendor traps (SIGFPE), as in t30_ncu_par105.c */
   }
+  uVar10 = iVar67 / iVar11;
   iVar69 = iVar11;
   if (iVar11 < 0) {
     iVar69 = iVar11 + 0xf;
   }
   uVar130 = iVar68 / iVar11;
-  if (iVar11 == 0) {
-  }
   if (iVar67 % iVar11 != 0) {
     uVar10 = uVar10 + 1;
   }
@@ -1663,9 +1662,10 @@ LAB_000ed82c:
                             | uVar50);
   W(0x3e4,uVar59 & 0x1ff | 0x320000);
   iVar11 = ncu_img_w / 2;
-  uVar10 = iVar11 / (int)uVar58;
   if (uVar58 == 0) {
+    return -1;
   }
+  uVar10 = iVar11 / (int)uVar58;
   iVar67 = ncu_img_h / 2;
   uVar65 = uVar58;
   if ((int)uVar58 < 0) {
@@ -1676,8 +1676,6 @@ LAB_000ed82c:
     uVar10 = uVar10 + 1;
   }
   uVar126 = iVar67 / (int)uVar58;
-  if (uVar58 == 0) {
-  }
   if (iVar67 % (int)uVar58 != 0) {
     uVar126 = uVar126 + 1;
   }
