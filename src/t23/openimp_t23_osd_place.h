@@ -22,6 +22,9 @@
  * Scale 0 is 1.0 (T32 0xd68; "0 is treated as 1" in the SDK header).  offPos
  * 0 with scale 0 or 1 never comes here: that is drawn at the plain rectangle.
  *
+ * Covers: every part that lies in the frame is drawn, also where the vendor
+ * drops the region (#2447, openimp_osd_clip.h).
+ *
  * Better than the vendor: negative coordinates end at the left / top edge
  * (vendor lines: unsigned compare, right / bottom edge), scale 0 is 1.0 for
  * the T23-type lines too (vendor: all points at 0,0).
@@ -32,9 +35,7 @@
 #include <stdint.h>
 #include <string.h>
 
-struct t23_osd_box {
-    int x0, y0, x1, y1;             /* inclusive */
-};
+#include "t23/openimp_osd_clip.h"
 
 /* offPos 0, scale 0 or 1: nothing to do (the case of every known streamer).
  * On the bits, no FPU for every region of every frame; -0.0 takes the long
@@ -48,23 +49,6 @@ static inline int t23_osd_place_plain(const IMPOSDGrpRgnAttr *g)
     return !(g->offPos.x | g->offPos.y) && (!sx || sx == 0x3f800000u) && (!sy || sy == 0x3f800000u);
 }
 
-#define T23_OSD_FAR 0x100000        /* beyond every frame, no overflow */
-
-static inline int t23_osd_lim(int64_t v, int lo, int hi)
-{
-    return v < lo ? lo : v > hi ? hi : (int)v;
-}
-
-/* trunc(v * s + add), limited to +-T23_OSD_FAR (NaN like the FPU: the maximum) */
-static inline int t23_osd_mul(int v, float s, int add)
-{
-    float f = (float)v * (s == 0.0f ? 1.0f : s) + (float)add;
-
-    if (!(f < (float)T23_OSD_FAR))
-        return T23_OSD_FAR;
-    return f <= -(float)T23_OSD_FAR ? -T23_OSD_FAR : (int)f;
-}
-
 /* one coordinate: trunc(v * s) + off, clamped to 0 .. max; `clamp`: also
  * before the offset, as the CPU line drawer */
 static inline int t23_osd_coord(int v, float s, int off, int max, int clamp)
@@ -76,23 +60,7 @@ static inline int t23_osd_coord(int v, float s, int off, int max, int clamp)
     return t23_osd_lim(p + off, 0, max);
 }
 
-static inline void t23_osd_sort(struct t23_osd_box *b)
-{
-    int t;
-
-    if (b->x0 > b->x1) {
-        t = b->x0;
-        b->x0 = b->x1;
-        b->x1 = t;
-    }
-    if (b->y0 > b->y1) {
-        t = b->y0;
-        b->y0 = b->y1;
-        b->y1 = t;
-    }
-}
-
-/* T23: a cover or picture stays at its rectangle */
+/* T23: a picture stays at its rectangle */
 #if defined(PLATFORM_T23)
 #define T23_OSD_PLACE_FIXED(type) ((type) != OSD_REG_BITMAP)
 #else
@@ -100,8 +68,27 @@ static inline void t23_osd_sort(struct t23_osd_box *b)
 #endif
 
 /*
- * Cover, picture or bitmap of a group attribute that is not plain, frame
- * w x h.  Returns 0 and the box, -1: not drawn.
+ * Cover: the visible part, always drawn (#2447).  T23: the group attributes do
+ * not move it (vendor).  -1: nothing of it is in the frame.
+ */
+static inline int t23_osd_place_cover(const IMPOSDRgnAttr *a, const IMPOSDGrpRgnAttr *g, int w, int h,
+                                      struct t23_osd_box *b)
+{
+    b->x0 = a->rect.p0.x;
+    b->y0 = a->rect.p0.y;
+    b->x1 = a->rect.p1.x;
+    b->y1 = a->rect.p1.y;
+#if !defined(PLATFORM_T23)
+    if (!t23_osd_place_plain(g))
+        return osd_clip_cover(b, g->scalex, g->scaley, g->offPos.x, g->offPos.y, w, h);
+#else
+    (void)g;
+#endif
+    return osd_clip_box(b, w, h);
+}
+
+/*
+ * Picture or bitmap of a group attribute that is not plain, frame w x h.  Returns 0 and the box, -1: not drawn.
  */
 static inline int t23_osd_place_area(const IMPOSDRgnAttr *a, const IMPOSDGrpRgnAttr *g, int w, int h,
                                      struct t23_osd_box *b)

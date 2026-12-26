@@ -635,3 +635,11 @@ clean:
 		fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31 \
 		fs_lifecycle_asan_* fs_lifecycle_tsan_* helix_encoder_asan_* \
 		ivs_framework_asan_* ivs_framework_tsan_* system_test system_tsan
+
+# covers over the frame edges (#2447); T10 = the T20 build
+PROJECT_DIR := $(ROOT)
+include $(ROOT)/tests/osd_cover.mk
+$(eval $(call osd_cover,t20,t30/vendor-t20-3.12.0-osd-edge.txt,-DPLATFORM_T20 -DPLATFORM_T21,t31/openimp_t31_services.c))
+$(eval $(call osd_cover,t21,t30/vendor-t21-1.0.33-osd-edge.txt,-DPLATFORM_T21,t31/openimp_t31_services.c))
+$(eval $(call osd_cover,t30,t30/vendor-t30-1.0.5-osd-edge.txt,-DPLATFORM_T30,t31/openimp_t31_services.c))
+check-main: osd-cover-t20 osd-cover-t21 osd-cover-t30

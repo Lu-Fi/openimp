@@ -570,3 +570,8 @@ $(IPU_CSC_TEST_BIN): ipu_csc_test.c ipu_csc_vectors.txt \
 			$(PROJECT_DIR)/src/core/imp_log_emit.c -no-pie -lpthread -o "$(dir $@)/mut_csc/mut"; \
 		if "$(dir $@)/mut_csc/mut" ipu_csc_vectors.txt >/dev/null 2>&1; then echo "mutation survived: $$m"; exit 1; fi; \
 	done
+
+# covers over the frame edges (#2447)
+include $(PROJECT_DIR)/tests/osd_cover.mk
+$(eval $(call osd_cover,t31,t31/vendor-1.1.6-osd-edge.txt,-DPLATFORM_T31,t31/openimp_t31_services.c))
+check-main: osd-cover-t31

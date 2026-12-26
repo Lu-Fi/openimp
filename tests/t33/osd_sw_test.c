@@ -13,6 +13,10 @@
  * cases then put the picture and the frame right in front of an
  * inaccessible page (the old code faults there).
  *
+ * Beyond vendor (#2447): a cover of which one column or row is left is not
+ * drawn by the vendor (checked: the vendor hash is the one of the untouched
+ * frame) and is drawn by ours when it is in the frame.
+ *
  *   osd_sw_test VECTORS
  */
 #include <stdint.h>
@@ -260,6 +264,30 @@ int main(int argc, char **argv)
                 fprintf(stderr, "BEYOND-VENDOR FAIL %s  -> rc %08x\n", strtok(line, "\n"), (unsigned)rc);
             continue;
         }
+        if (kind == 'C') {
+            int32_t X0, Y0, X1, Y1, a = (int32_t)((float)x0 * (g.scalex == 0.0f ? 1.0f : g.scalex)) + offx;
+            int32_t b = (int32_t)((float)x1 * (g.scalex == 0.0f ? 1.0f : g.scalex)) + offx;
+            int32_t c = (int32_t)((float)y0 * (g.scaley == 0.0f ? 1.0f : g.scaley)) + offy;
+            int32_t d = (int32_t)((float)y1 * (g.scaley == 0.0f ? 1.0f : g.scaley)) + offy;
+
+            vrect(w, h, &r, &g, &X0, &Y0, &X1, &Y1);
+            if (X0 == X1 || Y0 == Y1) {
+                int visible = mx(a, b) >= 0 && mn(a, b) < w && mx(c, d) >= 0 && mn(c, d) < h &&
+                              !(aen > 0 && !(uint8_t)fa);
+                int ok;
+
+                memcpy(before, frame, size);
+                t33_osd_draw_cover(&fr, &r, &g, colour);
+                ok = hash_attrs(hh, &r, &g) == vh && (memcmp(before, frame, size) != 0) == visible &&
+                     outside_same(before, frame, w, h, X0 & ~1, Y0, X1, Y1);
+                n++;
+                bv += (unsigned)visible;
+                drawn += (unsigned)visible;
+                if (!ok && bad++ < 10)
+                    fprintf(stderr, "COVER FAIL %s\n", strtok(line, "\n"));
+                continue;
+            }
+        }
         if (kind == 'P')
             rc = t33_osd_draw_pic(&fr, &r, &g);
         else if (kind == 'C')
@@ -277,9 +305,9 @@ int main(int argc, char **argv)
         }
     }
     fclose(f);
-    printf("t33 osd sw: %u cases (%u changed the frame, %u beyond vendor O-21/O-22), %u mismatches\n", n,
+    printf("t33 osd sw: %u cases (%u changed the frame, %u beyond vendor O-21/O-22/#2447), %u mismatches\n", n,
            drawn, bv, bad);
-    /* the vector file has 2000 cases, 60 of them beyond vendor */
+    /* the vector file has 2000 cases, 97 of them beyond vendor */
     if (n < 2000 || n - bv < 1900) {
         fprintf(stderr, "too few vendor-compared cases (%u of %u)\n", n - bv, n);
         return 1;

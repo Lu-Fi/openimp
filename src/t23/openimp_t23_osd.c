@@ -129,6 +129,7 @@ struct t23_osd_region {
 #endif
     uint32_t cover_word;            /* A,Y,U,V for COVER */
     uint8_t line_y, line_u, line_v, line_visible;
+    uint32_t mask_out;              /* bit per group: osd_mask_note() reported */
 };
 
 struct t23_osd_group {
@@ -163,7 +164,8 @@ static int IMP_OSD_SetRgnAttr_ISP(IMPOSDRgnAttr *attr, int show)
     (void)show;
     if (!reported) {
         reported = 1;
-        IMP_LOG_INFO("OSD", "ISP OSD regions are not drawn");
+        IMP_LOG(LOG_WARNING, "OSD", "ISP line, rectangle and cover regions are not drawn by an OSD group, use "
+                "IMP_OSD_SetRgnAttr_ISP()");
     }
     return -1;
 }
@@ -171,6 +173,13 @@ static int IMP_OSD_SetRgnAttr_ISP(IMPOSDRgnAttr *attr, int show)
 /* ISP drawing of OSD_REG_ISP_* regions lives in openimp_t23_isp_osd.c */
 extern int IMP_OSD_SetRgnAttr_ISP(IMPOSDRgnAttr *attr, int show);
 #endif
+
+/* an ISP cover the driver refused is a missing privacy mask (#2447) */
+static void isp_region_apply(IMPOSDRgnAttr *attr, int show)
+{
+    if (IMP_OSD_SetRgnAttr_ISP(attr, show) != 0 && show && attr->type == OSD_REG_ISP_COVER)
+        IMP_LOG(LOG_WARNING, "OSD", "ISP cover not drawn: refused by the ISP driver");
+}
 
 static int t23_osd_enabled(void)
 {
@@ -233,11 +242,12 @@ static struct t23_osd_region *region_of(IMPRgnHandle handle)
 
 static int rect_size(const IMPOSDRgnAttr *attr, uint32_t *w, uint32_t *h)
 {
-    /* 64-bit: corner coordinates near INT_MIN/INT_MAX must not wrap */
-    long long rw = (long long)attr->rect.p1.x - attr->rect.p0.x + 1;
-    long long rh = (long long)attr->rect.p1.y - attr->rect.p0.y + 1;
+    /* 64-bit: corner coordinates near INT_MIN/INT_MAX must not wrap; the
+     * corners may come in any order, as in the vendor (#2447) */
+    long long rw = llabs((long long)attr->rect.p1.x - attr->rect.p0.x) + 1;
+    long long rh = llabs((long long)attr->rect.p1.y - attr->rect.p0.y) + 1;
 
-    if (rw <= 0 || rh <= 0 || rw > 4096 || rh > 4096)
+    if (rw > 4096 || rh > 4096)
         return -1;
     *w = (uint32_t)rw;
     *h = (uint32_t)rh;
@@ -452,6 +462,51 @@ static void load_region(struct t23_osd_region *r)
     r->pic_pitch = pitch;
 }
 
+/*
+ * A shown cover or mosaic is a privacy mask: when it is not in the picture the
+ * application gets one warning per region and group (why != NULL), again after
+ * it was drawn in between or its attribute was set (#2447).  Called with
+ * osd_lock held.
+ */
+static void osd_mask_note(int handle, int group, const char *why, uint32_t w, uint32_t h)
+{
+    static unsigned int notes;
+    struct t23_osd_region *r = osd_regions[handle];
+    uint32_t bit = 1u << group;
+
+    if (!why) {
+        r->mask_out &= ~bit;
+        return;
+    }
+    if (r->mask_out & bit)
+        return;
+    r->mask_out |= bit;
+    /* a group drawn into two kinds of pictures in turn must not flood the log */
+    if (notes++ >= 64u && notes % 1000u)
+        return;
+    if (r->attr.type == OSD_REG_MOSAIC)
+        IMP_LOG(LOG_WARNING, "OSD", "group %d region %d: mosaic (%d,%d) %dx%d not drawn, %s (frame %ux%u)", group,
+                handle, r->attr.mosaicAttr.x, r->attr.mosaicAttr.y, r->attr.mosaicAttr.mosaic_width,
+                r->attr.mosaicAttr.mosaic_height, why, w, h);
+    else
+        IMP_LOG(LOG_WARNING, "OSD", "group %d region %d: cover (%d,%d)-(%d,%d) not drawn, %s (frame %ux%u)", group,
+                handle, r->attr.rect.p0.x, r->attr.rect.p0.y, r->attr.rect.p1.x, r->attr.rect.p1.y, why, w, h);
+}
+
+/* every shown mask of the group is missing from this picture */
+static void osd_mask_note_all(int group, const char *why, uint32_t w, uint32_t h)
+{
+    int i;
+
+    for (i = 0; i < T23_OSD_REGIONS; i++) {
+        const struct t23_osd_region *r = osd_regions[i];
+
+        if (r && (r->registered & (1u << group)) && r->grp[group].show &&
+            (r->attr.type == OSD_REG_COVER || r->attr.type == OSD_REG_MOSAIC))
+            osd_mask_note(i, group, why, w, h);
+    }
+}
+
 /* ---- CPU drawing into the NV12 frame --------------------------------- */
 
 typedef struct {
@@ -618,6 +673,37 @@ static int mosaic(uint8_t *frame, const IMPOSDMosaicAttr *m, int stride)
     return 0;
 }
 
+/* A mosaic region of the group: the part in the frame is drawn (#2447, beyond
+ * vendor: one row or column over the edge and the vendor draws nothing).
+ * -1: not drawn. */
+static int mosaic_region(int handle, int group, T23Frame *f, IMPOSDMosaicAttr *m)
+{
+    const IMPOSDMosaicAttr *a = &osd_regions[handle]->attr.mosaicAttr;
+    long long x1 = (long long)a->x + a->mosaic_width, y1 = (long long)a->y + a->mosaic_height;
+
+    *m = *a;
+    m->frame_width = (int)f->w;
+    m->frame_height = (int)f->h;
+    if (a->mosaic_width > 0 && a->mosaic_height > 0) {
+        m->x = a->x < 0 ? a->x & 1 : a->x;
+        m->y = a->y < 0 ? a->y & 1 : a->y;
+        x1 = x1 > m->frame_width ? m->frame_width : x1;
+        y1 = y1 > m->frame_height ? m->frame_height : y1;
+        if (x1 <= m->x || y1 <= m->y) {
+            osd_mask_note(handle, group, "outside the frame", f->w, f->h);
+            return -1;
+        }
+        m->mosaic_width = (int)(x1 - m->x);
+        m->mosaic_height = (int)(y1 - m->y);
+    }
+    if (mosaic(f->y, m, (int)f->pitch) != 0) {
+        osd_mask_note(handle, group, "odd or empty size", f->w, f->h);
+        return -1;
+    }
+    osd_mask_note(handle, group, NULL, 0, 0);
+    return 0;
+}
+
 int IMP_OSD_SetMosaic(unsigned char *frame_virAddr, IMPOSDMosaicAttr *attr)
 {
     if (!frame_virAddr || !attr)
@@ -765,6 +851,17 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
                 b++;
                 if (r->attr.type == OSD_REG_BITMAP)
                     b = (int32_t)height;   /* clamped by the drawer, offset not scaled */
+                if (r->attr.type == OSD_REG_COVER) {
+                    struct t23_osd_box c;
+
+                    if (t23_osd_place_cover(&r->attr, g, (int)width, (int)height, &c) != 0) {
+                        osd_mask_note(order[i], group, "outside the frame", width, height);
+                        continue;
+                    }
+                    osd_mask_note(order[i], group, NULL, 0, 0);
+                    a = c.y0;
+                    b = c.y1 + 1;
+                }
             }
             a = a < 0 ? 0 : a;
             b = b > (int32_t)height ? (int32_t)height : b;
@@ -837,10 +934,7 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
             (void)t33_osd_draw_bitmap(&sf, v, (const T33OsdGrp *)(const void *)g);
             break;
         case OSD_REG_MOSAIC:
-            m = r->attr.mosaicAttr;
-            m.frame_width = (int)width;
-            m.frame_height = (int)height;
-            (void)mosaic(f.y, &m, (int)pitch);
+            (void)mosaic_region(order[i], group, &f, &m);
             break;
         case OSD_REG_HORIZONTAL_LINE:
         case OSD_REG_VERTICAL_LINE:
@@ -866,6 +960,9 @@ static void osd_apply_draw_t33(int group, uint32_t width, uint32_t height, uint3
  * the place the group attributes give (openimp_t23_osd_place.h).  -1: not
  * drawn.
  *
+ * Cover: its part in the frame.  Picture or bitmap: the smallest corner has to
+ * be in the frame (vendor), what is over the right / bottom edge is cut.
+ *
  * The IPU has one word for the width and the line pitch of a picture.  The
  * vendor puts the scaled / clamped width there, which shears a picture that
  * is scaled or hangs over the frame edge (and reads behind it with a scale
@@ -876,50 +973,70 @@ static int area_box(const struct t23_osd_region *r, const IMPOSDGrpRgnAttr *g, u
                     uint32_t height, struct t23_osd_box *b)
 {
     const IMPOSDRgnAttr *a = &r->attr;
+    int plain = t23_osd_place_plain(g);
     uint32_t w, h;
 
-    if (!t23_osd_place_plain(g)) {
-        if (t23_osd_place_area(a, g, (int)width, (int)height, b) != 0)
-            return -1;
-        if (!T23_OSD_PLACE_FIXED(a->type)) {
-            if (a->type == OSD_REG_COVER)
-                return 0;
-            if (rect_size(a, &w, &h) != 0)
-                return -1;
-#if defined(PLATFORM_T23)
-            /* the T23 jz_ipu_v13 does not cut a picture at the right edge */
-            if (r->pic_pitch > width)
-                return -1;
-            if ((uint32_t)b->x0 + r->pic_pitch > width)
-                b->x0 = (int)(width - r->pic_pitch);
-#endif
-            b->x1 = b->x0 + (int)w - 1;
-            if ((uint32_t)(b->y1 - b->y0) >= h)
-                b->y1 = b->y0 + (int)h - 1;
-            return 0;
-        }
-    }
-    if (rect_size(a, &w, &h) != 0 || a->rect.p0.x < 0 || a->rect.p0.y < 0 ||
-        (uint32_t)a->rect.p0.x + w > width || (uint32_t)a->rect.p0.y + h > height)
+    if (a->type == OSD_REG_COVER)
+        return t23_osd_place_cover(a, g, (int)width, (int)height, b);
+    if (rect_size(a, &w, &h) != 0 || (!plain && t23_osd_place_area(a, g, (int)width, (int)height, b) != 0))
         return -1;
-    b->x0 = a->rect.p0.x;
-    b->y0 = a->rect.p0.y;
-    b->x1 = a->rect.p1.x;
-    b->y1 = a->rect.p1.y;
+    if (plain || T23_OSD_PLACE_FIXED(a->type)) {
+        b->x0 = a->rect.p0.x;
+        b->y0 = a->rect.p0.y;
+        b->x1 = a->rect.p1.x;
+        b->y1 = a->rect.p1.y;
+        t23_osd_sort(b);
+        if (b->x0 < 0 || b->y0 < 0)
+            return -1;
+        if ((uint32_t)b->x1 < width && (uint32_t)b->y1 < height)
+            return 0;
+        /* over the edge with one column or row left: not drawn (vendor) */
+        if ((uint32_t)b->x0 + 1u >= width || (uint32_t)b->y0 + 1u >= height || w == 1u || h == 1u)
+            return -1;
+        b->y1 = (uint32_t)b->y1 < height ? b->y1 : (int)height - 1;
+    }
+#if defined(PLATFORM_T23)
+    /* the T23 jz_ipu_v13 does not cut a picture at the right edge */
+    if (r->pic_pitch > width)
+        return -1;
+    if ((uint32_t)b->x0 + r->pic_pitch > width)
+        b->x0 = (int)(width - r->pic_pitch);
+#endif
+    b->x1 = b->x0 + (int)w - 1;
+    if ((uint32_t)(b->y1 - b->y0) >= h)
+        b->y1 = b->y0 + (int)h - 1;
     return 0;
 }
+
+#if defined(PLATFORM_T41)
+/* The T41 IPU driver cuts a region at background width - 1 / height - 1
+ * (ingenic_ipu_v13.c _ipu_set_osd_chx_route) and draws 100x100 pixels when
+ * nothing is left: such a region must not go there. */
+#define OSD_IPU_NO_SIZE(b, bg_w, bg_h) \
+    ((uint32_t)(b)->x0 + 1u >= (bg_w) || (uint32_t)(b)->y0 + 1u >= (bg_h))
+#else
+#define OSD_IPU_NO_SIZE(b, bg_w, bg_h) 0
+#endif
 
 static void osd_apply_draw(int group, void *frame)
 {
     const uint8_t *fi = frame;
-    uint32_t width, height, phys, virt, bg_h, pitch;
+    uint32_t width, height, phys, virt, bg_h, pitch, fsize;
     int order[T23_OSD_REGIONS];
     uint32_t band_y0[T23_OSD_REGIONS], band_y1[T23_OSD_REGIONS];
-    int count = 0, i;
+    int known = 0;                  /* the pitch comes from FrameSource */
+    int count = 0, i, cpu_cover[T23_OSD_REGIONS], cpu_covers = 0;
     T23Frame f;
 
-    if (!frame || !valid_group(group) || !t23_osd_enabled())
+    if (!valid_group(group) || !t23_osd_enabled())
         return;
+    if (!frame) {                   /* IVDC: the picture never is in memory */
+        pthread_mutex_lock(&osd_lock);
+        if (osd_groups[group].created && osd_groups[group].started)
+            osd_mask_note_all(group, "the channel runs in direct (IVDC) mode", 0, 0);
+        pthread_mutex_unlock(&osd_lock);
+        return;
+    }
     memcpy(&width, fi + 0x08, 4);
     memcpy(&height, fi + 0x0c, 4);
     memcpy(&phys, fi + 0x18, 4);
@@ -928,23 +1045,32 @@ static void osd_apply_draw(int group, void *frame)
      * the I2D output pitch (ALIGN32), not at the width: the IPU and the CPU
      * draw with that stride and clip at the visible width.  The vendor OSD
      * group gets the same rotated frame after the FrameSource I2D pass. */
-    pitch = width;
+    pitch = (width + 15u) & ~15u;   /* capture layout; 1080, 360 (#2447) */
 #if defined(PLATFORM_T41) || defined(PLATFORM_T40) || defined(PLATFORM_T32)
     if (OpenIMP_FS_FramePitch && phys) {
         uint32_t p = OpenIMP_FS_FramePitch(phys);
 
-        if (p >= width)
-            pitch = p ? p : width;
+        if (p >= width && p) {
+            pitch = p;
+            known = 1;
+        }
     }
 #endif
     /* no picture in memory (T23 IVDC direct mode, channel 0): nothing to
      * draw on the CPU */
-    if (!width || !height || (pitch & 15u) || !virt)
+    if (!width || !height)
         return;
     bg_h = (height + 15u) & ~15u;
+    memcpy(&fsize, fi + 0x14, 4);
 
     pthread_mutex_lock(&osd_lock);
     if (!osd_groups[group].created || !osd_groups[group].started) {
+        pthread_mutex_unlock(&osd_lock);
+        return;
+    }
+    if (!virt || (pitch & 15u) ||
+        (!known && (width & 15u) && fsize && fsize < pitch * bg_h + pitch * ((height + 1u) / 2u))) {
+        osd_mask_note_all(group, !virt ? "no picture in memory" : "line pitch not supported", width, height);
         pthread_mutex_unlock(&osd_lock);
         return;
     }
@@ -961,8 +1087,18 @@ static void osd_apply_draw(int group, void *frame)
         int j;
 
         if (!r || !(r->registered & (1u << group)) || !r->grp[group].show ||
-            !region_draws_ipu(r) || area_box(r, &r->grp[group], width, height, &b) != 0)
+            !region_draws_ipu(r))
             continue;
+        if (area_box(r, &r->grp[group], width, height, &b) != 0) {
+            if (r->attr.type == OSD_REG_COVER)
+                osd_mask_note(i, group, "outside the frame", width, height);
+            continue;
+        }
+        if (OSD_IPU_NO_SIZE(&b, pitch, bg_h)) {
+            if (r->attr.type == OSD_REG_COVER)
+                cpu_cover[cpu_covers++] = i;
+            continue;
+        }
         for (j = count; j > 0 &&
              osd_regions[order[j - 1]]->grp[group].layer >
                  r->grp[group].layer; j--)
@@ -970,7 +1106,12 @@ static void osd_apply_draw(int group, void *frame)
         order[j] = i;
         count++;
     }
-    if (count > 0 && (!phys || ipu_open_locked() != 0))
+    if (count > 0 && phys && ipu_open_locked() != 0)
+        count = 0;                  /* reported there */
+    for (i = 0; i < count; i++)
+        if (osd_regions[order[i]]->attr.type == OSD_REG_COVER)
+            osd_mask_note(order[i], group, phys ? NULL : "no bus address of the picture", width, height);
+    if (!phys)
         count = 0;
 #if defined(PLATFORM_T32)
     /* vendor 2.2.0 issues one IPU job per region (channel 0 only) */
@@ -1106,6 +1247,15 @@ static void osd_apply_draw(int group, void *frame)
     f.h = height;
     f.band_y0 = height;
     if (f.y) {
+        for (i = 0; i < cpu_covers; i++) {
+            const struct t23_osd_region *r = osd_regions[cpu_cover[i]];
+            uint32_t word = r->cover_word;
+            struct t23_osd_box b;
+
+            /* one column or row the IPU cannot draw: opaque */
+            if ((word >> 24) && area_box(r, &r->grp[group], width, height, &b) == 0)
+                fill_box(&f, b.x0, b.y0, b.x1, b.y1, (uint8_t)(word >> 16), (uint8_t)(word >> 8), (uint8_t)word);
+        }
         for (i = 0; i < T23_OSD_REGIONS; i++) {
             const struct t23_osd_region *r = osd_regions[i];
             IMPOSDMosaicAttr m;
@@ -1115,10 +1265,7 @@ static void osd_apply_draw(int group, void *frame)
                 continue;
             switch (r->attr.type) {
             case OSD_REG_MOSAIC:
-                m = r->attr.mosaicAttr;
-                m.frame_width = (int)width;
-                m.frame_height = (int)height;
-                if (mosaic(f.y, &m, (int)pitch) == 0) {
+                if (mosaic_region(i, group, &f, &m) == 0) {
                     if ((uint32_t)m.y < f.band_y0)
                         f.band_y0 = (uint32_t)m.y;
                     if ((uint32_t)(m.y + m.mosaic_height) > f.band_y1)
@@ -1211,7 +1358,7 @@ static void osd_luma_note(int group, const void *frame)
     memcpy(&f.width, fi + 0x08, 4);
     memcpy(&f.height, fi + 0x0c, 4);
     memcpy(&f.virt, fi + 0x1c, 4);
-    f.pitch = f.width;
+    f.pitch = (f.width + 15u) & ~15u;
     if (OpenIMP_FS_FramePitch) {
         uint32_t phys, p;
 
@@ -1565,7 +1712,7 @@ int IMP_OSD_RegisterRgn(IMPRgnHandle handle, int group,
     }
     pthread_mutex_unlock(&osd_lock);
     if (isp)
-        (void)IMP_OSD_SetRgnAttr_ISP(&isp_attr, 1);
+        isp_region_apply(&isp_attr, 1);
     return ret;
 }
 
@@ -1599,6 +1746,7 @@ int IMP_OSD_SetRgnAttr(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
         return T23_OSD_ERR_UNEXIST;
     }
     rgn_attr_copy(&r->attr, attr);
+    r->mask_out = 0;
     load_region(r);
     if (attr->type == OSD_REG_ISP_LINE_RECT ||
         attr->type == OSD_REG_ISP_COVER) {
@@ -1609,7 +1757,7 @@ int IMP_OSD_SetRgnAttr(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
     }
     pthread_mutex_unlock(&osd_lock);
     if (isp_show)
-        (void)IMP_OSD_SetRgnAttr_ISP(&isp_attr, 1);
+        isp_region_apply(&isp_attr, 1);
     return 0;
 }
 
@@ -1681,8 +1829,10 @@ int IMP_OSD_SetGrpRgnAttr(IMPRgnHandle handle, int group,
         return T23_OSD_ERR_NULL_PTR;
     pthread_mutex_lock(&osd_lock);
     ret = check_region_group(handle, group, &r, 1);
-    if (ret == 0)
+    if (ret == 0) {
         r->grp[group] = *attr;
+        r->mask_out &= ~(1u << group);
+    }
     pthread_mutex_unlock(&osd_lock);
     return ret;
 }
@@ -1722,7 +1872,7 @@ int IMP_OSD_ShowRgn(IMPRgnHandle handle, int group, int show)
     }
     pthread_mutex_unlock(&osd_lock);
     if (isp)
-        (void)IMP_OSD_SetRgnAttr_ISP(&isp_attr, !!show);
+        isp_region_apply(&isp_attr, !!show);
     return ret;
 }
 

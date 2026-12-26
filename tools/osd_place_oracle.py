@@ -9,10 +9,15 @@ draws every case with OpenIMP.  Nothing from the vendor library is copied; it
 is read from the path you pass.
 
     tools/osd_place_oracle.py TOOLPREFIX LIBIMP.A {t23|t32|t33|t40|t41} SEED COUNT
+    tools/osd_place_oracle.py TOOLPREFIX LIBIMP.A {t20|t21|t23|t30|t31|t32|t33|t40|t41} SEED COUNT edge
+
+`edge` (#2447): covers and pictures with plain group attributes whose corners
+are past the frame edges or swapped (T10 3.12.0 has the osd.c.o of T20).
 
 Line: KIND x0 y0 x1 y1 offx offy sx sy = RESULT   (sx / sy as float bits)
   KIND    IMPOsdRgnType: 1 / 2 horizontal / vertical line, 3 rectangle, 4 four
           corners, 5 bitmap, 6 cover, 7 picture, 9 slash; line width 1
+          (T20 / T21 / T30 / T31: 4 cover, 5 picture)
   RESULT  I x y w h        one /dev/ipu job (position, size)
           D x y w h        one drawbox job (T40 / T41; the line length as w / h)
           P x0 y0 x1 y1 n  drawn into the frame: bounding box, pixels
@@ -36,12 +41,17 @@ OSD, NODE, CTX, FRAME, SELF, STACK, VIRT, PIC, END = (0x1000000, 0x1800000, 0x18
 # per library: group list pointer, 'started' flag, flag of the whole OSD, first
 # region attribute (all from the group update), chip type
 SOC = {
+    't20': dict(fn='osd_update', lst=0x6844, on=0x684c, en=None, rgn=0x1a084, cpu=0),
+    't21': dict(fn='osd_update', lst=0x6844, on=0x684c, en=None, rgn=0x1a084, cpu=0),
+    't30': dict(fn='osd_update', lst=0x6844, on=0x684c, en=None, rgn=0x1a084, cpu=0),
+    't31': dict(fn='osd_process', lst=0x9044, on=0x904c, en=None, rgn=0x24094, cpu=0),
     't23': dict(fn='osd_update', lst=0x9050, on=0x9058, en=None, rgn=0x4c + 0x510b8, cpu=0),
     't32': dict(fn='osd_update', lst=0x245c, on=0x2464, en=0x245e0, rgn=0x58 + 0x1b124, cpu=0),
     't33': dict(fn='osd_update', lst=0x245c, on=0x2464, en=0x245b0, rgn=0x58 + 0x1b124, cpu=1),
     't40': dict(fn='osd_process', lst=0x9060, on=0x9068, en=0x12c924, rgn=0x5c + 0x36094, cpu=0),
     't41': dict(fn='osd_process', lst=0x9048, on=0x9050, en=None, rgn=0x44 + 0x24064, cpu=0),
 }
+HELIX = ('t20', 't21', 't30', 't31')      # region attribute without the line points, other type numbers
 STUBS = '''void *memset(void *d, int c, unsigned n) { char *p = d; while (n--) *p++ = c; return d; }
 void *memcpy(void *d, const void *s, unsigned n) { char *p = d; const char *q = s; while (n--) *p++ = *q++; return d; }
 int access(void) { return -1; }
@@ -99,13 +109,14 @@ class Osd:
 
     def stub(self, uc, addr, size, n):
         if n == 'ipu_osd':
-            per = 11 if self.soc in ('t32', 't33') else 8
+            per = {'t32': 11, 't33': 11, 't20': 7, 't21': 7, 't30': 7, 't31': 9}.get(self.soc, 8)
             p = self.words(uc.reg_read(UC_MIPS_REG_A0), 7 + 4 * per)
-            # cmd, bg w / h / fmt / phys / virt, mask colour, then the channels:
-            # fmt, alpha, x, y, w, h, phys, virt
+            # cmd, bg w / h / fmt / phys / virt, mask colour (T31: in the channel),
+            # then the channels: fmt, alpha, x, y, w, h, phys, virt
+            x = 8 if self.soc == 't31' else 9
             if p[0]:                # T23 sends an empty job for a dropped region
                 assert p[0] == 1, p
-                self.log.append(('I',) + p[7 + 2:7 + 6])
+                self.log.append(('I',) + p[x:x + 4])
         elif n == 'dbox_osd':
             p = self.words(uc.reg_read(UC_MIPS_REG_A0), 14)
             self.log.append(('D',) + p[5:9])
@@ -123,12 +134,14 @@ class Osd:
         uc.mem_write(r, bytes(0x80))
         fmt = 0x11 if kind in (6, 7) else 8
         self.w32(r, kind, x0, y0, x1, y1, x0, y0)
-        if kind in (5, 7):
+        if self.soc in HELIX:
+            self.w32(r + 20, 0x11, PIC if kind == 5 else 0xffffffff)
+        elif kind in (5, 7):
             self.w32(r + 28, fmt, PIC)
         else:
             ln = x1 - x0 + 1 if kind == 1 else y1 - y0 + 1
             self.w32(r + 28, fmt, 0xffffffff, 1, ln, 0)
-        uc.mem_write(FRAME, bytes(0x100))
+        uc.mem_write(FRAME, bytes(0x400))
         self.w32(FRAME + 8, W, H, 0)
         self.w32(FRAME + 0x18, VIRT, VIRT)
         uc.mem_write(VIRT, bytes(W * H * 3 // 2))
@@ -157,11 +170,32 @@ class Osd:
         return 'P %d %d %d %d %d' % (min(xs), min(ys), max(xs), max(ys), len(px))
 
 
+def edge(osd, soc, rnd, count):
+    """covers and pictures over the frame edges, corners in any order"""
+    def pair(n):
+        v = [rnd.choice((0, 1, n - 2, n - 1, n, n + 1, rnd.randrange(0, n), rnd.randrange(0, n),
+                         rnd.randrange(-40, n + 40))) for _ in range(2)]
+        if v[0] == v[1]:
+            v[1] += rnd.choice((-7, 0, 5))
+        return v
+    for i in range(count):
+        k = ((4, 5) if soc in HELIX else (6, 6) if soc == 't33' else (6, 7))[i & 1]
+        (x0, x1), (y0, y1) = pair(W), pair(H)
+        if i & 2:
+            x0, x1, y0, y1 = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+        a = (k, x0, y0, x1, y1, 0, 0, 0, 0)
+        print('%d %d %d %d %d %d %d %08x %08x = %s' % (a + (osd.run(*a),)))
+
+
 def main():
     pre, lib, soc, seed, count = sys.argv[1:4] + [int(v) for v in sys.argv[4:6]]
     rnd = random.Random('%s-%d' % (soc, seed))
     with tempfile.TemporaryDirectory() as tmp:
         osd = Osd(soc, link(pre, lib, tmp, SOC[soc]['cpu']))
+    if sys.argv[6:] == ['edge']:
+        print('# tools/osd_place_oracle.py %s %d %d edge, frame %dx%d' % (soc, seed, count, W, H))
+        edge(osd, soc, rnd, count)
+        return
     kinds = {'t23': (1, 2, 3, 5, 6, 7, 9), 't32': (1, 2, 3, 5, 6, 7, 9), 't33': (1, 2, 3, 9)}.get(
         soc, (1, 2, 3, 4, 5, 6, 7, 9))
     print('# tools/osd_place_oracle.py %s %d %d, frame %dx%d' % (soc, seed, count, W, H))

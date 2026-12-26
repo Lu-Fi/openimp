@@ -6554,8 +6554,9 @@ p2_fps_mask_next:
          * the vendor T40 1.3.1 ipu_osd/_ipu_set_osdx_para/osd_update are the
          * T41 ones) */
         /* an IVDC frame has no memory to draw in (#1221) */
-        if (ch->osd_group >= 0 && !ivdc_frame)
-            openimp_t23_osd_apply(ch->osd_group, frame);
+        /* (NULL: the OSD warns about covers that cannot be drawn, #2447) */
+        if (ch->osd_group >= 0 && (frame || ivdc_frame))
+            openimp_t23_osd_apply(ch->osd_group, ivdc_frame ? NULL : frame);
 #endif
     }
     if (trace_count <= 8u)
