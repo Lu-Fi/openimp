@@ -2,18 +2,60 @@
  * reserves the pool block once; allocations for that pool are carved out of
  * the block (vendor) instead of taking more rmem.  A full pool fails, the
  * block is never mistaken for a carved buffer at offset 0, and the pool is
- * released only after its buffers. */
+ * released only after its buffers.
+ *
+ * #2476: a buffer is written back and invalidated while it is still taken,
+ * from the pool as from the arena. */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <sys/ioctl.h>
+
+static int fake_ioctl(int fd, unsigned long req, ...);
+#define ioctl fake_ioctl
 #include "../../src/dma_alloc.c"
 #include "../../src/core/imp_log_emit.c"
 
 static unsigned char arena[2 * 1024 * 1024] __attribute__((aligned(4096)));
+
+/* the cache call of the rmem driver: what was taken at that moment */
+static struct { uint32_t addr, len, dir; } flush;
+static int flushes, live_then;
+static size_t used_then;
+
+static int fake_ioctl(int fd, unsigned long req, ...)
+{
+    va_list ap;
+
+    (void)fd;
+    va_start(ap, req);
+    if (req == RMEM_IOCTL_FLUSH_CACHE) {
+        memcpy(&flush, va_arg(ap, void *), sizeof(flush));
+        flushes++;
+        live_then = g_mem_pools[1].live;
+        used_then = g_rmem_arena.used;
+    }
+    va_end(ap);
+    return 0;
+}
+
+/* free it: exactly one write-back + invalidate of the whole buffer, before the release */
+static void free_flushed(const IMPDMABufferInfo *b)
+{
+    int live = g_mem_pools[1].live, n = flushes;
+    size_t used = g_rmem_arena.used;
+
+    assert(IMP_Free(b->phys_addr) == 0);
+    assert(flushes == n + 1);
+    assert(flush.addr == b->virt_addr && flush.len >= b->size && flush.dir == 0);
+    assert(live_then == live && used_then == used);
+    assert(g_mem_pools[1].live + (int)(g_rmem_arena.used / 65536) < live + (int)(used / 65536));
+}
 
 int main(void)
 {
@@ -51,17 +93,18 @@ int main(void)
     assert(a.phys_addr == pool.phys_addr);
     assert(IMP_Get_Info(&info, a.phys_addr) == 0 && info.size == 64 * 1024);
     assert(IMP_MemPool_Release(1) == -1);         /* buffers live */
-    assert(IMP_Free(a.phys_addr) == 0);
+    free_flushed(&a);
     assert(IMP_MemPool_GetById(1, &info) == 0);   /* pool still there */
     assert(DMA_PoolAllocDescriptor(1, &c, 64 * 1024, "fs-chn") == 0);
     assert(c.phys_addr == pool.phys_addr);        /* its room is reused */
-    assert(IMP_Free(c.phys_addr) == 0 && IMP_Free(b.phys_addr) == 0);
+    free_flushed(&c);
+    free_flushed(&b);
     assert(g_rmem_arena.used == used);
 
     /* no pool: the arena as before */
     assert(DMA_PoolAllocDescriptor(5, &c, 64 * 1024, "other") == 0);
     assert(g_rmem_arena.used == used + 64 * 1024);
-    assert(IMP_Free(c.phys_addr) == 0);
+    free_flushed(&c);
 
     assert(IMP_MemPool_Release(1) == 0);
     assert(g_rmem_arena.used == 0);

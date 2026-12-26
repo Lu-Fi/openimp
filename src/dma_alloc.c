@@ -717,13 +717,15 @@ static int dma_free_buffer(DMABufferRecord *buf)
     unregister_buffer(buf);
 
     if (buf->virt_addr != NULL) {
+        /* The pages go to the next owner, which may be a DMA device: write
+         * back and drop our dirty lines first, or a later eviction would
+         * overwrite what the device wrote there (arena, and a buffer carved
+         * from a pool, #2476). */
+        if ((buf->flags & (0x2 | DMA_FLAG_POOL_CARVED)) && g_is_rmem)
+            DMA_RmemFlushCache(buf->virt_addr, buf->size, 0 /* wb + inv */);
         if (buf->flags & DMA_FLAG_POOL_CARVED) {
             mempool_uncarve(buf);
         } else if ((buf->flags & 0x2) && g_is_rmem) {
-            /* The pages go to the next owner, which may be a DMA device:
-             * write back and drop our dirty lines first, or a later
-             * eviction would overwrite what the device wrote there. */
-            DMA_RmemFlushCache(buf->virt_addr, buf->size, 0 /* wb + inv */);
             pthread_mutex_lock(&g_alloc_mutex);
             rmem_arena_release(buf);
             pthread_mutex_unlock(&g_alloc_mutex);
