@@ -179,7 +179,11 @@ int main(void)
     CHECK(IMP_ISP_LDC_SetMode(IMPISP_OFFLINE_MODE) != 0);
     CHECK(IMP_ISP_LDC_GetMode(&mode) != 0);
     fail_req = 0;
+    /* #2519: OfflineInit answers f009 (-4087) until SetMode(offline), for 0 and 1, as the vendor: T33 2.0.2.1
+     * 0x1000dc -> 0x100340, T32 2.2.0 0xfc338 -> 0xfc800 (the mode record is not 1) */
+    CHECK(IMP_ISP_LDC_OfflineInit(0) == -4087 && IMP_ISP_LDC_OfflineInit(1) == -4087);
     CHECK(IMP_ISP_LDC_SetMode(IMPISP_ONLINE_MODE) == 0);
+    CHECK(IMP_ISP_LDC_OfflineInit(0) == -4087 && IMP_ISP_LDC_OfflineInit(1) == -4087);
     memset(&cam, 0, sizeof(cam));
     cam.sensor_num = 1;
     CHECK(IMP_ISP_SetCameraInputMode(&cam) == 0);
