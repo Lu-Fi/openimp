@@ -29,6 +29,9 @@
  *    The vendor allocates a pool of SetOsdPoolSize bytes (default 128) at
  *    IMP_System_Init; OpenIMP counts the region sizes against the latest
  *    pool size instead, so a pool size set after IMP_System_Init still works.
+ *    The vendor pool also moves pictures when it is compacted; its SetRgnAttr
+ *    then sends the new addresses to the driver (1.3.1 isp_osd.c.o 0xf54-0xf78).
+ *    A block per region never moves, so there is nothing to send.
  *  - A created region without a picture is not sent to the driver (the
  *    vendor sends it with a meaningless physical address).
  *

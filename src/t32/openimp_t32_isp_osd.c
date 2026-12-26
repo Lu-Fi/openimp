@@ -358,6 +358,9 @@ int IMP_OSD_CreateRgn_ISP(int chn, IMPIspOsdAttrAsm *attr)
     list_unlink(&isp_osd_free[chn], s);
     list_append(&isp_osd_used[chn], s);
     s->busy = 1;
+    /* beyond vendor (O-28): the vendor stores the channel only in ShowRgn;
+     * until then the region of a second sensor was sent to sensor 0 */
+    s->chn = chn;
     s->refs++;
     s->attr.stsinglepicAttr.pic.pinum = ISPOSD_HIDDEN;
     pthread_mutex_unlock(&isp_osd_lock);
@@ -475,7 +478,7 @@ int IMP_OSD_UpdateRgnAttrData_ISP(int chn, int handle, IMPIspOsdAttrAsm *attr)
         return -1;
     if (handle_bad(handle))
         return 0;
-    if (!attr)
+    if (!attr || !attr->stsinglepicAttr.pic.osd_image)
         return -1;
     s = &isp_osd_slot[chn][handle];
     if (!s->busy)
@@ -509,7 +512,10 @@ int IMP_OSD_DestroyRgn_ISP(int chn, int handle)
     if (handle_bad(handle))
         return 0;
     s = &isp_osd_slot[chn][handle];
-    if (s->attr.stsinglepicAttr.pic.osd_enable)
+    /* beyond vendor (O-29): SetRgnAttr_PicISP clears osd_enable of a shown
+     * region without telling the ISP; the vendor (0x20ac) then frees the
+     * picture the ISP still reads */
+    if (s->attr.stsinglepicAttr.pic.osd_enable || s->show)
         IMP_OSD_ShowRgn_ISP(chn, handle, 0);
     pthread_mutex_lock(&isp_osd_lock);
     if (s->busy == 1 && s->refs == 1) {

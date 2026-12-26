@@ -213,6 +213,12 @@ int IMP_OSD_SetRgnAttr_PicISP(int chn, int handle, IMPIspOsdAttrAsm *attr)
     if (slot->size != (uint32_t)size) {
         IMPDMABufferInfo info;
 
+        /* the ISP must not read a freed picture, also when the new one
+         * cannot be allocated (O-31) */
+        if (slot->shown && slot->phys) {
+            slot->shown = 0;
+            (void)notify_isp(handle, slot);
+        }
         free_slot_picture(slot);
         memset(&info, 0, sizeof(info));
         if (DMA_AllocDescriptor(&info, size, "isp-osd") != 0 ||
@@ -365,31 +371,32 @@ int IMP_OSD_SetRgnAttr_ISP_Sec(IMPOSDRgnAttr *attr, int show)
 
 static int get_rgn_attr_isp(int sensor, IMPOSDRgnAttr *attr, int *show)
 {
-    T23ISPOSDAttr osd_attr;
+    T23ISPOSDAttr *osd_attr;
     int ret;
 
     if (!attr || !show)
         return -1;
-    memset(&osd_attr, 0, sizeof(osd_attr));
+    /* As the vendor (T23 1.3.0 osd.c.o 0x696c-0x698c, O-32): the show flag
+     * first, then the OSD attribute into the picture block's place (+80),
+     * then the mask block (+100). */
+    pthread_mutex_lock(&isp_draw_lock);
+    *show = isp_draw_show[sensor];
+    pthread_mutex_unlock(&isp_draw_lock);
+    osd_attr = (T23ISPOSDAttr *)(void *)&attr->osdispdraw.stpicAttr;
     if (sensor == 0)
-        ret = IMP_ISP_Tuning_GetOSDAttr(&osd_attr) < 0 ||
+        ret = IMP_ISP_Tuning_GetOSDAttr(osd_attr) < 0 ||
               IMP_ISP_Tuning_GetMaskBlock(&attr->osdispdraw.stCoverAttr) < 0
                   ? -1 : 0;
     else if (sensor == 1)
-        ret = IMP_ISP_Tuning_GetOSDAttr_Sec(&osd_attr) < 0 ||
+        ret = IMP_ISP_Tuning_GetOSDAttr_Sec(osd_attr) < 0 ||
               IMP_ISP_Tuning_GetMaskBlock_Sec(&attr->osdispdraw.stCoverAttr) < 0
                   ? -1 : 0;
     else if (sensor == 2)
-        ret = IMP_ISP_MultiCamera_Tuning_GetOSDAttr(sensor, &osd_attr) < 0 ||
+        ret = IMP_ISP_MultiCamera_Tuning_GetOSDAttr(sensor, osd_attr) < 0 ||
               IMP_ISP_MultiCamera_Tuning_GetMaskBlock(
                   sensor, &attr->osdispdraw.stCoverAttr) < 0 ? -1 : 0;
     else
         ret = -1;
-    if (ret == 0) {
-        pthread_mutex_lock(&isp_draw_lock);
-        *show = isp_draw_show[sensor];
-        pthread_mutex_unlock(&isp_draw_lock);
-    }
     return ret;
 }
 
