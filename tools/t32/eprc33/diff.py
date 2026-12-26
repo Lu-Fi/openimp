@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """differential test: vendor T33 eprc (unicorn) vs generated C (libe33.so), per entry call"""
 import sys, ctypes, math, os
-sys.path.insert(0, '/mnt/NVMe/git/scratch-clones/session-110bf918/wt-eprc33/tools')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 import eprc_t33_oracle as O
 from eprc_oracle import HEAP
 from unicorn import UC_HOOK_CODE
 from unicorn.mips_const import UC_MIPS_REG_RA, UC_MIPS_REG_A0
 
-LIB = '/mnt/NVMe/git/scratch-clones/session-110bf918/audit/issue295/gh/libimp-2.2.0.so'
+LIB = os.environ.get('E33LIB', '/mnt/NVMe/git/scratch-clones/session-110bf918/audit/issue295/gh/libimp-2.2.0.so')
 SO = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.environ.get('E33SO','libe33.so')))
 PB, PS = HEAP, 0x180000
 BB, BS = HEAP + 0x1000000, 0x10000

@@ -59,6 +59,9 @@ YUVRC_BIN := $(BUILD)/t32-yuvrc-test
 DBK_BIN := $(BUILD)/t32-h264dbk-test
 # eprc T33 H.265 port + i265e glue (#295): parameters and QP of every picture vs vendor 2.2.0
 RC65_BIN := $(BUILD)/t32-rc65-test
+# #2507: pinned calls of the vendor controller (revision 7, engine statistics, still vote, intra refresh), all of its memory
+PIN_BIN := $(BUILD)/t32-eprc33pin-test
+PIN_SRC := eprc33pin_test.c $(PROJECT_DIR)/src/eprc/eprc_t33_h264.c $(PROJECT_DIR)/src/eprc/eprc_t33_h265.c
 # IMP frame rate / GOP glue (#295) vs vendor 2.2.0 encoder_get_fps_mask
 GOP33_BIN := $(BUILD)/t32-gop33-test
 DRV_BIN := $(BUILD)/t32-ioctl-abi-drv-test
@@ -132,7 +135,7 @@ check-timing: $(ENCQ_BIN)
 	$(MAKE) enc-whole
 	$(MAKE) enc-life
 
-check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(DECTD_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN) $(FSPM_BIN) $(FSPM33_BIN)
+check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN) $(RC33_BIN) $(RC_IMP_BIN) $(RC65_BIN) $(PIN_BIN) $(GOP33_BIN) $(AUDIO_BIN) $(ACODEC_BIN) $(DEC_BIN) $(DECTD_BIN) $(HERA_MT_BIN) $(H96_BIN) $(AUX08_BIN) $(FSPM_BIN) $(FSPM33_BIN)
 	$(YUVRC_BIN)
 	$(DBK_BIN)
 	sh check_ex_server.sh
@@ -172,6 +175,9 @@ check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN
 	# H.265: IMP attribute -> i265e parameters, then the QP of every picture (+ IDR row sizes)
 	gzip -dc vendor-2.2.0-rc65-params.txt.gz | $(RC65_BIN) /dev/stdin
 	gzip -dc vendor-2.2.0-rc65-h265.txt.gz | $(RC65_BIN) /dev/stdin
+	# #2507: the controller call by call, its whole memory (tools/t32/eprc33/pinrec.py)
+	gzip -dc vendor-2.2.0-eprc33pin-h264.txt.gz | $(PIN_BIN) /dev/stdin
+	gzip -dc vendor-2.2.0-eprc33pin-h265.txt.gz | $(PIN_BIN) /dev/stdin
 	# audio (#329): vendor 2.x software volume, AO block queue, extras
 	$(AUDIO_BIN)
 	# #2406: EnableDrcAndEq passes the stock drc_eq words, refuses audioProcess-neo
@@ -295,6 +301,10 @@ $(RC65_BIN): rc65_test.c $(RC_DEPS)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -std=gnu99 -ffp-contract=off -DPLATFORM_T32 '-D_Static_assert(c,m)=' -I$(PROJECT_DIR)/include \
 		-I$(PROJECT_DIR)/src -o $@ rc65_test.c $(filter-out rc_test.c,$(RC_SRC)) -lm
+
+$(PIN_BIN): $(PIN_SRC) $(PROJECT_DIR)/src/eprc/eprc_t33.h $(PROJECT_DIR)/src/eprc/eprc_t33_mem.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -std=gnu99 -ffp-contract=off -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src -o $@ $(PIN_SRC) -lm
 
 $(GOP33_BIN): gop33_test.c $(PROJECT_DIR)/src/t32/t32_gop33.h
 	@mkdir -p $(BUILD)
