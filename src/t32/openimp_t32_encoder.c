@@ -858,11 +858,15 @@ static int jpeg_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
 static int jpeg_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_enc_slot *s,
                        uint32_t *len)
 {
-    uint32_t index = jpeg_first_index(e), limit;
+    uint32_t index = jpeg_first_index(e);
+    /* the engine stops at what the stream slot takes (vendor: 512000 for a 2560x1440 channel), not at the end of
+     * the larger work buffer: a picture between the two was coded to its end and thrown away (#1823) */
+    uint32_t limit = e->avc.ebs.size < s->bs.size ? e->avc.ebs.size : s->bs.size;
     T32VpuResult r;
 
     for (;;) {
         jpeg_fill_job(e, f, &e->avc.ebs, index);
+        ((T32IocJpegRegInfo *)t32_vpu_buf_va(&e->job))->limit_bs_len = limit;
         OpenIMP_T32_VpuFlush(t32_vpu_buf_va(&e->job), T32_JPEG_JOB_BYTES, OI_T32_VPU_FLUSH_WBACK);
         if (vpu_test_mode()) {          /* the two-step path: START, WAIT_COMPLETE */
             if (OpenIMP_T32_VpuStart(&e->vpu, T32_JPEG_VPU_ID, t32_vpu_buf_pa(&e->job)) != 0 ||
@@ -871,7 +875,6 @@ static int jpeg_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
         } else if (OpenIMP_T32_VpuRun(&e->vpu, T32_JPEG_VPU_ID, t32_vpu_buf_pa(&e->job), &r) != 0) {
             return -1;
         }
-        limit = e->avc.ebs.size < s->bs.size ? e->avc.ebs.size : s->bs.size;
         if (r.rc == 0 && r.output_len > 0 && r.output_len <= limit) {
             OpenIMP_T32_VpuFlush(t32_vpu_buf_va(&e->avc.ebs), r.output_len, OI_T32_VPU_FLUSH_INV);
             memcpy(t32_vpu_buf_va(&s->bs), t32_vpu_buf_va(&e->avc.ebs), r.output_len);

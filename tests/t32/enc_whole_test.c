@@ -25,6 +25,7 @@ extern size_t enc_layer_rmem;
 static struct { long rc; uint32_t status, len; } step[8];
 static volatile unsigned nstep, at, n_run, n_start, n_wait, n_set;
 static uint32_t sec_kb, whole_bytes = 512000;
+static uint32_t job_limit[8];                   /* its limit_bs_len */
 static uint32_t job_index[8];                   /* the quality index of each JPEG job */
 
 static void result(T32VpuResult *r)
@@ -41,6 +42,8 @@ static void result(T32VpuResult *r)
 }
 int OpenIMP_T32_VpuRun(T32VpuChannel *c, uint32_t id, uint32_t pa, T32VpuResult *r)
 {
+    if (id == (OI_T32_VPU_HELIX_ID | 1u) && n_run < 8)
+        job_limit[n_run] = ((const T32IocJpegRegInfo *)(uintptr_t)pa)->limit_bs_len;
     if (id == (OI_T32_VPU_HELIX_ID | 1u) && n_run < 8)
         job_index[n_run] = ((const T32IocJpegRegInfo *)(uintptr_t)pa)->jpeg_ctrl >> 18 & 0x7fu;
     n_run++;
@@ -86,6 +89,8 @@ int t32_rc_reconfig(void);
 int t32_rc_reconfig(void) { return 0; }
 void t32_rc_free(void);
 void t32_rc_free(void) { }
+int t32_rc_readback(void);
+int t32_rc_readback(void) { return 0; }
 
 static int fails;
 static int last_nal;                    /* type of the last pack of picture(): 5 IDR, 1 P */
@@ -154,17 +159,19 @@ static void nal_is(const char *what, int nal)
 #define SCRIPT(...) do { static const struct { long rc; uint32_t status, len; } s_[] = { __VA_ARGS__ }; \
                          memcpy(step, s_, sizeof(s_)); nstep = sizeof(s_) / sizeof(s_[0]); } while (0)
 
+static uint32_t buf_size = 400000;
+
 static int channel(int chn, int prof, uint32_t kb)
 {
     IMPEncoderChnAttr a;
 
     sec_kb = kb;
     memset(&a, 0, sizeof(a));
-    if (IMP_Encoder_SetDefaultParam(&a, prof, IMP_ENC_RC_MODE_FIXQP, 640, 368, 25, 1, 50, 2, 30, 1000) != 0) {
+    if (IMP_Encoder_SetDefaultParam(&a, prof, IMP_ENC_RC_MODE_FIXQP, frame.width, frame.height, 25, 1, 50, 2, 30, 1000) != 0) {
         printf("enc_whole: SetDefaultParam failed (profile %d)\n", prof);
         return -1;
     }
-    a.encAttr.bufSize = 400000;
+    a.encAttr.bufSize = buf_size;
     if (IMP_Encoder_CreateChn(chn, &a) != 0 || (prof == IMP_ENC_PROFILE_JPEG && IMP_Encoder_SetJpegQp(chn, 40) != 0) ||
         IMP_Encoder_RegisterChn(0, chn) != 0 || IMP_Encoder_StartRecvPic(chn) != 0 || !enc_layer_sink) {
         printf("enc_whole: channel setup failed (chn %d profile %d)\n", chn, prof);
@@ -180,8 +187,48 @@ static void drop(int chn)
     (void)IMP_Encoder_DestroyChn(chn);
 }
 
+#ifndef PLATFORM_T33
+/* #1823: a T32 JPEG channel without bufSize at 2560x1440: the slot takes 512000 bytes, the engine's buffer 913408.  The
+ * job's limit is the slot (vendor 2.2.0 job word 0x7d000), and the picture after an over-limit one is one run. */
+static int t32_jpeg(void)
+{
+    uint32_t sz = 2560u * 1440u * 3u / 2u;
+    void *p = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+
+    (void)mallopt(M_MMAP_THRESHOLD, 16 << 20);
+    (void)mallopt(M_ARENA_MAX, 1);
+    if (p == MAP_FAILED || IMP_Encoder_CreateGroup(0) != 0)
+        return 2;
+    frame.width = 2560;
+    frame.height = 1440;
+    frame.size = sz;
+    frame.virAddr = frame.phyAddr = (uint32_t)(uintptr_t)p;
+    buf_size = 0;
+    if (channel(0, IMP_ENC_PROFILE_JPEG, 0))
+        return 2;
+    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { 0, 0x1, 490000 });
+    expect("T32 JPEG 2560x1440, over the slot: coded again", picture(0), 1, 2, 0, 0, 0);
+    if (job_limit[0] != 512000u || job_limit[1] != 512000u) {
+        printf("FAIL T32 JPEG limit_bs_len %u %u, want 512000\n", job_limit[0], job_limit[1]);
+        fails++;
+    }
+    SCRIPT({ 0, 0x1, 490000 });
+    expect("T32 JPEG 2560x1440, the next picture in one run", picture(0), 1, 1, 0, 0, 0);
+    index_is("T32 JPEG starts at the index that fitted", 0, 66);
+    drop(0);
+    return 0;
+}
+#endif
+
 int main(void)
 {
+#ifndef PLATFORM_T33
+    int rc = t32_jpeg();
+
+    printf("%s: %d failed\n", "enc_whole (T32)", fails);
+    return rc ? rc : fails != 0;
+#endif
+
     uint32_t sz = 640u * 368u * 3u / 2u;
     void *p = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 
