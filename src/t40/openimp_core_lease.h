@@ -6,6 +6,8 @@
 #include <pthread.h>
 #include <time.h>
 
+#include "../openimp_mono_cond.h"
+
 /* A command and its IRQ completion can run on different threads. The mutex
  * protects the owner token, not the lifetime of the command; no thread ever
  * unlocks a mutex locked by another thread. A timeout never revokes a lease.
@@ -15,12 +17,13 @@
  * submissions for each codec; this is not a recursive mutex. */
 typedef struct {
     pthread_mutex_t lock;
-    pthread_cond_t changed;
+    pthread_cond_t changed; /* CLOCK_MONOTONIC once mono is set */
+    int mono;
     const void *owner;
 } OpenIMPCoreLease;
 
 #define OPENIMP_CORE_LEASE_INITIALIZER \
-    { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, NULL }
+    { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, NULL }
 
 static inline int openimp_core_acquire(OpenIMPCoreLease *core,
         const void *owner, unsigned int timeout_ms)
@@ -30,14 +33,14 @@ static inline int openimp_core_acquire(OpenIMPCoreLease *core,
 
     if (!owner)
         return -EINVAL;
-    clock_gettime(CLOCK_REALTIME, &deadline);
-    deadline.tv_sec += timeout_ms / 1000u;
-    deadline.tv_nsec += (long)(timeout_ms % 1000u) * 1000000L;
-    if (deadline.tv_nsec >= 1000000000L) {
-        deadline.tv_sec++;
-        deadline.tv_nsec -= 1000000000L;
-    }
+    openimp_deadline_mono(&deadline, timeout_ms * 1000ull);
     pthread_mutex_lock(&core->lock);
+    if (!core->mono) {
+        /* a static initializer cannot name the clock; the first acquire
+         * comes before any wait */
+        openimp_cond_init_mono(&core->changed);
+        core->mono = 1;
+    }
     while (core->owner) {
         if (!timeout_ms) {
             ret = -EAGAIN;

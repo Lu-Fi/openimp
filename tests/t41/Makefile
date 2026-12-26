@@ -136,7 +136,7 @@ $(IVS_FRAMEWORK_TEST_BIN): ../t23/ivs_framework_test.c $(IVS_SRC)/openimp_t31_iv
 
 $(CORE_LEASE_TEST_BIN): core_lease_test.c $(PROJECT_DIR)/src/t40/openimp_core_lease.h
 	mkdir -p "$(dir $@)"
-	$(CC) $(CFLAGS) $< -pthread -o "$@"
+	$(CC) $(CFLAGS) $< -pthread -Wl,--wrap=clock_gettime -o "$@"
 
 # Software JPEG of an I2D output (line pitch wider than the width).
 $(JPEG_PITCH_TEST_BIN): jpeg_pitch_test.c $(PROJECT_DIR)/src/hw_encoder.c \
