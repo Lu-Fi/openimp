@@ -1,0 +1,14 @@
+# SoC codec lists CRC-32 of the vendor table, written by
+# tests/t41/oracle/scaling_oracle.py
+t31 avc default c37666a4
+t31 avc random 93a6fa3f
+t31 hevc default 684a6d73
+t31 hevc random 5550840c
+t40 avc default c37666a4
+t40 avc random 93a6fa3f
+t40 hevc default 684a6d73
+t40 hevc random 5550840c
+t41 avc default ea4d7ad9
+t41 avc random dd3d322f
+t41 hevc default 66244e9a
+t41 hevc random 735845c3
