@@ -76,7 +76,9 @@ int IMP_DMIC_GetGain(int dmicDevId, int dmicChnId, int *dmicGain);
 int IMP_DMIC_EnableAec(int dmicDevId, int dmicChnId, int aoDevId, int aoChId);
 int IMP_DMIC_DisableAec(int dmicDevId, int dmicChnId);
 int IMP_DMIC_EnableAecRefFrame(int dmicDevId, int dmicChnId, int audioAoDevId, int aoChn);
+#if !defined(PLATFORM_T30) /* not in the vendor header of the T30; programs declare it themselves */
 int IMP_DMIC_DisableAecRefFrame(int dmicDevId, int dmicChnId, int audioAoDevId, int aoChn);
+#endif
 int IMP_DMIC_GetFrameAndRef(int dmicDevId, int dmicChnId, IMPDmicChnFrame *chnFrm, IMPDmicFrame *ref, IMPBlock block);
 
 #if defined(PLATFORM_T32)
@@ -89,6 +91,11 @@ int IMP_DMIC_EnableHpf(IMPDmicAttr *attr);
 int IMP_DMIC_SetHpfCoFrequency(int cofrequency);
 int IMP_DMIC_DisableHpf(void);
 #endif
+
+/* the rest of the vendor interface of this SoC */
+#define OPENIMP_ABI_PART_IMP_DMIC
+#include "openimp_abi.h"
+#undef OPENIMP_ABI_PART_IMP_DMIC
 
 #ifdef __cplusplus
 }

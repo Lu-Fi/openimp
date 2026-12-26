@@ -629,6 +629,11 @@ int IMP_AO_EnableDrcAndEq(IMPAudioIOAttr *attr, IMPAudioDrcEqConfig *drcEqConfig
 int IMP_AO_DisableDrcAndEq(void);
 #endif
 
+/* the rest of the vendor interface of this SoC */
+#define OPENIMP_ABI_PART_IMP_AUDIO
+#include "openimp_abi.h"
+#undef OPENIMP_ABI_PART_IMP_AUDIO
+
 #ifdef __cplusplus
 }
 #endif

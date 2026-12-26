@@ -169,7 +169,7 @@ install: all
 	install -m 644 include/openimp/*.h "$(DESTDIR)$(PREFIX)/include/openimp/"
 # a T41 library built with OPENIMP_T41_OSD_RGN_ATTR=432 gets that default in the installed header (#2315, #2311)
 	$(if $(filter 432,$(OPENIMP_T41_OSD_RGN_ATTR)),sed -i 's/^#define OPENIMP_T41_OSD_RGN_ATTR 256$$/#define OPENIMP_T41_OSD_RGN_ATTR 432/' \
-		"$(DESTDIR)$(PREFIX)/include/imp/imp_osd.h")
+		"$(DESTDIR)$(PREFIX)/include/imp/imp_osd.h" "$(DESTDIR)$(PREFIX)/include/imp/openimp_abi.h")
 	install -m 755 "build/$(shell printf '%s' '$(PLATFORM)' | tr '[:upper:]' '[:lower:]')/libimp.so" \
 		"$(DESTDIR)$(PREFIX)/lib/libimp.so"
 	install -m 755 "build/$(shell printf '%s' '$(PLATFORM)' | tr '[:upper:]' '[:lower:]')/openimp-tuningd" \

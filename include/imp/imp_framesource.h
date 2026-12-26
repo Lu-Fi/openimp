@@ -193,7 +193,7 @@ int IMP_FrameSource_DisableChn(int chnNum);
  * @param chn_attr Channel attributes
  * @return 0 on success, negative on error
  */
-int IMP_FrameSource_SetChnAttr(int chnNum, IMPFSChnAttr *chn_attr);
+int IMP_FrameSource_SetChnAttr(int chnNum, OPENIMP_ABI_CONST IMPFSChnAttr *chn_attr);
 
 /**
  * Get channel attributes
@@ -331,6 +331,11 @@ int IMP_FrameSource_GetDirectMode(int *direct_mode);
 int IMP_FrameSource_SetDirectMode(int direct_mode);
 int IMP_FrameSource_SetIvdcMemLine(int ivdc_mem_line);
 #endif
+
+/* the rest of the vendor interface of this SoC */
+#define OPENIMP_ABI_PART_IMP_FRAMESOURCE
+#include "openimp_abi.h"
+#undef OPENIMP_ABI_PART_IMP_FRAMESOURCE
 
 #ifdef __cplusplus
 }

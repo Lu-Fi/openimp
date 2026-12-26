@@ -39,7 +39,7 @@ defs = $(or $(DEF_$(1)),-D PLATFORM_$(1))
 KNOWN_T20P := known/T20.txt
 PROBE := python3 abi_probe.py --ours $(PROJECT_DIR)/include --all-headers --proto $(if $(V),-v)
 
-.PHONY: check list selftest syntax lib-layout $(addprefix abi-,$(SOCS))
+.PHONY: check ext list selftest syntax lib-layout $(addprefix abi-,$(SOCS))
 
 check: selftest syntax lib-layout $(addprefix abi-,$(SOCS))
 
@@ -54,6 +54,11 @@ $(addprefix abi-,$(SOCS)): abi-%:
 list:
 	@$(foreach s,$(SOCS),$(PROBE) --list --name "# $(s)" --allow $(or $(KNOWN_$(s)),known/$(s).txt) --vendor $(HDR_$(s)) \
 		--cc $(or $(ABI_CC),$(CC)) $(call defs,$(s));) true
+
+# include/imp/openimp_abi_<soc>.h again from the vendor headers (after a change of a header or of the export list)
+ext:
+	@set -e; $(foreach s,$(filter-out T20P,$(SOCS)),python3 $(PROJECT_DIR)/tools/gen_abi_ext.py --soc $(patsubst T41L,T41,$(s)) \
+		--name $(shell echo $(s) | tr A-Z a-z) --vendor $(HDR_$(s)) --cc $(or $(ABI_CC),$(CC)) $(call defs,$(s));)
 
 # the probe itself: small header pairs with one difference of each kind
 selftest:

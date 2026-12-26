@@ -416,6 +416,11 @@ int IMP_OSD_GetRgnAttr_ISPPic(int chn, IMPRgnHandle handle, IMPIspOsdAttrAsm *at
 int IMP_OSD_ShowRgn_ISP(int chn, IMPRgnHandle handle, int showFlag);
 #endif
 
+/* the rest of the vendor interface of this SoC */
+#define OPENIMP_ABI_PART_IMP_OSD
+#include "openimp_abi.h"
+#undef OPENIMP_ABI_PART_IMP_OSD
+
 #ifdef __cplusplus
 }
 #endif

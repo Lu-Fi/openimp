@@ -159,6 +159,7 @@ typedef enum {
 } IMPISPAntiflickerAttr;
 #endif
 
+#if !defined(PLATFORM_T32) && !defined(PLATFORM_T40) && !defined(PLATFORM_T41) /* they have IMPISPWBAttr, IMPISPAEExprInfo */
 /**
  * White balance mode (vendor imp_isp.h). IMP_ISP_Tuning_SetWB passes the
  * mode to the ISP driver, which applies it: 2..8 are presets with fixed
@@ -182,10 +183,9 @@ enum isp_core_wb_mode {
  * White balance mode, OpenIMP names for the first two values; the field
  * takes every enum isp_core_wb_mode value.
  */
-typedef enum {
-    IMPISP_WB_MODE_AUTO = 0,            /**< Auto white balance */
-    IMPISP_WB_MODE_MANUAL = 1           /**< Manual white balance */
-} IMPISPWBMode;
+typedef enum isp_core_wb_mode IMPISPWBMode;
+#define IMPISP_WB_MODE_AUTO ISP_CORE_WB_MODE_AUTO       /**< Auto white balance */
+#define IMPISP_WB_MODE_MANUAL ISP_CORE_WB_MODE_MANUAL   /**< Manual white balance */
 
 /**
  * White balance structure
@@ -200,6 +200,7 @@ typedef struct isp_core_wb_attr {
     uint16_t rgain;                     /**< Red gain */
     uint16_t bgain;                     /**< Blue gain */
 } IMPISPWB;
+#endif
 
 /**
  * EV (Exposure Value) attributes
@@ -213,6 +214,7 @@ typedef struct {
     uint32_t gain_log2;                 /**< Gain, log2 */
 } IMPISPEVAttr;
 
+#if !defined(PLATFORM_T32) && !defined(PLATFORM_T40) && !defined(PLATFORM_T41)
 enum isp_core_expr_mode {
     ISP_CORE_EXPR_MODE_AUTO = 0,
     ISP_CORE_EXPR_MODE_MANUAL = 1,
@@ -237,6 +239,7 @@ typedef union isp_core_expr_attr {
         uint16_t one_line_expr_in_us;
     } g_attr;
 } IMPISPExpr;
+#endif
 
 typedef struct {
     unsigned int at_list[10];
@@ -1414,6 +1417,11 @@ int IMP_ISP_Tuning_GetISPCustomMode(IMPISPTuningOpsMode *mode);
 int IMP_ISP_Tuning_EnableDRC(IMPISPTuningOpsMode mode);
 int IMP_ISP_Tuning_GetAeLuma(int *luma);
 #endif /* T10..T31 */
+
+/* the rest of the vendor interface of this SoC */
+#define OPENIMP_ABI_PART_IMP_ISP
+#include "openimp_abi.h"
+#undef OPENIMP_ABI_PART_IMP_ISP
 
 #ifdef __cplusplus
 }
