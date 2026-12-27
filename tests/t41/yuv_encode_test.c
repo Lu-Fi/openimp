@@ -179,10 +179,14 @@ int AL_Codec_Encode_Create(void **codec, void *params)
 int AL_Codec_Encode_Destroy(void *codec) { free(codec); return 0; }
 static P2SyntheticFrame stub_last_frame;
 static int stub_process_fail;
+static void (*on_encode)(void *frame);          /* set by osd_shared_test.c */
+static void (*on_osd)(int group, void *frame);
 int AL_Codec_Encode_Process(void *codec, void *frame, void *user)
 {
     StubCodec *c = codec;
 
+    if (on_encode)
+        on_encode(frame);
     (void)user;
     if (!frame || stub_process_fail)
         return -1;
@@ -328,7 +332,7 @@ int AL_Codec_Encode_SetSei(void *c, int m, const uint8_t *u, const uint8_t *d, u
 int AL_Codec_Encode_SetMapRoi(void *c, const void *a) { (void)c; (void)a; return 0; }
 int AL_Codec_Encode_SetJpegQl(void *c, int e, const uint8_t t[128])
 { (void)c; (void)e; (void)t; return 0; }
-void openimp_t23_osd_apply(int group, void *frame) { (void)group; (void)frame; }
+void openimp_t23_osd_apply(int group, void *frame) { if (on_osd) on_osd(group, frame); }
 
 /* ---- test ---- */
 

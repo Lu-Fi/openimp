@@ -2125,6 +2125,7 @@ extern int OpenIMP_T40_FrameSource_TryGetFrame(int channel, void **frame);
  * (weak: host tests link the encoder alone) */
 extern int OpenIMP_P1_EncoderFrame(int channel, void **frame, int enc, uint32_t wait_ms) __attribute__((weak));
 extern void OpenIMP_P1_EncoderReset(int enc) __attribute__((weak));
+extern int OpenIMP_P1_FrameOverlay(int channel, void *frame, void (*draw)(int channel, void *frame)) __attribute__((weak));
 #define P2_FS_TRY_FRAME(chn, frame) OpenIMP_T40_FrameSource_TryGetFrame((chn), (frame))
 #elif defined(PLATFORM_T41)
 /* The encoder is a consumer of the capture queue: it does not go through the
@@ -2135,6 +2136,7 @@ extern int OpenIMP_FrameSource_ConsumerGetFrame(int channel, void **frame)
 /* #2306: as on T40 */
 extern int OpenIMP_P1_EncoderFrame(int channel, void **frame, int enc, uint32_t wait_ms) __attribute__((weak));
 extern void OpenIMP_P1_EncoderReset(int enc) __attribute__((weak));
+extern int OpenIMP_P1_FrameOverlay(int channel, void *frame, void (*draw)(int channel, void *frame)) __attribute__((weak));
 static inline int p2_fs_try_frame(int chn, void **frame, int enc)
 {
     if (OpenIMP_P1_EncoderFrame)
@@ -6317,6 +6319,37 @@ static int p2_fps_mask_frame(int channel)
     return 0;
 }
 
+#if defined(PLATFORM_T41) || defined(PLATFORM_T40)
+/*
+ * Every OSD group between this FrameSource channel and its encoder channels,
+ * each once (#2543).  The vendor runs one thread per group (T41 1.2.5
+ * module.c module_thread 0x2c0, osd.c osd_update 0x2d08; T40 1.3.1 osd_update
+ * 0x2f84): each draws every frame once, in place in the one VBM frame, so
+ * groups of the same FrameSource mix there too, without an order between the
+ * drawing of one group and the encoder of another.  Here all are drawn first.
+ * A JPEG channel fed by the video channel (jpeg_fanout) gets its picture.
+ */
+static void p2_draw_source_osd(int source, void *frame)
+{
+    uint32_t done = 0;
+    int i;
+
+    for (i = 0; i < P2_MAX_CHANNELS; i++) {
+        const P2EncoderChannel *ch = &p2_channels[i];
+        const int group = ch->osd_group;
+
+        if (!ch->created || !ch->registered || ch->source_channel != source ||
+            group < 0 || group >= 32 || (done & (1u << group)))
+            continue;
+        if (ch->codec_type == IMP_ENC_TYPE_JPEG &&
+            (ch->jpeg_fanout || !__atomic_load_n(&ch->receiving, __ATOMIC_ACQUIRE)))
+            continue;
+        done |= 1u << group;
+        openimp_t23_osd_apply(group, frame);
+    }
+}
+#endif
+
 static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
 {
     static unsigned int trace_count;
@@ -6809,8 +6842,17 @@ p2_fps_mask_next:
          * T41 ones) */
         /* an IVDC frame has no memory to draw in (#1221) */
         /* (NULL: the OSD warns about covers that cannot be drawn, #2447) */
+#if defined(PLATFORM_T23)
         if (ch->osd_group >= 0 && (frame || ivdc_frame))
             openimp_t23_osd_apply(ch->osd_group, ivdc_frame ? NULL : frame);
+#else
+        /* #2543: one buffer for all channels of the FrameSource */
+        if (ivdc_frame || !frame || !OpenIMP_P1_FrameOverlay ||
+            !OpenIMP_P1_FrameOverlay(ch->source_channel, frame, p2_draw_source_osd)) {
+            if (ch->osd_group >= 0 && (frame || ivdc_frame))
+                openimp_t23_osd_apply(ch->osd_group, ivdc_frame ? NULL : frame);
+        }
+#endif
 #endif
     }
     if (trace_count <= 8u)

@@ -1242,3 +1242,6 @@ The vendor library (1.2.5 / 1.2.6) codes an IDR every `uGopLength * uMaxSameSenc
 
 ### 6.x (#2234) T31 / T40 / T41: the encoder interrupt thread goes on after an error (2026-12-26; standing beyond-vendor OK 2026-12-22)
 One thread waits for the interrupts of all channels. When `AL_CMD_IP_WAIT_IRQ` fails it tries again every 10 ms, so that one failed call does not stop every channel. T40: a channel that cannot start or join this thread fails the encoder setup and tries again with the next picture, because T40 has no polling.
+
+### 6.x (#2543) T40 / T41: all OSD groups of a FrameSource channel are drawn before the first encoder (2026-12-27; standing beyond-vendor OK 2026-12-22)
+The vendor runs one thread per OSD group (T41 1.2.5 `module_thread` 0x2c0, `osd_update` 0x2d08; T40 1.3.1 `osd_update` 0x2f84). Each group draws every frame once, in place in the one frame of the FrameSource channel. Encoder channels behind different groups therefore show the regions of both groups there too, but without an order: a region of one group can be missing, or half drawn, in the picture of the other channel. OpenIMP draws the groups one after the other in the order of the encoder channels, all before the first channel encodes the frame, so the picture is the same in every channel and every frame.

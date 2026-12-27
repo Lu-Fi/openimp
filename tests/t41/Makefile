@@ -482,6 +482,19 @@ poll-nolimit: $(POLL0_TEST_BIN) $(POLL0_T40_TEST_BIN)
 	$(POLL0_TEST_BIN)
 	$(POLL0_T40_TEST_BIN)
 
+# #2543: one OSD drawing per group and frame for two channels on one FrameSource
+.PHONY: osd-shared
+check: osd-shared
+osd-shared: osd_shared_test.c $(YUV_DEPS)
+	mkdir -p "$(PROJECT_DIR)/build/tests"
+	$(CC) $(YUV_FLAGS) -DPLATFORM_T41 osd_shared_test.c \
+		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(PROJECT_DIR)/src/hw_encoder.c \
+		$(PROJECT_DIR)/src/t40/openimp_t41_ivdc.c $(YUV_LIBS) -o "$(PROJECT_DIR)/build/tests/t41-osd-shared-test"
+	"$(PROJECT_DIR)/build/tests/t41-osd-shared-test"
+	$(CC) $(YUV_FLAGS) -DPLATFORM_T40 osd_shared_test.c \
+		$(PROJECT_DIR)/src/t40/t4x_unbound.c $(YUV_LIBS) -o "$(PROJECT_DIR)/build/tests/t40-osd-shared-test"
+	"$(PROJECT_DIR)/build/tests/t40-osd-shared-test"
+
 # #2527: GetFd / Query in a second thread during StopRecvPic .. DestroyChn
 $(GETFD_TEST_BIN): ../t30/getfd_restart_test.c $(YUV_DEPS)
 	mkdir -p "$(dir $@)"

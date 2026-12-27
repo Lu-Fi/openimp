@@ -28,12 +28,14 @@ struct p1_share_slot {
 struct p1_share {
     pthread_mutex_t mu;
     pthread_cond_t cv;
+    pthread_mutex_t draw;           /* held while the OSD is drawn; taken before the P1 lock */
     uint32_t pulling;
     struct p1_share_slot slot[P1_SHARE_SLOTS];
 };
 
 static struct p1_share p1_share[OPENIMP_FS_CHANNELS] = {
-    [0 ... OPENIMP_FS_CHANNELS - 1] = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER }
+    [0 ... OPENIMP_FS_CHANNELS - 1] = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER,
+                                       .draw = PTHREAD_MUTEX_INITIALIZER }
 };
 
 static void __attribute__((constructor)) p1_share_init(void)
@@ -274,6 +276,38 @@ int OpenIMP_P1_EncoderFrame(int channel, void **frame, int enc, uint32_t wait_ms
                        &ready, wait_ms ? (int)wait_ms : 1);
     *frame = ready;
     return ret;
+}
+
+/*
+ * The OSD of a frame that several encoder channels read (#2543): the first of
+ * them has it drawn, before any of them hands the frame to the hardware; the
+ * others wait for it.  1 = done, 0 = not a capture buffer, nobody shares it.
+ */
+int OpenIMP_P1_FrameOverlay(int channel, void *frame, void (*draw)(int channel, void *frame));
+int OpenIMP_P1_FrameOverlay(int channel, void *frame, void (*draw)(int channel, void *frame))
+{
+    struct openimp_fs_channel *chn;
+    struct openimp_fs_buffer *buffer = NULL;
+    int first = 0;
+    uint32_t i;
+
+    if (channel < 0 || channel >= OPENIMP_FS_CHANNELS || !frame)
+        return 0;
+    chn = &p1.channels[channel];
+    pthread_mutex_lock(&p1_share[channel].draw);
+    lock_p1();
+    for (i = 0; i < chn->buffer_count; i++)
+        if (frame == &chn->buffers[i].frame && !chn->buffers[i].queued)
+            buffer = &chn->buffers[i];
+    if (buffer) {
+        first = !buffer->overlay;
+        buffer->overlay = 1;
+    }
+    unlock_p1();
+    if (first)
+        draw(channel, frame);
+    pthread_mutex_unlock(&p1_share[channel].draw);
+    return buffer != NULL;
 }
 
 /*
