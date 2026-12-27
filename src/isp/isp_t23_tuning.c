@@ -561,7 +561,7 @@ int IMP_ISP_MultiCamera_Tuning_SetCsc_Attr(int num, void *v)
         int32_t w[11];                  /* mode, 9 coefficients, Y offset */
 
         memcpy(w, v, sizeof(w));
-        openimp_csc_range_set((unsigned int)w[0], 4u, w[10]);
+        openimp_csc_set((unsigned int)w[0], 4u, w[10], (float)w[1] / 1024.0f);     /* T23 table: 0x132 = 0.299 */
     }
     return ret;
 }

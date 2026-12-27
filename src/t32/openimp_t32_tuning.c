@@ -554,8 +554,12 @@ int32_t IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
         memcpy(x + 84, in + 84, 6);
     }
     rc = tun_ptr(num, T32_SET, ID_CSC, x);
-    if (!rc && num == IMPVI_MAIN)
-        openimp_csc_range_set(mode, CSC_MODE_USER, in[40]);
+    if (!rc && num == IMPVI_MAIN) {
+        float kr;
+
+        memcpy(&kr, in + 4, 4);         /* Y row, first coefficient */
+        openimp_csc_set(mode, CSC_MODE_USER, in[40], kr);
+    }
     return rc;
 }
 

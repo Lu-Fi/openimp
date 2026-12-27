@@ -44,7 +44,7 @@ static int flag(int hevc)
     assert(enc.sps.b_vui && enc.sps.vui.b_timing_info_present);
     if (!enc.sps.vui.b_signal_type_present)
         return NONE;
-    assert(enc.sps.vui.i_vidformat == 5 && !enc.sps.vui.b_color_description_present);
+    assert(enc.sps.vui.i_vidformat == 5 && enc.sps.vui.b_color_description_present);     /* matrix: vui_matrix_test.c (#2568) */
     return enc.sps.vui.b_fullrange;
 }
 #else
@@ -115,6 +115,7 @@ int main(void)
     expect("BT.2020 limited (T32)", 0, 0);
     openimp_csc_range_set(0, 4, 0);
     setenv("OPENIMP_VUI_RANGE", "0", 1);
+    setenv("OPENIMP_VUI_MATRIX", "0", 1);       /* T21 / T23: the matrix needs the signal type too (#2568) */
 #if defined(PLATFORM_T40) && !defined(PLATFORM_T41)
     expect("OPENIMP_VUI_RANGE=0", 0, 1);
 #else

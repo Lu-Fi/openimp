@@ -1231,8 +1231,15 @@ static void t30_init_parameter_sets(T30HelixEncoder *encoder)
     /* range of the frames (#2553; the vendor writes no signal type, which players take for limited).  Limited is
      * written too: a decoder keeps the last range when the signal type goes away */
     sps->vui.i_vidformat = 5;
-    sps->vui.b_signal_type_present = openimp_vui_range() >= 0;
+    sps->vui.b_signal_type_present = openimp_vui_range() >= 0 || openimp_vui_matrix_or_none() != 0;
     sps->vui.b_fullrange = openimp_vui_range() > 0;
+    /* matrix of the ISP's CSC (#2568; BT.601 from the start), none with OPENIMP_VUI_MATRIX=0 */
+    if (openimp_vui_matrix_or_none()) {
+        sps->vui.b_color_description_present = 1;
+        sps->vui.i_colorprim = 1;
+        sps->vui.i_transfer = 1;
+        sps->vui.i_colmatrix = (int)openimp_vui_matrix_or_none();
+    }
 #else
     sps->i_num_ref_frames = t30_sps_num_ref(&encoder->params, encoder->hs_on);
     /* OEM i264e_sps_init T30 .so 0x43854/0x4386c, T20 0x2b944/0x2b95c: gaps_in_frame_num_value_allowed_flag
@@ -4997,7 +5004,8 @@ t20_picture:
           ;
 #endif
 #if defined(HELIX_T21_SYNTAX)
-    if (idr && encoder->sps.vui.b_fullrange != (openimp_vui_range() > 0)) {
+    if (idr && (encoder->sps.vui.b_fullrange != (openimp_vui_range() > 0) ||
+                encoder->sps.vui.i_colmatrix != (int)openimp_vui_matrix_or_none())) {
         t30_init_parameter_sets(encoder);       /* the application changed the CSC (#2553) */
         if (t30_generate_headers(encoder) != 0)
             IMP_LOG_WARN("Encoder", "Helix: new SPS failed");
