@@ -14,6 +14,7 @@
 #define ioctl test_ioctl
 static int test_ioctl(int fd, unsigned long command, ...);
 extern int OpenIMP_P1_EncoderFrame(int channel, void **frame, int enc, unsigned int wait_ms) __attribute__((weak));
+extern int OpenIMP_P1_FrameOverlay(int channel, void *frame, void (*draw)(int channel, void *frame)) __attribute__((weak));
 #include "../../src/t40/openimp_p1.c"
 #undef ioctl
 
@@ -115,6 +116,27 @@ static int enc_frame(int enc, void **f)
 #endif
 }
 
+/* The OSD in place, as the encoder has it drawn (#2543).  The sensor fills the
+ * luma with one value; each drawing adds 1 to a corner, slowly. */
+static int osd_on, osd_wrong[2], osd_early;
+static volatile int osd_reading;
+static unsigned char *luma(void *f) { return mem[((IMPFrameInfo *)f)->index]; }
+static void osd_draw(int channel, void *f)
+{
+    (void)channel;
+    if (osd_reading & (1 << ((IMPFrameInfo *)f)->index))
+        osd_early++;            /* another channel encodes this buffer now */
+    usleep(500);
+    __atomic_add_fetch(&luma(f)[0], 1, __ATOMIC_SEQ_CST);
+}
+static void osd(int e, IMPFrameInfo *f)
+{
+    if (!OpenIMP_P1_FrameOverlay)
+        osd_draw(0, f);         /* before #2543: every channel for itself */
+    else if (!OpenIMP_P1_FrameOverlay(0, f, osd_draw))
+        osd_wrong[e]++;
+}
+
 static int enc_n[2], enc_back[2], enc_stall;
 static void *encoder(void *a)
 {
@@ -132,6 +154,17 @@ static void *encoder(void *a)
                 enc_back[e]++;
             last = f->timeStamp;
         }
+        if (osd_on && f->index >= 0) {
+            unsigned char a0, b0;
+
+            osd(e, f);
+            __atomic_or_fetch(&osd_reading, 1 << f->index, __ATOMIC_SEQ_CST);
+            a0 = luma(f)[0];
+            usleep(3000);
+            b0 = luma(f)[0];
+            if (a0 != b0 || a0 != (unsigned char)(luma(f)[W + 1] + 1))
+                osd_wrong[e]++;
+        }
         if (e == 1 && enc_stall) {      /* one picture that takes very long */
             int i;
 
@@ -139,6 +172,7 @@ static void *encoder(void *a)
                 usleep(1000);
         }
         usleep(3000);
+        __atomic_and_fetch(&osd_reading, ~(1 << f->index), __ATOMIC_SEQ_CST);
         IMP_FrameSource_ReleaseFrame(0, f);
     }
     return NULL;
@@ -217,6 +251,7 @@ static void scene_once(const char *name, int n, int encs, int hold, int pause, i
     int i, frames;
 
     enc_n[0] = enc_n[1] = enc_back[0] = enc_back[1] = app_n = ivs_frames = 0;
+    osd_wrong[0] = osd_wrong[1] = osd_early = osd_reading = 0;
     app_hold = hold; app_pause = pause; ivs_on = ivs;
     up(n, 2);
     run = 1;
@@ -242,6 +277,14 @@ static void scene_once(const char *name, int n, int encs, int hold, int pause, i
         check_rate(t, enc_n[i] * 100 >= frames * (enc_stall ? 40 : 90));
         snprintf(t, sizeof(t), "%s: encoder %d: %d frames back in time", name, i, enc_back[i]);
         check(t, !enc_back[i]);
+        if (osd_on) {
+            snprintf(t, sizeof(t), "%s: encoder %d: %d pictures with a wrong OSD", name, i, osd_wrong[i]);
+            check(t, !osd_wrong[i]);
+        }
+    }
+    if (osd_on) {
+        snprintf(t, sizeof(t), "%s: %d frames drawn while another channel encodes them", name, osd_early);
+        check(t, !osd_early);
     }
     if (hold >= 0) {
         snprintf(t, sizeof(t), "%s: GetFrame got %d frames", name, app_n);
@@ -335,6 +378,9 @@ int main(void)
     scene("two encoders", 3, 2, -1, 0, 0);
     scene("two encoders + GetFrame", 3, 2, 0, 0, 0);
     scene("motion first", 3, 1, -1, 0, 1);
+    osd_on = 1;
+    scene("two encoders with OSD", 3, 2, -1, 0, 0);
+    osd_on = 0;
     enc_stall = 6000;
     scene("one of two encoders stalled, 2 buffers", 2, 2, -1, 0, 0);
     enc_stall = 0;

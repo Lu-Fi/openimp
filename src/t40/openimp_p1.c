@@ -310,6 +310,7 @@ struct openimp_fs_buffer {
     uint32_t size;
     uint32_t queued;
     uint32_t refs;                  /* readers that have the frame (openimp_p1_share.h) */
+    uint32_t overlay;               /* the OSD is drawn into this frame (#2543) */
 #if defined(PLATFORM_T40)
     int64_t queued_us;              /* CLOCK_MONOTONIC_RAW of the QBUF */
 #endif
@@ -335,6 +336,7 @@ static inline uint32_t p1_qbuf_phys(const struct openimp_fs_buffer *b)
 static inline void p1_mark_queued(struct openimp_fs_buffer *b)
 {
     b->queued = 1;
+    b->overlay = 0;
 #if defined(PLATFORM_T40)
     {
         struct timespec raw;
