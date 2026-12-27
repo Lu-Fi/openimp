@@ -28,18 +28,45 @@ for m in jpeg_outside_lock plain_mutex; do
 	for try in 1 2 3 4 5 6; do
 		"$T/$m" >/dev/null 2>"$T/$m.log"
 		rc=$?
-		[ "$rc" = 0 ] || break
+		[ "$rc" = 0 ] || [ "$rc" = 78 ] || break	# 78: passed on a noisy host, proves nothing
 	done
 	if [ "$rc" = 1 ]; then echo "ok: mutant $m died (exit 1, quiet host)"
 	elif [ "$rc" = 77 ]; then echo "ok: mutant $m failed, host noisy (exit 77, would be run again)"
 	else echo "FAIL: mutant $m survived (rc $rc)"; fail=1; fi
 done
-# the old fault under timed_retry.sh must still fail the gate
-hit=0
-for try in 1 2 3 4; do
-	P2_TIME_SCALE= ./timed_retry.sh "$T/jpeg_outside_lock" >/dev/null 2>&1 || { hit=1; break; }
+# the old fault under timed_retry.sh must fail the gate in every call (#2557: not "one of four"); MUTANT_RUNS=20 for the
+# long proof under load
+n=${MUTANT_RUNS:-3}
+miss=0
+for try in $(seq 1 "$n"); do
+	P2_TIME_SCALE= ./timed_retry.sh "$T/jpeg_outside_lock" >/dev/null 2>&1 && miss=$((miss + 1))
 done
-if [ $hit = 1 ]; then echo "ok: timed_retry fails the old fault (run $try)"; else echo "FAIL: timed_retry passed the mutant 4 times"; fail=1; fi
+if [ $miss = 0 ]; then echo "ok: timed_retry fails the old fault in $n of $n calls"; else echo "FAIL: timed_retry passed the mutant in $miss of $n calls"; fail=1; fi
+# the wrapper itself (#2557): a fake test that returns a scripted list of exit codes, one per run
+cat > "$T/fake" <<'FAKE'
+#!/bin/sh
+n=$(cat "$FAKE_STATE" 2>/dev/null || echo 0)
+echo $((n + 1)) > "$FAKE_STATE"
+set -- $FAKE_RCS
+shift "$n" 2>/dev/null || exit 1
+exit "${1:-1}"
+FAKE
+chmod +x "$T/fake"
+wrap() { # <expect pass|fail> <rc list>
+	rm -f "$T/state"
+	FAKE_STATE="$T/state" FAKE_RCS="$2" ./timed_retry.sh "$T/fake" >/dev/null 2>&1 && got=pass || got=fail
+	if [ "$got" = "$1" ]; then echo "ok: timed_retry [$2] -> $got"; else echo "FAIL: timed_retry [$2] -> $got, expected $1"; fail=1; fi
+}
+wrap pass "0"
+wrap pass "77 0"
+wrap pass "78 0"
+wrap pass "77 78 0"
+wrap fail "1 0"              # a real failure is never passed by a later scale
+wrap fail "1 0 0 0"
+wrap fail "77 1 0"
+wrap fail "78 1 0"
+wrap fail "139 0"            # a crash
+wrap fail "77 77 77 77 77 77 77 77 77 0"   # no usable result in 3 rounds
 # classifier: a forced late wake-up of a model thread on the good code gives 77 if it breaks the run, else 0, never 1
 P2_TEST_STALL_US=40000 "$T/good" >/dev/null 2>&1
 rc=$?

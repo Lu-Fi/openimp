@@ -570,6 +570,13 @@ int main(void)
         }
         return 1;
     }
+    if (jitter_max_us > JITTER_LIMIT_US) {
+        /* #2557: a pass on a noisy host proves nothing either: a starved model cannot overlap its jobs, so a lock-order
+         * fault can be hidden in exactly such a run. Only a quiet pass counts. */
+        fprintf(stderr, "p2_lock_order_t21_test: passed, but a model sleep woke %llu us late (limit %llu): "
+                "not a proof, exit 78\n", (unsigned long long)jitter_max_us, (unsigned long long)JITTER_LIMIT_US);
+        return 78;
+    }
     fprintf(stderr, "p2_lock_order_t21_test: ok\n");
     return 0;
 }
