@@ -115,7 +115,7 @@ static int enc_frame(int enc, void **f)
 #endif
 }
 
-static int enc_n[2], enc_back[2];
+static int enc_n[2], enc_back[2], enc_stall;
 static void *encoder(void *a)
 {
     int e = (int)(intptr_t)a;
@@ -131,6 +131,12 @@ static void *encoder(void *a)
             if (f->timeStamp <= last)
                 enc_back[e]++;
             last = f->timeStamp;
+        }
+        if (e == 1 && enc_stall) {      /* one picture that takes very long */
+            int i;
+
+            for (i = 0; i < enc_stall && run; i++)
+                usleep(1000);
         }
         usleep(3000);
         IMP_FrameSource_ReleaseFrame(0, f);
@@ -184,16 +190,23 @@ static void up(int n, int depth)
 }
 
 static int last_try;                    /* a loaded host may starve a thread: best of three */
+static int slow;                        /* a rate of this try was too low */
 
 static void check(const char *what, int ok)
 {
-    if (!ok && !last_try) {
-        printf("again: %s\n", what);
-        failures++;
-        return;
-    }
     printf("%s: %s\n", ok ? "ok  " : "FAIL", what);
     failures += !ok;
+}
+
+/* frame rates only: everything else must hold in every run (#2545) */
+static void check_rate(const char *what, int ok)
+{
+    if (!ok && !last_try) {
+        printf("again: %s\n", what);
+        slow = 1;
+        return;
+    }
+    check(what, ok);
 }
 
 /* encs encoders, hold/pause of a GetFrame loop (hold < 0: none), motion */
@@ -217,21 +230,25 @@ static void scene_once(const char *name, int n, int encs, int hold, int pause, i
         pthread_create(&e[i], NULL, encoder, (void *)(intptr_t)i);
     if (hold >= 0)
         pthread_create(&g, NULL, app, NULL);
-    usleep(100000);
+    usleep(enc_stall ? 900000 : 100000);        /* a stalled encoder: after its 500 ms */
     enc_n[0] = enc_n[1] = 0;
     frames = sent;
     usleep(1500000);
     frames = sent - frames;
     for (i = 0; i < encs; i++) {
-        snprintf(t, sizeof(t), "%s: encoder %d got %d of %d frames, %d back in time", name, i, enc_n[i], frames, enc_back[i]);
-        check(t, enc_n[i] * 100 >= frames * 90 && !enc_back[i]);
+        if (enc_stall && i == 1)
+            continue;
+        snprintf(t, sizeof(t), "%s: encoder %d got %d of %d frames", name, i, enc_n[i], frames);
+        check_rate(t, enc_n[i] * 100 >= frames * (enc_stall ? 40 : 90));
+        snprintf(t, sizeof(t), "%s: encoder %d: %d frames back in time", name, i, enc_back[i]);
+        check(t, !enc_back[i]);
     }
     if (hold >= 0) {
         snprintf(t, sizeof(t), "%s: GetFrame got %d frames", name, app_n);
-        check(t, app_n >= 3);
+        check_rate(t, app_n >= 3);
     }
     if (ivs)
-        check("motion saw frames", ivs_frames > frames / 2);
+        check_rate("motion saw frames", ivs_frames > frames / 2);
     run = 0;
     for (i = 0; i < encs; i++)
         pthread_join(e[i], NULL);
@@ -245,10 +262,17 @@ static void scene_once(const char *name, int n, int encs, int hold, int pause, i
 
         OpenIMP_P1_EncoderReset(0);
         OpenIMP_P1_EncoderReset(1);
-        pthread_mutex_lock(&mx);
-        snprintf(t, sizeof(t), "%s: %d of %d buffers back", name, nq + nd, n);
-        check(t, nq + nd + p1_dqw[0].done == n);
-        pthread_mutex_unlock(&mx);
+        /* a buffer between the driver and the DQBUF worker counts a moment later */
+        for (i = 0; i < 200; i++) {
+            pthread_mutex_lock(&mx);
+            frames = nq + nd + p1_dqw[0].done;
+            pthread_mutex_unlock(&mx);
+            if (frames == n)
+                break;
+            usleep(10000);
+        }
+        snprintf(t, sizeof(t), "%s: %d of %d buffers back", name, frames, n);
+        check(t, frames == n);
     }
     p1.channels[0].enabled = 0;
     sensor_run = 0;
@@ -259,16 +283,15 @@ static void scene_once(const char *name, int n, int encs, int hold, int pause, i
 
 static void scene(const char *name, int n, int encs, int hold, int pause, int ivs)
 {
-    int i, before = failures;
+    int i;
 
     for (i = 0; i < 3; i++) {
-        failures = before;
+        slow = 0;
         last_try = i == 2;
         scene_once(name, n, encs, hold, pause, ivs);
-        if (failures == before)
+        if (!slow)
             break;
     }
-    last_try = 1;
 }
 
 static void copy(void)
@@ -312,6 +335,9 @@ int main(void)
     scene("two encoders", 3, 2, -1, 0, 0);
     scene("two encoders + GetFrame", 3, 2, 0, 0, 0);
     scene("motion first", 3, 1, -1, 0, 1);
+    enc_stall = 6000;
+    scene("one of two encoders stalled, 2 buffers", 2, 2, -1, 0, 0);
+    enc_stall = 0;
     copy();
     printf("frame_share: %d failures\n", failures);
     return failures != 0;
