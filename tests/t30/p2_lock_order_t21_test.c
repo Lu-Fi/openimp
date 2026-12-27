@@ -130,12 +130,47 @@ static uint64_t mono_us(void)
     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
 
-static void sleep_until(uint64_t t)
+/* Host noise (#2221): every sleep of the model measures how late it woke up. A run that fails while one of the
+ * model's own sleeps was late by more than a tenth of a frame period says nothing about the library (a descheduled
+ * model thread loses a frame in any code), so it is reported as noisy (exit 77) and timed_retry.sh runs it again;
+ * a failure on a quiet host stays a failure. The lateness is counted from the moment the thread was ready
+ * (`since`), so time spent blocked inside the library is not taken for host noise. */
+static uint64_t jitter_max_us;
+static uint64_t stall_us;       /* P2_TEST_STALL_US: the classifier below is tested with one forced late wake-up */
+static int stalled;
+static uint64_t t_start;
+#define JITTER_LIMIT_US (PERIOD_US / 10u)
+
+static void note_late(uint64_t want, uint64_t since)
+{
+    uint64_t n = mono_us(), from = want > since ? want : since;
+
+    uint64_t cur = __atomic_load_n(&jitter_max_us, __ATOMIC_RELAXED);
+
+    while (n > from && n - from > cur &&
+           !__atomic_compare_exchange_n(&jitter_max_us, &cur, n - from, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        ;
+}
+
+static void model_sleep(uint64_t us)
+{
+    uint64_t t0 = mono_us();
+
+    usleep((useconds_t)us);
+    note_late(t0 + us, t0);
+}
+
+static void sleep_until(uint64_t t, uint64_t since)
 {
     uint64_t n = mono_us();
 
     if (t > n)
         usleep((useconds_t)(t - n));
+    if (stall_us && !stalled && n > t_start + 20u * PERIOD_US) {   /* test hook: one descheduled model thread */
+        stalled = 1;
+        usleep((useconds_t)stall_us);
+    }
+    note_late(t, since);
 }
 
 /* ---- fake capture driver + VBM ready queue (2 sources, 2 buffers) ---- */
@@ -166,7 +201,6 @@ static int lost[SRCS], lost_run[SRCS], lost_run_max[SRCS], captured[SRCS];
 static int released[SRCS];
 static uint64_t ready_at[SRCS][BUFS], hold_max_us[SRCS];
 static int trace = 0;
-static uint64_t t_start;
 #define TR(...) do { if (trace) fprintf(stderr, __VA_ARGS__); } while (0)
 
 /* frame end of source s: the filled buffer goes to the ready queue, the
@@ -334,7 +368,7 @@ int AL_Codec_Encode_Process(void *codec, void *f, void *u)
         pthread_cond_wait(&vpu_turn, &vpu);
     pthread_mutex_unlock(&vpu);
     TR("%6llu job c%d\n", (unsigned long long)(mono_us() - t_start) / 1000u, c->id);
-    usleep((useconds_t)job_us[c->id]);
+    model_sleep((uint64_t)job_us[c->id]);
     pthread_mutex_lock(&vpu);
     vpu_serving++;
     encoded[c->id]++;
@@ -375,7 +409,7 @@ static void *video_thread(void *arg)
         if (IMP_Encoder_PollingStream(ch, 100) != 0)
             continue;
         if (ch == 0 && app_hold_us && (n++ % 10u) == 0u)
-            usleep((useconds_t)app_hold_us);    /* a big picture on the wire */
+            model_sleep(app_hold_us);    /* a big picture on the wire */
         memset(&st, 0, sizeof(st));
         (void)IMP_Encoder_ReleaseStream(ch, &st);
     }
@@ -390,14 +424,17 @@ static void *jpeg_thread(void *arg)
     uint64_t next = mono_us() + PERIOD_US * 5u;
 
     (void)arg;
+    uint64_t ready = mono_us();
+
     while (running) {
-        sleep_until(next);
+        sleep_until(next, ready);
         next += JPEG_EVERY;
         if (IMP_Encoder_PollingStream(2, 1000) != 0)
             continue;
         memset(&st, 0, sizeof(st));
         if (IMP_Encoder_ReleaseStream(2, &st) == 0)
             snapshots++;
+        ready = mono_us();
     }
     return NULL;
 }
@@ -437,6 +474,8 @@ int main(void)
     }
     job_us[0] = (int)AVC0_US; job_us[1] = (int)AVC1_US; job_us[2] = (int)JPEG_US; job_us[3] = 0;
     trace = getenv("P2_LOCK_ORDER_TRACE") != NULL;
+    if (getenv("P2_TEST_STALL_US"))
+        stall_us = strtoull(getenv("P2_TEST_STALL_US"), NULL, 10);
     {
         const char *e = getenv("OPENIMP_T20_PUSH");
         const char *h = getenv("P2_APP_HOLD_US");
@@ -480,11 +519,16 @@ int main(void)
 
     /* the sensor: both channels' frames end at the same time */
     t = mono_us() + PERIOD_US;
-    for (i = 0; i < RUN_FRAMES; i++) {
-        sleep_until(t);
-        isp_frame(1, (int64_t)t);
-        isp_frame(0, (int64_t)t);
-        t += PERIOD_US;
+    {
+        uint64_t ready = mono_us();
+
+        for (i = 0; i < RUN_FRAMES; i++) {
+            sleep_until(t, ready);
+            isp_frame(1, (int64_t)t);
+            isp_frame(0, (int64_t)t);
+            ready = mono_us();
+            t += PERIOD_US;
+        }
     }
     running = 0;
     for (i = 0; i < 3; i++)
@@ -497,6 +541,7 @@ int main(void)
             lost_run_max[1], encoded[0], encoded[1], encoded[2], snapshots,
             (unsigned long long)hold_max_us[0] / 1000u,
             (unsigned long long)hold_max_us[1] / 1000u);
+    fprintf(stderr, "p2_lock_order_t21_test: worst late wake-up of a model sleep %llu us\n", (unsigned long long)jitter_max_us);
     CHECK(snapshots >= RUN_FRAMES / 5 / 2);     /* the JPEG thread ran */
     CHECK(encoded[2] >= RUN_FRAMES / 5 / 2);
     CHECK(lost[1] == 0);                         /* sub stream: no loss */
@@ -517,6 +562,12 @@ int main(void)
     (void)EncoderExit();
     if (failures) {
         fprintf(stderr, "p2_lock_order_t21_test: %d failure(s)\n", failures);
+        if (jitter_max_us > JITTER_LIMIT_US) {
+            fprintf(stderr, "p2_lock_order_t21_test: noisy host (a model sleep woke %llu us late, limit %llu): "
+                    "result not usable, exit 77\n", (unsigned long long)jitter_max_us,
+                    (unsigned long long)JITTER_LIMIT_US);
+            return 77;
+        }
         return 1;
     }
     fprintf(stderr, "p2_lock_order_t21_test: ok\n");
