@@ -55,7 +55,13 @@ typedef struct {
 int fs_open_device(int chn);
 int fs_get_format(int fd, fs_format_t *fmt);
 int fs_set_format(int fd, fs_format_t *fmt);
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+/* vendor SetChnAttr with check_framesource_chn_attr and a live crop/scaler
+ * update: T21 and T23 only. The T10/T20 build defines PLATFORM_T21 too, its
+ * vendor library (3.12.0) only stores the attributes (#2314). */
+#if (defined(PLATFORM_T21) && !defined(PLATFORM_T20)) || defined(PLATFORM_T23)
+#define FS_LIVE_ATTR 1
+#endif
+#if defined(FS_LIVE_ATTR)
 /* #2314: crop/scaler change of a running channel (vendor SetChnAttr) */
 int fs_update_format(int fd, fs_format_t *fmt, int from_driver);
 #endif

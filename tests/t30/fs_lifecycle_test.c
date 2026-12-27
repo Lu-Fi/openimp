@@ -210,10 +210,11 @@ static int fake_inject;
 /* #2312: the next fake_qbuf_fail_n QBUFs fail with fake_qbuf_fail_err */
 static int fake_qbuf_fail_err, fake_qbuf_fail_n, fake_qbuf_fail_idx = -1;
 static int fake_qbuf_requeued;  /* later successful QBUFs of that index */
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
-static uint32_t fake_live_fmt[0x70 / 4], fake_live_req;
-static int fake_live_n;
+#if !defined(PLATFORM_T20) && (defined(PLATFORM_T21) || defined(PLATFORM_T23))
+static uint32_t fake_live_fmt[0x70 / 4];
 #endif
+static uint32_t fake_live_req;
+static int fake_live_n;
 static int fake_streamoffs;
 static unsigned int fake_dqbuf_delay_us; /* time spent "in the driver" */
 /* The stock frame channel (T20, and the open tx-isp-t30 that copies it):
@@ -313,6 +314,7 @@ static uint32_t fake_fmt70[0x70 / 4];      /* #2313: last SET_FMT block */
 #if defined(PLATFORM_T20)
 static uint32_t fake_fmt_t20[0xcc / 4];     /* #2443: last S_FMT block */
 static uint16_t fake_scaler_t20[2];         /* last SET_SCALER, w and h */
+static uint32_t fake_crop_t20[5];           /* last S_CROP: type, x, y, w, h */
 #endif
 
 int __wrap_ioctl(int fd, unsigned long request, void *arg)
@@ -377,12 +379,19 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
         return fake_fail(EBADF);
     }
     c = &fake[fd];
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+#if !defined(PLATFORM_T20) && (defined(PLATFORM_T21) || defined(PLATFORM_T23))
     /* #2314: a format block sent while streaming (SetChnAttr live update:
      * T21 0xc04c56d6, T23 SET_FMT 0xc07056c3) */
     if (c->streaming && ((uint32_t)request == 0xc04c56d6u ||
                          (uint32_t)request == 0xc07056c3u)) {
         memcpy(fake_live_fmt, arg, ((uint32_t)request >> 16 & 0x3fff));
+        fake_live_req = (uint32_t)request;
+        fake_live_n++;
+    }
+#else
+    /* #2314: T10/T20/T30/T31: any set-up ioctl of a streaming channel */
+    if (c->streaming && (uint32_t)request != 0xc044560fu &&
+        (uint32_t)request != 0xc0445611u && (uint32_t)request != 0x800456c6u) {
         fake_live_req = (uint32_t)request;
         fake_live_n++;
     }
@@ -515,6 +524,13 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
             memcpy(fake_fmt_t20, arg, sizeof(fake_fmt_t20));
         if (request == 0x800456c4u)                     /* SET_SCALER */
             memcpy(fake_scaler_t20, arg, sizeof(fake_scaler_t20));
+        if ((uint32_t)request == 0xc02c563au) { /* CROPCAP: the sensor */
+            words[1] = words[2] = 0;
+            words[3] = 1920;
+            words[4] = 1080;
+        }
+        if ((uint32_t)request == 0x8014563cu)   /* S_CROP */
+            memcpy(fake_crop_t20, arg, sizeof(fake_crop_t20));
 #endif
         if (fake_inject == INJ_SET_FMT)
             ret = fake_fail(EINVAL);
@@ -3336,7 +3352,7 @@ static void test_fcrop_format(void)
 }
 #endif
 
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+#if !defined(PLATFORM_T20) && (defined(PLATFORM_T21) || defined(PLATFORM_T23))
 /* #2314 / #2304: SetChnAttr on an enabled channel (vendor T21 1.0.33
  * 0x5ce54, T23 1.3.0 0x877b8): another picture size -1, the same crop /
  * scaler -1, a new crop goes to the driver (T21 0xc04c56d6 0x4c bytes,
@@ -3462,6 +3478,50 @@ static void test_set_attr_running(void)
     CHECK(IMP_FrameSource_DestroyChn(0) == 0, "live attr: destroy");
     check_clean("live attr");
 }
+#else
+/* #2314: vendor T20 3.12.0 0x65494, T30 1.0.5 0xd08e8, T31 1.1.6 0x9d3b8:
+ * SetChnAttr has no channel state, no crop/scaler check and no ioctl. It
+ * stores the attributes and returns 0; the next EnableChn uses them. */
+static void test_set_attr_store(void)
+{
+    IMPFSChnAttr a = attr_for(1280, 720, 2), b, g;
+
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "attr store: create");
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "attr store: enable");
+    fake_live_n = 0;
+    CHECK(IMP_FrameSource_SetChnAttr(0, &a) == 0, "attr store: unchanged");
+    b = a;
+    b.picWidth = 640;
+    b.picHeight = 360;
+    b.crop.enable = 1;              /* a sensor window, larger than the picture */
+    b.crop.left = 320;
+    b.crop.top = 180;
+    b.crop.width = 1280;
+    b.crop.height = 720;
+    b.scaler.enable = 1;
+    b.scaler.outwidth = 640;
+    b.scaler.outheight = 360;
+    CHECK(IMP_FrameSource_SetChnAttr(0, &b) == 0, "attr store: size, crop and scaler");
+    CHECK(IMP_FrameSource_GetChnAttr(0, &g) == 0 && !memcmp(&g, &b, sizeof(g)),
+          "attr store: GetChnAttr %dx%d crop %d", g.picWidth, g.picHeight, g.crop.left);
+    CHECK(fake_live_n == 0, "attr store: ioctl 0x%x to the running channel", fake_live_req);
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "attr store: disable");
+#if defined(PLATFORM_T20)
+    /* crop first, then the scaler: the window goes out at the next enable */
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "attr store: enable again");
+    CHECK(fake_scaler_t20[0] == 640 && fake_scaler_t20[1] == 360,
+          "attr store: scaler %ux%u", fake_scaler_t20[0], fake_scaler_t20[1]);
+    CHECK(fake_crop_t20[1] == 320 && fake_crop_t20[2] == 180 &&
+          fake_crop_t20[3] == 1280 && fake_crop_t20[4] == 720,
+          "attr store: crop %u,%u %ux%u", fake_crop_t20[1], fake_crop_t20[2],
+          fake_crop_t20[3], fake_crop_t20[4]);
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "attr store: disable again");
+#endif
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "attr store: destroy");
+    CHECK(IMP_FrameSource_CreateChn(0, &b) == 0, "attr store: create with the window");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "attr store: destroy 2");
+    check_clean("attr store");
+}
 #endif
 
 int main(void)
@@ -3499,9 +3559,11 @@ int main(void)
 #if defined(PLATFORM_T31) || defined(PLATFORM_T23)
     RUN(fcrop_format);
 #endif
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+#if !defined(PLATFORM_T20) && (defined(PLATFORM_T21) || defined(PLATFORM_T23))
     RUN(attr_check);
     RUN(set_attr_running);
+#else
+    RUN(set_attr_store);
 #endif
     RUN(getframe_wait);
     RUN(getframe_compact);
