@@ -78,8 +78,8 @@ static int flag(int hevc)
 
         for (k = 0; k < 30; k++)
             v = v << 1 | (uint32_t)(b[(i + k) >> 3] >> (7 - ((i + k) & 7)) & 1);
-        /* 1 101 f 1 00000001 00000001 00000001 */
-        if ((v & ~(1u << 25)) == (0x35u << 24 | 0x010101u)) {
+        /* 1 101 f 1 00000001 00000001 <matrix> */
+        if ((v & ~(1u << 25) & ~0xffu) == (0x35u << 24 | 0x010100u)) {     /* the matrix byte is tested in vui_matrix_test.c (#2554) */
             value = (int)(v >> 25 & 1u);
             found++;
         }

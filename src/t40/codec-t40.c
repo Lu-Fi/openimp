@@ -2629,7 +2629,7 @@ static int avpu_generate_sps_rbsp(uint8_t *rbsp, const ALAvpuContext *ctx)
         bs_write_bit(rbsp, &bp, 1);        /* colour description present */
         bs_write_bits(rbsp, &bp, 1u, 8);   /* BT.709 primaries */
         bs_write_bits(rbsp, &bp, 1u, 8);   /* BT.709 transfer */
-        bs_write_bits(rbsp, &bp, 1u, 8);   /* BT.709 matrix */
+        bs_write_bits(rbsp, &bp, openimp_vui_matrix(), 8);   /* the ISP's matrix (#2554), the vendor writes 1 */
         bs_write_bit(rbsp, &bp, 1);        /* chroma location present */
         bs_write_ue(rbsp, &bp, 0u);
         bs_write_ue(rbsp, &bp, 0u);
@@ -3655,6 +3655,7 @@ static void avpu_t31_hevc_config(const ALAvpuContext *ctx,
 #elif defined(PLATFORM_T31) || defined(PLATFORM_T41)
     config->video_full_range = openimp_vui_full_range(0) ? 1u : 0u;     /* the vendor always writes limited (#2553) */
 #endif
+    config->matrix_coeffs = (uint8_t)openimp_vui_matrix();      /* the ISP's matrix (#2554), the vendor writes 1 */
 }
 
 /* VPS/SPS/PPS (IDR) and the slice segment header; returns the byte count

@@ -68,6 +68,7 @@ typedef struct {
     uint8_t scaling_list_enabled;
 #endif
     uint8_t video_full_range;       /* VUI */
+    uint8_t matrix_coeffs;          /* VUI, 0 = 1 (BT.709) */
 #if (defined(PLATFORM_T40) && !defined(PLATFORM_T41)) || defined(PLATFORM_T31)
     /* PPS transform skip: T40 always (with cu_qp_delta, the core codes both whatever the command list says), T31 as the vendor 1.1.6 (#604) */
     uint8_t transform_skip_enabled;

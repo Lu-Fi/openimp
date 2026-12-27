@@ -321,7 +321,7 @@ int openimp_t31_hevc_write_sps(uint8_t *dst, size_t capacity,
     put_bit(&bits, 1u);             /* colour_description_present_flag */
     put_bits(&bits, 1u, 8);         /* BT.709 primaries */
     put_bits(&bits, 1u, 8);         /* BT.709 transfer */
-    put_bits(&bits, 1u, 8);         /* BT.709 matrix */
+    put_bits(&bits, config->matrix_coeffs ? config->matrix_coeffs : 1u, 8);     /* matrix */
     put_bit(&bits, 0u);             /* chroma_loc_info_present_flag */
     put_bit(&bits, 0u);             /* neutral_chroma_indication_flag */
     put_bit(&bits, 0u);             /* field_seq_flag */
