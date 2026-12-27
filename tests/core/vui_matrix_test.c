@@ -9,8 +9,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+#define HELIX 1
+#include "t30/t30_helix_encoder.c"
+#include "t30/h264enc/set.c"
+#else
+#define HELIX 0
 #include "t40/codec-t40.c"
 #include "t40/t31_hevc_headers.c"
+#endif
 
 int openimp_log_level = 0;
 void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
@@ -18,7 +25,11 @@ void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
     (void)prio; (void)tag; (void)fmt;
 }
 
+#if HELIX
+static T30HelixEncoder enc;
+#else
 static ALAvpuContext ctx;
+#endif
 
 /* the matrix byte of the one video signal block (primaries 1, transfer 1), -1 if there is none or several */
 static int matrix(int hevc)
@@ -26,6 +37,21 @@ static int matrix(int hevc)
     uint8_t b[512];
     int n, i, found = 0, value = -1;
 
+#if HELIX
+    (void)hevc;
+    memset(&enc, 0, sizeof(enc));
+    enc.params.width = 1920;
+    enc.params.height = 1080;
+    enc.params.fps_num = 25;
+    enc.params.fps_den = 1;
+    t30_init_parameter_sets(&enc);
+    assert(t30_generate_headers(&enc) == 0);
+    memset(b, 0, sizeof(b));
+    n = (int)enc.headers_size < (int)sizeof(b) ? (int)enc.headers_size : (int)sizeof(b);
+    memcpy(b, enc.headers, (size_t)n);
+    if (n > 40)
+        n = 40;                         /* the SPS only, the PPS has no VUI */
+#else
     memset(&ctx, 0, sizeof(ctx));
     memset(b, 0, sizeof(b));
     ctx.enc_w = 1920;
@@ -41,6 +67,7 @@ static int matrix(int hevc)
     } else {
         n = avpu_generate_sps_rbsp(b, &ctx);
     }
+#endif
     assert(n > 0);
     for (i = 0; i + 30 <= n * 8; i++) {
         uint32_t v = 0;
@@ -54,7 +81,7 @@ static int matrix(int hevc)
             found++;
         }
     }
-    assert(found == 1);
+    assert(found == 1 || (HELIX && found == 0 && getenv("OPENIMP_VUI_MATRIX")));     /* none: OPENIMP_VUI_MATRIX=0 */
     return value;
 }
 
@@ -68,7 +95,7 @@ static void expect(const char *what, int want)
 
 int main(void)
 {
-#if defined(PLATFORM_T31)
+#if defined(PLATFORM_T31) || HELIX
     const int start = 5;
 #else
     const int start = 1;
@@ -93,7 +120,7 @@ int main(void)
     expect("user matrix, unknown Y row", 2);
     openimp_csc_set(0, 4, 0, 0.0f);
     setenv("OPENIMP_VUI_MATRIX", "0", 1);
-    expect("OPENIMP_VUI_MATRIX=0 (vendor)", 1);
+    expect("OPENIMP_VUI_MATRIX=0 (vendor)", HELIX ? -1 : 1);
     puts("vui_matrix_test: ok");
     return 0;
 }

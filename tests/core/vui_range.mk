@@ -1,10 +1,11 @@
 # #2553: range flag of the H.264 / H.265 headers against the ISP's CSC (T31, T40, T41, T21, T23)
+# #2568: the matrix of T21 / T23 too (T32 / T33: tests/t32 vui)
 CC ?= cc
 D := build/tests/vui-range
 FLAGS := -std=gnu99 -O1 -w '-D_Static_assert(a,b)=' -Iinclude -Isrc -Isrc/t30 -Isrc/t30/h264enc
 LIBS := -pthread -no-pie -Wl,--unresolved-symbols=ignore-all
 SOCS := T31 T40 T41 T21 T23
-MSOCS := T31 T40 T41
+MSOCS := T31 T40 T41 T21 T23
 DEF_T41 := -DPLATFORM_T40
 
 check: $(SOCS:%=run-%) $(MSOCS:%=matrix-%)

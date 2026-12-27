@@ -9,6 +9,9 @@
  * Matrix of the ISP frames for matrix_coefficients (#2554), T31 / T40 / T41 headers: T31 starts with preset 0 (BT.601,
  * tisp_set_csc_version(0), open-tx-isp driver/t31/tx_isp_tuning.c), T40 with standard 2 and T41 with version 2
  * (BT.709, tisp_init). The vendor writes 1 (BT.709) everywhere. OPENIMP_VUI_MATRIX=0 keeps that.
+ * T21, T23, T32, T33 start with BT.601 (tisp_init preset 0, open-tx-isp driver/t21/tx_isp_t21_tuning_ctl.h,
+ * driver/t23/tx_isp_t23_core.c, t32_csc_tab[0] = CSC_BT601_FULL); the vendor writes no colour description there,
+ * OPENIMP_VUI_MATRIX=0 gives that back (#2568).
  */
 #ifndef OPENIMP_CSC_RANGE_H
 #define OPENIMP_CSC_RANGE_H
@@ -27,10 +30,10 @@ static inline void openimp_csc_range_set(unsigned int mode, unsigned int user_mo
 /* matrix_coefficients of the application's CSC setting, 0 = the SoC's start matrix */
 __attribute__((weak, visibility("hidden"))) int openimp_csc_matrix;
 
-#if defined(PLATFORM_T31)
-#define OPENIMP_CSC_START_MATRIX 5      /* BT.601 */
-#else
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
 #define OPENIMP_CSC_START_MATRIX 1      /* BT.709 */
+#else
+#define OPENIMP_CSC_START_MATRIX 5      /* BT.601: T21, T23, T31, T32, T33 (#2568) */
 #endif
 
 /* ColorGamut / CSC mode -> matrix_coefficients: 0, 1 BT.601 (5), 2, 3 BT.709 (1), 4, 5 BT.2020 (9) */
@@ -69,6 +72,18 @@ static inline unsigned int openimp_vui_matrix(void)
 
     if (e && e[0] == '0')
         return 1;
+    return (unsigned int)(m ? m : OPENIMP_CSC_START_MATRIX);
+}
+
+/* T21 / T23 / T32 / T33 (#2568): the vendor writes no colour description at all, so OPENIMP_VUI_MATRIX=0 means
+ * "none" there, 0 = off.  Otherwise the matrix of the CSC in use */
+static inline unsigned int openimp_vui_matrix_or_none(void)
+{
+    const char *e = getenv("OPENIMP_VUI_MATRIX");
+    int m = __atomic_load_n(&openimp_csc_matrix, __ATOMIC_RELAXED);
+
+    if (e && e[0] == '0')
+        return 0;
     return (unsigned int)(m ? m : OPENIMP_CSC_START_MATRIX);
 }
 
