@@ -136,6 +136,34 @@ static void p1_share_deliver(int channel, int who, struct openimp_fs_buffer *buf
     }
 }
 
+/* P1 lock held.  Frames nobody fetched for P1_SHARE_LIVE_US go back to the
+ * driver, also when no newer frame can replace them (#2545).  Returns the time
+ * until the next one is due when the driver has no buffer left, else 0. */
+static uint64_t p1_share_expire(int channel)
+{
+    const struct openimp_fs_channel *chn = &p1.channels[channel];
+    const uint64_t now = p1_monotonic_us();
+    uint64_t left = 0;
+    uint32_t b;
+    int i;
+
+    for (i = 0; i < P1_SHARE_SLOTS; i++) {
+        struct p1_share_slot *s = &p1_share[channel].slot[i];
+        uint64_t age = now - s->mail_us;
+
+        if (!s->mail)
+            continue;
+        if (age > P1_SHARE_LIVE_US)
+            p1_share_drop(channel, s);
+        else if (!left || P1_SHARE_LIVE_US - age + 1u < left)
+            left = P1_SHARE_LIVE_US - age + 1u;
+    }
+    for (b = 0; b < chn->buffer_count; b++)
+        if (chn->buffers[b].queued)
+            return 0;
+    return left;
+}
+
 /* A frame for reader who: one another reader dequeued, or from the driver.
  * attempts: as p1_dequeue_frame, about 1 ms each; 1 = do not wait. */
 static int p1_share_get(int channel, int who, IMPFrameInfo **frame, int attempts)
@@ -200,7 +228,21 @@ static int p1_share_get(int channel, int who, IMPFrameInfo **frame, int attempts
     now = p1_monotonic_us();
     if (slept)                      /* one call waits once for its time */
         attempts = now + 1000u < end ? (int)((end - now) / 1000u) : 1;
-    ret = p1_dequeue_frame(channel, frame, attempts);
+    for (;;) {
+        uint64_t due;
+        int part = attempts;
+
+        lock_p1();
+        due = chn->enabled ? p1_share_expire(channel) : 0;
+        unlock_p1();
+        if (due && due / 1000u + 1u < (uint64_t)attempts)
+            part = (int)(due / 1000u) + 1;
+        ret = p1_dequeue_frame(channel, frame, part);
+        now = p1_monotonic_us();
+        if (ret == 0 || part == attempts || now + 1000u >= end)
+            break;
+        attempts = (int)((end - now) / 1000u);
+    }
 
     lock_p1();
     sh->pulling = 0;

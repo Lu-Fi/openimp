@@ -1216,7 +1216,7 @@ The vendor library has a thread per channel (`frame_pooling_thread`, T41 1.2.5 0
 - T40 `GetFrame` without `SetFrameDepth` returns the capture frame itself. Vendor 1.3.1 (0x8354): 0 and no frame.
 - `SetFrameDepth(chn, 0)` while the application holds a frame keeps that frame valid until `ReleaseFrame`. The vendor frees it.
 
-An encoder channel that is slower than the sensor finds the newest frame, one frame can wait per encoder channel. In IVDC direct mode (T41) the frames have no picture in memory and are not shared.
+An encoder channel that is slower than the sensor finds the newest frame, one frame can wait per encoder channel. A frame nobody fetched for 500 ms goes back to the driver, also when the driver has no buffer left (#2545). In IVDC direct mode (T41) the frames have no picture in memory and are not shared.
 
 Known difference (#2305): one lock covers the FrameSource and ISP front of T40 / T41, `EnableChn` / `DisableChn` hold it. A tuning call or a frame request during the start or stop of another channel waits up to 33 ms on T41 (vendor 1.2.6: below 1 ms) and 1.3 ms on T40; no frame of the running channel is lost. The wait for a frame does not hold the lock.
 
