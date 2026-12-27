@@ -558,6 +558,7 @@ check-timing: p2_push_t20_test p2_lock_order_t21_test fs_lifecycle_test_t21 fs_l
 	OPENIMP_T20_PUSH=0 P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
 	OPENIMP_T21_EARLY_UNLOCK=1 ./timed_retry.sh ./p2_lock_order_t21_test
 	OPENIMP_T21_EARLY_UNLOCK=1 P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
+	sh p2_lock_order_mutants.sh "$(CC)"	# #2221: the old faults stay red, the noisy-host class is not a fault
 	./fs_lifecycle_test_t21
 	./fs_lifecycle_test_t20
 	# #896 opt-in OPENIMP_FS_RT=1 (SCHED_FIFO capture worker, refused on a
