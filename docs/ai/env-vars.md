@@ -279,10 +279,10 @@ the debug-level log messages in.
 | Variable | Values / default | Effect | SoC | Class |
 |---|---|---|---|---|
 | `OPENIMP_HELIX_HW_JPEG` | `0` = software encoder | Helix hardware JPEG (only in builds that also have the software JPEG). | Helix SoCs | debug only |
-| `OPENIMP_HELIX_JPEG_BS_KB` | 256..65536; default 1024 | JPEG bitstream buffer in KiB (rmem). Needed with `OPENIMP_HELIX_JPEG_ONE_JOB=2` on T30 parts whose stock bitstream pool is 0x258000 bytes: `2400`, +1376 KiB rmem (see HELIX_JPEG.md). | Helix SoCs | user |
+| `OPENIMP_HELIX_JPEG_BS_KB` | 256..65536; default 1024 | JPEG bitstream buffer in KiB (rmem). No longer needed with `OPENIMP_HELIX_JPEG_ONE_JOB=2` on T30: the JPEG shares the stock bitstream pool since #1274 (see HELIX_JPEG.md). | Helix SoCs | user |
 | `OPENIMP_HELIX_JPEG_BUSY_WAIT_MS` | ms; default 200; 0 = never wait | How long a JPEG that may be replaced by the last picture waits for the VPU before it is skipped (forces the `OpenIMP_Encoder_StreamIsReused` path). | T20, T21, T30 | debug only |
 | `OPENIMP_HELIX_JPEG_DUMP` | directory | Dump JPEG pictures. | Helix SoCs | internal |
-| `OPENIMP_HELIX_JPEG_ONE_JOB` | `0` = always stripes; `1` = one VPU job per picture while the last picture of that size used at most 1/3 of the buffer (default T10/T20, T21); `2` = as `1`, and the first picture of a size also runs as one job when the buffer is at least the stock bitstream pool (opt-in; T30 default `0`) | One VPU job per JPEG picture instead of the bounded stripes (#954, #1266). T30 1080p: about 13 ms instead of about 150 ms. | T10, T20, T21, T30 | user |
+| `OPENIMP_HELIX_JPEG_ONE_JOB` | `0` = always stripes; `1` = one VPU job per picture while the last picture of that size used at most 1/3 of the buffer (default T10/T20, T21); `2` = as `1`, and the first picture of a size also runs as one job when the buffer is at least the stock bitstream pool (opt-in; T30 default `0`; T30 since #1274 once an H.264 picture grew the shared buffer) | One VPU job per JPEG picture instead of the bounded stripes (#954, #1266). T30 1080p: about 13 ms instead of about 150 ms. | T10, T20, T21, T30 | user |
 | `OPENIMP_HELIX_JPEG_MAX_BS` | `1` | Program the JPEG max-bitstream register (always on T23). | Helix SoCs | internal |
 | `OPENIMP_HELIX_JPEG_PROBE_MAX_BS_KB` | 1..4096 | Probe limit (testing). | Helix SoCs | internal |
 | `OPENIMP_HELIX_JPEG_RESERVE_AT_CREATE` | `0` = allocate at the first picture | Reserve the JPEG buffers at channel creation. | Helix SoCs | internal |
