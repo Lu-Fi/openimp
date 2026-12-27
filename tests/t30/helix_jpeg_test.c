@@ -1692,7 +1692,7 @@ static void test_mcus_bits(void)
 }
 #endif
 
-#if defined(HELIX_STRIPES) && defined(PLATFORM_T20)
+#if defined(HELIX_STRIPES) && (defined(PLATFORM_T20) || defined(PLATFORM_T30))
 /* #954: T10/T20 run a picture as ONE job like the stock library while the
  * last picture of that size and tables used at most a third of the buffer;
  * the first one, new tables and a large last picture go in stripes. */
@@ -1728,6 +1728,7 @@ static void encode_one(HelixJpegFrame *frame, const uint8_t qt[128],
     free((void *)(uintptr_t)stream.virt_addr);
 }
 
+#if defined(PLATFORM_T20)
 static void test_one_job(void)
 {
     HelixJpegFrame frame;
@@ -1820,6 +1821,55 @@ static void test_one_job(void)
     fake_rmem_unmap(pixels, size + FRAME_SLACK);
 }
 #endif
+#endif
+
+#if defined(HELIX_STRIPES) && defined(PLATFORM_T30)
+/* #1274: T30 keeps the bounded stripes by default; OPENIMP_HELIX_JPEG_ONE_JOB=2 (ABUS fast boot)
+ * runs the first picture of a size as one job when the shared buffer is at least the stock 0x258000 "vpuBs"
+ * (before the first H.264 picture grew it the command list takes 8 KiB of it: stripes) */
+static void test_one_job_t30(void)
+{
+    HelixJpegFrame frame;
+    uint8_t qt[128], fine[128];
+    uint32_t size;
+    uint8_t *pixels = make_frame(1920u, 1080u, 1920u * 1088u, &size, 0);
+
+    printf("one job =2 on T30 (#1274):\n");
+    OpenIMP_HelixJpeg_Shutdown();
+    unsetenv("OPENIMP_HELIX_JPEG_ONE_JOB");
+    memset(&frame, 0, sizeof(frame));
+    frame.virt_addr = (uint32_t)(uintptr_t)pixels;
+    frame.phys_addr = frame.virt_addr;
+    frame.size = size;
+    frame.width = 1920u;
+    frame.height = 1080u;
+    HelixJpeg_QualityTables(75u, qt);
+    HelixJpeg_QualityTables(90u, fine);
+    /* default 0: always stripes, also the second picture */
+    allow_one_job = 0;
+    encode_one(&frame, qt, SHARED_STRIPES, SHARED_STRIPES - 1u, 1);
+    encode_one(&frame, qt, SHARED_STRIPES, SHARED_STRIPES - 1u, 1);
+    /* =2 in the default shared buffer: the first picture in stripes (8 KiB of the pool are the command list) */
+    OpenIMP_HelixJpeg_Shutdown();
+    setenv("OPENIMP_HELIX_JPEG_ONE_JOB", "2", 1);
+    allow_one_job = 1;
+    assert(OpenIMP_HelixBitstream_PoolSize() == 0x258000u);
+    encode_one(&frame, qt, SHARED_STRIPES, SHARED_STRIPES - 1u, 1);
+    encode_one(&frame, qt, 1u, 0u, 1);
+    /* grown by the first 1080p H.264 picture: one job from the first picture on, new tables too */
+    OpenIMP_HelixJpeg_Shutdown();
+    assert(OpenIMP_HelixBitstream_Reserve(1920u * 1080u * 2u) == 0);
+    encode_one(&frame, qt, 1u, 0u, 1);
+    encode_one(&frame, fine, 1u, 0u, 1);
+    /* =0 again: stripes, 6 jobs of 13 rows in the grown buffer */
+    OpenIMP_HelixJpeg_Shutdown();
+    setenv("OPENIMP_HELIX_JPEG_ONE_JOB", "0", 1);
+    allow_one_job = 0;
+    encode_one(&frame, qt, 6u, 5u, 1);
+    unsetenv("OPENIMP_HELIX_JPEG_ONE_JOB");
+    fake_rmem_unmap(pixels, size + FRAME_SLACK);
+}
+#endif
 
 /* E2-07: a VPU without a free channel is asked again after a second, not
  * given up until System_Exit and not asked for every picture. */
@@ -1874,6 +1924,9 @@ int main(void)
 #endif
 #if defined(HELIX_STRIPES) && defined(PLATFORM_T20)
     test_one_job();
+#endif
+#if defined(HELIX_STRIPES) && defined(PLATFORM_T30)
+    test_one_job_t30();
 #endif
     test_channel_release();
     test_open_retry();
