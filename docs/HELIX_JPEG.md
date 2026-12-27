@@ -167,8 +167,9 @@ OpenIMP does the same (`HelixJpeg_QualityTables()`).
 * Output: entropy-coded data with byte stuffing; no markers. The CPU writes
   SOI, the tables, SOF0, SOS before it and EOI after it (stock: no APP0;
   OpenIMP adds the JFIF APP0 like its software encoder).
-* Bitstream buffer: the stock T21 and T30 libraries have the core write
-  into the shared "vpuBs" (T30 1.0.5: `hwicodec_init_soc_bpool` 0x3d6d4
+* Bitstream buffer: the stock T20/T10, T21 and T30 libraries have the core
+  write into the shared "vpuBs" (T20 3.12.0: `hwicodec_init_soc_bpool`
+  0x1e714, 0x12c000 bytes; T30 1.0.5: `hwicodec_init_soc_bpool` 0x3d6d4
   type-2 entry = `alloc_vpu_bs`, 0xfd200 or 0x258000 bytes; the NV12-sized
   `aligned_w * aligned_h * 3 / 2` buffer of `hwicodec_pf_jpege_init_bpool`
   is the type-1 source copy, #1266); T20/T21/T30 have
@@ -202,7 +203,11 @@ OpenIMP does the same (`HelixJpeg_QualityTables()`).
   missing bottom macroblock rows are filled from the last picture row (the
   source rows invalidated first, as for H.264). Only T23 writes the frame
   back before the job (CPU OSD). `OPENIMP_HELIX_JPEG_SRC_COPY=1` copies
-  instead (heap; the encoder then copies into rmem per job).
+  instead (heap; the encoder then copies into rmem per job). T20/T10 copy
+  only a picture that will go in stripes (the first of a size), and only
+  while rmem holds the copy and its reserve; otherwise the frame is lent
+  for the stripes too (#2566: the copy was skipped for lack of rmem, and
+  every later snapshot with it).
 * Job order (#1072, T20/T10, T21, T30): the hardware JPEG job takes the
   P2 encoder core lock (a FIFO lock, as on T23 since #1064) like the H.264
   jobs, and the video channel lends the frame only after its own picture.
@@ -217,7 +222,7 @@ OpenIMP does the same (`HelixJpeg_QualityTables()`).
   (`ijpege_init` -> `hwicodec_pf_jpege_init_bpool`, `hwicodec_cal_bufsize`),
   one buffer of `width * (height + 16) * 3 / 2 + 256` bytes (1 KiB aligned)
   plus 20 KiB for the command list, from the VBM (rmem), and keeps it
-  until DestroyChn. T20/T30: OpenIMP allocates one buffer shared by all
+  until DestroyChn. T23 without the shared H.264 area: OpenIMP allocates one buffer shared by all
   JPEG channels (jobs are serialised) when a JPEG channel is created
   (`OpenIMP_HelixJpeg_Reserve`, `OPENIMP_HELIX_JPEG_RESERVE_AT_CREATE=0`
   defers it to the first picture), the 8 KiB command list followed by the
@@ -244,7 +249,9 @@ OpenIMP does the same (`HelixJpeg_QualityTables()`).
   3 / 2` buffer above is the type-1 source copy, only made when the source
   is not read in place. OpenIMP's T21 build does the same: `IMP_System_Init`
   allocates the shared buffer with the pool size (page-rounded: 2076672
-  bytes), `IMP_Encoder_SetPoolSize` changes it, `IMP_System_Exit` frees
+  bytes; T20/T10 since #2566 the same way with 0x12c000 bytes, grown by the
+  first H.264 picture to width * height * 2, #2297),
+  `IMP_Encoder_SetPoolSize` changes it, `IMP_System_Exit` frees
   it; it is held from the command list to the copy into the stream. The
   H.264 windows (at most 1 MiB + 4 KiB) are kept inside the pool size; a
   smaller pool than one window or one JPEG stripe grows the buffer (the
@@ -335,7 +342,8 @@ A source copy for frames
   the stock library's bitstream buffer, which is the shared "vpuBs" and not
   the NV12 size: T30 1.0.5 `EncoderInit` 0xb9d68 allocates 0xfd200 bytes
   (cpu id 6/7) or 0x258000 bytes (cpu id 8..11) unless
-  `IMP_Encoder_SetPoolSize` said otherwise, T20/T10 3.12.0 0x12c000. With
+  `IMP_Encoder_SetPoolSize` said otherwise, T20/T10 3.12.0 0x12c000
+  (reached there once an H.264 picture grew the shared buffer, #2566). With
   the default 1 MiB buffer that holds on the 0xfd200 T30 parts; the
   0x258000 parts need `OPENIMP_HELIX_JPEG_BS_KB=2400` (+1.4 MB rmem). The
   job is then exactly the stock one (T30: `ijpege_encode` 0x6793c ->

@@ -51,6 +51,9 @@ void OpenIMP_HelixBitstream_SetPoolSize(uint32_t size);
 
 /* Current size in bytes (0: not allocated). */
 uint32_t OpenIMP_HelixBitstream_Size(void);
+/* As Size(), without the lock a running job holds (a hint: the buffer may
+ * grow meanwhile). */
+uint32_t OpenIMP_HelixBitstream_SizeNoWait(void);
 /* The size Init() allocates. */
 uint32_t OpenIMP_HelixBitstream_PoolSize(void);
 
