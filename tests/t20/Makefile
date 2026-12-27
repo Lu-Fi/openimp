@@ -51,7 +51,7 @@ $(AF_METRIC_TEST): t21_af_metric_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c
 
 # #954 guard (replaces the #939 copy default): T10/T20 Helix JPEG runs one VPU job by default
 # (HELIX_ONE_JOB_DEFAULT 1 on PLATFORM_T20 and, since #1072, PLATFORM_T21), the encoder lends the capture frame when
-# OpenIMP_HelixJpeg_OneJobNext() says one job and copies otherwise; SRC_COPY=1 is opt-in again
+# OpenIMP_HelixJpeg_OneJobNext() says one job and copies otherwise while rmem has room (#2566); SRC_COPY=1 is opt-in again
 onejob-check:
 	@mkdir -p $(BUILD)
 	@sed -n '/^static int p2_jpeg_lend_wanted/,/^}/p' $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c > $(BUILD)/onejob.txt
@@ -60,6 +60,7 @@ onejob-check:
 	 grep -q "forced = value && value\[0\] == '1'" $(BUILD)/srccopy.txt && \
 	 ! grep -q 'PLATFORM_T20' $(BUILD)/srccopy.txt && \
 	 grep -q 'OpenIMP_HelixJpeg_OneJobNext(width, height)' $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c && \
+	 grep -q '!OpenIMP_HelixJpeg_CopyFits(width, height)' $(PROJECT_DIR)/src/t40/openimp_p2_encoder.c && \
 	 grep -A6 '^#if (defined(PLATFORM_T20) || defined(PLATFORM_T21)) && !defined(PLATFORM_T23)' $(PROJECT_DIR)/src/t30/helix_jpeg.c | grep -q 'HELIX_ONE_JOB_DEFAULT   1u' && \
 	 echo "onejob-check: ok"
 

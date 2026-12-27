@@ -76,9 +76,8 @@ typedef struct {
 
 static FakeAllocation allocations[16];
 static unsigned int live_allocations;
-#if (defined(PLATFORM_T21) || defined(PLATFORM_T30)) && !defined(PLATFORM_T20) && \
-    !defined(PLATFORM_T23)
-/* T21, T30 (#1274): the bitstream buffer is the one the H.264 channels
+#if (defined(PLATFORM_T21) || defined(PLATFORM_T30)) && !defined(PLATFORM_T23)
+/* T21, T20/T10 (#2566), T30 (#1274): the bitstream buffer is the one the H.264 channels
  * share, kept for the process (src/t30/helix_bitstream.c) */
 #define KEPT_BUFFERS 1u
 #define T21_STRIPES 1
@@ -101,19 +100,24 @@ static int test_set_pool(int size)
 #define SHARED_STOCK_POOL 0
 #else
 int IMP_Encoder_SetPoolSize(int size);
+#if defined(PLATFORM_T20)
+/* 0x12c000 bytes: 1080p in 23 jobs of 3 stripe rows (+1) */
+#define SHARED_DEFAULT_SIZE 0x12c000u
+#define SHARED_STRIPES 23u
+#define SHARED_LAST_ROW 66u
+#define SHARED_ROWS 3u
+#define SHARED_STOCK_POOL 0x12c000
+#else
 #define SHARED_DEFAULT_SIZE 2076672u
 #define SHARED_STRIPES 12u
 #define SHARED_LAST_ROW 66u
 #define SHARED_ROWS 6u
-#define test_set_pool IMP_Encoder_SetPoolSize
 #define SHARED_STOCK_POOL 0x1fa400
+#endif
+#define test_set_pool IMP_Encoder_SetPoolSize
 #endif
 #else
 #define KEPT_BUFFERS 0u
-#if !defined(PLATFORM_T23)
-/* T20/T10, T30: the stock pool size for OPENIMP_HELIX_JPEG_ONE_JOB=2 */
-#include "t30/helix_bitstream.h"
-#endif
 #endif
 #if !defined(PLATFORM_T23)
 /* no JPGC_MAX_BS: pictures in stripes that fit even in the worst case */
@@ -1745,25 +1749,25 @@ static void test_one_job(void)
     HelixJpeg_QualityTables(90u, fine);
     assert(!OpenIMP_HelixJpeg_OneJobNext(1920u, 1080u));
     /* first picture: stripes (nothing known about its size) */
-    encode_one(&frame, qt, 34u, 33u, 1);
+    encode_one(&frame, qt, SHARED_STRIPES, SHARED_STRIPES - 1u, 1);
     assert(OpenIMP_HelixJpeg_OneJobNext(1920u, 1080u));
     assert(!OpenIMP_HelixJpeg_OneJobNext(1280u, 720u));
     /* then one job: no DRI, no restarts, no cut */
     encode_one(&frame, qt, 1u, 0u, 1);
     encode_one(&frame, qt, 1u, 0u, 1);
     /* new tables: stripes once, then one job */
-    encode_one(&frame, fine, 34u, 33u, 1);
+    encode_one(&frame, fine, SHARED_STRIPES, SHARED_STRIPES - 1u, 1);
     encode_one(&frame, fine, 1u, 0u, 1);
     /* a noisy picture (still one job: the last one was small) takes more
-     * than a third of the 1 MiB buffer (not all of it: the fake core
+     * than a third of the shared buffer (not all of it: the fake core
      * asserts that), so the next goes in stripes */
     for (i = 0; i < 1920u * 1080u; i++) {
         state = state * 1103515245u + 12345u;
-        pixels[i] = (uint8_t)(112u + ((state >> 16) & 31u));
+        pixels[i] = (uint8_t)(96u + ((state >> 16) & 63u));
     }
     encode_one(&frame, qt, 1u, 0u, 0);
     assert(!OpenIMP_HelixJpeg_OneJobNext(1920u, 1080u));
-    encode_one(&frame, qt, 34u, 33u, 0);
+    encode_one(&frame, qt, SHARED_STRIPES, SHARED_STRIPES - 1u, 0);
     fake_rmem_unmap(pixels, size + FRAME_SLACK);
     /* =0: always the worst-case stripes */
     OpenIMP_HelixJpeg_Shutdown();
@@ -1772,27 +1776,28 @@ static void test_one_job(void)
     pixels = make_frame(1920u, 1080u, 1920u * 1088u, &size, 0);
     frame.virt_addr = (uint32_t)(uintptr_t)pixels;
     frame.phys_addr = frame.virt_addr;
-    encode_one(&frame, qt, 34u, 33u, 1);
-    encode_one(&frame, qt, 34u, 33u, 1);
+    encode_one(&frame, qt, SHARED_STRIPES, SHARED_STRIPES - 1u, 1);
+    encode_one(&frame, qt, SHARED_STRIPES, SHARED_STRIPES - 1u, 1);
     assert(!OpenIMP_HelixJpeg_OneJobNext(1920u, 1080u));
     /* #1266, =2 (opt-in): the first picture too, but only in a buffer at
      * least as large as the stock library's (T20: the 0x12c000 "vpuBs").
-     * The default 1 MiB buffer is smaller: stripes first, as with =1 */
+     * The command list takes 8 KiB of the shared buffer, so before an H.264
+     * picture grew it the first one goes in stripes, as with =1 */
     OpenIMP_HelixJpeg_Shutdown();
     setenv("OPENIMP_HELIX_JPEG_ONE_JOB", "2", 1);
     allow_one_job = 1;
     assert(OpenIMP_HelixBitstream_PoolSize() == 0x12c000u);
-    encode_one(&frame, qt, 34u, 33u, 1);
+    encode_one(&frame, qt, SHARED_STRIPES, SHARED_STRIPES - 1u, 1);
     encode_one(&frame, qt, 1u, 0u, 1);
-    /* a stock-sized buffer: one job from the first picture on, for every
+    /* grown by the first 1080p H.264 picture (#2297): one job from the first picture on, for every
      * new size and for new tables */
     OpenIMP_HelixJpeg_Shutdown();
-    setenv("OPENIMP_HELIX_JPEG_BS_KB", "1200", 1);
+    assert(OpenIMP_HelixBitstream_Reserve(1920u * 1080u * 2u) == 0);
     encode_one(&frame, qt, 1u, 0u, 1);
     encode_one(&frame, qt, 1u, 0u, 1);
     encode_one(&frame, fine, 1u, 0u, 1);
     /* a first picture that fails is noted: the next one of its kind goes
-     * in the bounded stripes (3 rows per job in this buffer), not in one
+     * in the bounded stripes (13 rows per job in this buffer), not in one
      * unbounded job again; a good one then brings one job back */
     OpenIMP_HelixJpeg_Shutdown();
     {
@@ -1804,9 +1809,11 @@ static void test_one_job(void)
         force_overflow = 0;
         assert(runs == run_count + 1u);
     }
-    encode_one(&frame, qt, 23u, 22u, 1);
+    encode_one(&frame, qt, 6u, 5u, 1);
     encode_one(&frame, qt, 1u, 0u, 1);
-    unsetenv("OPENIMP_HELIX_JPEG_BS_KB");
+    /* without H.264 again: the stock size */
+    OpenIMP_HelixBitstream_Exit();
+    assert(OpenIMP_HelixBitstream_Init() == 0);
     OpenIMP_HelixJpeg_Shutdown();
     setenv("OPENIMP_HELIX_JPEG_ONE_JOB", "0", 1);
     allow_one_job = 0;

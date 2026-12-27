@@ -147,6 +147,26 @@ helix_encoder_test_t20: $(HELIX_T20_SOURCES) $(ROOT)/src/t30/t30_annexb.h $(ROOT
 		-Wl,--wrap=open,--wrap=close,--wrap=ioctl \
 	 $(ROOT)/src/core/imp_log_emit.c	-o $@ $(HELIX_T20_SOURCES) -lm
 
+# T20/T10 reserved-memory layout with two streams and snapshots (#2566): the
+# real encoders, JPEG and shared bitstream buffer; the lend-or-copy decision
+# is cut out of the encoder source.
+T20_RMEM_SOURCES := t20_rmem_layout_test.c $(ROOT)/src/t30/helix_jpeg.c \
+	$(filter-out helix_encoder_test.c,$(HELIX_T20_SOURCES))
+T20_RMEM_INC := build_t20_rmem
+
+t20_rmem_layout_test: $(T20_RMEM_SOURCES) $(ROOT)/src/rmem_arena.h \
+	$(ROOT)/src/t30/helix_bitstream.h $(ROOT)/src/t30/helix_jpeg.h \
+	$(ROOT)/src/t30/t30_helix_encoder.h $(ROOT)/src/t40/openimp_p2_encoder.c
+	@mkdir -p $(T20_RMEM_INC)
+	@sed -n '/^static int p2_jpeg_lend_size_ok/,/^}/p' \
+		$(ROOT)/src/t40/openimp_p2_encoder.c > $(T20_RMEM_INC)/p2_jpeg_lend_size_ok.inc
+	@test -s $(T20_RMEM_INC)/p2_jpeg_lend_size_ok.inc
+	$(CC) $(CFLAGS) -ffp-contract=off -DPLATFORM_T20 -DPLATFORM_T21 \
+		-DOPENIMP_SW_JPEG=0 -fno-pie -no-pie -I$(T20_RMEM_INC) \
+		-I$(ROOT)/include -I$(ROOT)/src $(INCLUDES) \
+		-Wl,--wrap=open,--wrap=close,--wrap=ioctl \
+	 $(ROOT)/src/core/imp_log_emit.c	-o $@ $(T20_RMEM_SOURCES) -pthread -lm
+
 # Helix hardware JPEG against a fake /dev/soc_vpu that executes the command
 # list (no PIE: 32-bit addresses).  Built per command-list generation and
 # with and without the software JPEG fallback.
@@ -478,7 +498,7 @@ check-jpeg: helix_jpeg_test_t21 helix_jpeg_test_t30 helix_jpeg_test_t20 helix_jp
 	./helix_jpeg_test_t23
 
 check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test dma_lookup_uaf_test sp_alloc_form_test alloc_form_test flush_cache_form_test ref_ring_test ref_ring_test_t23 descriptor_test t21_stock_list_test t23_stock_list_test annexb_test level_test nv12_compact_test helix_encoder_test \
-	helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
+	helix_encoder_test_t21 helix_encoder_test_t20 t20_rmem_layout_test t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
 	t21_sinter_map_test t21_front_crop_test \
 	ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
 	system_test cpu_id_test rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
@@ -522,6 +542,7 @@ check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_
 	./helix_encoder_test t30_gop_vectors.txt
 	./helix_encoder_test t30_gop_vectors_src.txt
 	./helix_encoder_test_t21 t21_gop_vectors.txt
+	./t20_rmem_layout_test
 	./t21_rmem_layout_test
 	./t30_rmem_layout_test
 	./t23_ring_layout_test
@@ -647,12 +668,13 @@ dmic_t30_test: dmic_t30_test.c $(ROOT)/src/t31/openimp_t31_dmic.c
 		-o $@ dmic_t30_test.c -pthread -ldl
 
 clean:
+	$(RM) -r build_t20_rmem
 	$(RM) codec_rc_helix_test p2_t30_enc_test p2_lock_order_t21_test radix_cmdlist_test radix_cmdlist_cap_test radix_diff radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test radix_smoke radix_hevc_headers.265 hevc_diff hevc_cfg_diff
 	$(RM) p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test ncu_test
 	$(RM) isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test isp_t1x_test_t20 isp_t1x_test_t21 p2_t1x_test_t20 p2_t1x_test_t21 isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31
 	$(RM) descriptor_test t21_stock_list_test t23_stock_list_test annexb_test level_test helix_encoder_test \
 		rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
-		helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
+		helix_encoder_test_t21 helix_encoder_test_t20 t20_rmem_layout_test t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
 		t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t30 helix_jpeg_test_t20 helix_jpeg_test_t23 \
 		ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
 		fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31 \

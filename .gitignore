@@ -33,6 +33,8 @@ __pycache__/
 /prudynt-t-*/
 /driver/
 tools/roitest/roitest_t*
+tests/t30/t20_rmem_layout_test
+tests/t30/build_t20_rmem/
 tests/t30/isp_t31_movestate_test
 tests/t30/isp_t20_movestate_test
 tests/t30/isp_t21_movestate_test

@@ -162,6 +162,8 @@ void OpenIMP_HelixJpeg_Shutdown(void);
  * bitstream buffer).  The encoder lends the capture frame then and copies
  * it otherwise (stripes hold the frame about 90 ms).  Lock-free. */
 int OpenIMP_HelixJpeg_OneJobNext(uint32_t width, uint32_t height);
+/* #2566 (T10/T20): whether rmem has room for such a source copy now. */
+int OpenIMP_HelixJpeg_CopyFits(uint32_t width, uint32_t height);
 /* JPEG channel destroyed (pairs with OpenIMP_HelixJpeg_Reserve at its
  * creation): with the last one gone the JPEG buffers are freed. */
 void OpenIMP_HelixJpeg_Release(void);
