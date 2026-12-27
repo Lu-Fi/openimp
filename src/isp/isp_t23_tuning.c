@@ -35,6 +35,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 
+#include "../openimp_csc_range.h"
 #include "isp_tseries_dev.h"
 
 /* IMPISPAWBZone of the vendor 1.1.x header (include/imp/imp_isp.h carries
@@ -552,7 +553,18 @@ T23_MC_SET(EnableDRC, T23_CID_ENABLE_DRC, int, 0)
 T23_MC_SET(EnableDefog, T23_CID_ENABLE_DEFOG, int, 0)
 T23_MC_SET(SetDefog_Strength, T23_CID_DEFOG_STRENGTH, void *, T23F_NULLCHK)
 T23_MC_GET_PTR(GetDefog_Strength, T23_CID_DEFOG_STRENGTH, T23F_NULLCHK)
-T23_MC_SET(SetCsc_Attr, T23_CID_CSC_ATTR, void *, T23F_NULLCHK)
+int IMP_ISP_MultiCamera_Tuning_SetCsc_Attr(int num, void *v)
+{
+    int ret = t23_set(__func__, num, T23_CID_CSC_ATTR, (uint32_t)(uintptr_t)v, T23F_NULLCHK);
+
+    if (ret == 0 && num == 0) {
+        int32_t w[11];                  /* mode, 9 coefficients, Y offset */
+
+        memcpy(w, v, sizeof(w));
+        openimp_csc_range_set((unsigned int)w[0], 4u, w[10]);
+    }
+    return ret;
+}
 T23_MC_GET_PTR(GetCsc_Attr, T23_CID_CSC_ATTR, T23F_NULLCHK)
 T23_MC_GET_PTR(GetBlcAttr, T23_CID_BLC_ATTR, T23F_NULLCHK)
 T23_MC_SET(SetModuleControl, T23_CID_MODULE_CONTROL, void *, T23F_NULLCHK)

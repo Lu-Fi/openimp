@@ -9,11 +9,13 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <imp/imp_common.h>
 #include <imp/imp_encoder.h>
 
+#include "openimp_csc_range.h"
 #include "t32/openimp_t32_enc_e1.h"
 #include "t32/openimp_t32_h264.h"
 #include "t32/openimp_t32_h265.h"
@@ -141,11 +143,79 @@ static void getter(const char *name, int hevc, const char *want)
     }
 }
 
+/* the video signal of the next IDR: "none", or the range flag; and what the getter shows then */
+static void range(const char *name, int codec, int set, int present, int full, int want)
+{
+    static T32Vui vui;
+    int got, shown;
+
+    if (set) {
+        if (codec == 1) {
+            IMPEncoderH264Vui v;
+
+            IMP_Encoder_GetH264Vui(0, &v);
+            v.vuiVideoSignal.video_signal_type_present_flag = present;
+            v.vuiVideoSignal.video_full_range_flag = full;
+            IMP_Encoder_SetH264Vui(0, &v);
+        } else {
+            IMPEncoderH265Vui v;
+
+            IMP_Encoder_GetH265Vui(0, &v);
+            v.vuiVideoSignal.video_signal_type_present_flag = present;
+            v.vuiVideoSignal.video_full_range_flag = full;
+            IMP_Encoder_SetH265Vui(0, &v);
+        }
+    }
+    OpenIMP_T32_E1AtIdr(0, &vui);
+    got = vui.full;
+    if (codec == 1) {
+        IMPEncoderH264Vui v;
+
+        IMP_Encoder_GetH264Vui(0, &v);
+        shown = v.vuiVideoSignal.video_signal_type_present_flag && v.vuiVideoSignal.video_full_range_flag;
+    } else {
+        IMPEncoderH265Vui v;
+
+        IMP_Encoder_GetH265Vui(0, &v);
+        shown = v.vuiVideoSignal.video_signal_type_present_flag && v.vuiVideoSignal.video_full_range_flag;
+    }
+    if (got != want || shown != want || !vui.signal || vui.format != 5) {
+        printf("FAIL %s codec %d: full range %d, getter %d, want %d\n", name, codec, got, shown, want);
+        fails++;
+    } else {
+        printf("ok   %s codec %d: full range %d\n", name, codec, got);
+    }
+}
+
+/* #2553: the frames are full range until a limited CSC preset; a video signal of the application stays */
+static void range_cases(void)
+{
+    int codec;
+
+    for (codec = 1; codec <= 2; codec++) {
+        openimp_csc_range_set(0, 6, 0);
+        chan(codec);
+        range("first IDR", codec, 0, 0, 0, 1);
+        openimp_csc_range_set(3, 6, 0);
+        range("CSC limited", codec, 0, 0, 0, 0);
+        openimp_csc_range_set(2, 6, 0);
+        range("CSC full", codec, 0, 0, 0, 1);
+        range("application: limited", codec, 1, 1, 0, 0);
+        range("application: limited, next IDR", codec, 0, 0, 0, 0);
+        openimp_csc_range_set(1, 6, 0);
+        chan(codec);
+        range("application: full, CSC limited", codec, 1, 1, 1, 1);
+        range("application: full, next IDR", codec, 0, 0, 0, 1);
+    }
+    openimp_csc_range_set(0, 6, 0);
+}
+
 int main(void)
 {
     IMPEncoderH264Vui z4, a4, b4;
     IMPEncoderH265Vui z5, a5, b5;
 
+    setenv("OPENIMP_VUI_RANGE", "0", 1);    /* the vendor's bytes; the range of the frames (#2553) below */
     memset(&z4, 0, sizeof(z4));
     memset(&z5, 0, sizeof(z5));
     /* vui1: every flag set, values that show where they go */
@@ -198,6 +268,9 @@ int main(void)
     b5.vuiVideoSignal.colour_primaries = 6;
 
 #include "vui_test_expect.h"
+
+    unsetenv("OPENIMP_VUI_RANGE");
+    range_cases();
 
     printf("%s: %d failure(s)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;

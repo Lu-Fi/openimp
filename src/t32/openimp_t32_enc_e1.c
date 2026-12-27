@@ -27,6 +27,7 @@
 #include <imp/imp_common.h>
 #include <imp/imp_encoder.h>
 
+#include "../openimp_csc_range.h"
 #include "t32/openimp_t32_enc_e1.h"
 #include "t32/openimp_t32_pskip.h"
 #include "t32/openimp_t32_sf.h"
@@ -47,6 +48,7 @@ int OpenIMP_T32_EncQpgAIOn(int encChn);          /* SetChnQpgAIEnable */
 struct t32_e1 {
     T32Vui vui;                          /* the next IDR's VUI */
     int vui_pend;
+    int vui_app;                         /* the video signal is the application's (#2553) */
     int auto_vui;                        /* IMP_Encoder_SetAutoVui (#930) */
     uint32_t auto_vui_last;              /* the frame gamut the VUI was last set for (-1: none yet) */
     IMPEncoderH264Vui v4, v4_pend;       /* getter images: in effect / from the next IDR */
@@ -181,6 +183,24 @@ void OpenIMP_T32_E1SetBsSize(int encChn, uint32_t bs_size)
 }
 
 /* an IDR (encoder thread): the deferred settings take effect; 1 = new VUI in *vui */
+/* #2553: the range of the frames into the VUI, unless the application set a video signal */
+static void e1_vui_range(struct t32_e1 *x)
+{
+    int range = openimp_vui_range();
+
+    if (x->vui_app || range < 0 || (x->vui.signal && x->vui.full == range))
+        return;
+    if (!x->vui_pend) {
+        x->v4_pend = x->v4;
+        x->v5_pend = x->v5;
+    }
+    x->vui.signal = 1;                  /* limited too: a decoder keeps the last range when the signal type goes away */
+    x->vui.full = (uint8_t)range;
+    x->v4_pend.vuiVideoSignal.video_signal_type_present_flag = x->v5_pend.vuiVideoSignal.video_signal_type_present_flag = 1;
+    x->v4_pend.vuiVideoSignal.video_full_range_flag = x->v5_pend.vuiVideoSignal.video_full_range_flag = (uint8_t)range;
+    x->vui_pend = 1;
+}
+
 int OpenIMP_T32_E1AtIdr(int encChn, T32Vui *vui)
 {
     struct t32_e1 *x;
@@ -190,6 +210,7 @@ int OpenIMP_T32_E1AtIdr(int encChn, T32Vui *vui)
         return 0;
     pthread_mutex_lock(&e1_lock);
     x = &E1;
+    e1_vui_range(x);
     v = x->vui_pend;
     x->vui_pend = 0;
     if (v) {
@@ -347,7 +368,14 @@ int IMP_Encoder_SetH264Vui(int encChn, const IMPEncoderH264Vui *v)
         x->vui.matrix = v->vuiVideoSignal.matrix_coefficients > 10 ? 2 : v->vuiVideoSignal.matrix_coefficients;
         x->vui.desc = x->vui.prim != 2 || x->vui.trans != 2 || x->vui.matrix != 2;
 #endif
-        x->vui.signal = x->vui.format != 5 || x->vui.full || x->vui.desc;
+        x->vui.signal = x->vui.format != 5 || x->vui.full || x->vui.desc ||
+            (v->vuiVideoSignal.video_signal_type_present_flag && openimp_vui_range() >= 0);     /* "limited" (#2553) */
+        if (v->vuiVideoSignal.video_signal_type_present_flag
+#if !defined(PLATFORM_T33)
+            || x->vui.signal            /* 2.2.0 takes the fields without the flag */
+#endif
+           )
+            x->vui_app = 1;
         ovs = v->vuiAspectRatio.overscan_info_present_flag ? v->vuiAspectRatio.overscan_appropriate_flag + 1u : 0u;
         x->vui.overscan = ovs == 1 || ovs == 2;
         x->vui.overscan_ok = ovs == 2;
@@ -539,7 +567,7 @@ int IMP_Encoder_SetH265Vui(int encChn, const IMPEncoderH265Vui *v)
         x->vui.units = v->vuiTimeInfo.num_units_in_tick;
         x->vui.scale = v->vuiTimeInfo.time_scale;
         x->vui.no_timing = !x->vui.units || !x->vui.scale;
-        x->vui.signal = v->vuiVideoSignal.video_signal_type_present_flag ? 1 : 0;
+        x->vui.signal = x->vui_app = v->vuiVideoSignal.video_signal_type_present_flag ? 1 : 0;
         x->vui.format = v->vuiVideoSignal.video_format > 5 ? 5 : v->vuiVideoSignal.video_format;
         x->vui.full = v->vuiVideoSignal.video_full_range_flag ? 1 : 0;
 #if !defined(PLATFORM_T33)

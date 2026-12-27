@@ -34,6 +34,7 @@
 #include <imp/imp_encoder.h>
 #include <imp/imp_isp.h>
 
+#include "../openimp_csc_range.h"
 #include "imp_log_int.h"
 #include "isp/isp_mask_rgb2yuv.h"
 #include "t32/openimp_t32_isp.h"
@@ -552,7 +553,10 @@ int32_t IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
         memcpy(x + 40, in + 40, 6);
         memcpy(x + 84, in + 84, 6);
     }
-    return tun_ptr(num, T32_SET, ID_CSC, x);
+    rc = tun_ptr(num, T32_SET, ID_CSC, x);
+    if (!rc && num == IMPVI_MAIN)
+        openimp_csc_range_set(mode, CSC_MODE_USER, in[40]);
+    return rc;
 }
 
 int32_t IMP_ISP_Tuning_GetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
