@@ -3,6 +3,7 @@
  * T20, T21, T23, T30 and T31 against a fake driver: every ioctl is counted, any request can be made to fail.
  */
 #include <errno.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -50,7 +51,8 @@ static uint32_t fail_req;               /* this request answers -1 */
 static int n_ioctl, n_req[2];           /* all, and the ones equal to watch_req[] */
 static uint32_t watch_req[2];
 static int32_t last_ctl[3];             /* words of the last tuning / S_CTRL request */
-static int n_ctl;
+static int n_ctl;                       /* controls sent by the calling thread, see `mine` in the ioctl stub */
+static pthread_t api_thread;
 static int enum_index;                  /* the driver lists the sensor at this index */
 static int blocks;                      /* live IMP_Alloc blocks */
 static int freed_bad;
@@ -87,10 +89,14 @@ int __wrap_ioctl(int fd, unsigned long r, ...)
     va_start(ap, r);
     p = va_arg(ap, int32_t *);
     va_end(ap);
-    n_ioctl++;
-    n_req[0] += req == watch_req[0];
-    n_req[1] += req == watch_req[1];
-    if (req == S_CTRL || req == TUNING) {
+    /* The tuning worker (EnableTuning) reads the gain and sends its contrast every second: its requests are not the
+     * answer to the call under test and made the counts wrong on a busy host (#2550). */
+    int mine = pthread_equal(pthread_self(), api_thread);
+
+    n_ioctl += mine;
+    n_req[0] += mine && req == watch_req[0];
+    n_req[1] += mine && req == watch_req[1];
+    if (mine && (req == S_CTRL || req == TUNING)) {
         n_ctl++;
         memcpy(last_ctl, p, req == S_CTRL ? 8 : 12);
     }
@@ -323,6 +329,7 @@ static void test_movestate(void)
 
 int main(void)
 {
+    api_thread = pthread_self();
     setvbuf(stdout, NULL, _IONBF, 0);
     strcpy(sensor.name, "sc2336");
     /* I-10: a failed open leaves nothing behind that the next one takes for a device */
