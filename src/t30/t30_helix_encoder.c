@@ -13,6 +13,7 @@
  * and a few safety checks that keep a bad frame from reaching the VPU.
  */
 
+#include "../openimp_csc_range.h"
 #include "t30_helix_encoder.h"
 #include "t30_ts_delta.h"
 #if defined(HELIX_VENDOR_GOP)
@@ -1227,6 +1228,11 @@ static void t30_init_parameter_sets(T30HelixEncoder *encoder)
     sps->vui.i_time_scale = (encoder->params.fps_num
         ? encoder->params.fps_num : 25u) * 2u;
     sps->vui.b_fixed_frame_rate = 1;
+    /* range of the frames (#2553; the vendor writes no signal type, which players take for limited).  Limited is
+     * written too: a decoder keeps the last range when the signal type goes away */
+    sps->vui.i_vidformat = 5;
+    sps->vui.b_signal_type_present = openimp_vui_range() >= 0;
+    sps->vui.b_fullrange = openimp_vui_range() > 0;
 #else
     sps->i_num_ref_frames = t30_sps_num_ref(&encoder->params, encoder->hs_on);
     /* OEM i264e_sps_init T30 .so 0x43854/0x4386c, T20 0x2b944/0x2b95c: gaps_in_frame_num_value_allowed_flag
@@ -4989,6 +4995,13 @@ t20_picture:
                  encoder->eprc_idr_gops : 1u)
 #endif
           ;
+#endif
+#if defined(HELIX_T21_SYNTAX)
+    if (idr && encoder->sps.vui.b_fullrange != (openimp_vui_range() > 0)) {
+        t30_init_parameter_sets(encoder);       /* the application changed the CSC (#2553) */
+        if (t30_generate_headers(encoder) != 0)
+            IMP_LOG_WARN("Encoder", "Helix: new SPS failed");
+    }
 #endif
 #if defined(HELIX_VENDOR_GOP)
     if (idr)
