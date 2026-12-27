@@ -160,6 +160,12 @@ helix_jpeg_test_t21: $(HJPEG_DEPS) $(ROOT)/src/t30/helix_bitstream.c
 		$(ROOT)/src/t30/helix_jpeg.c $(ROOT)/src/t30/helix_bitstream.c \
 		-lm -pthread
 
+# T30 (#1274): the JPEG in the shared vpuBs as on T21
+helix_jpeg_test_t30: $(HJPEG_DEPS) $(ROOT)/src/t30/helix_bitstream.c
+	$(CC) $(HJPEG_FLAGS) -DPLATFORM_T30 $(ROOT)/src/core/imp_log_emit.c -o $@ helix_jpeg_test.c \
+		$(ROOT)/src/t30/helix_jpeg.c $(ROOT)/src/t30/helix_bitstream.c \
+		-lm -pthread
+
 helix_jpeg_test_t20: $(HJPEG_DEPS) $(ROOT)/src/t30/helix_bitstream.c
 	$(CC) $(HJPEG_FLAGS) -DPLATFORM_T20 -DPLATFORM_T21 -DOPENIMP_SW_JPEG=0 \
 	 $(ROOT)/src/core/imp_log_emit.c	-o $@ helix_jpeg_test.c $(ROOT)/src/t30/helix_jpeg.c \
@@ -465,8 +471,9 @@ check: check-main check-jpeg
 	@$(MAKE) --no-print-directory check-timing
 
 # The Helix JPEG runs take minutes: their own step, so the top-level `make check` runs them in parallel (#2348).
-check-jpeg: helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23
+check-jpeg: helix_jpeg_test_t21 helix_jpeg_test_t30 helix_jpeg_test_t20 helix_jpeg_test_t23
 	./helix_jpeg_test_t21
+	timeout 300 ./helix_jpeg_test_t30	# guard (#1274): a stripe loop that never ends fails the check instead of hanging it
 	./helix_jpeg_test_t20
 	./helix_jpeg_test_t23
 
@@ -644,7 +651,7 @@ clean:
 	$(RM) descriptor_test t21_stock_list_test t23_stock_list_test annexb_test level_test helix_encoder_test \
 		rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
 		helix_encoder_test_t21 helix_encoder_test_t20 t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
-		t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t20 helix_jpeg_test_t23 \
+		t21_sinter_map_test t21_front_crop_test helix_jpeg_test_t21 helix_jpeg_test_t30 helix_jpeg_test_t20 helix_jpeg_test_t23 \
 		ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
 		fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31 \
 		fs_lifecycle_asan_* fs_lifecycle_tsan_* helix_encoder_asan_* \

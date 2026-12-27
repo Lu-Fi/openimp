@@ -30,16 +30,20 @@
 #include "dma_alloc.h"
 #include "imp_log_int.h"
 
-#if defined(PLATFORM_T21) && !defined(PLATFORM_T20) && !defined(PLATFORM_T23)
-/* T21: the bitstream goes to the buffer the H.264 channels share (the
- * stock "vpuBs", src/t30/helix_bitstream.h) instead of a JPEG buffer of
- * its own. */
+#if (defined(PLATFORM_T21) || defined(PLATFORM_T30)) && !defined(PLATFORM_T20) && \
+    !defined(PLATFORM_T23)
+/* T21, T30 (#1274): the bitstream goes to the buffer the H.264 channels
+ * share (the stock "vpuBs", src/t30/helix_bitstream.h) instead of a JPEG
+ * buffer of its own.  T30 libimp 1.0.5: hwicodec_init_soc_bpool 0x3d6d4
+ * points the JPEG type-2 pool entry (hwicodec_pf_jpege_init_bpool 0x3d090)
+ * at alloc_vpu_bs, taken under bsbufsem in hwicodec_pf_jpege_t20_enc
+ * 0x4a540 and given back in ijpege_encode 0x6793c. */
 #define HELIX_JPEG_SHARED_BS 1
 #include "t30/helix_bitstream.h"
 #endif
 #if !defined(HELIX_JPEG_SHARED_BS) && !defined(PLATFORM_T23) && \
     !defined(PLATFORM_T41)
-/* T20/T10, T30: a JPEG buffer of its own; the stock library's bitstream
+/* T20/T10: a JPEG buffer of its own; the stock library's bitstream
  * buffer size ("vpuBs") is known for OPENIMP_HELIX_JPEG_ONE_JOB=2 */
 #define HELIX_JPEG_STOCK_POOL 1
 #include "t30/helix_bitstream.h"
