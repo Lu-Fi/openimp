@@ -210,12 +210,97 @@ static void range_cases(void)
     openimp_csc_range_set(0, 6, 0);
 }
 
+/* #2568: matrix of the next IDR: -1 none, else prim 1, trans 1 and the matrix; and what the getter shows */
+static void matrix(const char *name, int codec, int app, int want)
+{
+    static T32Vui vui;
+    int got, shown;
+
+    if (app) {          /* the application sets a video signal without a colour description */
+        if (codec == 1) {
+            IMPEncoderH264Vui v;
+
+            IMP_Encoder_GetH264Vui(0, &v);
+            v.vuiVideoSignal.video_signal_type_present_flag = 1;
+            v.vuiVideoSignal.colour_description_present_flag = 0;
+            v.vuiVideoSignal.colour_primaries = v.vuiVideoSignal.transfer_characteristics =
+                v.vuiVideoSignal.matrix_coefficients = 2;      /* 2.2.0 H.264: the description is "any of them != 2" */
+            IMP_Encoder_SetH264Vui(0, &v);
+        } else {
+            IMPEncoderH265Vui v;
+
+            IMP_Encoder_GetH265Vui(0, &v);
+            v.vuiVideoSignal.video_signal_type_present_flag = 1;
+            v.vuiVideoSignal.colour_description_present_flag = 0;
+            v.vuiVideoSignal.colour_primaries = v.vuiVideoSignal.transfer_characteristics =
+                v.vuiVideoSignal.matrix_coefficients = 2;      /* 2.2.0 H.264: the description is "any of them != 2" */
+            IMP_Encoder_SetH265Vui(0, &v);
+        }
+    }
+    OpenIMP_T32_E1AtIdr(0, &vui);
+    got = vui.desc && vui.prim == 1 && vui.trans == 1 ? vui.matrix : -1;
+    if (codec == 1) {
+        IMPEncoderH264Vui v;
+
+        IMP_Encoder_GetH264Vui(0, &v);
+        shown = v.vuiVideoSignal.colour_description_present_flag ? v.vuiVideoSignal.matrix_coefficients : -1;
+    } else {
+        IMPEncoderH265Vui v;
+
+        IMP_Encoder_GetH265Vui(0, &v);
+        shown = v.vuiVideoSignal.colour_description_present_flag ? v.vuiVideoSignal.matrix_coefficients : -1;
+    }
+    if (got != want || shown != want) {
+        printf("FAIL %s codec %d: matrix %d, getter %d, want %d\n", name, codec, got, shown, want);
+        fails++;
+    } else {
+        printf("ok   %s codec %d: matrix %d\n", name, codec, got);
+    }
+}
+
+static void matrix_cases(void)
+{
+    int codec;
+
+    for (codec = 1; codec <= 2; codec++) {
+        openimp_csc_set(0, 6, 0, 0.0f);
+        chan(codec);
+        matrix("first IDR (BT.601)", codec, 0, 5);
+        openimp_csc_set(2, 6, 0, 0.0f);
+        matrix("CSC BT.709", codec, 0, 1);
+        openimp_csc_set(5, 6, 0, 0.0f);
+        matrix("CSC BT.2020 limited", codec, 0, 9);
+        openimp_csc_set(6, 6, 0, 0.2126f);
+        matrix("user matrix, Y row BT.709", codec, 0, 1);
+        openimp_csc_set(6, 6, 0, 0.5f);
+        matrix("user matrix, unknown Y row", codec, 0, 2);
+        openimp_csc_set(0, 6, 0, 0.0f);
+#if defined(PLATFORM_T33)
+        /* 2.0.2.1: H.264 clears the description, H.265 keeps the one in effect */
+        matrix("application: no description", codec, 1, codec == 1 ? -1 : 2);
+        openimp_csc_set(2, 6, 0, 0.0f);
+        matrix("application's signal stays", codec, 0, codec == 1 ? -1 : 2);
+#else
+        matrix("application: no description", codec, 1, -1);
+        openimp_csc_set(2, 6, 0, 0.0f);
+        matrix("application's signal stays", codec, 0, -1);
+#endif
+        openimp_csc_set(0, 6, 0, 0.0f);
+        chan(codec);
+        setenv("OPENIMP_VUI_MATRIX", "0", 1);
+        matrix("OPENIMP_VUI_MATRIX=0", codec, 0, -1);
+        unsetenv("OPENIMP_VUI_MATRIX");
+    }
+    openimp_csc_set(0, 6, 0, 0.0f);
+}
+
 int main(void)
 {
     IMPEncoderH264Vui z4, a4, b4;
     IMPEncoderH265Vui z5, a5, b5;
 
     setenv("OPENIMP_VUI_RANGE", "0", 1);    /* the vendor's bytes; the range of the frames (#2553) below */
+    setenv("OPENIMP_VUI_MATRIX", "0", 1);   /* and no matrix (#2568) */
     memset(&z4, 0, sizeof(z4));
     memset(&z5, 0, sizeof(z5));
     /* vui1: every flag set, values that show where they go */
@@ -271,6 +356,8 @@ int main(void)
 
     unsetenv("OPENIMP_VUI_RANGE");
     range_cases();
+    unsetenv("OPENIMP_VUI_MATRIX");
+    matrix_cases();
 
     printf("%s: %d failure(s)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;

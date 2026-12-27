@@ -187,17 +187,30 @@ void OpenIMP_T32_E1SetBsSize(int encChn, uint32_t bs_size)
 static void e1_vui_range(struct t32_e1 *x)
 {
     int range = openimp_vui_range();
+    uint8_t m = (uint8_t)openimp_vui_matrix_or_none();      /* #2568: the matrix of the CSC in use, 0 = none */
+    int rok = range >= 0 && !(x->vui.signal && x->vui.full == range);
+    int mok = m && !(x->vui.desc && x->vui.matrix == m && x->vui.prim == 1 && x->vui.trans == 1);
 
-    if (x->vui_app || range < 0 || (x->vui.signal && x->vui.full == range))
+    if (x->vui_app || (!rok && !mok))
         return;
     if (!x->vui_pend) {
         x->v4_pend = x->v4;
         x->v5_pend = x->v5;
     }
     x->vui.signal = 1;                  /* limited too: a decoder keeps the last range when the signal type goes away */
-    x->vui.full = (uint8_t)range;
+    if (range >= 0)
+        x->vui.full = (uint8_t)range;
     x->v4_pend.vuiVideoSignal.video_signal_type_present_flag = x->v5_pend.vuiVideoSignal.video_signal_type_present_flag = 1;
-    x->v4_pend.vuiVideoSignal.video_full_range_flag = x->v5_pend.vuiVideoSignal.video_full_range_flag = (uint8_t)range;
+    x->v4_pend.vuiVideoSignal.video_full_range_flag = x->v5_pend.vuiVideoSignal.video_full_range_flag = x->vui.full;
+    if (m) {
+        x->vui.desc = 1;
+        x->vui.prim = x->vui.trans = 1;
+        x->vui.matrix = m;
+        x->v4_pend.vuiVideoSignal.colour_description_present_flag = x->v5_pend.vuiVideoSignal.colour_description_present_flag = 1;
+        x->v4_pend.vuiVideoSignal.colour_primaries = x->v5_pend.vuiVideoSignal.colour_primaries = 1;
+        x->v4_pend.vuiVideoSignal.transfer_characteristics = x->v5_pend.vuiVideoSignal.transfer_characteristics = 1;
+        x->v4_pend.vuiVideoSignal.matrix_coefficients = x->v5_pend.vuiVideoSignal.matrix_coefficients = m;
+    }
     x->vui_pend = 1;
 }
 
