@@ -82,6 +82,7 @@ check: $(TEST_BINS) $(P2_BUFSHARE_TEST_BIN) $(YUV_TEST_BIN) $(YUV_T40_TEST_BIN) 
 	$(GETFD_T40_TEST_BIN)
 	$(PUSH_TEST_BIN)
 	$(PUSH_T40_TEST_BIN)
+	sh push_release_mutants.sh "$(CC)"
 	$(MAKE) audio-ext
 	$(MAKE) fs-inject
 	$(MAKE) bin-path
