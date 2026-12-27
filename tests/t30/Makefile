@@ -510,6 +510,7 @@ check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_
 	./sp_alloc_form_test
 	./alloc_form_test
 	./flush_cache_form_test
+	sh flush_cache_mutants.sh "$(CC)"
 	./ref_ring_test
 	./ref_ring_test_t23
 	./descriptor_test

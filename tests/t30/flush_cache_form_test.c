@@ -17,8 +17,9 @@ static int test_ioctl(int fd, unsigned long cmd, ...);
 #undef ioctl
 #include "../../src/core/imp_log_emit.c"
 
-static int nflush, ioctl_ret;
+static int nflush, ioctl_ret, navpu;
 static struct rmem_flush_info last;
+static struct avpu_flush_cache_info alast;
 
 static int test_ioctl(int fd, unsigned long cmd, ...)
 {
@@ -32,6 +33,11 @@ static int test_ioctl(int fd, unsigned long cmd, ...)
     if (cmd == RMEM_IOCTL_FLUSH_CACHE) {
         memcpy(&last, arg, sizeof(last));
         nflush++;
+        return ioctl_ret;
+    }
+    if (cmd == AVPU_FLUSH_CACHE) {
+        memcpy(&alast, arg, sizeof(alast));
+        navpu++;
         return ioctl_ret;
     }
     return -1;
@@ -72,6 +78,46 @@ int main(void)
 
     assert(IMP_PoolFlushCache(va, 4096) == 0);    /* vendor: 0 */
     assert(IMP_PoolFlushCache(NULL, 4096) == -1);
+
+    /* #2139: the kernel flush ioctls BUG() on len 0 and on a direction above 2 (DMA_NONE and beyond), so the
+     * library never sends either, on the rmem and on the AVPU (T40 / T41) path. */
+    nflush = 0;
+    assert(flush(va, 4096, 3) == -1 && flush(va, 4096, -1) == -1 && flush(va, 4096, 99) == -1);
+    assert(nflush == 0);
+    assert(flush(va, 4096, 0) == 0 && nflush == 1 && last.dir == 0);
+    {
+        static DMABufferRecord rec;
+        static unsigned char bufmem[8192] __attribute__((aligned(4096)));
+        uint32_t off, sizes[] = { 1, 17, 4096, 8192, 100000, 0xffffffffu };
+        unsigned int k;
+
+        g_is_rmem = 0;
+        g_is_avpu = 1;
+        rec.virt_addr = bufmem;
+        rec.phys_addr = 0x2000000;
+        rec.size = sizeof(bufmem);
+        g_buffer_registry[0] = &rec;
+        assert(flush(bufmem, 4096, 1) == 0 && navpu == 1);
+        assert(alast.addr == (uint32_t)(uintptr_t)bufmem && alast.len == 4096 && alast.dir == 1);
+        assert(flush(bufmem + 8192 - 16, 4096, 2) == 0 && alast.len == 16);   /* clipped to the buffer */
+        navpu = 0;
+        assert(flush(bufmem + 8192, 64, 1) == -1 && navpu == 0);               /* one past the end */
+        assert(flush(bufmem, 4096, 3) == -1 && flush(bufmem, 4096, -1) == -1 && flush(bufmem, 4096, 99) == -1);
+        assert(navpu == 0);
+        for (off = 0; off < 8192; off += 509)
+            for (k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
+                int dir;
+
+                for (dir = 0; dir <= 2; dir++) {
+                    navpu = 0;
+                    assert(flush(bufmem + off, sizes[k], dir) == 0);
+                    assert(navpu == 1 && alast.len > 0 && alast.dir <= 2);
+                    assert(alast.addr >= (uint32_t)(uintptr_t)bufmem &&
+                           (uint64_t)alast.addr + alast.len <= (uint64_t)(uint32_t)(uintptr_t)bufmem + sizeof(bufmem));
+                }
+            }
+        g_buffer_registry[0] = NULL;
+    }
 
     printf("flush_cache_form_test: PASS\n");
     return 0;

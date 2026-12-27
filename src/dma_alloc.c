@@ -1415,6 +1415,12 @@ int DMA_RmemFlushCache(void *virt_addr, uint32_t size, int dir)
 
     if (!virt_addr || size == 0) return -1;
     if (dma_init() != 0 || g_mem_fd < 0) return -1;
+    /* #2139: the kernel flush ioctls (rmem, AVPU) pass the direction to dma_cache_sync(), which BUG()s on
+     * DMA_NONE and on anything above it; 0 .. 2 are the only valid values (every caller passes one of them) */
+    if ((unsigned int)dir > 2u && !g_is_devmem_rmem) {
+        LOG_DMA("FlushCache: refused direction %d (valid: 0 .. 2)", dir);
+        return -1;
+    }
 
     if (g_is_devmem_rmem) {
         uintptr_t address = (uintptr_t)virt_addr;
@@ -1469,8 +1475,15 @@ int DMA_RmemFlushCache(void *virt_addr, uint32_t size, int dir)
          * inside the owning buffer (callers round short flushes up). */
         info.addr = (uint32_t)((uintptr_t)buf->virt_addr + offset);
         info.len = size;
+        if (offset >= buf->size) {
+            LOG_DMA("AvpuFlushCache: offset 0x%x is outside the buffer (size 0x%x)", offset, buf->size);
+            return -1;
+        }
         if (info.len > buf->size - offset)
             info.len = buf->size - offset;
+        /* #2139: the kernel BUG()s on len 0; offset < size above and size != 0 keep it at 1 or more */
+        if (info.len == 0)
+            return -1;
         info.dir = (uint32_t)dir;
         ret = ioctl(g_mem_fd, AVPU_FLUSH_CACHE, &info);
         index = __sync_add_and_fetch(&flush_count, 1);
