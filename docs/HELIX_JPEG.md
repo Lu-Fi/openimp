@@ -343,17 +343,25 @@ A source copy for frames
   the NV12 size: T30 1.0.5 `EncoderInit` 0xb9d68 allocates 0xfd200 bytes
   (cpu id 6/7) or 0x258000 bytes (cpu id 8..11) unless
   `IMP_Encoder_SetPoolSize` said otherwise, T20/T10 3.12.0 0x12c000
-  (reached there once an H.264 picture grew the shared buffer, #2566). With
-  the default 1 MiB buffer that holds on the 0xfd200 T30 parts; the
-  0x258000 parts need `OPENIMP_HELIX_JPEG_BS_KB=2400` (+1.4 MB rmem). The
+  (reached there once an H.264 picture grew the shared buffer, #2566). Since
+  #1274 the T30 JPEG writes into that same shared buffer (as the stock
+  library), so no JPEG buffer of its own and no `OPENIMP_HELIX_JPEG_BS_KB`
+  is needed: the 8 KiB command list takes a part of the pool, so the very
+  first picture before any H.264 picture goes in the 10 bounded stripes, and
+  from the first 1080p H.264 picture on (the shared buffer grows to
+  width x height x 2, 4.1 MB) every picture is one job. The
   job is then exactly the stock one (T30: `ijpege_encode` 0x6793c ->
   `hwicodec_pf_jpege_t20_enc` 0x4a540, slice = `mb_width * mb_height - 1`,
   one `ioctl 0xc0386302`): no bound on the output and the last partial
   burst lost, which is why it is not the default. A first picture that
   fails goes in stripes the next time. T30 default stays `0`: a 1080p
-  picture in the 1 MiB buffer is 34 jobs of 2 (+1) rows, measured about
-  34 ms + 0.31 ms per KB of JPEG on a T30 (117 ms at 300 KB).
-* T30 device result of `ONE_JOB=2` (#1265, #1266; ABUS PPIC90520 battery
+  picture is 10 jobs of 7 (+1) rows in the shared buffer (host-tested; 34
+  jobs of 2 (+1) rows in the old 1 MiB buffer, measured about 34 ms + 0.31
+  ms per KB of JPEG on a T30, 117 ms at 300 KB). `=2` is kept (#1274): one
+  job is what the fast-boot profile needs (about 13 ms against about 150 ms
+  for 34 stripes); the 10 stripes of the shared buffer are not measured on a
+  camera yet and cannot be assumed to give the same benefit.
+* T30 device result of `ONE_JOB=2` with the old own 1 MiB JPEG buffer (#1265, #1266; ABUS PPIC90520 battery
   camera: T30N, IMX307 1080p, a 0x258000 part; thingino fast boot that
   starts timps from an initramfs; 2026-12-07/08, 10 cold starts per step,
   pictures checked):
@@ -367,7 +375,10 @@ A source copy for frames
     without room for framesource 1's pool (`[DMA] rmem allocation of 690 KB
     for vbm_chn1 failed`, `EnableChn(1)` fails, RTSP channel 1 answers 503);
     with rmem 29 MB all channels run. Plan the rmem before turning it on.
-  * Thingino setting of that camera (defconfig
+  * Since #1274 the JPEG shares the vpuBs: `OPENIMP_HELIX_JPEG_BS_KB=2400`
+    and the 29 MB rmem are not needed any more (the 1 MiB JPEG buffer is
+    gone, the pool is the stock one); device proof owed. Thingino setting of
+    that camera at the time (defconfig
     `abus_ppic90520_t30n_imx307_xr871_fast`):
     `BR2_PACKAGE_TIMPS_ENV="OPENIMP_HELIX_JPEG_ONE_JOB=2 OPENIMP_HELIX_JPEG_BS_KB=2400"`
     and `BR2_THINGINO_RMEM_MB=29`. With all boot tunings the first JPEG

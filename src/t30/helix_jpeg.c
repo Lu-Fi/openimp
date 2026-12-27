@@ -41,8 +41,8 @@
 #define HELIX_JPEG_SHARED_BS 1
 #include "t30/helix_bitstream.h"
 #endif
-#if defined(PLATFORM_T20)
-/* T20/T10: OPENIMP_HELIX_JPEG_ONE_JOB=2 compares with the stock "vpuBs" */
+#if defined(PLATFORM_T20) || defined(PLATFORM_T30)
+/* T20/T10, T30 (#1274): OPENIMP_HELIX_JPEG_ONE_JOB=2 compares with the stock "vpuBs" */
 #define HELIX_JPEG_STOCK_POOL 1
 #endif
 #if defined(PLATFORM_T23)
