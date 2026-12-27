@@ -30,7 +30,7 @@ vendor IMP API, so existing camera applications link against it unchanged.
 
 The `aperto` branch carries the released open stack (RC3 `v2026.11.07-rc3`, device-tested on
 T10/T20/T21/T23/T30/T31/T40/T41; T32/T33 came after RC3) on top of the original `main` line; see [Branches and releases](#branches-and-releases).
-Current development happens daily on [Lu-Fi `next`](https://github.com/Lu-Fi/openimp/tree/next); since RC3 it gained light-box gate runs per SoC and the Release 1 soak gate (a completed clean 72 h soak passes for good since 2026-12-11; as of 2026-12-13 five of ten SoCs have a green light-box run plus soak, the T41 box run is entered; Release 1 is not tagged yet), and the T32/T33 API now follows the vendor 2.2.0 library (QEMU, T33 also on the T33L module); details in [CHANGELOG.md](CHANGELOG.md).
+Current development happens daily on [Lu-Fi `next`](https://github.com/Lu-Fi/openimp/tree/next); since RC3 it gained light-box gate runs per SoC and the Release 1 soak gate (as of 2026-12-27, 2 of 10 SoCs have a green light-box run plus a 3-day soak of the box camera; Release 1 is not tagged yet, current state in the [release gates](docs/FEATURE_MATRIX.md#release-gates)), and the T32/T33 API now follows the vendor 2.2.0 library (QEMU, T33 also on the T33L module); details in [CHANGELOG.md](CHANGELOG.md).
 
 ## Status
 
@@ -46,22 +46,24 @@ Open stack = open-tx-isp + OpenIMP. **Newest release candidate: RC3 `v2026.11.07
 | T31 | Reference SoC. H.264, HEVC, hardware JPEG, OSD, rotation, AEC; RC3 gate; optional ISP bypass graph (default off). |
 | T40 | Runs the open stack (open-tx-isp driver + OpenIMP) from a flashed image on the T40XP test camera (sc830ai): H.264/H.265, day/night, AE/AWB and the tuning API with device tests. Vendor-equal picture in a fair light-box comparison against the vendor stack (2026-11-07, #84): same brightness and white balance at the same exposure, luma and chroma noise vendor-equal, AE target and metering from the hardware statistics like the OEM (`ae_compensation` 40..200: Y 94..137 vs vendor 92..142, #232), night floor per tuning bank; streamer CPU 0.34 % vs 2.26 % on the vendor stack. Only the sc830ai board is device-tested. |
 | T41 | Runs from a flashed image with H.264 and H.265 on the test cameras, with day/night and AE/AWB; RC3 gate (all 253 streamer-used function cells work); the API coverage is strict (every vendor function has a case). Open items are tracked in the GitHub issues (label `soc:T41`). |
+| T32 | Release 1 gate since 2026-11-25 (not part of RC3): runs the open stack on the PRJ007 module (gc4653); streamer-used functions device-proven, ISP privacy masks device-checked (2026-12-26). Light box and 72 h soak open. |
+| T33 | Release 1 gate since 2026-11-25 (not part of RC3): runs the open stack on a T33L module (bench, not in the light box); H.264 and sub-stream device-proven. Light box and 72 h soak open. |
 
 ### Completeness
 
-Vendor IMP/SU functions per SoC on 2026-12-26, `next` after RC3 `v2026.11.07-rc3` (from the "All areas" coverage summary of [FEATURE_MATRIX](docs/FEATURE_MATRIX.md#coverage-summary); rendered: https://lu-fi.github.io/openimp/feature-matrix.html). "Works" = device-tested or vendor no-op (a round trip counts as working); "implemented" = exists but not device-tested; gaps = error, missing, stub or cache-only; "?" = state not yet judged. All streamer-used functions work on every gate SoC (RC3 gate).
+Vendor IMP/SU functions per SoC on 2026-12-27, `next` after RC3 `v2026.11.07-rc3` (from the "All areas" coverage summary of [FEATURE_MATRIX](docs/FEATURE_MATRIX.md#coverage-summary); rendered: https://lu-fi.github.io/openimp/feature-matrix.html). "Works" = device-tested or vendor no-op (a round trip counts as working); "implemented" = exists but not device-tested; gaps = error, missing, stub or cache-only; "?" = state not yet judged. All streamer-used functions work on every gate SoC (RC3 gate).
 
 | SoC | Vendor functions | Works | Implemented, not device-tested | Gaps | ? | Status |
 |---|--:|--:|--:|--:|--:|---|
 | T10 | 331 | 331 (100.0 %) | 0 | 0 | 0 | RC3 gate |
 | T20 | 331 | 331 (100.0 %) | 0 | 0 | 0 | RC3 gate |
 | T21 | 335 | 335 (100.0 %) | 0 | 0 | 0 | RC3 gate |
-| T23 | 459 | 459 (100.0 %) | 0 | 0 | 0 | RC3 gate |
+| T23 | 461 | 459 (99.6 %) | 2 | 0 | 0 | RC3 gate |
 | T30 | 352 | 352 (100.0 %) | 0 | 0 | 0 | RC3 gate |
-| T31 | 401 | 401 (100.0 %) | 0 | 0 | 0 | RC3 gate |
+| T31 | 403 | 401 (99.5 %) | 2 | 0 | 0 | RC3 gate |
 | T40 | 389 | 388 (99.7 %) | 0 | 1 (ISP tuning; no streamer calls it) | 0 | RC3 gate |
 | T41 | 427 | 427 (100.0 %) | 0 | 0 | 0 | RC3 gate |
-| T32 | 603 | 603 (100.0 %) | 0 | 0 | 0 | Release 1 gate (device: PRJ007 module; streamer functions 258/258; light box and 72 h open) |
+| T32 | 603 | 601 (99.7 %) | 0 | 2 | 0 | Release 1 gate (device: PRJ007 module; streamer functions 258/258; light box and 72 h open) |
 | T33 | 573 | 573 (100.0 %) | 0 | 0 | 0 | Release 1 gate (device: T33L module; streamer functions 258/258; light box and 72 h open) |
 
 T32 and T33 joined the Release 1 gate on 2026-11-25; cells not yet judged on a device were checked in QEMU against the vendor libraries. T32 runs the open stack on the PRJ007 module since 2026-11-24 (first device API test the same day; bench, no light box yet). T33 runs the open stack on a T33L module since 2026-11-14; its "works" cells are device-tested (first full device API test on the module 2026-11-17, plus the later device checks) or vendor no-ops; the module is on the bench, not in the light box.
@@ -89,7 +91,7 @@ Other points, all device-tested:
 - libimp is about 0.5-0.6 MB instead of 1.0-1.3 MB; T21 has 2.76 MB instead of ~1.2 MB free video memory.
 - Reference-frame sharing on T21/T23 saves ~1.5 MB.
 - Reload and stop robustness: 10 stop/start and reload cycles without an oops.
-- Privacy masks stay: the CPU draws the OSD covers while the IPU fails, and ISP mask windows are cut to the picture instead of being dropped (T31 and T23 cameras, 2026-12-26).
+- Privacy masks stay: the CPU draws the OSD covers while the IPU fails, and ISP mask windows are cut to the picture instead of being dropped (T31 and T23 cameras, 2026-12-26). Masks also survive a sensor restart and are in the first frame (T23; T31, T32, T33 measured without loss), and on T40 no frame without them reaches a reader (2026-12-26).
 - Controls and noise reduction that the vendor ignores act on T10/T20/T21; real motion detection on T20/T21/T30; HEVC fails cleanly on SoCs without HEVC hardware.
 - Motion detection v2 (per-cell background model, suppression after IR/gain jumps, bounding boxes and strength through the versioned `OpenIMP_IVS_MoveGetResultEx` API) is on by default; `OPENIMP_MOTION_V2=0` restores the vendor algorithm. Device-tested on T20 and T23 over one night.
 - Memory diagnostics: rmem peak logging and a shortfall message with a concrete `rmem=<n>M` suggestion instead of silent degradation (see the wiki page Memory).
