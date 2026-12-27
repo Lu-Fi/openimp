@@ -3,6 +3,7 @@
  * pass-through of the public structures and the CCM conversion.
  * Host test, needs the T40 1.3.1 vendor headers via T40_HEADERS; no camera. */
 #include <assert.h>
+#include "../../src/openimp_csc_range.h"
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -540,9 +541,14 @@ int main(void)
         csc.ColorGamut = IMP_ISP_CG_BUTT;               /* 5: refused */
         assert(IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_MAIN, &csc) != 0);
         assert(last.calls == before);
+        csc.ColorGamut = IMP_ISP_CG_BT709_LIMITED;      /* #2553: the stream headers follow */
+        assert(IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_MAIN, &csc) == 0 && openimp_vui_full_range(1) == 0);
+        csc.ColorGamut = IMP_ISP_CG_BUTT;               /* refused: no change */
+        assert(IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_MAIN, &csc) != 0 && openimp_vui_full_range(1) == 0);
         csc.ColorGamut = IMP_ISP_CG_BT709_FULL;
         EXPECT(IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_MAIN, &csc), 0, 0x08000096, last.payload);
         { uint32_t g; memcpy(&g, last.copy, 4); assert(g == 2); }
+        assert(openimp_vui_full_range(0) == 1);
         csc.ColorGamut = IMP_ISP_CG_USER;
         csc.Matrix.CscCoef[0] = 0.299f;     /* 306.18 + .5 -> 306 */
         csc.Matrix.CscCoef[1] = -0.5f;      /* -511.5 -> -511 & 0x3ff = 0x201 */

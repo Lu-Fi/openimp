@@ -14,6 +14,7 @@
 
 #include <imp/imp_isp.h>
 
+#include "../openimp_csc_range.h"
 #include "../isp/isp_mask_rgb2yuv.h"
 
 #if defined(PLATFORM_T41)
@@ -1575,10 +1576,14 @@ int32_t IMP_ISP_Tuning_GetCCMAttr(IMPVI_NUM num, IMPISPCCMAttr *ccm)
 int32_t IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
 {
     unsigned char wire[92];
+    int result;
 
     if (!csc || OpenIMP_P3_CSCToWire(csc, wire))
         return -1;
-    return p3_tuning_pointer(num, 0, TISP_CID_CSC, wire);
+    result = p3_tuning_pointer(num, 0, TISP_CID_CSC, wire);
+    if (result == 0 && num == IMPVI_MAIN)
+        openimp_csc_range_set((unsigned int)csc->ColorGamut, IMP_ISP_CG_USER, csc->Matrix.CscOffset[0]);
+    return result;
 }
 
 int32_t IMP_ISP_Tuning_GetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
@@ -1807,6 +1812,7 @@ int32_t IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
 {
     unsigned char wire[64];
     unsigned int i;
+    int result;
 
     if (!csc || (uint32_t)csc->ColorGamut >= 5U)
         return -1;
@@ -1822,7 +1828,10 @@ int32_t IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
         memcpy(wire + 40, csc->Matrix.CscOffset, 2);
         memcpy(wire + 42, csc->Matrix.CscClip, 4);
     }
-    return p3_tuning_pointer(num, 0, TISP_CID_CSC_T40, wire);
+    result = p3_tuning_pointer(num, 0, TISP_CID_CSC_T40, wire);
+    if (result == 0 && num == IMPVI_MAIN)
+        openimp_csc_range_set((unsigned int)csc->ColorGamut, IMP_ISP_CG_USER, csc->Matrix.CscOffset[0]);
+    return result;
 }
 
 int32_t IMP_ISP_Tuning_GetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)

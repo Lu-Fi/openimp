@@ -1255,3 +1255,8 @@ One thread waits for the interrupts of all channels. When `AL_CMD_IP_WAIT_IRQ` f
 
 ### 6.x (#2543) T40 / T41: all OSD groups of a FrameSource channel are drawn before the first encoder (2026-12-27; standing beyond-vendor OK 2026-12-22)
 The vendor runs one thread per OSD group (T41 1.2.5 `module_thread` 0x2c0, `osd_update` 0x2d08; T40 1.3.1 `osd_update` 0x2f84). Each group draws every frame once, in place in the one frame of the FrameSource channel. Encoder channels behind different groups therefore show the regions of both groups there too, but without an order: a region of one group can be missing, or half drawn, in the picture of the other channel. OpenIMP draws the groups one after the other in the order of the encoder channels, all before the first channel encodes the frame, so the picture is the same in every channel and every frame.
+
+### 6.x (#2553) The range flag of the stream matches the picture data (2026-12-27; changes the look in players, user decision pending)
+The ISP starts with a full range matrix (T31, T41 BT.601, T40 BT.709; Y offset 0, clip 0..255) and the streams hold Y 0..255. The vendor libraries (T31 1.1.6, T40 1.3.1, T41 1.2.6) write `video_full_range_flag` 0 all the same, T40 only in H.264. A player that follows the flag stretches 16..235 to 0..255: blacks and whites clip and the contrast is 16 % too high. OpenIMP writes the range of the CSC in use, for both codecs, and follows the CSC calls of the application from the next IDR on.
+
+What changes: players and tools that follow the flag (ffmpeg, browsers) show dark and bright detail that was clipped, and the picture is less hard. Consumers that ignore the flag see no difference, the coded pictures are the same. `OPENIMP_VUI_RANGE=0` keeps the vendor's flags.

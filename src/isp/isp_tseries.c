@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include "../openimp_csc_range.h"
 #include "core/thread_name.h"
 #include <stdarg.h>
 #include <stddef.h>
@@ -5164,7 +5165,15 @@ int IMP_ISP_Tuning_SetFWFreeze(int enable)
 
 int IMP_ISP_Tuning_SetCsc_Attr(void *attr)
 {
-    return tseries_tuning_set_ptr(TISP_CID_CSC_ATTR, attr);
+    int result = tseries_tuning_set_ptr(TISP_CID_CSC_ATTR, attr);
+
+    if (result == 0) {
+        int32_t v[11];                  /* mode, 9 coefficients, Y offset */
+
+        memcpy(v, attr, sizeof(v));
+        openimp_csc_range_set((unsigned int)v[0], 4u, v[10]);
+    }
+    return result;
 }
 
 int IMP_ISP_Tuning_GetCsc_Attr(void *attr)
