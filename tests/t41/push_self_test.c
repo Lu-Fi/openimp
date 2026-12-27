@@ -35,7 +35,26 @@ static int t_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), v
     return pthread_create(t, a, f, p);
 }
 #define pthread_create t_create
+/* #2509: how the wait that ends in an encode ended (0 = woken by a broadcast, ETIMEDOUT = the round ran out).
+ * "A release wakes Encoder-0 at once" is checked as an event, not as a latency, which a loaded host stretches:
+ * the codec stub reads the result of the last wait of the push condition of the thread that encodes. */
+static const pthread_cond_t *tw_watch;
+static __thread int tl_push_rc = -1;
+static int enc_rc[256];                  /* indexed by the number of the encode */
+static unsigned tw_returns;              /* returns of the watched wait, any thread */
+static int t_timedwait(pthread_cond_t *c, pthread_mutex_t *m, const struct timespec *until)
+{
+    int rc = pthread_cond_timedwait(c, m, until);
+
+    if (c == tw_watch) {
+        tl_push_rc = rc;
+        __atomic_add_fetch(&tw_returns, 1, __ATOMIC_RELAXED);
+    }
+    return rc;
+}
+#define pthread_cond_timedwait t_timedwait
 #include "../../src/t40/openimp_p2_encoder.c"
+#undef pthread_cond_timedwait
 #undef pthread_create
 
 #define CHECK(cond, ...) do {                                           \
@@ -146,8 +165,11 @@ int AL_Codec_Encode_Process(void *codec, void *frame, void *user)
     pthread_mutex_lock(&fx);
     if (ch->codec_type == IMP_ENC_TYPE_JPEG)
         jpeg_process++;
-    else if (in_encoder_thread())
+    else if (in_encoder_thread()) {
+        enc_rc[avc_process_enc % 256] = tl_push_rc;
+        tl_push_rc = -1;
         avc_process_enc++;
+    }
     else
         avc_process_other++;
     pthread_mutex_unlock(&fx);
@@ -394,16 +416,35 @@ int main(void)
      * on-demand JPEG goes back to the frame source */
     CHECK(!p2_jpeg_frames_from_fanout(jpeg), "full unread ring counted as fan-out");
     {
-        uint64_t r0;
+        /* A release wakes Encoder-0 at once, not after its 20 ms round: the wait that ends in the encode must be a
+         * broadcast wake-up. No wall-clock limit (#2509): 9 releases are counted, and a round running out in the
+         * instant of a release (a loaded host) may hit a minority of them; with the broadcast gone every one
+         * of them waits for its round. */
+        enum { RELEASES = 9 };
+        int late = 0, i, enc;
 
-        r0 = p2_monotonic_us();
-        app_release(0);
-        /* a release wakes Encoder-0 at once, not after its 20 ms round */
-        for (n = 0; n < 2000 && counter(&avc_process_enc) == held; n++)
-            usleep(100);
-        CHECK(counter(&avc_process_enc) > held && p2_monotonic_us() - r0 < 15000u,
-              "no prompt encode after the release (%llu us)",
-              (unsigned long long)(p2_monotonic_us() - r0));
+        tw_watch = &video->push_cond;
+        for (i = 0; i < RELEASES; i++) {
+            unsigned r0;
+
+            if (i) {
+                CHECK(!p2_polling_entry(0, 0), "take the next stream (cycle %d)", i);
+                /* the thread is in its ring-full wait again: two rounds of it have run out */
+                r0 = __atomic_load_n(&tw_returns, __ATOMIC_RELAXED);
+                for (n = 0; n < 50000 && __atomic_load_n(&tw_returns, __ATOMIC_RELAXED) < r0 + 2u; n++)
+                    usleep(1000);
+                CHECK(__atomic_load_n(&tw_returns, __ATOMIC_RELAXED) >= r0 + 2u, "no ring-full wait (cycle %d)", i);
+            }
+            enc = counter(&avc_process_enc);
+            app_release(0);
+            for (n = 0; n < 50000 && counter(&avc_process_enc) == enc; n++)
+                usleep(1000);
+            CHECK(counter(&avc_process_enc) > enc, "no encode after the release (cycle %d)", i);
+            if (enc_rc[enc % 256] == ETIMEDOUT)
+                late++;
+        }
+        CHECK(late * 2 < RELEASES, "%d of %d encodes after a release came from the round running out, not from "
+              "the release", late, RELEASES);
     }
     CHECK(!IMP_Encoder_PollingStream(0, 0), "queued stream after the release");
     app_take_and_release(video);
