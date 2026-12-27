@@ -241,6 +241,7 @@ static uint32_t cabac_hash(uint32_t profile, uint32_t rc_mode)
 
 int main(void)
 {
+    setenv("OPENIMP_VUI_RANGE", "0", 1);    /* the pinned streams carry the vendor's range flag (#2553) */
     /* High FixQP, Main FixQP, High CBR, Main CBR on the code before #2248 */
 #if defined(PLATFORM_T41)
     static const uint32_t cabac[4] = { 0x5e2b515au, 0x84c4d75fu, 0xcb3bdd78u, 0x023cb031u };

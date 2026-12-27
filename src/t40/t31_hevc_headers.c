@@ -317,11 +317,7 @@ int openimp_t31_hevc_write_sps(uint8_t *dst, size_t capacity,
     put_bit(&bits, 0u);             /* overscan_info_present_flag */
     put_bit(&bits, 1u);             /* video_signal_type_present_flag */
     put_bits(&bits, 5u, 3);         /* video_format: unspecified */
-#if defined(PLATFORM_T40) && !defined(PLATFORM_T41)
     put_bit(&bits, config->video_full_range ? 1u : 0u);
-#else
-    put_bit(&bits, 0u);             /* video_full_range_flag */
-#endif
     put_bit(&bits, 1u);             /* colour_description_present_flag */
     put_bits(&bits, 1u, 8);         /* BT.709 primaries */
     put_bits(&bits, 1u, 8);         /* BT.709 transfer */

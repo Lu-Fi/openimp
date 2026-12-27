@@ -2,6 +2,7 @@
  * pass-through of the public structures (host test, needs the T41 1.2.0
  * vendor headers via T41_HEADERS). */
 #include <assert.h>
+#include "../../src/openimp_csc_range.h"
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -242,6 +243,9 @@ int main(void)
         csc.ColorGamut = IMP_ISP_CG_BT709_LIMITED;
         assert(IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_MAIN, &csc) == 0);
         memcpy(&w, last.data, 4); assert(w == 3);
+        assert(openimp_vui_full_range(0) == 0);         /* #2553 */
+        csc.ColorGamut = IMP_ISP_CG_BT601_FULL;
+        assert(IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_MAIN, &csc) == 0 && openimp_vui_full_range(0) == 1);
         /* user table: BT601 full forward matrix, inverse computed */
         csc.ColorGamut = IMP_ISP_CG_USER;
         csc.Matrix.CscCoef[0] = 0.299f; csc.Matrix.CscCoef[1] = 0.587f; csc.Matrix.CscCoef[2] = 0.114f;

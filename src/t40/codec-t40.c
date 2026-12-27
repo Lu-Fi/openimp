@@ -5,6 +5,7 @@
  */
 
 #include <stdio.h>
+#include "../openimp_csc_range.h"
 #include "../core/thread_name.h"
 #include <stdlib.h>
 #include <string.h>
@@ -2624,7 +2625,7 @@ static int avpu_generate_sps_rbsp(uint8_t *rbsp, const ALAvpuContext *ctx)
         bs_write_bit(rbsp, &bp, 0);        /* no overscan */
         bs_write_bit(rbsp, &bp, 1);        /* video signal present */
         bs_write_bits(rbsp, &bp, 5u, 3);   /* unspecified video format */
-        bs_write_bit(rbsp, &bp, 0);        /* limited range */
+        bs_write_bit(rbsp, &bp, openimp_vui_full_range(0));    /* the vendor always writes limited (#2553) */
         bs_write_bit(rbsp, &bp, 1);        /* colour description present */
         bs_write_bits(rbsp, &bp, 1u, 8);   /* BT.709 primaries */
         bs_write_bits(rbsp, &bp, 1u, 8);   /* BT.709 transfer */
@@ -3649,8 +3650,10 @@ static void avpu_t31_hevc_config(const ALAvpuContext *ctx,
         config->scaling_list_enabled = (tools & 2u) ? 1u : 0u;
         if (tools & 4u)
             config->cu_qp_delta_enabled = 1u;
-        config->video_full_range = (tools & 8u) ? 1u : 0u;
+        config->video_full_range = (tools & 8u) && openimp_vui_full_range(1) ? 1u : 0u;
     }
+#elif defined(PLATFORM_T31) || defined(PLATFORM_T41)
+    config->video_full_range = openimp_vui_full_range(0) ? 1u : 0u;     /* the vendor always writes limited (#2553) */
 #endif
 }
 
