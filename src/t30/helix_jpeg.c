@@ -30,23 +30,20 @@
 #include "dma_alloc.h"
 #include "imp_log_int.h"
 
-#if (defined(PLATFORM_T21) || defined(PLATFORM_T30)) && !defined(PLATFORM_T20) && \
-    !defined(PLATFORM_T23)
-/* T21, T30 (#1274): the bitstream goes to the buffer the H.264 channels
+#if (defined(PLATFORM_T21) || defined(PLATFORM_T30)) && !defined(PLATFORM_T23)
+/* T21, T20/T10 (#2566), T30 (#1274): the bitstream goes to the buffer the H.264 channels
  * share (the stock "vpuBs", src/t30/helix_bitstream.h) instead of a JPEG
  * buffer of its own.  T30 libimp 1.0.5: hwicodec_init_soc_bpool 0x3d6d4
  * points the JPEG type-2 pool entry (hwicodec_pf_jpege_init_bpool 0x3d090)
  * at alloc_vpu_bs, taken under bsbufsem in hwicodec_pf_jpege_t20_enc
- * 0x4a540 and given back in ijpege_encode 0x6793c. */
+ * 0x4a540 and given back in ijpege_encode 0x6793c.  T20/T10 libimp 3.12.0:
+ * the same, hwicodec_init_soc_bpool 0x1e714 (type-2 entry = alloc_vpu_bs). */
 #define HELIX_JPEG_SHARED_BS 1
 #include "t30/helix_bitstream.h"
 #endif
-#if !defined(HELIX_JPEG_SHARED_BS) && !defined(PLATFORM_T23) && \
-    !defined(PLATFORM_T41)
-/* T20/T10: a JPEG buffer of its own; the stock library's bitstream
- * buffer size ("vpuBs") is known for OPENIMP_HELIX_JPEG_ONE_JOB=2 */
+#if defined(PLATFORM_T20)
+/* T20/T10: OPENIMP_HELIX_JPEG_ONE_JOB=2 compares with the stock "vpuBs" */
 #define HELIX_JPEG_STOCK_POOL 1
-#include "t30/helix_bitstream.h"
 #endif
 #if defined(PLATFORM_T23)
 /* T23: the picture goes to the native H.264 encoder's shared bitstream
@@ -2005,7 +2002,11 @@ static int helix_one_job_ok(uint32_t width, uint32_t height,
 
 int OpenIMP_HelixJpeg_OneJobNext(uint32_t width, uint32_t height)
 {
+#if defined(HELIX_JPEG_SHARED_BS)
+    uint32_t size = OpenIMP_HelixBitstream_SizeNoWait();
+#else
     uint32_t size = __atomic_load_n(&helix_jpeg.job.size, __ATOMIC_RELAXED);
+#endif
     uint32_t bytes = 0, stamp = 0;
     unsigned int i;
 
@@ -2028,6 +2029,19 @@ int OpenIMP_HelixJpeg_OneJobNext(uint32_t width, uint32_t height)
     }
     return bytes && (uint64_t)bytes * HELIX_ONE_JOB_SHARE <=
                         size - HELIX_DESCRIPTOR_AREA;
+}
+
+/* Whether helix_copy_source() would find rmem for a frame of that size now,
+ * its reserve included (#2566).  Without it a copied frame is skipped, and as
+ * only a finished picture makes the next one a lent one-job picture, every
+ * later picture would be skipped too: the caller lends the frame then. */
+int OpenIMP_HelixJpeg_CopyFits(uint32_t width, uint32_t height)
+{
+    uint64_t need = (uint64_t)width * ((height + 15u) & ~15u) * 3u / 2u +
+                    helix_jpeg.rmem_reserve;
+    size_t largest = 0;
+
+    return DMA_RmemStats(NULL, NULL, &largest) != 0 || largest >= need;
 }
 
 /* The picture in one job (#954, or when its worst case fits) or in

@@ -1094,6 +1094,7 @@ extern int OpenIMP_HelixJpeg_Available(void); /* t30/helix_jpeg.h */
 extern int OpenIMP_HelixJpeg_AvailableNoWait(void);
 #if defined(PLATFORM_T20)
 extern int OpenIMP_HelixJpeg_OneJobNext(uint32_t width, uint32_t height);
+extern int OpenIMP_HelixJpeg_CopyFits(uint32_t width, uint32_t height);
 #endif
 #define P2_JPEG_SRC_COPY_ENV "OPENIMP_HELIX_JPEG_SRC_COPY"
 #endif
@@ -1122,7 +1123,8 @@ static int p2_jpeg_src_copy_forced(void)
  * run in the worst-case stripes (first picture of a size, a large last
  * picture) the frame is copied, as a lent frame would stay held for the
  * whole striped encode (about 90 ms; with the two capture buffers of the
- * T10 the ISP then drops frames, #939).  OPENIMP_HELIX_JPEG_SRC_COPY=0
+ * T10 the ISP then drops frames, #939).  Without rmem for the copy it is
+ * lent all the same (#2566: no picture otherwise).  OPENIMP_HELIX_JPEG_SRC_COPY=0
  * always lends, =1 always copies. */
 static int p2_jpeg_lend_size_ok(uint32_t width, uint32_t height)
 {
@@ -1133,7 +1135,8 @@ static int p2_jpeg_lend_size_ok(uint32_t width, uint32_t height)
 
         always = value && value[0] == '0';
     }
-    return always || OpenIMP_HelixJpeg_OneJobNext(width, height);
+    return always || OpenIMP_HelixJpeg_OneJobNext(width, height) ||
+           !OpenIMP_HelixJpeg_CopyFits(width, height);
 }
 #endif
 

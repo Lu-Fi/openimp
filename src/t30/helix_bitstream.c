@@ -11,6 +11,7 @@
 static struct {
     pthread_mutex_t lock;
     IMPDMABufferInfo dma;
+    uint32_t size_hint;        /* dma.size, read without the lock */
     uint32_t pool_size;        /* IMP_Encoder_SetPoolSize, 0 = default */
     uint32_t refused;          /* size that found no rmem (0 = none) */
     uint32_t skipped;          /* requests not retried since */
@@ -79,18 +80,16 @@ static uint32_t helix_bs_default_pool(void)
 
 uint32_t OpenIMP_HelixBitstream_PoolSize(void)
 {
-    uint32_t size;
+    /* no lock: also asked by the JPEG job that holds the buffer (#2566) */
+    uint32_t size = __atomic_load_n(&helix_bs.pool_size, __ATOMIC_RELAXED);
 
-    pthread_mutex_lock(&helix_bs.lock);
-    size = helix_bs.pool_size;
-    pthread_mutex_unlock(&helix_bs.lock);
     return size ? size : helix_bs_default_pool();
 }
 
 void OpenIMP_HelixBitstream_SetPoolSize(uint32_t size)
 {
     pthread_mutex_lock(&helix_bs.lock);
-    helix_bs.pool_size = size;
+    __atomic_store_n(&helix_bs.pool_size, size, __ATOMIC_RELAXED);
     pthread_mutex_unlock(&helix_bs.lock);
 }
 
@@ -103,7 +102,7 @@ int IMP_Encoder_SetPoolSize(int size)
     if (size <= 0)
         return -1;
     pthread_mutex_lock(&helix_bs.lock);
-    helix_bs.pool_size = (uint32_t)size;
+    __atomic_store_n(&helix_bs.pool_size, (uint32_t)size, __ATOMIC_RELAXED);
     pthread_mutex_unlock(&helix_bs.lock);
     return 0;
 }
@@ -160,6 +159,7 @@ static int helix_bs_grow_locked(uint32_t size)
         if (helix_bs.dma.phys_addr)
             DMA_FreePhys(helix_bs.dma.phys_addr);
         helix_bs.dma = next;
+        __atomic_store_n(&helix_bs.size_hint, next.size, __ATOMIC_RELAXED);
         helix_bs.refused = 0;
         (void)DMA_RmemStats(&used, &total, &largest);
         IMP_LOG_INFO("Encoder", "Helix: shared bitstream buffer %u bytes "
@@ -245,8 +245,14 @@ void OpenIMP_HelixBitstream_Exit(void)
     if (helix_bs.dma.phys_addr)
         DMA_FreePhys(helix_bs.dma.phys_addr);
     memset(&helix_bs.dma, 0, sizeof(helix_bs.dma));
+    __atomic_store_n(&helix_bs.size_hint, 0u, __ATOMIC_RELAXED);
     helix_bs.refused = 0;
     pthread_mutex_unlock(&helix_bs.lock);
+}
+
+uint32_t OpenIMP_HelixBitstream_SizeNoWait(void)
+{
+    return __atomic_load_n(&helix_bs.size_hint, __ATOMIC_RELAXED);
 }
 
 uint32_t OpenIMP_HelixBitstream_Size(void)
