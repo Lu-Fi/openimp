@@ -379,7 +379,7 @@ static uint32_t pixfmt_to_fourcc(int pixfmt) {
  * Based on decompilation at 0x9ecf8:
  * The format structure needs to be properly initialized with all fields
  */
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+#if defined(FS_LIVE_ATTR)
 /* #2314 / #2304: IMP_FrameSource_SetChnAttr on a running channel sends the
  * changed crop/scaler to the driver like the vendor:
  *  - T21 1.0.33 (md5 dd0383fa) 0x5ce54: 0x4c-byte block, ioctl 0xc04c56d6;

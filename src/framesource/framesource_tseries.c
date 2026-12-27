@@ -1748,7 +1748,7 @@ int32_t get_frame(int32_t *arg1, void *arg2)
  * imp_log_fun calls with the stock __FILE__/__FUNCTION__/line triples.
  * =================================================================== */
 
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+#if defined(FS_LIVE_ATTR)
 /* #2304: vendor check_framesource_chn_attr (T21 1.0.33 0x59bb0, T23 1.3.0),
  * CreateChn and SetChnAttr: attributes that contradict each other are
  * refused. The picture is what leaves the channel, so it is the size of the
@@ -1918,7 +1918,7 @@ int IMP_FrameSource_SetChnAttr(int chnNum, IMPFSChnAttr *chn_attr)
         return -1;
     }
 
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+#if defined(FS_LIVE_ATTR)
     if (fs_check_attr(chnNum, chn_attr, tag) != 0)
         return -1;
 #endif
@@ -1941,7 +1941,7 @@ int IMP_FrameSource_SetChnAttr(int chnNum, IMPFSChnAttr *chn_attr)
     }
 
     FS_LOCK();
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+#if defined(FS_LIVE_ATTR)
     if (chn_attr->type == FS_PHY_CHANNEL && fs_chan_get_state(chnNum) == 2) {
         int ret = fs_set_attr_running(chnNum, chn_attr);
 
@@ -2213,7 +2213,7 @@ int IMP_FrameSource_CreateChn(int chnNum, IMPFSChnAttr *chn_attr)
             "chnNum=%d, chnAttr->picWidth should be align to 16\n", chnNum);
         return -1;
     }
-#if defined(PLATFORM_T21) || defined(PLATFORM_T23)
+#if defined(FS_LIVE_ATTR)
     if (fs_check_attr(chnNum, chn_attr, tag) != 0)
         return -1;
 #endif
