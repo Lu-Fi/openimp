@@ -1582,7 +1582,7 @@ int32_t IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
         return -1;
     result = p3_tuning_pointer(num, 0, TISP_CID_CSC, wire);
     if (result == 0 && num == IMPVI_MAIN)
-        openimp_csc_range_set((unsigned int)csc->ColorGamut, IMP_ISP_CG_USER, csc->Matrix.CscOffset[0]);
+        openimp_csc_set((unsigned int)csc->ColorGamut, IMP_ISP_CG_USER, csc->Matrix.CscOffset[0], csc->Matrix.CscCoef[0]);
     return result;
 }
 
@@ -1830,7 +1830,7 @@ int32_t IMP_ISP_Tuning_SetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
     }
     result = p3_tuning_pointer(num, 0, TISP_CID_CSC_T40, wire);
     if (result == 0 && num == IMPVI_MAIN)
-        openimp_csc_range_set((unsigned int)csc->ColorGamut, IMP_ISP_CG_USER, csc->Matrix.CscOffset[0]);
+        openimp_csc_set((unsigned int)csc->ColorGamut, IMP_ISP_CG_USER, csc->Matrix.CscOffset[0], csc->Matrix.CscCoef[0]);
     return result;
 }
 

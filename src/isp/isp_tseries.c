@@ -5171,7 +5171,7 @@ int IMP_ISP_Tuning_SetCsc_Attr(void *attr)
         int32_t v[11];                  /* mode, 9 coefficients, Y offset */
 
         memcpy(v, attr, sizeof(v));
-        openimp_csc_range_set((unsigned int)v[0], 4u, v[10]);
+        openimp_csc_set((unsigned int)v[0], 4u, v[10], (float)v[1] / 1024.0f);     /* T31 table: 0x132 = 0.299 */
     }
     return result;
 }
