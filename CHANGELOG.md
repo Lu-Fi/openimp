@@ -420,6 +420,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-27: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-26: T21: IMP_ISP_Tuning_GetAFMetrices returns the metric (#1972)
 
 The T21 driver answers control 0x8000043 in the control value, as vendor libimp 1.0.33 reads it. We passed a pointer
