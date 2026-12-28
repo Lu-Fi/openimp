@@ -15,13 +15,13 @@ FLIP_TEST := $(BUILD)/t20-flip-test
 DECODER_TEST := $(BUILD)/t20-decoder-test
 JPEGDEC_GUARD_TEST := $(BUILD)/t20-jpegdec-guard-test
 
-.PHONY: check clean flicker-glue-check bypass-check flip-check flip-guard-check flip-guard-check decoder-check jpegdec-guard-check onejob-check
+.PHONY: check clean ivs-bsres-check flicker-glue-check bypass-check flip-check flip-guard-check flip-guard-check decoder-check jpegdec-guard-check onejob-check
 
 ifeq ($(shell command -v $(T20_CC) 2>/dev/null),)
-check: flicker-glue-check bypass-check flip-check af-metric-check flip-guard-check decoder-check jpegdec-guard-check onejob-check pushcond-check
+check: flicker-glue-check bypass-check flip-check af-metric-check flip-guard-check decoder-check jpegdec-guard-check onejob-check pushcond-check ivs-bsres-check
 	@echo "t20_abi_test: skipped ($(T20_CC) not found; set T20_CC to a 32-bit compiler)"
 else
-check: $(OBJ) flicker-glue-check bypass-check flip-check af-metric-check flip-guard-check decoder-check jpegdec-guard-check onejob-check pushcond-check
+check: $(OBJ) flicker-glue-check bypass-check flip-check af-metric-check flip-guard-check decoder-check jpegdec-guard-check onejob-check pushcond-check ivs-bsres-check
 	@echo t20_abi_test: ok
 endif
 
@@ -77,6 +77,19 @@ $(FLIP_TEST): flip_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c
 		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -o $@
 
 # host test of IMP_Decoder_* on T10/T20/T21 (src/t23/openimp_t23_decoder.c as OPENIMP_DECODER_SW_ONLY + the software JPEG decoder)
+# openimp #2588: the IVS rmem copy reserves the shared bitstream buffer first
+IVS_BSRES_TEST := $(BUILD)/t20-ivs-bsres-test
+ivs-bsres-check: $(IVS_BSRES_TEST)
+	$(IVS_BSRES_TEST)
+	$(IVS_BSRES_TEST) off
+
+$(IVS_BSRES_TEST): ivs_bs_reserve_test.c $(PROJECT_DIR)/src/t31/openimp_t31_ivs.c $(PROJECT_DIR)/src/t31/openimp_t31_ivs.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu99 -O2 -Wall -Wextra -DPLATFORM_T20 -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+		-I$(PROJECT_DIR)/src/t31 ivs_bs_reserve_test.c $(PROJECT_DIR)/src/t31/openimp_t31_ivs.c \
+		$(PROJECT_DIR)/src/t31/openimp_t31_ivs_move.c $(PROJECT_DIR)/src/t31/openimp_ivs_move_v2.c \
+		$(PROJECT_DIR)/src/core/imp_log_emit.c -pthread -o $@
+
 decoder-check: $(DECODER_TEST)
 	$(DECODER_TEST)
 
