@@ -52,6 +52,9 @@
 #include <unistd.h>
 
 #include "dma_alloc.h"
+#if defined(PLATFORM_T20)
+#include "t30/helix_bitstream.h"
+#endif
 #include "imp_log_int.h"
 #include "imp/imp_common.h"
 
@@ -1054,6 +1057,28 @@ static void ivs_copy_free(struct t31_ivs_channel *c)
     c->copy_size = 0;
 }
 
+#if defined(PLATFORM_T20)
+/* #2588 (T10/T20): the shared bitstream buffer grows to width x height x 2
+ * (or the pool size) at the first picture and allocates the new buffer
+ * before it frees the old one, so it needs one free block of the whole new
+ * size.  KEEP alone does not cover that (a 1080p channel needs 3.96 MiB),
+ * and the encoder takes its references and the JPEG reserve in between.
+ * The buffer is therefore reserved at its final size before the copy takes
+ * rmem; when that fails the copy stays on the heap and the encoder keeps
+ * the arena it would have had without IVS.  A NV12 copy is w*h*3/2 bytes. */
+static int ivs_copy_bs_reserve(uint32_t copy_size)
+{
+    uint64_t need = (uint64_t)copy_size * 4u / 3u;
+    uint32_t pool = OpenIMP_HelixBitstream_PoolSize();
+
+    if (need < pool)
+        need = pool;
+    if (need > (uint64_t)INT32_MAX - 4095u)
+        return -1;
+    return OpenIMP_HelixBitstream_Reserve((uint32_t)need);
+}
+#endif
+
 /* Capture context, sem_end taken (the IVS thread is idle). */
 static int ivs_copy_reserve(struct t31_ivs_channel *c, uint32_t size)
 {
@@ -1064,6 +1089,16 @@ static int ivs_copy_reserve(struct t31_ivs_channel *c, uint32_t size)
     if (c->copy_size >= size)
         return 0;
     ivs_copy_free(c);
+#if defined(PLATFORM_T20)
+    if (ivs_copy_rmem_on() && ivs_copy_bs_reserve(size) != 0) {
+        copy = malloc(size);
+        if (!copy)
+            return -1;
+        c->copy = copy;
+        c->copy_size = size;
+        return 0;
+    }
+#endif
     if (ivs_copy_rmem_on() && DMA_AllocDescriptorTop && DMA_FreePhys &&
         DMA_RmemStats && DMA_RmemStats(&used, &total, &largest) == 0 &&
         largest >= (size_t)size + IVS_COPY_RMEM_KEEP) {
