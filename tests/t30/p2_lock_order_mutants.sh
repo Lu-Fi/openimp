@@ -67,10 +67,11 @@ wrap fail "77 1 0"
 wrap fail "78 1 0"
 wrap fail "139 0"            # a crash
 wrap fail "77 77 77 77 77 77 77 77 77 0"   # no usable result in 3 rounds
-# classifier: a forced late wake-up of a model thread on the good code gives 77 if it breaks the run, else 0, never 1
+# classifier: a forced late wake-up of a model thread on the good code gives 77 if it breaks the run, else 78 (passed, but
+# proves nothing, #2557); never 1, and never 0: then the late wake-up was not noticed
 P2_TEST_STALL_US=40000 "$T/good" >/dev/null 2>&1
 rc=$?
-if [ "$rc" = 0 ] || [ "$rc" = 77 ]; then echo "ok: stalled model on good code is not a fault (rc $rc)"; else echo "FAIL: stall gave rc $rc"; fail=1; fi
+if [ "$rc" = 77 ] || [ "$rc" = 78 ]; then echo "ok: stalled model on good code is not a fault (rc $rc)"; else echo "FAIL: stall gave rc $rc"; fail=1; fi
 # the same stall on the old fault: a quiet-looking failure is not hidden by the classifier only when it is not noisy;
 # with the stall it may be 77, without it must be 1 (checked above)
 exit $fail
