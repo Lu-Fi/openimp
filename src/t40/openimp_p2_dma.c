@@ -469,6 +469,12 @@ int DMA_RmemFlushCache(void *address, uint32_t length, int direction)
 
     if (!address || !length)
         return -1;
+    /* #2139: dma_cache_sync() / dma_sync_single_for_device() BUG() on a direction above 2.  The length
+     * stays at 1 or more: the clip below only runs for an offset inside the arena. */
+    if ((unsigned int)direction > 2u) {
+        errno = EINVAL;
+        return -1;
+    }
     if (p2_dma_ready() != 0)
         return -1;
 #if defined(PLATFORM_T41)
