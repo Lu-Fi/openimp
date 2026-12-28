@@ -2478,6 +2478,30 @@ static int rt_set(int chn, float lv, int mode, int pic)
     return r;
 }
 
+/* RCTRIG_STEP="225:24,1275:384": the CBR bit rate (kbit/s) set on the running channel before picture N, as a streamer does it
+ * (SetChnAttrRcMode with the whole rc union) */
+static void rctrig_step(int chn, const EAttr *a, int pic)
+{
+    const char *p = getenv("RCTRIG_STEP");
+    char *end;
+
+    while (p && *p) {
+        long at = strtol(p, &end, 10), br;
+
+        if (end == p || *end != ':') return;
+        p = end + 1;
+        br = strtol(p, &end, 10);
+        if (end == p) return;
+        if (at == pic) {
+            IMPEncoderAttrRcMode m = a->rcAttr.attrRcMode;
+
+            m.attrH264Cbr.outBitRate = (unsigned int)br;
+            printf("rctrig: bit rate %ld before pic %d -> %d\n", br, pic, IMP_Encoder_SetChnAttrRcMode(chn, &m));
+        }
+        p = *end == ',' ? end + 1 : end;
+    }
+}
+
 int enc_rctrig_run(void)
 {
     G(EAttr, a);
@@ -2522,6 +2546,7 @@ int enc_rctrig_run(void)
         size_t n;
 
         if (have && k == at) rt_set(chn, lv, mode, k);
+        rctrig_step(chn, a, k);
         if (IMP_Encoder_PollingStream(chn, 3000) != 0) { gfree(s); printf("rctrig: poll timeout at picture %d\n", k); break; }
         if (IMP_Encoder_GetStream(chn, s, true) != 0) { gfree(s); printf("rctrig: GetStream failed at picture %d\n", k); break; }
         gchk(s);
