@@ -356,6 +356,21 @@ static int t32_reg_access(uint32_t addr, uint32_t *value, int write)
     return 0;
 }
 
+/*
+ * The Y row of the CSC block in use (#2572): 0xb048 of the ISP (base 0x13300000; open-tx-isp driver/t32
+ * tx_isp_t32_front.h, T32 and T33), which tisp_csc_init programs from the bin mode (section 9 byte 91) and which
+ * SetISPCSCAttr rewrites.  Read-only; 0 = cannot be read.  openimp_csc_range.h turns it into matrix_coefficients.
+ */
+__attribute__((visibility("hidden"))) uint32_t openimp_t32_csc_word(void);
+__attribute__((visibility("hidden"))) uint32_t openimp_t32_csc_word(void)
+{
+    uint32_t v = 0;
+
+    if (t32_reg_access(0x1330b048u, &v, 0) < 0)
+        return 0;
+    return v;
+}
+
 /* vendor get_cpu_id (T32 2.2.0 0x38efc = T33 2.0.2.1 0x3d28c), cached */
 static int t32_cpu_id_calc(void)
 {
