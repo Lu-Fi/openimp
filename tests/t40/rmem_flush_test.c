@@ -66,6 +66,15 @@ int main(void)
         assert(last.length == 0x1000U && last.direction == 2);
         assert(IMP_PoolFlushCache(arena + 0x2000, 0x1000U) == 0);
         assert(last.direction == 1);
+        /* #2139: the kernel BUG()s on a direction above 2 and on length 0;
+         * neither reaches it, the last byte of the arena still does */
+        calls = 0;
+        assert(flush(arena + 0x2000, 0x1000U, 3) == -1);
+        assert(flush(arena + 0x2000, 0x1000U, -1) == -1);
+        assert(flush(arena + 0x2000, 0U, 1) == -1);
+        assert(calls == 0);
+        assert(flush(arena + RMEM_SIZE - 1U, 0x1000U, 1) == 0);
+        assert(calls == 1 && last.length == 1U);
     }
 #if !defined(PLATFORM_T41)
     /* T40: a mapping outside the arena goes on unchanged */
