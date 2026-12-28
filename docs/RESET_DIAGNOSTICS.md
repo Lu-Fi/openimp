@@ -106,6 +106,19 @@ stores, no cache flush needed), and on T32 it arms the CPM scratch register CPSP
   `RESET ERROR PC:801970E4` (`__delay+4`, the same PC as a reboot and as #1228), CPSPR still `0xa5000001` and no DRAM
   record: the CPSPR mark separates a watchdog bite from a kernel restart where the PC cannot.
 
+## tiguard.ko: find an overwritten kernel stack at runtime (T21, #1083)
+`tools/rstdiag/tiguard.c`, built by the same `build.sh`, loaded after `rstdiag.ko` (which keeps the record):
+- Every tick it checks the thread_info of every task (task pointer, cpu, preempt_count, addr_limit) and the stack end magic.
+  A bad word prints the 64 words in front of the block and the block, then panics (`fatal=0`: log only).
+- `pots=24`: 8 KB blocks with a pattern that go back to the page allocator and are taken again, one per `period` (100 ms). A
+  stale writer that hits one is logged with address and value. The check reads DRAM, so DMA writes count too.
+- Counters: `/sys/module/tiguard/parameters/{scans,tasks,hits,pot_checks,pot_hits}`. `test=1` overwrites a preempt_count (planned
+  panic), `test=2` writes into a pot.
+- T21 PC420 (2026-12-28): `test=1` -> panic within one tick, record read back from `phys=0x8000` after the restart with the
+  word `fffffffe` at offset 0x14; `test=2` -> block, offset and value logged.
+- The T21 ISP driver has `stats_guard=1` for its statistics DMA buffers (open-tx-isp). Full kernel version of these checks:
+  thingino-firmware kernel patch 0120 (`BR2_THINGINO_DIAG_POISON`); all modules must come from that build.
+
 ## How to read a reset
 1. Syslog host: kernel boot lines `RESET ERROR PC` and the `resetcause` lines (`PANIC`, `RESTART`, `SLED`, `NORECORD`).
 2. On the camera: `dmesg | grep "RESET ERROR"`, `/proc/diag_lastpanic`.

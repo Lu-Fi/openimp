@@ -444,6 +444,11 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-28: tools: tiguard.ko finds overwritten kernel stacks at runtime (#1083)
+
+Diagnostic module next to rstdiag: checks the thread_info of every task each tick and cycles pattern blocks through the
+page allocator. Proven on a T21 PC420 with a planned overwrite. `docs/RESET_DIAGNOSTICS.md`.
+
 ## 2026-12-28: docs: kernel 3.10.14 CGU parent-only write documented as a known limit (#2066, #2142)
 - New `docs/KNOWN_KERNEL_LIMITS.md`: not fixed on purpose (four cameras measured without a deviation, patch risky). Docs only.
 
