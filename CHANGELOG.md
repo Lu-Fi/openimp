@@ -440,6 +440,9 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-28: docs: kernel 3.10.14 CGU parent-only write documented as a known limit (#2066, #2142)
+- New `docs/KNOWN_KERNEL_LIMITS.md`: not fixed on purpose (four cameras measured without a deviation, patch risky). Docs only.
+
 ## 2026-12-28: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
