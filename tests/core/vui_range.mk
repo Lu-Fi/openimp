@@ -8,7 +8,7 @@ SOCS := T31 T40 T41 T21 T23
 MSOCS := T31 T40 T41 T21 T23
 DEF_T41 := -DPLATFORM_T40
 
-check: $(SOCS:%=run-%) $(MSOCS:%=matrix-%)
+check: $(SOCS:%=run-%) $(MSOCS:%=matrix-%) csc-range
 
 run-%:
 	mkdir -p $(D)
@@ -20,3 +20,9 @@ matrix-%:
 	mkdir -p $(D)
 	$(CC) $(FLAGS) -DPLATFORM_$* $(DEF_$*) tests/core/vui_matrix_test.c $(LIBS) -o $(D)/matrix-$*
 	timeout 30 $(D)/matrix-$*
+
+# #2581 / #2583: restart reset, six presets, T32 / T33 start range (header only)
+csc-range:
+	mkdir -p $(D)
+	$(CC) $(FLAGS) -DPLATFORM_T32 tests/core/csc_range_test.c -o $(D)/csc-range
+	timeout 30 $(D)/csc-range

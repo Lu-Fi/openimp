@@ -48,6 +48,7 @@
 #include "openimp_fb_logic.h"
 #include <openimp_fallback.h>
 #include "imp_log_int.h"
+#include "openimp_csc_range.h"
 
 #define OPENIMP_P1_MAGIC        0x50315434U /* "P1T4" */
 #define OPENIMP_FS_CHANNELS     4
@@ -767,6 +768,7 @@ int IMP_ISP_Open(void)
     }
     p1.isp_fd = fd;
     p1.isp_open = 1;
+    openimp_csc_reset();
     unlock_p1();
     return 0;
 }

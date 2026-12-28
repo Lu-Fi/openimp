@@ -42,6 +42,7 @@
 
 #include "dma_alloc.h"
 #include "imp_log_int.h"
+#include "openimp_csc_range.h"
 #include "t32/openimp_t32_ioctl.h"
 #include "t32/openimp_t32_isp.h"
 #include "t32/openimp_t32_ivdc.h"
@@ -299,6 +300,7 @@ int IMP_ISP_Open(void)
     }
     t32.isp_fd = fd;
     t32.open = 1;
+    openimp_csc_reset();
     pthread_mutex_unlock(&t32.lock);
     return 0;
 }

@@ -170,6 +170,7 @@ int IMP_ISP_Open(void)
     kmsg_trace("libimp/ISP: Open entry gISP=%p\n", (void *)gISP);
 
     if (gISP == NULL) {
+        openimp_csc_reset();
 #if defined(PLATFORM_T23)
         void *v0_2 = calloc(0xf0, 1);
 #else

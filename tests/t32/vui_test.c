@@ -265,11 +265,20 @@ uint32_t openimp_t32_csc_word(void)
 {
     return csc_block_word;
 }
+static uint32_t csc_clip_word;
+uint32_t openimp_t32_csc_clip(void)
+{
+    return csc_clip_word;
+}
 
 #define YROW(a, b, c) (((uint32_t)(b) << 10) | ((uint32_t)(c) << 20) | (uint32_t)(a))
 #define W_BT601 YROW(0x132, 0x259, 0x75)
 #define W_BT709 YROW(0xda, 0x2dc, 0x4a)       /* 0x04AB70DA, measured on .136 and .122 */
 #define W_BT2020 YROW(0x10d, 0x2b6, 0x3d)
+/* limited presets (tisp_csc_init table modes 1, 3, 5): Y row 0.2568, 0.1826, 0.2256 */
+#define W_BT601L YROW(0x107, 0x204, 0x64)
+#define W_BT709L YROW(0xbb, 0x274, 0x3f)
+#define W_BT2020L YROW(0xe7, 0x264, 0x34)
 
 static void bin_cases(void)
 {
@@ -277,6 +286,9 @@ static void bin_cases(void)
         { "bin mode BT.601", W_BT601, 5 },
         { "bin mode BT.709 (0x04AB70DA)", W_BT709, 1 },
         { "bin mode BT.2020", W_BT2020, 9 },
+        { "bin mode BT.601 limited (was BT.2020)", W_BT601L, 5 },
+        { "bin mode BT.709 limited", W_BT709L, 1 },
+        { "bin mode BT.2020 limited", W_BT2020L, 9 },
         { "bin mode unknown Y row", YROW(0x80, 0x300, 0x40), 2 },
         { "block not readable", 0, 2 },
     };
@@ -295,6 +307,15 @@ static void bin_cases(void)
             chan(codec);
             matrix(c[i].name, codec, 0, c[i].want);
         }
+    /* a limited bin: the range flag follows the clip table (Y minimum 0x10) until an application call (#2583) */
+    for (codec = 1; codec <= 2; codec++) {
+        openimp_csc_reset();
+        csc_block_word = W_BT601L;
+        csc_clip_word = 0xf0eb1010u;
+        chan(codec);
+        range("bin mode BT.601 limited", codec, 0, 0, 0, 0);
+        csc_clip_word = 0;
+    }
     csc_block_word = W_BT601;
 }
 
