@@ -1,8 +1,9 @@
 /*
  * openimp #2588 (T10/T20): the rmem copy of a foreign IVS interface must not
  * take the arena the shared bitstream buffer needs to grow.  The buffer is
- * reserved at width x height x 2 (or the pool size) before the copy takes
- * rmem; a refused reserve leaves the copy on the heap.  Derived from the
+ * reserved at width x height x 2 before the copy takes
+ * rmem (a pool size above that is not reserved: it starved the encoder
+ * references on the T10); a refused reserve leaves the copy on the heap.  Derived from the
  * T23 foreign copy test (#1194), built with PLATFORM_T20.
  *
  * Original header of that test:
@@ -295,15 +296,15 @@ static void test_reserve_then_copy(void)
     stop();
 }
 
-/* a larger pool size wins */
+/* a larger pool size is not reserved with the copy (it starved the encoder) */
 static void test_pool(void)
 {
     reset();
     pool_size = 7u << 20;
     start();
     CHECK(feed(3) == 0, "pool: no result");
-    CHECK(reserve_size == pool_size, "pool: size %u, want %u", reserve_size,
-          pool_size);
+    CHECK(reserve_size == frame_size * 4u / 3u, "pool: size %u, want %u",
+          reserve_size, frame_size * 4u / 3u);
     stop();
 }
 
