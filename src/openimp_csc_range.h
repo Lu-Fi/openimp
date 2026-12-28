@@ -46,17 +46,40 @@ static inline int openimp_csc_matrix_of_mode(unsigned int mode)
     return mode < 2u ? 5 : mode < 4u ? 1 : mode < 6u ? 9 : 2;
 }
 
-/* user matrix: the Y row decides (0.299 BT.601, 0.2126 BT.709, 0.2627 BT.2020), anything else is "unspecified" */
+/* the six CSC presets of the ISP (tisp_csc_init table, Y row / 65536): 0 BT.601 full, 1 BT.601 limited, 2 BT.709 full,
+ * 3 BT.709 limited, 4 BT.2020 full, 5 BT.2020 limited; the limited rows are 219/255 of the full ones (#2572) */
+static const float openimp_csc_preset_kr[6] = { 0.29900f, 0.25678f, 0.21260f, 0.18260f, 0.26270f, 0.22560f };
+
+/* index of the preset closest to a Y row (kr as a fraction), -1 if none is within 0.003 */
+static inline int openimp_csc_preset_of_coef(float kr)
+{
+    int i, best = -1;
+    float d, bd = 0.003f;
+
+    for (i = 0; i < 6; i++) {
+        d = kr - openimp_csc_preset_kr[i];
+        d = d < 0 ? -d : d;
+        if (d < bd) {
+            bd = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+/* user matrix: the Y row decides, the closest of the six presets (limited rows too), anything else is "unspecified" */
 static inline int openimp_csc_matrix_of_coef(float kr)
 {
-    static const float ref[3] = { 0.299f, 0.2126f, 0.2627f };
-    static const int code[3] = { 5, 1, 9 };
-    int i;
+    int i = openimp_csc_preset_of_coef(kr);
 
-    for (i = 0; i < 3; i++)
-        if (kr > ref[i] - 0.01f && kr < ref[i] + 0.01f)
-            return code[i];
-    return 2;
+    return i < 0 ? 2 : openimp_csc_matrix_of_mode((unsigned int)i);
+}
+
+/* an ISP restart in the same process: the driver is back at its preset, so the application's tags are gone (#2581) */
+static inline void openimp_csc_reset(void)
+{
+    __atomic_store_n(&openimp_csc_limited, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&openimp_csc_matrix, 0, __ATOMIC_RELAXED);
 }
 
 /* a CSC setting the driver took: range as above, matrix from the preset or from the user's Y row (kr as a fraction) */
@@ -73,8 +96,15 @@ static inline void openimp_csc_set(unsigned int mode, unsigned int user_mode, in
  * openimp_t32_sys.c has the real one, a test may bring its own */
 #ifdef OPENIMP_CSC_WORD_OWN     /* a test defines its own in the including file */
 __attribute__((visibility("hidden"))) uint32_t openimp_t32_csc_word(void);
+__attribute__((visibility("hidden"))) uint32_t openimp_t32_csc_clip(void);
 #else
 __attribute__((weak, visibility("hidden"))) uint32_t openimp_t32_csc_word(void)
+{
+    return 0;
+}
+
+/* 0xb058 of the CSC block: clip table, byte 0 = minimum of Y (0x10 limited, 0 full); 0 when it cannot be read */
+__attribute__((weak, visibility("hidden"))) uint32_t openimp_t32_csc_clip(void)
 {
     return 0;
 }
@@ -84,6 +114,18 @@ __attribute__((weak, visibility("hidden"))) uint32_t openimp_t32_csc_word(void)
 static inline int openimp_csc_matrix_of_t32_word(uint32_t w)
 {
     return w ? openimp_csc_matrix_of_coef((float)(w & 0x1ffu) / 1024.0f) : 2;
+}
+
+/* limited range of the start matrix: the Y minimum of the clip table, else the Y row of a limited preset */
+static inline int openimp_csc_start_limited(void)
+{
+    uint32_t clip = openimp_t32_csc_clip(), w = openimp_t32_csc_word();
+    int i;
+
+    if (clip)
+        return (clip & 0xffu) >= 8;
+    i = w ? openimp_csc_preset_of_coef((float)(w & 0x1ffu) / 1024.0f) : -1;
+    return i >= 0 && (i & 1);
 }
 #endif
 
@@ -127,6 +169,11 @@ static inline int openimp_vui_range(void)
 
     if (e && e[0] == '0')
         return -1;
+#if defined(PLATFORM_T32)
+    /* no application call yet: the range of the bin's mode (limited bins exist, #2572) */
+    if (!__atomic_load_n(&openimp_csc_matrix, __ATOMIC_RELAXED) && openimp_csc_start_limited())
+        return 0;
+#endif
     return !__atomic_load_n(&openimp_csc_limited, __ATOMIC_RELAXED);
 }
 

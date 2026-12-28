@@ -116,8 +116,17 @@ int main(void)
     expect("user matrix, Y row of BT.709", 1);
     openimp_csc_set(4, 4, 0, 0.2627f);
     expect("user matrix, Y row of BT.2020", 9);
+    openimp_csc_set(4, 4, 16, 0.2568f);
+    expect("user matrix, Y row of BT.601 limited", 5);      /* #2583: was BT.2020 */
+    openimp_csc_set(4, 4, 16, 0.1826f);
+    expect("user matrix, Y row of BT.709 limited", 1);
+    openimp_csc_set(4, 4, 16, 0.2256f);
+    expect("user matrix, Y row of BT.2020 limited", 9);
     openimp_csc_set(4, 4, 0, 0.5f);
     expect("user matrix, unknown Y row", 2);
+    openimp_csc_set(3, 4, 16, 0.0f);
+    openimp_csc_reset();                                    /* #2581: ISP restart, tags back to the start matrix */
+    expect("after an ISP restart", start);
     openimp_csc_set(0, 4, 0, 0.0f);
     setenv("OPENIMP_VUI_MATRIX", "0", 1);
     expect("OPENIMP_VUI_MATRIX=0 (vendor)", HELIX ? -1 : 1);

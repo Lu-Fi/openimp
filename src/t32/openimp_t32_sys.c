@@ -371,6 +371,17 @@ __attribute__((visibility("hidden"))) uint32_t openimp_t32_csc_word(void)
     return v;
 }
 
+/* 0xb058: clip table of the CSC block (byte 0 = Y minimum), see openimp_csc_range.h; 0 = cannot be read */
+__attribute__((visibility("hidden"))) uint32_t openimp_t32_csc_clip(void);
+__attribute__((visibility("hidden"))) uint32_t openimp_t32_csc_clip(void)
+{
+    uint32_t v = 0;
+
+    if (t32_reg_access(0x1330b058u, &v, 0) < 0)
+        return 0;
+    return v;
+}
+
 /* vendor get_cpu_id (T32 2.2.0 0x38efc = T33 2.0.2.1 0x3d28c), cached */
 static int t32_cpu_id_calc(void)
 {
