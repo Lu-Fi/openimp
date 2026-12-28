@@ -259,6 +259,24 @@ static void matrix(const char *name, int codec, int app, int want)
     }
 }
 
+/* #2584: Get, change the aspect ratio only, Set: the library's own colour tags are not the application's */
+static void roundtrip(int codec)
+{
+    if (codec == 1) {
+        IMPEncoderH264Vui v;
+
+        IMP_Encoder_GetH264Vui(0, &v);
+        v.vuiAspectRatio.overscan_info_present_flag = 1;
+        IMP_Encoder_SetH264Vui(0, &v);
+    } else {
+        IMPEncoderH265Vui v;
+
+        IMP_Encoder_GetH265Vui(0, &v);
+        v.vuiAspectRatio.overscan_info_present_flag = 1;
+        IMP_Encoder_SetH265Vui(0, &v);
+    }
+}
+
 /* #2572: the CSC block word of the ISP, 0xb048 = p6 << 10 | p7 << 20 | p5, Y row of the mode the bin selected */
 static uint32_t csc_block_word;
 uint32_t openimp_t32_csc_word(void)
@@ -329,6 +347,9 @@ static void matrix_cases(void)
         openimp_csc_set(0, 6, 0, 0.0f);
         chan(codec);
         matrix("first IDR (BT.601 block)", codec, 0, 5);
+        roundtrip(codec);
+        openimp_csc_set(2, 6, 0, 0.0f);
+        matrix("CSC BT.709 after Get + Set", codec, 0, 1);       /* #2584: was stuck at 5 */
         openimp_csc_set(2, 6, 0, 0.0f);
         matrix("CSC BT.709", codec, 0, 1);
         openimp_csc_set(5, 6, 0, 0.0f);

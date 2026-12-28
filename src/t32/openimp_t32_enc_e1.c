@@ -49,6 +49,7 @@ struct t32_e1 {
     T32Vui vui;                          /* the next IDR's VUI */
     int vui_pend;
     int vui_app;                         /* the video signal is the application's (#2553) */
+    int vui_lib;                         /* x->vui carries the signal the library wrote (#2584) */
     int auto_vui;                        /* IMP_Encoder_SetAutoVui (#930) */
     uint32_t auto_vui_last;              /* the frame gamut the VUI was last set for (-1: none yet) */
     IMPEncoderH264Vui v4, v4_pend;       /* getter images: in effect / from the next IDR */
@@ -211,7 +212,20 @@ static void e1_vui_range(struct t32_e1 *x)
         x->v4_pend.vuiVideoSignal.transfer_characteristics = x->v5_pend.vuiVideoSignal.transfer_characteristics = 1;
         x->v4_pend.vuiVideoSignal.matrix_coefficients = x->v5_pend.vuiVideoSignal.matrix_coefficients = m;
     }
+    x->vui_lib = 1;
     x->vui_pend = 1;
+}
+
+/* #2584: a Set that sends back the library's own video signal (Get, change another field, Set) does not make the
+ * application the owner of the tags: the signal block equals what the library wrote */
+static int e1_signal_is_lib(const struct t32_e1 *x, unsigned sig, unsigned fmt, unsigned full, unsigned desc,
+                            unsigned prim, unsigned trans, unsigned mat, int colour)
+{
+    if (!x->vui_lib || x->vui_app || !x->vui.signal || !sig)
+        return 0;
+    if (fmt != x->vui.format || full != x->vui.full)
+        return 0;
+    return !colour || (desc == x->vui.desc && prim == x->vui.prim && trans == x->vui.trans && mat == x->vui.matrix);
 }
 
 int OpenIMP_T32_E1AtIdr(int encChn, T32Vui *vui)
@@ -348,7 +362,7 @@ int IMP_Encoder_SetH264Vui(int encChn, const IMPEncoderH264Vui *v)
     struct t32_e1 *x;
     IMPEncoderH264Vui *g;
     uint32_t w, h, n, d, a, b, t, ovs;
-    int rc;
+    int rc, lib;
 
     if (encChn < 0 || encChn > 15)
         return T32_ENC_ERR_CHN;
@@ -363,6 +377,10 @@ int IMP_Encoder_SetH264Vui(int encChn, const IMPEncoderH264Vui *v)
             x->v5_pend = x->v5;
         }
         g = &x->v4_pend;
+        lib = e1_signal_is_lib(x, v->vuiVideoSignal.video_signal_type_present_flag, v->vuiVideoSignal.video_format,
+                               v->vuiVideoSignal.video_full_range_flag, v->vuiVideoSignal.colour_description_present_flag,
+                               v->vuiVideoSignal.colour_primaries, v->vuiVideoSignal.transfer_characteristics,
+                               v->vuiVideoSignal.matrix_coefficients, 1);
 #if defined(PLATFORM_T33)
         x->vui.sar_w = v->vuiAspectRatio.aspect_ratio_info_present_flag ? v->vuiAspectRatio.sar_width : 0;
         x->vui.sar_h = v->vuiAspectRatio.aspect_ratio_info_present_flag ? v->vuiAspectRatio.sar_height : 0;
@@ -388,7 +406,7 @@ int IMP_Encoder_SetH264Vui(int encChn, const IMPEncoderH264Vui *v)
             || x->vui.signal            /* 2.2.0 takes the fields without the flag */
 #endif
            )
-            x->vui_app = 1;
+            x->vui_app = !lib;
         ovs = v->vuiAspectRatio.overscan_info_present_flag ? v->vuiAspectRatio.overscan_appropriate_flag + 1u : 0u;
         x->vui.overscan = ovs == 1 || ovs == 2;
         x->vui.overscan_ok = ovs == 2;
@@ -550,7 +568,7 @@ int IMP_Encoder_SetH265Vui(int encChn, const IMPEncoderH265Vui *v)
 #if !defined(PLATFORM_T33)
     unsigned a;
 #endif
-    int rc;
+    int rc, lib;
 
     if (encChn < 0 || encChn > 15)
         return T32_ENC_ERR_CHN;
@@ -565,6 +583,10 @@ int IMP_Encoder_SetH265Vui(int encChn, const IMPEncoderH265Vui *v)
             x->v5_pend = x->v5;
         }
         g = &x->v5_pend;
+        lib = e1_signal_is_lib(x, v->vuiVideoSignal.video_signal_type_present_flag, v->vuiVideoSignal.video_format,
+                               v->vuiVideoSignal.video_full_range_flag, v->vuiVideoSignal.colour_description_present_flag,
+                               v->vuiVideoSignal.colour_primaries, v->vuiVideoSignal.transfer_characteristics,
+                               v->vuiVideoSignal.matrix_coefficients, 1);
 #if defined(PLATFORM_T33)
         x->vui.aspect_idc = v->vuiAspectRatio.aspect_ratio_info_present_flag ? v->vuiAspectRatio.aspect_ratio_idc : 0;
 #else
@@ -580,7 +602,8 @@ int IMP_Encoder_SetH265Vui(int encChn, const IMPEncoderH265Vui *v)
         x->vui.units = v->vuiTimeInfo.num_units_in_tick;
         x->vui.scale = v->vuiTimeInfo.time_scale;
         x->vui.no_timing = !x->vui.units || !x->vui.scale;
-        x->vui.signal = x->vui_app = v->vuiVideoSignal.video_signal_type_present_flag ? 1 : 0;
+        x->vui.signal = v->vuiVideoSignal.video_signal_type_present_flag ? 1 : 0;
+        x->vui_app = x->vui.signal && !lib;
         x->vui.format = v->vuiVideoSignal.video_format > 5 ? 5 : v->vuiVideoSignal.video_format;
         x->vui.full = v->vuiVideoSignal.video_full_range_flag ? 1 : 0;
 #if !defined(PLATFORM_T33)
