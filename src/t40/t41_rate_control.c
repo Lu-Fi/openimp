@@ -1189,7 +1189,12 @@ static int openimp_t41_rate_control_complete_filler(
     OpenIMPT41RateControlWindow window = controller->window;
     OpenIMPT41RateControlPSelector selector = controller->selector;
     OpenIMPT41RateControlPModelUpdater updater = controller->updater;
-    int32_t qp = selector.models.current_qp;
+    /* o0OI 0xffbdc..0xffbe8 stores QP + I/P delta as it is and o1II limits
+     * it after its own step (0x10528c..0x1052ac): a small I picture coded at
+     * max_qp 48 leaves 48 + 2 - 2 = 48 */
+    int32_t qp = is_idr && updater.coded_i_qp_valid
+        ? updater.coded_i_qp + (int32_t)updater.feedback_model_bound_distance
+        : selector.models.current_qp;
     int32_t step = openimp_t41_rate_control_filler_step(
         openimp_t41_rate_control_steer_to_start(controller, feedback), qp,
         (int32_t)controller->initial_i_qp);
