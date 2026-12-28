@@ -14,6 +14,7 @@
 
 #include <imp/imp_common.h>
 #include <imp/imp_encoder.h>
+#define OPENIMP_CSC_WORD_OWN 1
 
 #include "openimp_csc_range.h"
 #include "t32/openimp_t32_enc_e1.h"
@@ -258,14 +259,55 @@ static void matrix(const char *name, int codec, int app, int want)
     }
 }
 
+/* #2572: the CSC block word of the ISP, 0xb048 = p6 << 10 | p7 << 20 | p5, Y row of the mode the bin selected */
+static uint32_t csc_block_word;
+uint32_t openimp_t32_csc_word(void)
+{
+    return csc_block_word;
+}
+
+#define YROW(a, b, c) (((uint32_t)(b) << 10) | ((uint32_t)(c) << 20) | (uint32_t)(a))
+#define W_BT601 YROW(0x132, 0x259, 0x75)
+#define W_BT709 YROW(0xda, 0x2dc, 0x4a)       /* 0x04AB70DA, measured on .136 and .122 */
+#define W_BT2020 YROW(0x10d, 0x2b6, 0x3d)
+
+static void bin_cases(void)
+{
+    static const struct { const char *name; uint32_t word; int want; } c[] = {
+        { "bin mode BT.601", W_BT601, 5 },
+        { "bin mode BT.709 (0x04AB70DA)", W_BT709, 1 },
+        { "bin mode BT.2020", W_BT2020, 9 },
+        { "bin mode unknown Y row", YROW(0x80, 0x300, 0x40), 2 },
+        { "block not readable", 0, 2 },
+    };
+    unsigned i;
+    int codec;
+
+    if (W_BT709 != 0x04AB70DAu) {
+        printf("FAIL measured word %08x\n", (unsigned)W_BT709);
+        fails++;
+    }
+    for (codec = 1; codec <= 2; codec++)
+        for (i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+            openimp_csc_set(0, 6, 0, 0.0f);
+            __atomic_store_n(&openimp_csc_matrix, 0, __ATOMIC_RELAXED);     /* no application call yet */
+            csc_block_word = c[i].word;
+            chan(codec);
+            matrix(c[i].name, codec, 0, c[i].want);
+        }
+    csc_block_word = W_BT601;
+}
+
 static void matrix_cases(void)
 {
     int codec;
 
+    csc_block_word = W_BT601;
+
     for (codec = 1; codec <= 2; codec++) {
         openimp_csc_set(0, 6, 0, 0.0f);
         chan(codec);
-        matrix("first IDR (BT.601)", codec, 0, 5);
+        matrix("first IDR (BT.601 block)", codec, 0, 5);
         openimp_csc_set(2, 6, 0, 0.0f);
         matrix("CSC BT.709", codec, 0, 1);
         openimp_csc_set(5, 6, 0, 0.0f);
@@ -358,6 +400,7 @@ int main(void)
     range_cases();
     unsetenv("OPENIMP_VUI_MATRIX");
     matrix_cases();
+    bin_cases();
 
     printf("%s: %d failure(s)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
