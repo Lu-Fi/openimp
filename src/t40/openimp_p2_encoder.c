@@ -9806,8 +9806,8 @@ int IMP_Encoder_SetChnQp(int channel, int qp_value)
 /* Vendor T41 1.2.6 IMP_Encoder_SetChnRoiAttr / GetChnRoiAttr (T40 1.3.1: the same
  * windows; on by default, OPENIMP_T40_ROI=0 off, see codec-t40.c): the windows
  * go into the macroblock QP table of the AVC encoder from the next picture
- * on (src/t40/codec-t40.c avpu_t41_roi_apply).  H.265, absolute QP and
- * windows outside the picture are refused. */
+ * on (src/t40/codec-t40.c avpu_t41_roi_apply, avpu_t31_roi_apply).  Refused:
+ * windows outside the picture, H.265 on T40 / T41, absolute QP on T41. */
 extern int AL_Codec_Encode_SetRoiAttr(void *codec, const void *roi_attr);
 
 int IMP_Encoder_SetChnRoiAttr(int channel, IMPEncoderRoiAttr *attr)
@@ -9825,7 +9825,11 @@ int IMP_Encoder_SetChnRoiAttr(int channel, IMPEncoderRoiAttr *attr)
         return -1;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
-    if (ch->codec_type != IMP_ENC_TYPE_AVC) {
+    if (ch->codec_type != IMP_ENC_TYPE_AVC
+#if defined(PLATFORM_T31)
+        && ch->codec_type != IMP_ENC_TYPE_HEVC      /* #2601 */
+#endif
+        ) {
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }

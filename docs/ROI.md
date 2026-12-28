@@ -119,13 +119,13 @@ Measured on a T31 test camera (cam-D) (sc4336p, 2560x1440): bit 25 alone = absol
 table (an entry 0 is QP 0), bit 24 alone = no effect, both = relative table.
 OpenIMP always uses the relative table. An absolute window (`mode =
 IMP_ROI_QPMODE_FIXED_QP`, QP 0..51) is written as the difference to the
-picture QP of the last command and rewritten when that QP changes: exact under
-FixQP, one picture late under CBR/VBR. Delta windows take -26..25 (the vendor T41 range; `SetChnRoiAttr` returns -1
+picture QP of the last command and rewritten when that QP changes: exact against
+the slice QP. Delta windows take -26..25 (the vendor T41 range; `SetChnRoiAttr` returns -1
 outside, it used to take -32..31). A window
 covers every macroblock it touches; with overlapping windows the higher index
 wins. The table is rewritten (and flushed) only when the windows or, with an
 absolute window, the picture QP change; with no window the command and EP2
-are as before. `OPENIMP_T31_ROI=0` refuses `SetChnRoiAttr`. H.264 only.
+are as before. `OPENIMP_T31_ROI=0` refuses `SetChnRoiAttr`.
 
 Results (`tools/roitest`, night/IR, region 768x512 at (896,464), 10 fps):
 
@@ -163,9 +163,11 @@ with the slice QP of that picture) therefore guarantee:
   against the picture QP first);
 - the spread of all deltas, uncovered macroblocks counting as 0, is **at
   most 25**; if it is larger the higher QPs are lowered (quality wins);
-- picture QP + delta stays in **0..51** and in the rate control's
-  **min_qp..max_qp** (T31/T41-style table; positive deltas above max_qp were
-  only capped by the hardware before, now the table says what happens);
+- picture QP + delta stays in **0..51**. Since 2026-12-28 (#2601) the rate
+  control's min_qp..max_qp no longer limits a window on T31 / T40 / T41: the
+  window acts relative to the slice QP, also below min_qp and above max_qp, as
+  on T10 / T20. Before, a stream that sat at min_qp (every still scene) ignored
+  each negative delta;
 - Helix absolute QPs lie in `[max_qp - 25, min_qp + 25]` of the picture
   (T21/T30/T10 command lists: slice QP -12/+13, which is also the saturation
   seen on the T21; T20: the `max_qp_cap`), so every macroblock QP is within
@@ -175,11 +177,41 @@ Requests beyond that are clamped, a one-time warning is logged
 (`ROI: requested QP delta ... clamped`), `SetChnRoiAttr` (T31, T41) returns -1
 for a delta outside -26..25 or an absolute QP outside 0..51. The T31/T41
 table is rewritten when the picture QP changes and the clamp depends on it
-(absolute window, or a delta that touched the QP range). Under CBR/VBR the
-picture QP is the one of the last command, so the clamp can be one picture
-late. Host test: `tests/t31/roi_clamp_test.c` (fuzz of 20000 random window
+(absolute window, or a delta that touched 0..51), on T31 / T40 before the same
+picture is coded. Host test: `tests/t31/roi_clamp_test.c` (fuzz of 20000 random window
 sets, every table is walked like the encoder and checked against -26..25).
 T23 (native Helix) uses the same `Helix_H264_RoiSanitize` as T21.
+
+## QP range of the EP2 header (T31, T40, T41; #2601)
+
+The AVPU clamps the QP of every coded macroblock to EP2 header word 4
+(`max << 24 | min << 16 | 0x302`). The vendor writes it before **every**
+picture from the channel's current window (`encode1` -> `AL_UpdateAutoQpCtrl`:
+T31 1.1.6 +0x3304, T40 1.3.1 +0x3054, T41 1.2.5 +0x23dc, there per picture
+type; iMinQP at least 10). OpenIMP wrote it once, at the first picture, so
+after a live `SetChnQpBounds` the slice QP changed but every coded macroblock
+stayed in the old range. It is now written before every picture. While a
+window or a map is active the range is opened by the largest deltas of the
+table. Side effect: the encoder's own row control may use that wider range
+outside the window too.
+
+T31, 640x360 CBR, QP of the macroblocks on I pictures (static scene; P
+pictures are skip macroblocks there and show nothing):
+
+| min_qp | window | QP in the window | rest |
+|---|---|---|---|
+| 35 | off | 35.4 | 34.9 |
+| 35 | -6 / -10 / -15 | 29.4 / 25.2 / 20.1 | 33..34 |
+| 35 | +10 | 42.9 | 35.5 |
+| 35 | absolute 28 | 28.1 | 34.3 |
+| 20 | off / -10 | 20.3 / 11.4 | 20..21 |
+| 5 (live, was 20) | off | 14.3 | 15.1 |
+
+**H.265 on T31** takes the windows too: 8 bytes per 32x32 CTB, bytes 0..4 the
+QP; a window covers every CTB it touches. Checked with `tools/roitest`
+(`ROITEST_H265=1`): detail in the window at off / -10 / +12 / absolute 20 =
+14.4 / 17.0 / 8.8 / 17.6, the rest unchanged, two windows at once, no decoder
+message. H.265 on T40 / T41 is still refused.
 
 ## T23 (native Helix, branch `claude/t23-roi`)
 

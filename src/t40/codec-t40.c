@@ -2006,6 +2006,93 @@ static int avpu_t40_ep3_refresh(ALAvpuContext *ctx, int fd)
 }
 #endif
 
+/* EP2 header word 4: the legal QP range max << 24 | min << 16 | 0x302.  The
+ * AVPU clamps the QP of every coded macroblock / CU to it, whatever the slice
+ * QP and the ROI table say. */
+static uint32_t avpu_ep2_range_word(const ALAvpuContext *ctx, int is_idr)
+{
+    uint32_t mn = ctx->min_qp;
+    uint32_t mx = ctx->max_qp;
+
+#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
+    /*
+     * T31 (and T40, vendor capture) disables HWRC for FixQP and leaves EP2's legal QP range at the
+     * OEM defaults (0..51).  Pinning both fields to the configured QP is
+     * a T40-shaped interpretation that changes the IDR transform state.
+     */
+    if (ctx->rc_mode == HW_RC_MODE_FIXQP)
+        return 0x33000302u;
+#endif
+#if defined(PLATFORM_T41)
+    /* FixQP pins the range to the QP; a ROI window opens it (avpu_t41_roi_apply) */
+    if (ctx->rc_mode == HW_RC_MODE_FIXQP && ctx->roi_table_on)
+        return 0x33000302u;
+    if (is_idr && ctx->t41_qp_i_set) {
+        mn = ctx->t41_qp_i_min;
+        mx = ctx->t41_qp_i_max;
+    }
+#endif
+    (void)is_idr;
+    /* AL_Common_Encoder_ComputeRCParam raises iMinQP to 10 in the three
+     * libraries (T31 1.1.6 +0x2200, T40 1.3.1 +0x1da8, T41 1.2.5 +0x1b04) */
+    if (ctx->rc_mode != HW_RC_MODE_FIXQP) {
+        if (mn < 10u)
+            mn = 10u;
+        if (mx < mn)
+            mx = mn;
+        /* A ROI window acts relative to the slice QP also below min_qp and
+         * above max_qp, as the Helix encoders of T10 / T20 do: open the range
+         * by the largest deltas of the table (beyond vendor, #2601). */
+        if (ctx->roi_table_on) {
+            int lo = (int)mn + (ctx->roi_req_min < 0 ? ctx->roi_req_min : 0);
+            int hi = (int)mx + (ctx->roi_req_max > 0 ? ctx->roi_req_max : 0);
+
+            mn = lo < 0 ? 0u : (uint32_t)lo;
+            mx = hi > 51 ? 51u : (uint32_t)hi;
+        }
+    }
+    return ((mx & 0xffu) << 24) | ((mn & 0xffu) << 16) | 0x302u;
+}
+
+static size_t avpu_ep2_offset(const ALAvpuContext *ctx)
+{
+    size_t offset = (size_t)ctx->interm_ep1_size +
+                    (size_t)ctx->interm_wpp_size;
+
+#if defined(PLATFORM_T41)
+    /* The T41 intermediary manager reserves 0x100 bytes between the WPP
+     * state and EP2.  Both captured channels pass the post-gap address. */
+    offset += 0x100u;
+#endif
+    return offset;
+}
+
+/* Before every picture, as the vendor: encode1 calls AL_UpdateAutoQpCtrl
+ * with the channel's current window (T31 1.1.6 lib_encoder +0x32dc..0x3304,
+ * T40 1.3.1 +0x3048..0x3054, T41 1.2.5 +0x23a4..0x23dc per picture type).
+ * Writing it only at the first picture kept the window of CreateChn: after a
+ * live SetChnQpBounds every coded macroblock, also in a ROI window, stayed
+ * inside the old range (#2601).  Returns 1 when the word changed. */
+static int avpu_ep2_range_refresh(ALAvpuContext *ctx, int is_idr)
+{
+    size_t offset = avpu_ep2_offset(ctx) + 0x10u;
+    uint8_t *p;
+    uint32_t want, have;
+
+    if (!ctx->interm_buf.map || !ctx->interm_ep2_size ||
+        offset + sizeof(want) > ctx->interm_buf.size)
+        return 0;
+    p = (uint8_t *)ctx->interm_buf.map + offset;
+    want = avpu_ep2_range_word(ctx, is_idr);
+    memcpy(&have, p, sizeof(have));
+    if (have == want)
+        return 0;
+    memcpy(p, &want, sizeof(want));
+    (void)avpu_flush_dma_buf(ctx->fd, "ep2_range", &ctx->interm_buf,
+                             offset + sizeof(want));
+    return 1;
+}
+
 static int avpu_t40_init_ep2(ALAvpuContext *ctx)
 {
     static const uint32_t seed_words[4] = {
@@ -2021,34 +2108,14 @@ static int avpu_t40_init_ep2(ALAvpuContext *ctx)
     if (!ctx || !ctx->interm_buf.map)
         return -1;
 
-    offset = (size_t)ctx->interm_ep1_size +
-             (size_t)ctx->interm_wpp_size;
-#if defined(PLATFORM_T41)
-    /* The T41 intermediary manager reserves 0x100 bytes between the WPP
-     * state and EP2.  Both captured channels pass the post-gap address. */
-    offset += 0x100u;
-#endif
+    offset = avpu_ep2_offset(ctx);
     if (offset + sizeof(seed_words) + sizeof(bounds_word) >
         ctx->interm_buf.size)
         return -1;
 
     destination = (uint8_t *)ctx->interm_buf.map + offset;
     memcpy(destination, seed_words, sizeof(seed_words));
-#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
-    if (ctx->rc_mode == HW_RC_MODE_FIXQP) {
-        /*
-         * T31 (and T40, vendor capture) disables HWRC for FixQP and leaves EP2's legal QP range at the
-         * OEM defaults (0..51).  Pinning both fields to the configured QP is
-         * a T40-shaped interpretation that changes the IDR transform state.
-         */
-        bounds_word = 0x33000302u;
-    } else
-#endif
-    {
-        bounds_word = ((ctx->max_qp & 0xffu) << 24) |
-                      ((ctx->min_qp & 0xffu) << 16) |
-                      0x00000302u;
-    }
+    bounds_word = avpu_ep2_range_word(ctx, 1);
     memcpy(destination + sizeof(seed_words), &bounds_word,
            sizeof(bounds_word));
     return 0;
@@ -4329,36 +4396,21 @@ static int avpu_t31_roi_disabled(void)
 }
 #endif
 
-/* FixQP pins min_qp = max_qp to the picture QP, but the hardware takes the
- * table entry as it is (measured: QP 10 / 51 windows under FixQP 30), so the
- * RC range must not clamp the entries there. */
-static void avpu_t31_roi_qp_range(const ALAvpuContext *ctx, uint32_t *mn,
-                                  uint32_t *mx)
-{
-    if (ctx->rc_mode == HW_RC_MODE_FIXQP) {
-        *mn = 0u;
-        *mx = 51u;
-    } else {
-        *mn = ctx->min_qp;
-        *mx = ctx->max_qp;
-    }
-}
-
 static void avpu_t31_roi_apply(ALAvpuContext *ctx)
 {
-    uint32_t rmin, rmax;
-
     uint32_t cols, rows, i, mb;
     uint8_t *table;
     int any = 0, absolute = 0;
     AvpuRoiResult res;
+    uint32_t shift = ctx->codec_hevc ? AVPU_T31_HEVC_LOG2_CTB : 4u;
+    uint32_t stride = ctx->codec_hevc ? 8u : 1u;
 
-    if (!ctx->roi_pending || ctx->codec_hevc || !ctx->interm_buf.map)
+    if (!ctx->roi_pending || !ctx->interm_buf.map)
         return;
-    cols = (ctx->enc_w + 15u) >> 4;
-    rows = (ctx->enc_h + 15u) >> 4;
+    cols = (ctx->enc_w + (1u << shift) - 1u) >> shift;
+    rows = (ctx->enc_h + (1u << shift) - 1u) >> shift;
     mb = cols * rows;
-    if (ctx->interm_ep2_size < 0x40u + mb)
+    if (ctx->interm_ep2_size < 0x40u + stride * mb)
         return;
     table = (uint8_t *)ctx->interm_buf.map + ctx->interm_ep1_size +
             ctx->interm_wpp_size + 0x40u;
@@ -4372,15 +4424,34 @@ static void avpu_t31_roi_apply(ALAvpuContext *ctx)
     }
     /* the 0x40-byte header holds the auto-QP seed and the legal QP range
      * (avpu_t40_init_ep2); zeroing it makes every picture QP 0 */
-    avpu_t31_roi_qp_range(ctx, &rmin, &rmax);
-    avpu_roi_fill(table, 1u, 6u, cols, rows, ctx->roi_win, 10u,
-                  ctx->roi_base_qp, rmin, rmax, 0, &res);
+    if (ctx->codec_hevc) {
+        /* H.265: 8 bytes per 32x32 CTB, bytes 0..4 (the CTB and its four
+         * 16x16 parts) carry the QP (AL_RoiMngr_FillBuff, the watermark's
+         * entries): a window covers every CTB it touches */
+        AvpuRoiWin win[10];
+
+        for (i = 0; i < 10u; i++) {
+            const AvpuRoiWin *w = &ctx->roi_win[i];
+
+            win[i] = *w;
+            win[i].x = (w->x >> shift) << 4;
+            win[i].y = (w->y >> shift) << 4;
+            win[i].w = (((w->x + w->w + 31u) >> shift) << 4) - win[i].x;
+            win[i].h = (((w->y + w->h + 31u) >> shift) << 4) - win[i].y;
+        }
+        avpu_roi_fill(table, 8u, 6u, cols, rows, win, 10u,
+                      ctx->roi_base_qp, 0u, 51u, 0, &res);
+        for (i = 0; i < mb; i++)
+            memset(table + 8u * i + 1u, table[8u * i], 4u);
+    } else
+        avpu_roi_fill(table, 1u, 6u, cols, rows, ctx->roi_win, 10u,
+                      ctx->roi_base_qp, 0u, 51u, 0, &res);
     /* SetChnMapRoi (T40): the per-block deltas replace the window value,
      * cut to the same limits */
-    if (ctx->roi_map && ctx->roi_map_n == mb) {
+    if (!ctx->codec_hevc && ctx->roi_map && ctx->roi_map_n == mb) {
         int lo, hi;
 
-        avpu_roi_limits(ctx->roi_base_qp, rmin, rmax, &lo, &hi);
+        avpu_roi_limits(ctx->roi_base_qp, 0u, 51u, &lo, &hi);
         any = 1;
         for (i = 0; i < mb; i++) {
             int d = ctx->roi_map[i];
@@ -4410,7 +4481,7 @@ static void avpu_t31_roi_apply(ALAvpuContext *ctx)
               any ? "set" : "cleared", cols, rows, ctx->roi_base_qp);
     (void)avpu_flush_dma_buf(ctx->fd, "roi_table", &ctx->interm_buf,
                              ctx->interm_ep1_size + ctx->interm_wpp_size +
-                             0x40u + mb);
+                             0x40u + stride * mb);
 }
 
 /* IMP_Encoder_SetFisheyeEnableStatus, picture part (#357, #402): the vendor
@@ -4484,21 +4555,15 @@ static void avpu_watermark(ALAvpuContext *ctx, uint32_t virt_addr, int is_idr)
     (void)avpu_flush_dma_buf(ctx->fd, "wm_table", &ctx->interm_buf, off + 13u);
 }
 
-/* After the command is built: an absolute window follows the picture QP. */
-static void avpu_t31_roi_track_qp(ALAvpuContext *ctx, const uint32_t *cmd)
+/* The QP of the coming picture: a table with an absolute window, or with a
+ * delta cut by the codec range, is written again when it changes. */
+static void avpu_t31_roi_track_qp(ALAvpuContext *ctx, uint32_t qp)
 {
-    uint32_t qp = (cmd[0x03] >> 16) & 0x3fu;
     int dep;
-    uint32_t rmin, rmax;
 
-    if (!ctx->roi_table_on || qp == ctx->roi_base_qp)
+    if ((!ctx->roi_table_on && !ctx->roi_pending) || qp == ctx->roi_base_qp)
         return;
-    avpu_t31_roi_qp_range(ctx, &rmin, &rmax);
-    /* the table depends on the picture QP when a window is absolute, or
-     * when its delta is (or was) cut by the QP range */
     dep = ctx->roi_absolute || ctx->roi_range_clamped ||
-          (int)qp + ctx->roi_req_max > (int)(rmax ? rmax : 51u) ||
-          (int)qp + ctx->roi_req_min < (int)rmin ||
           (int)qp + ctx->roi_req_max > 51 || (int)qp + ctx->roi_req_min < 0;
     pthread_mutex_lock(&avpu_roi_lock);
     ctx->roi_base_qp = qp;
@@ -4506,6 +4571,17 @@ static void avpu_t31_roi_track_qp(ALAvpuContext *ctx, const uint32_t *cmd)
         ctx->roi_pending = 1;
     pthread_mutex_unlock(&avpu_roi_lock);
 }
+
+/* EP2 of the next picture: ROI windows, watermark, legal QP range. */
+static void avpu_picture_tables(ALAvpuContext *ctx, uint32_t virt_addr,
+                                int is_idr)
+{
+    avpu_t31_roi_track_qp(ctx, avpu_t40_picture_qp(ctx, is_idr));
+    avpu_t31_roi_apply(ctx);
+    avpu_watermark(ctx, virt_addr, is_idr);
+    (void)avpu_ep2_range_refresh(ctx, is_idr);	/* #2601 */
+}
+
 #endif
 
 #if defined(PLATFORM_T41)
@@ -4983,12 +5059,19 @@ static void avpu_t41_roi_apply(ALAvpuContext *ctx)
         /* SetChnMapRoi: the per-block deltas replace the window value */
         if (ctx->roi_map && ctx->roi_map_n == mb)
             for (i = 0; i < mb; i++)
-                if (ctx->roi_map[i])
+                if (ctx->roi_map[i]) {
                     table[4u * i] = (uint8_t)ctx->roi_map[i];
+                    if (ctx->roi_map[i] < res.req_min)
+                        res.req_min = ctx->roi_map[i];
+                    if (ctx->roi_map[i] > res.req_max)
+                        res.req_max = ctx->roi_map[i];
+                }
         /* the map bypassed the clamp in avpu_roi_fill: neighbours -25/+25
          * would be mb_qp_delta 50, invalid H.264 */
         avpu_roi_spread_clamp(table, 4u, 8u, mb, &res);
         avpu_roi_warn_clamped("T41", res.clamped, &res, 0u);
+        ctx->roi_req_min = res.req_min;
+        ctx->roi_req_max = res.req_max;
     }
     ctx->roi_table_on = any;
     /* FixQP: the vendor pins the legal QP range in the EP2 header (word 4,
@@ -5060,6 +5143,7 @@ static int avpu_t41_fill_command(ALAvpuContext *ctx, void *slot,
         !mv_slot_size)
         return -1;
     avpu_t41_roi_apply(ctx);
+    (void)avpu_ep2_range_refresh(ctx, is_idr);	/* #2601 */
 
     maps_base = ctx->rec_buf.phy_addr + luma_size + chroma_size;
     mv_base = maps_base + 2u * map_slot_size + 0x100u;
@@ -6205,7 +6289,7 @@ static void fill_cmd_regs_enc1(const ALAvpuContext* ctx, uint32_t* cmd,
          * use the table (vendor SliceParam+0x6c, picture option
          * AL_OPT_USE_QP_TABLE), bit 24 = table relative (SliceParam+0x6b,
          * channel option bit 0). */
-        if ((!ctx->codec_hevc && ctx->roi_table_on) || ctx->wm_table_on)
+        if (ctx->roi_table_on || ctx->wm_table_on)
             cmd[0x09] |= 0x03000000u;
         if (ctx->codec_hevc)
             avpu_t31_hevc_fill_cmd(ctx, cmd, is_idr);
@@ -10405,9 +10489,12 @@ int AL_Codec_Encode_SetRoiAttr(void *codec, const void *roi_attr)
     const IMPEncoderRoiAttr *attr = (const IMPEncoderRoiAttr *)roi_attr;
     uint32_t i;
 
-    if (enc == NULL || attr == NULL || enc->avpu.codec_hevc ||
-        avpu_t31_roi_disabled())
+    if (enc == NULL || attr == NULL || avpu_t31_roi_disabled())
         return -1;
+#if !defined(PLATFORM_T31)
+    if (enc->avpu.codec_hevc)
+        return -1;
+#endif
     for (i = 0; i < IMP_ENC_ROI_WIN_COUNT; i++) {
         const IMPEncoderRoiWin *w = &attr->st_roi[i];
 
@@ -10418,7 +10505,7 @@ int AL_Codec_Encode_SetRoiAttr(void *codec, const void *roi_attr)
             w->rect.y + w->rect.h > enc->avpu.enc_h)
             return -1;
         if (w->mode == IMP_ROI_QPMODE_DELTA) {
-            /* H.264 mb_qp_delta: -26..25, as the vendor T41 checks */
+            /* mb_qp_delta / CuQpDeltaVal: -26..25, as the vendor T41 checks */
             if (w->qp < -26 || w->qp > 25)
                 return -1;
         } else if (w->mode == IMP_ROI_QPMODE_FIXED_QP) {
@@ -15213,8 +15300,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                     openimp_profile_begin();
 
 #if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
-                avpu_t31_roi_apply(ctx);
-                avpu_watermark(ctx, virt_addr, is_idr);
+                avpu_picture_tables(ctx, virt_addr, is_idr);
                 (void)avpu_t40_ep3_refresh(ctx, fd);	/* #604 */
 #endif
                 fill_cmd_regs_enc1(ctx, cmd, buf_idx, phys_addr, hdr_offset,
@@ -15223,9 +15309,6 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
                 /* #604: latch the first IDR's QP for cmd[0x17] bits 23:16 */
                 if (is_idr && !ctx->hwrc_first_idr_qp)
                     ctx->hwrc_first_idr_qp = (cmd[0x17] & 0x3fu) ? (cmd[0x17] & 0x3fu) : 1u;
-#endif
-#if defined(PLATFORM_T31) || defined(AVPU_T40_NATIVE)
-                avpu_t31_roi_track_qp(ctx, cmd);
 #endif
                 openimp_profile_end(OPENIMP_PROFILE_COMMAND_BUILD,
                                     command_profile);
