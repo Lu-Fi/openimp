@@ -97,8 +97,32 @@ static void expect(const char *what, int avc, int hevc)
     assert(a == avc && h == hevc);
 }
 
+#if HELIX && defined(HELIX_T21_SYNTAX)
+/* #2586: an IDR (also a scene-cut one) carries the SPS of the CSC in use; a P picture leaves it alone */
+static void sps_refresh_case(void)
+{
+    memset(&enc, 0, sizeof(enc));
+    enc.params.width = 1920;
+    enc.params.height = 1080;
+    enc.params.fps_num = 25;
+    enc.params.fps_den = 1;
+    t30_init_parameter_sets(&enc);
+    assert(enc.sps.vui.b_fullrange == 1);
+    openimp_csc_range_set(3, 4, 0);
+    t30_csc_sps_refresh(&enc, 0);
+    assert(enc.sps.vui.b_fullrange == 1);
+    t30_csc_sps_refresh(&enc, 1);
+    assert(enc.sps.vui.b_fullrange == 0);
+    openimp_csc_range_set(0, 4, 0);
+    puts("sps refresh on IDR: ok");
+}
+#endif
+
 int main(void)
 {
+#if HELIX && defined(HELIX_T21_SYNTAX)
+    sps_refresh_case();
+#endif
     unsetenv("OPENIMP_VUI_RANGE");
     expect("start: ISP full range", 1, 1);
     openimp_csc_range_set(1, 4, 0);

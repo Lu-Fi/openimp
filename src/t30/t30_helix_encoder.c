@@ -2538,6 +2538,17 @@ static uint32_t helix_eprc_idr_gops(const HWEncoderParams *hp, int smart)
     return gops > 100u ? 100u : gops;
 }
 
+/* an IDR is about to be coded: new SPS when the application changed the CSC since the last one (#2553) */
+static void t30_csc_sps_refresh(T30HelixEncoder *encoder, int idr)
+{
+    if (idr && (encoder->sps.vui.b_fullrange != (openimp_vui_range() > 0) ||
+                encoder->sps.vui.i_colmatrix != (int)openimp_vui_matrix_or_none())) {
+        t30_init_parameter_sets(encoder);
+        if (t30_generate_headers(encoder) != 0)
+            IMP_LOG_WARN("Encoder", "Helix: new SPS failed");
+    }
+}
+
 /* The scene-cut IDR of i264e_decide_slice_type_and_rd (T23 0x34f94, T21
  * 0x2c018), for the skip types with an IDR period (maxSameSceneCnt > 0):
  * at a GOP boundary from the second one after the IDR on, when the class
@@ -5004,12 +5015,7 @@ t20_picture:
           ;
 #endif
 #if defined(HELIX_T21_SYNTAX)
-    if (idr && (encoder->sps.vui.b_fullrange != (openimp_vui_range() > 0) ||
-                encoder->sps.vui.i_colmatrix != (int)openimp_vui_matrix_or_none())) {
-        t30_init_parameter_sets(encoder);       /* the application changed the CSC (#2553) */
-        if (t30_generate_headers(encoder) != 0)
-            IMP_LOG_WARN("Encoder", "Helix: new SPS failed");
-    }
+    t30_csc_sps_refresh(encoder, idr);
 #endif
 #if defined(HELIX_VENDOR_GOP)
     if (idr)
@@ -5028,6 +5034,7 @@ t20_picture:
 #endif
         && helix_eprc_scene_cut(encoder)) {
         idr = 1;
+        t30_csc_sps_refresh(encoder, idr);      /* #2586: the scene-cut IDR carries the new SPS too */
         encoder->eprc_scene_idrs++;
         if (encoder->eprc_scene_idrs <= 3u ||
             encoder->eprc_scene_idrs % 100u == 0u)
