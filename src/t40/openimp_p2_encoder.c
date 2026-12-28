@@ -9805,9 +9805,10 @@ int IMP_Encoder_SetChnQp(int channel, int qp_value)
 #if defined(PLATFORM_T31) || defined(PLATFORM_T41) || defined(PLATFORM_T40)
 /* Vendor T41 1.2.6 IMP_Encoder_SetChnRoiAttr / GetChnRoiAttr (T40 1.3.1: the same
  * windows; on by default, OPENIMP_T40_ROI=0 off, see codec-t40.c): the windows
- * go into the macroblock QP table of the AVC encoder from the next picture
- * on (src/t40/codec-t40.c avpu_t41_roi_apply, avpu_t31_roi_apply).  Refused:
- * windows outside the picture, H.265 on T40 / T41, absolute QP on T41. */
+ * go into the QP table of the encoder (16x16 macroblocks, H.265 32x32 CTBs)
+ * from the next picture on (src/t40/codec-t40.c avpu_t41_roi_apply,
+ * avpu_t31_roi_apply).  Refused: windows outside the picture, absolute QP on
+ * T41. */
 extern int AL_Codec_Encode_SetRoiAttr(void *codec, const void *roi_attr);
 
 int IMP_Encoder_SetChnRoiAttr(int channel, IMPEncoderRoiAttr *attr)
@@ -9825,11 +9826,8 @@ int IMP_Encoder_SetChnRoiAttr(int channel, IMPEncoderRoiAttr *attr)
         return -1;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
-    if (ch->codec_type != IMP_ENC_TYPE_AVC
-#if defined(PLATFORM_T31)
-        && ch->codec_type != IMP_ENC_TYPE_HEVC      /* #2601 */
-#endif
-        ) {
+    if (ch->codec_type != IMP_ENC_TYPE_AVC &&
+        ch->codec_type != IMP_ENC_TYPE_HEVC) {      /* #2601, #2603 */
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
@@ -9840,8 +9838,8 @@ int IMP_Encoder_SetChnRoiAttr(int channel, IMPEncoderRoiAttr *attr)
     return ret == 0 ? 0 : P2_EC_GRP;
 }
 
-/* Vendor T41 1.2.6 / T40 1.3.1 IMP_Encoder_SetChnMapRoi (docs/ROI.md): AVC
- * only, the map is copied.  The same switch as SetChnRoiAttr guards it
+/* Vendor T41 1.2.6 / T40 1.3.1 IMP_Encoder_SetChnMapRoi (docs/ROI.md): one
+ * byte per 16x16 macroblock, H.265 per 32x32 CTB; the map is copied.  The same switch as SetChnRoiAttr guards it
  * (T40: OPENIMP_T40_ROI=0 turns it off). */
 extern int AL_Codec_Encode_SetMapRoi(void *codec, const void *roi_attr);
 
@@ -9862,7 +9860,8 @@ int IMP_Encoder_SetChnMapRoi(int channel, IMPEncoderMapRoiAttr *attr)
         return ret;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
-    if (ch->codec_type != IMP_ENC_TYPE_AVC) {
+    if (ch->codec_type != IMP_ENC_TYPE_AVC &&
+        ch->codec_type != IMP_ENC_TYPE_HEVC) {
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }

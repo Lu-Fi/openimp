@@ -37,7 +37,8 @@ static uint32_t range(void)
 static uint32_t picture(int is_idr)
 {
 #if defined(PLATFORM_T41)
-    (void)avpu_t41_fill_command(&enc->avpu, cmd, 0, 0x2000000u, is_idr);
+    enc->avpu.frame_number = is_idr ? 0u : 1u;
+    assert(avpu_t41_fill_command(&enc->avpu, cmd, 0, 0x2000000u, is_idr) == 0);
 #else
     avpu_picture_tables(&enc->avpu, 0u, is_idr);
 #endif
@@ -83,6 +84,9 @@ int main(void)
     ctx->stream_bufs_used = 1;
     ctx->stream_bufs[0].phy_addr = 0x5000000;
     ctx->stream_buf_size = 0x40000;
+#if defined(PLATFORM_T41)
+    ctx->cl_entry_size = OPENIMP_T41_CL_SLOT_SIZE;
+#endif
     assert(avpu_t40_init_ep2(ctx) == 0);
     check("CreateChn 20..45", range(), 0x2d140302u);
     check("first picture", picture(1), 0x2d140302u);
@@ -126,8 +130,7 @@ int main(void)
         (void)picture(0);
         check("absolute 15 follows the slice QP at once", t[4 * 40], (15u - qp) & 0x3fu);
         roi.st_roi[1].enable = 0;
-#if defined(PLATFORM_T31)
-        /* H.265: 8 bytes per 32x32 CTB, bytes 0..4 the QP; 40..71 x 8..39 touches CTBs 1, 2 of rows 0, 1 */
+        /* H.265 (#2601 T31, #2603 T40): 8 bytes per 32x32 CTB, bytes 0..4 the QP; 40..71 x 8..39 touches CTBs 1, 2 of rows 0, 1 */
         ctx->codec_hevc = 1;
         memset(&roi, 0, sizeof(roi));
         roi.st_roi[0].enable = 1;
@@ -146,8 +149,71 @@ int main(void)
                 if (t[8 * c + k] != (in ? 0x3au : 0u))
                     check("H.265 table entry", t[8 * c + k], in ? 0x3au : 0u);
         }
-        ctx->codec_hevc = 0;
+#if !defined(PLATFORM_T31)
+        {
+            /* SetChnMapRoi: one byte per CTB on H.265 */
+            static uint8_t map[20 * 12];
+            CodecMapRoiAttr m;
+
+            memset(&roi, 0, sizeof(roi));
+            assert(AL_Codec_Encode_SetRoiAttr(enc, &roi) == 0);
+            memset(&m, 0, sizeof(m));
+            map[21] = (uint8_t)((-7 & 0x3f) << 2 | 2);
+            m.map = map;
+            m.mapSize = 920;
+            assert(AL_Codec_Encode_SetMapRoi(enc, &m) == -1);
+            m.mapSize = sizeof(map);
+            assert(AL_Codec_Encode_SetMapRoi(enc, &m) == 0);
+            (void)picture(0);
+            check("H.265 map entry, CTB 21", t[8 * 21 + 4], 0x39u);
+            check("H.265 map entry, CTB 22", t[8 * 22], 0u);
+            memset(&m, 0, sizeof(m));
+            assert(AL_Codec_Encode_SetMapRoi(enc, &m) == 0);
+        }
 #endif
+        ctx->codec_hevc = 0;
+    }
+#else
+    {
+        /* T41 H.265 (#2603), vendor 1.2.6 on_encoder_group_data_update 0x35a10..0x35de0: 8 bytes per 32x32 CTB,
+         * byte 0 the QP, byte 3 0x20, the size rounded to the nearest CTB */
+        const uint8_t *t = (uint8_t *)ctx->interm_buf.map + ctx->interm_ep1_size + ctx->interm_wpp_size + 0x140;
+
+        ctx->codec_hevc = 1;
+        memset(&roi, 0, sizeof(roi));
+        roi.st_roi[0].enable = 1;
+        roi.st_roi[0].rect.x = 40;
+        roi.st_roi[0].rect.y = 8;
+        roi.st_roi[0].rect.w = 60;
+        roi.st_roi[0].rect.h = 40;
+        roi.st_roi[0].qp = -6;
+        roi.st_roi[0].mode = IMP_ROI_QPMODE_DELTA;
+        assert(AL_Codec_Encode_SetRoiAttr(enc, &roi) == 0);
+        (void)picture(0);
+        for (uint32_t c = 0; c < 20u * 12u; c++) {
+            uint32_t in = c % 20 >= 1 && c % 20 <= 2 && c / 20 == 0;
+
+            for (uint32_t k = 0; k < 8u; k++)
+                if (t[8 * c + k] != (k == 0u ? (in ? 0xfau : 0u) : k == 3u ? 0x20u : 0u))
+                    check("T41 H.265 table entry", t[8 * c + k], k == 0u && in ? 0xfau : 0xffu);
+        }
+        check("T41 H.265: the command reads the table", cmd[152] & 9u, 9u);
+        memset(&roi, 0, sizeof(roi));
+        assert(AL_Codec_Encode_SetRoiAttr(enc, &roi) == 0);
+        (void)picture(0);
+        check("T41 H.265: off again", cmd[152] & 9u, 0u);
+        {
+            ALAvpuContext size = *ctx;
+
+            (void)avpu_interm_layout(&size, 640, 360);
+            check("T41 H.265: EP2 size 0x40 + 8 bytes per CTB", size.interm_ep2_size, 0x40u + 1920u);
+        }
+        ctx->codec_hevc = 0;
+        roi.st_roi[0].enable = 1;
+        roi.st_roi[0].rect.w = 640;
+        roi.st_roi[0].rect.h = 32;
+        roi.st_roi[0].qp = 8;
+        assert(AL_Codec_Encode_SetRoiAttr(enc, &roi) == 0);
     }
 #endif
 #if defined(PLATFORM_T41)
