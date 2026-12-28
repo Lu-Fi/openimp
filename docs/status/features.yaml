@@ -1060,7 +1060,7 @@ features:
       issues:
       - 958
     T21:
-      sym: ✅
+      sym: ✅+
       text: '2026-12-28 (#2553, #2568, beyond vendor, device-tested): the stream headers say full range and BT.601, matching the picture; the vendor writes neither. 2026-11-27 (#958): Helix 0x4010c carries the soc_vpu channel_id like the vendor SliceInit (read from the vendor binaries, host test). main+sub+MJPEG, 25 fps; EMC scratch as vendor (1080p 996 KiB)'
       issues:
       - 958
@@ -1081,13 +1081,13 @@ features:
       sym: ✅
       text: soak 2 h 53, 260,648 frames, 1030/1030 snapshots, 0 errors
     T32:
-      sym: ✅
+      sym: ✅+
       text: '2026-12-28 (#2568, #2572, beyond vendor): the stream headers name the matrix the ISP block converts with (BT.709 with the installed bins, device-tested on the PRJ007 module; range flag #2553 host-tested). 2026-11-25 (T32 re-judge against the PRJ007 device evidence, rule as T33 2026-11-22): 🔧 -> ✅: device apitest on the T32 PRJ007 module (open stack since 2026-11-24, #99): 258 of 258 streamer functions device-proven (openimp next 0b8561db), vendor libimp 2.2.0 A/B on the same module as reference (#855); H.264 P pictures as small as vendor 2.2.0 after #882 / #885 (padding rows repeat the last row), GetFrame packed NV12 like the vendor (#880). 2026-11-11 night: IVDC direct mode (#301, #348): channel 0 hands frames to the encoder over the IVDC line buffer like vendor libimp 2.2.0 (H.264 5/5 and JPEG 3/3 streams decode in QEMU, ioctl sequence and HERA lists equal to the vendor except addresses); OpenIMP T32 also runs on the vendor tx-isp ko. Earlier: planned: H.264 on HERA, decodable I+P stream in QEMU, command lists equal to vendor libimp 2.2.0 except addresses, fixed QP (#293); rate control is #295. QEMU only (OpenIMP T32 build, vendor 2.x kernel ABI, open-tx-isp driver/t32), no T32 camera yet'
       issues:
       - 293
       - 295
     T33:
-      sym: ✅
+      sym: ✅+
       text: '2026-12-28 (#2568, #2572, beyond vendor): the stream headers name the matrix the ISP block converts with (BT.709 with the installed bins, device-tested on the T33L module; range flag #2553 host-tested). 2026-11-22 (QEMU against vendor 2.0.2.1, #784): GDR (intra refresh) and P-skip fields reach the H.264 controller (per-MB flag maps byte-equal to the vendor), RC trigger level and SuperFrame thresholds applied at the next IDR, Crop in SPS. No symbol change. 2026-11-21: H.264 rate control reads the HERA statistics registers and IDR row sizes (#706); pictures over one 250 KiB HERA section are no longer lost (#742). No symbol change. Earlier: 2026-11-17 (#99, device API test on the T33L module, bench, no light box; installed ko = open-tx-isp next f96210bc, OpenIMP libimp next 42bb79db and the installed 11-14 libimp, same result; no flash, no reboot, apitest all areas): PASS 476 / FAIL 11 / N/A 13 / SKIP 37, 227 API cells qemu -> dev (streamer functions that work 18 -> 143 of 258), 0 oops; Encoder H.264 cases (SPS / PPS / IDR parsed, RC, GOP, QP, ROI, user data, stream buffer): 108 PASS / 2 FAIL in area enc (the FAILs are #522 SetChnMaxPictureSize on H.264 and H.265). Bench run 2026-11-17 (run-t33-1117-bench2): H.264 CBR 1000 / 2000 and FixQP 25 / 35 decode with 0 errors, CBR measured 2077 kbps at 2000 (vendor 2064), bitrate step 2000 -> 4000 measured 4140 kbps; FixQP picture sizes differ strongly from the vendor (QP 25: open 2847 kbps, P 9956 B, vendor 18384 kbps, P 85522 B; QP 15 gives RTSP 503, #671). No symbol change. Evening 2026-11-14 (#393, timps image): RTSP main 1080p + sub 360p decode with 0 errors, WHEP 120 s (2991 frames, 0 decode errors) with RTSP in parallel, 10 min at 25.2 fps. T33L module, 2026-11-14 (#393): open stack on hardware (thingino image, OpenIMP next ec769173, open-tx-isp 3cbecef7b): raptor main 1920x1080 H.264 and timps /ch0 decode clean with a real picture (same scene as the vendor libimp 2.0.2.1 on the same module, vendor 200/200 streams), 10 min main+sub soak 0 drops 0 oops; HW apitest enc area run (462 PASS / 12 FAIL overall, same as QEMU); open: RC parameter cases #522. Earlier QEMU: H.264 on HERA v1.6 in QEMU (#391): command lists equal to vendor libimp 2.0.2.1 word for word (24 lists, 7 sizes, QP 30/40, I and P; compressed reconstruction area, core emulation prevention), FIXQP and CBR streams decode clean with Y SSIM like the vendor''s on the same scene; stream buffers in process memory and one shared HERA section buffer as the vendor, so 1080p fits the T33L rmem. QEMU (OpenIMP T33 build, vendor 3.10.14 kernel)'
       issues:
       - 391
@@ -1096,7 +1096,7 @@ features:
       - 706
       - 742
     T40:
-      sym: ✅
+      sym: ✅+
       text: '2026-12-28 (#2553, beyond vendor, device-tested): the stream headers say full range, matching the picture data. 2026-11-15 (#604, #610, Eufy T40XP light box 3000 K, vendor 1.3.1 against open, same exposure): the H.264 CBR hardware-RC command words (cmd[0x17] QP window, cmd[0x18] on every IDR and the next P, cmd[0x2d] slot) and EP3 targets equal the vendor, and CreateChn hands the CBR eRcOptions to the codec like the vendor: CBR 1000 I 57446 -> 57480 B (vendor -> open), picture QP within 2 of the vendor on 141 of 150 pictures (was 122), CBR 2000 149/150 (was 55). The earlier -1 dB PSNR was a measurement offset (the CBR clips were brighter than the QP15 reference). No symbol change. Earlier: 2026-11-14 (#495, #443, Eufy T40XP, box 5000 K, device-tested, OpenIMP next 71aa6ddc): the AVC FixQP lambda table (intra lane), the intra-only lambdas (first picture only), the GOP-IDR command words and the GOP count after RequestIDR now equal the vendor 1.3.1 (command lists, EP1 and EP2 header captured at every AVPU push on both stacks: word-equal except buffer-layout words). FixQP 25 1080p: I picture 100,180 -> 81,516 B (vendor 75,163), P 6,705 B (5,852); at the same manual exposure the encoder output equals the vendor (I 76,108 / 76,198 B, P +1.5 %, SSIM 0.9939 / 0.9938). The remaining auto-mode gap (CBR 2000 SSIM 0.9826 against 0.9861) is the AE working point (#498), not the encoder. GOP length in whole seconds and the GOP restart after a GOP / rate / day-night change as the vendor glue (#455 #456 #484 #485). HEVC keeps the T31 FixQP table (not captured). Earlier: open driver 2026-10-18/19 (Eufy T40XP): ch0 1080p CBR 2000 + ch1 640x360, 300 s, 6001 frames each, 0 decode errors, 0 oops; 10-min timps runs ch0+ch1 at 20 fps; encoder parity with the vendor library (`claude/t40-rc`, `t40-rc2`, measured 2026-10-11 on the vendor ISP driver): CBR 500..6000 kbit/s within 1-3 % of the vendor, 360p about equal, 4K FixQP30 +4 %; pack timestamps come from the frame record (e2a74cb). Open: 4K IDR about 2.5x the vendor size, frame size 16-line aligned (353280 B vs 345600 B)'
       issues:
       - 443
@@ -1105,7 +1105,7 @@ features:
       - 604
       - 610
     T41:
-      sym: ✅
+      sym: ✅+
       text: '2026-12-28 (#2553, #2554, beyond vendor, device-tested): the stream headers say full range and follow the CSC of the ISP (BT.709 at start). cam-F with the fully open stack: main stream High profile 1920x1080 (earlier undecodable 1080p was the rmem exhaustion, fixed by the rmem best-fit), sub stream ok, no oops; repo docs: 2560×1440 H.264 verified on a different T41 device'
   extra: '- **Encoder path with a test pattern (2026-10-19, `claude/testbild`, hook not yet merged, host-fed pattern at the FrameSource, device runs):** T40/T41 H.264 1080p/720p/360p luma PSNR 56-57 dB, SSIM >= 0.998, chroma bit-exact, checker 16/235 exact, I2D 90 as well; T20/T21/T23/T31 H.264 luma PSNR 51-66 dB, bar chroma difference 0, no colour swap or orientation error. T23 H.264 320x180: P-frame job timeout (also without the pattern, open).'
 - n: 23
@@ -1137,7 +1137,7 @@ features:
       issues:
       - 604
     T32:
-      sym: ✅
+      sym: ✅+
       text: '2026-12-28 (#2568, #2572, beyond vendor): the H.265 headers name the matrix of the ISP block (device-tested on the PRJ007 module). 2026-11-25 (T32 device run, .136, #99): 🔧 -> ✅: apitest enc H.265 stream on the module: 100 frames, VPS/SPS/PPS/IDR present, the dump decodes clean with ffmpeg (hevc Main 640x360, 100 of 100 frames), 234297 bytes against 233914 bytes of the vendor libimp 2.2.0 on the same ko (0.2 %), apitest enc 128/2 = 128/2 (the 2 GetPool fails are APITEST_NOPOOL on both). Not run through timps (codec h265). Earlier: 2026-11-25 (T32 re-judge against the PRJ007 device evidence, rule as T33 2026-11-22): stays 🔧: H.265 has no T32 device run of its own yet. 2026-11-21: H.265 rate-control registers added to the HERA list (revision 6 slice block, #720). No symbol change. Earlier: in development (T32, not a release gate): H.265 on HERA in QEMU, lists and headers equal to vendor 2.2.0, fixed QP (#294); rate control is #295. QEMU only (OpenIMP T32 build, vendor 2.x kernel ABI, open-tx-isp driver/t32), no T32 camera yet'
       issues:
       - 294
@@ -1154,14 +1154,14 @@ features:
       - 912
     T40:
       sym: ✅
-      text: '2026-12-28 (#2553, beyond vendor, device-tested): the stream headers say full range, matching the picture data. 2026-11-15 (#556, #604, #610, Eufy T40XP light box 3000 K, vendor 1.3.1 against open, same exposure): the HEVC command lists (FixQP lambda table, GOP IDR words, cmd[0x17] window, EP1 default scaling lists, EP3 targets) and the CBR start-up now equal the vendor: FixQP 25 I 51097 -> 51956 B (+1.7 %, was +48 %), PSNR 29.16 -> 29.49 dB, SSIM 0.9698 -> 0.9706; CBR 1000 I 54230 -> 54469 B, QP within 2 of the vendor on 147/150 pictures (was 114). Remaining differences: buffer-layout command words only. No symbol change. Earlier: 2026-11-13 (Eufy T40XP, 3000 K light box, both stacks, open-tx-isp next b0716513 + OpenIMP e970f6e1; this is the first H.265 run on the open ISP driver in the matrix text): the H.265 CBR rows decode clean and sit 0.005-0.006 SSIM below the vendor (PSNR gap -0.3..0 dB); 74 of 79 cases pass overall. The AVC encoder part of that gap was fixed in #495; the HEVC FixQP table was not captured against the vendor. Earlier: H.265 on the AVPU with the PPS tool flags of the vendor (`transform_skip`, `cu_qp_delta`) and hardware RC on by default (`claude/t40-h265-rc2`, in next): CBR 4000/1000 about equal to the vendor, SSIM equal, decode clean (the earlier "clean decode" on green pictures is fixed); FixQP lambda tables and 4K throughput (ebe0291, 4K 19.3 vs vendor 19.9 fps). Device-tested on the Eufy with the vendor ISP driver (2026-10-11); not re-run on the open ISP driver'
+      text: '2026-12-28 (#2553, device-tested): the stream headers say full range, matching the picture data, as the vendor does for H.265 on this SoC. 2026-11-15 (#556, #604, #610, Eufy T40XP light box 3000 K, vendor 1.3.1 against open, same exposure): the HEVC command lists (FixQP lambda table, GOP IDR words, cmd[0x17] window, EP1 default scaling lists, EP3 targets) and the CBR start-up now equal the vendor: FixQP 25 I 51097 -> 51956 B (+1.7 %, was +48 %), PSNR 29.16 -> 29.49 dB, SSIM 0.9698 -> 0.9706; CBR 1000 I 54230 -> 54469 B, QP within 2 of the vendor on 147/150 pictures (was 114). Remaining differences: buffer-layout command words only. No symbol change. Earlier: 2026-11-13 (Eufy T40XP, 3000 K light box, both stacks, open-tx-isp next b0716513 + OpenIMP e970f6e1; this is the first H.265 run on the open ISP driver in the matrix text): the H.265 CBR rows decode clean and sit 0.005-0.006 SSIM below the vendor (PSNR gap -0.3..0 dB); 74 of 79 cases pass overall. The AVC encoder part of that gap was fixed in #495; the HEVC FixQP table was not captured against the vendor. Earlier: H.265 on the AVPU with the PPS tool flags of the vendor (`transform_skip`, `cu_qp_delta`) and hardware RC on by default (`claude/t40-h265-rc2`, in next): CBR 4000/1000 about equal to the vendor, SSIM equal, decode clean (the earlier "clean decode" on green pictures is fixed); FixQP lambda tables and 4K throughput (ebe0291, 4K 19.3 vs vendor 19.9 fps). Device-tested on the Eufy with the vendor ISP driver (2026-10-11); not re-run on the open ISP driver'
       issues:
       - 443
       - 556
       - 604
       - 610
     T41:
-      sym: ✅
+      sym: ✅+
       text: '2026-12-28 (#2553, #2554, beyond vendor, device-tested): the stream headers say full range and follow the CSC of the ISP (BT.709 at start). 2026-11-20 (#604, T41NQ .N, CBR 1000, vendor 1.2.6 capture against open): VPS / SPS / PPS byte-identical to the vendor at 1080p (High tier, level 5, 10-bit POC lsb, default scaling lists; the EP1 scaling-list tables equal the vendor function''s output in the T41 coefficient order), slices equal apart from the QP; command words 3 / 8..12 / 152 and the HWRC words 177 / 179 / 180 as the vendor (P target = 5/7 of the I max picture size, attribute QP window); clean decode, no drift. Open: words 28 and 33. Earlier: AVPU HEVC path (as T31): 1080p H.265 decodes clean, a stuck AVPU job times out after 2 s and resets the core [claude/t41-h265, rev5 image]'
       issues:
       - 604
