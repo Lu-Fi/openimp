@@ -620,6 +620,40 @@ static void test_start_before_register(void)
     fake_rmem_unmap(frame, fsize);
 }
 
+/* #1194: a foreign interface that asks for a format other than NV12 is
+ * refused at CreateChn (no silent NV12); NV12 and unset (0) stay accepted. */
+static int fx_pre(IMPIVSInterface *inf, T31IVSFrameInfo *frame)
+{
+    (void)inf;
+    (void)frame;
+    return 0;
+}
+
+static void test_foreign_pixfmt(void)
+{
+    static const uint32_t refused[] = { 1, 2, 12, 15, 34, 0x7fffffff };
+    IMPIVSInterface f;
+    size_t i;
+
+    for (i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        memset(&f, 0, sizeof(f));
+        f.preProcessSync = fx_pre;
+        f.pixfmt = refused[i];
+        errno = 0;
+        CHECK(IMP_IVS_CreateChn(3, &f) < 0 && errno == ENOTSUP,
+              "foreign interface with a pixfmt other than NV12 refused");
+        CHECK(IMP_IVS_DestroyChn(3) != 0, "refused channel was not created");
+    }
+    for (i = 0; i < 2; i++) {
+        memset(&f, 0, sizeof(f));
+        f.preProcessSync = fx_pre;
+        f.pixfmt = i ? 10 : 0;
+        CHECK(IMP_IVS_CreateChn(3, &f) == 0,
+              "foreign interface with NV12 / unset pixfmt accepted");
+        CHECK(IMP_IVS_DestroyChn(3) == 0, "DestroyChn foreign");
+    }
+}
+
 int main(void)
 {
     /* compares against the vendor algorithm: motion v2 is on by default */
@@ -628,6 +662,7 @@ int main(void)
     test_base_move();
     test_base_set_param();
     test_shared_interface();
+    test_foreign_pixfmt();
     test_unregister_order();
     test_start_before_register();
     test_back_to_back();

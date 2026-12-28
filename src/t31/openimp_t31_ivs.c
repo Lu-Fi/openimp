@@ -1408,6 +1408,15 @@ int IMP_IVS_CreateChn(int channel, IMPIVSInterface *handler)
         (!handler->preProcessSync && !handler->processAsync) ||
         (handler->param == NULL) != (handler->paramSize <= 0))
         return ivs_fail(EINVAL);
+    /* The library delivers NV12 only. pixfmt 0 stays accepted: plugins
+     * built on the vendor samples that leave it unset get NV12 as before. */
+    if (!ivs_own_interface(handler) && handler->pixfmt != 0 &&
+        handler->pixfmt != T31_IVS_PIX_NV12) {
+        IMP_LOG_ERR("IVS", "CreateChn(%d): interface asks for pixel format "
+                    "%u, only NV12 (%d) is delivered", channel,
+                    (unsigned)handler->pixfmt, T31_IVS_PIX_NV12);
+        return ivs_fail(ENOTSUP);
+    }
     c = &ivs_channels[channel];
     pthread_mutex_lock(&ivs_lock);
     if (c->state != IVS_CHN_FREE) {
