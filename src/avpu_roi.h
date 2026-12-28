@@ -138,17 +138,19 @@ static inline void avpu_roi_spread_clamp(uint8_t *table, uint32_t stride,
 }
 
 /* Fill cols*rows entries (entry i at table[i * stride], stride 1 for T31,
- * 4 for the T41 byte 0) from the windows.  bits: width of the two's
+ * 4 for the T41 byte 0, 8 for H.265) from the windows.  shift: log2 of the
+ * block of one entry (4: macroblock, 5: H.265 32x32 CTB).  bits: width of the two's
  * complement entry (6 for T31, 8 for T41).  A later window wins on overlap.
  * Entries are cleared first (only byte 0 of a stride is touched). */
-static inline void avpu_roi_fill(uint8_t *table, uint32_t stride,
-                                 unsigned int bits, uint32_t cols,
-                                 uint32_t rows, const AvpuRoiWin *win,
-                                 unsigned int nwin, uint32_t base_qp,
-                                 uint32_t min_qp, uint32_t max_qp,
-                                 int round_nearest, AvpuRoiResult *res)
+static inline void avpu_roi_fill_blocks(uint8_t *table, uint32_t stride,
+                                        unsigned int bits, unsigned int shift,
+                                        uint32_t cols, uint32_t rows,
+                                        const AvpuRoiWin *win,
+                                        unsigned int nwin, uint32_t base_qp,
+                                        uint32_t min_qp, uint32_t max_qp,
+                                        int round_nearest, AvpuRoiResult *res)
 {
-    uint32_t mb = cols * rows, i, y, x, n;
+    uint32_t mb = cols * rows, i, y, x, n, blk = 1u << shift;
     uint32_t emask = (1u << bits) - 1u;
     int lo, hi;
 
@@ -181,20 +183,32 @@ static inline void avpu_roi_fill(uint8_t *table, uint32_t stride,
             d = d < lo ? lo : hi;
             res->clamped |= AVPU_ROI_CLAMP_RANGE;
         }
-        x0 = win[n].x >> 4;
-        y0 = win[n].y >> 4;
+        x0 = win[n].x >> shift;
+        y0 = win[n].y >> shift;
         if (round_nearest) {    /* vendor T41: size to the nearest block */
-            x1 = x0 + ((win[n].w + 8u) >> 4);
-            y1 = y0 + ((win[n].h + 8u) >> 4);
-        } else {                /* every macroblock the window touches */
-            x1 = (win[n].x + win[n].w + 15u) >> 4;
-            y1 = (win[n].y + win[n].h + 15u) >> 4;
+            x1 = x0 + ((win[n].w + blk / 2u) >> shift);
+            y1 = y0 + ((win[n].h + blk / 2u) >> shift);
+        } else {                /* every block the window touches */
+            x1 = (win[n].x + win[n].w + blk - 1u) >> shift;
+            y1 = (win[n].y + win[n].h + blk - 1u) >> shift;
         }
         for (y = y0; y < y1 && y < rows; y++)
             for (x = x0; x < x1 && x < cols; x++)
                 table[(y * cols + x) * stride] = (uint8_t)((uint32_t)d & emask);
     }
     avpu_roi_spread_clamp(table, stride, bits, mb, res);
+}
+
+/* The same for 16x16 macroblocks. */
+static inline void avpu_roi_fill(uint8_t *table, uint32_t stride,
+                                 unsigned int bits, uint32_t cols,
+                                 uint32_t rows, const AvpuRoiWin *win,
+                                 unsigned int nwin, uint32_t base_qp,
+                                 uint32_t min_qp, uint32_t max_qp,
+                                 int round_nearest, AvpuRoiResult *res)
+{
+    avpu_roi_fill_blocks(table, stride, bits, 4u, cols, rows, win, nwin,
+                         base_qp, min_qp, max_qp, round_nearest, res);
 }
 
 #endif

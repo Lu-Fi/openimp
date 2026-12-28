@@ -2054,6 +2054,12 @@ static uint32_t avpu_ep2_range_word(const ALAvpuContext *ctx, int is_idr)
     return ((mx & 0xffu) << 24) | ((mn & 0xffu) << 16) | 0x302u;
 }
 
+/* log2 of the block one entry of the QP table covers: 16x16 macroblock, H.265 32x32 CTB */
+static uint32_t avpu_roi_block_shift(const ALAvpuContext *ctx)
+{
+    return ctx->codec_hevc ? 5u : 4u;
+}
+
 static size_t avpu_ep2_offset(const ALAvpuContext *ctx)
 {
     size_t offset = (size_t)ctx->interm_ep1_size +
@@ -4402,7 +4408,7 @@ static void avpu_t31_roi_apply(ALAvpuContext *ctx)
     uint8_t *table;
     int any = 0, absolute = 0;
     AvpuRoiResult res;
-    uint32_t shift = ctx->codec_hevc ? AVPU_T31_HEVC_LOG2_CTB : 4u;
+    uint32_t shift = avpu_roi_block_shift(ctx);
     uint32_t stride = ctx->codec_hevc ? 8u : 1u;
 
     if (!ctx->roi_pending || !ctx->interm_buf.map)
@@ -4424,31 +4430,11 @@ static void avpu_t31_roi_apply(ALAvpuContext *ctx)
     }
     /* the 0x40-byte header holds the auto-QP seed and the legal QP range
      * (avpu_t40_init_ep2); zeroing it makes every picture QP 0 */
-    if (ctx->codec_hevc) {
-        /* H.265: 8 bytes per 32x32 CTB, bytes 0..4 (the CTB and its four
-         * 16x16 parts) carry the QP (AL_RoiMngr_FillBuff, the watermark's
-         * entries): a window covers every CTB it touches */
-        AvpuRoiWin win[10];
-
-        for (i = 0; i < 10u; i++) {
-            const AvpuRoiWin *w = &ctx->roi_win[i];
-
-            win[i] = *w;
-            win[i].x = (w->x >> shift) << 4;
-            win[i].y = (w->y >> shift) << 4;
-            win[i].w = (((w->x + w->w + 31u) >> shift) << 4) - win[i].x;
-            win[i].h = (((w->y + w->h + 31u) >> shift) << 4) - win[i].y;
-        }
-        avpu_roi_fill(table, 8u, 6u, cols, rows, win, 10u,
-                      ctx->roi_base_qp, 0u, 51u, 0, &res);
-        for (i = 0; i < mb; i++)
-            memset(table + 8u * i + 1u, table[8u * i], 4u);
-    } else
-        avpu_roi_fill(table, 1u, 6u, cols, rows, ctx->roi_win, 10u,
-                      ctx->roi_base_qp, 0u, 51u, 0, &res);
+    avpu_roi_fill_blocks(table, stride, 6u, shift, cols, rows, ctx->roi_win,
+                         10u, ctx->roi_base_qp, 0u, 51u, 0, &res);
     /* SetChnMapRoi (T40): the per-block deltas replace the window value,
      * cut to the same limits */
-    if (!ctx->codec_hevc && ctx->roi_map && ctx->roi_map_n == mb) {
+    if (ctx->roi_map && ctx->roi_map_n == mb) {
         int lo, hi;
 
         avpu_roi_limits(ctx->roi_base_qp, 0u, 51u, &lo, &hi);
@@ -4466,10 +4452,16 @@ static void avpu_t31_roi_apply(ALAvpuContext *ctx)
                 d = d < lo ? lo : hi;
                 res.clamped |= AVPU_ROI_CLAMP_RANGE;
             }
-            table[i] = (uint8_t)((uint32_t)d & 0x3fu);
+            table[stride * i] = (uint8_t)((uint32_t)d & 0x3fu);
         }
-        avpu_roi_spread_clamp(table, 1u, 6u, mb, &res);
+        avpu_roi_spread_clamp(table, stride, 6u, mb, &res);
     }
+    /* H.265: 8 bytes per 32x32 CTB (T40 1.3.1 GetRoiParam +0x4b8), bytes
+     * 0..4 (the CTB and its four 16x16 parts) carry the QP
+     * (AL_RoiMngr_FillBuff, the watermark's entries) */
+    if (ctx->codec_hevc)
+        for (i = 0; i < mb; i++)
+            memset(table + 8u * i + 1u, table[8u * i], 4u);
     ctx->roi_table_on = any;
     ctx->roi_absolute = absolute;
     ctx->roi_req_min = res.req_min;
@@ -5025,16 +5017,20 @@ static int avpu_t41_roi_experimental(void)
 
 static void avpu_t41_roi_apply(ALAvpuContext *ctx)
 {
-    uint32_t cols, rows, i, y, x, mb;
+    uint32_t cols, rows, i, mb;
     uint8_t *table, *ep2;
     int any = 0;
+    uint32_t shift = avpu_roi_block_shift(ctx);
+    uint32_t stride = ctx->codec_hevc ? 8u : 4u;
 
-    if (!ctx->roi_pending || ctx->codec_hevc || !ctx->interm_buf.map)
+    if (!ctx->roi_pending || !ctx->interm_buf.map)
         return;
-    cols = (ctx->enc_w + 15u) >> 4;
-    rows = (ctx->enc_h + 15u) >> 4;
+    /* vendor T41 1.2.6 GetRoiParam (0x33a74): H.264 4 bytes per 16x16
+     * macroblock, H.265 8 bytes per 32x32 CTB; byte 0 is the QP in both */
+    cols = (ctx->enc_w + (1u << shift) - 1u) >> shift;
+    rows = (ctx->enc_h + (1u << shift) - 1u) >> shift;
     mb = cols * rows;
-    if (ctx->interm_ep2_size < 0x40u + 4u * mb)
+    if (ctx->interm_ep2_size < 0x40u + stride * mb)
         return;
     ep2 = (uint8_t *)ctx->interm_buf.map + ctx->interm_ep1_size +
           ctx->interm_wpp_size + 0x100u;
@@ -5045,22 +5041,22 @@ static void avpu_t41_roi_apply(ALAvpuContext *ctx)
         any |= ctx->roi_win[i].enable != 0;
     if (ctx->roi_map && ctx->roi_map_n == mb)
         any = 1;
-    memset(table, 0, 4u * (size_t)mb);
+    memset(table, 0, stride * (size_t)mb);
     if (any) {
         AvpuRoiResult res;
 
         for (i = 0; i < mb; i++)
-            table[4u * i + 3u] = 0x20u;
+            table[stride * i + 3u] = 0x20u;
         /* byte 0 of each entry: same validity rules as the T31 (the picture
          * QP is not tracked here, so no min/max QP clamp); the vendor
          * rounds the window size to the nearest block */
-        avpu_roi_fill(table, 4u, 8u, cols, rows, ctx->roi_win, 10u, 0u, 0u,
-                      0u, 1, &res);
+        avpu_roi_fill_blocks(table, stride, 8u, shift, cols, rows, ctx->roi_win,
+                             10u, 0u, 0u, 0u, 1, &res);
         /* SetChnMapRoi: the per-block deltas replace the window value */
         if (ctx->roi_map && ctx->roi_map_n == mb)
             for (i = 0; i < mb; i++)
                 if (ctx->roi_map[i]) {
-                    table[4u * i] = (uint8_t)ctx->roi_map[i];
+                    table[stride * i] = (uint8_t)ctx->roi_map[i];
                     if (ctx->roi_map[i] < res.req_min)
                         res.req_min = ctx->roi_map[i];
                     if (ctx->roi_map[i] > res.req_max)
@@ -5068,7 +5064,7 @@ static void avpu_t41_roi_apply(ALAvpuContext *ctx)
                 }
         /* the map bypassed the clamp in avpu_roi_fill: neighbours -25/+25
          * would be mb_qp_delta 50, invalid H.264 */
-        avpu_roi_spread_clamp(table, 4u, 8u, mb, &res);
+        avpu_roi_spread_clamp(table, stride, 8u, mb, &res);
         avpu_roi_warn_clamped("T41", res.clamped, &res, 0u);
         ctx->roi_req_min = res.req_min;
         ctx->roi_req_max = res.req_max;
@@ -5092,7 +5088,8 @@ static void avpu_t41_roi_apply(ALAvpuContext *ctx)
     if (getenv("OPENIMP_T41_DUMP_CMD"))
         fprintf(stderr, "openimp T41 roi table %s %ux%u ep2_size=0x%x e0=%08x e%u=%08x\n",
                 any ? "on" : "off", cols, rows, ctx->interm_ep2_size,
-                ((uint32_t *)table)[0], mb / 2u, ((uint32_t *)table)[mb / 2u]);
+                ((uint32_t *)table)[0], mb / 2u,
+                ((uint32_t *)table)[stride / 4u * (mb / 2u)]);
     LOG_CODEC("AVPU: ROI QP table rewritten (%s) %ux%u macroblocks ep2=0x%08x",
               any ? "windows" : "cleared", cols, rows,
               ctx->interm_buf.phy_addr + ctx->interm_ep1_size +
@@ -5302,7 +5299,7 @@ static int avpu_t41_fill_command(ALAvpuContext *ctx, void *slot,
      * cmd[152] bit 0 and bit 3.  The builder's 0xf6 has both clear, so the
      * AVPU never read the table.  Same mechanism as the device-tested T31
      * (cmd[9] bits 25/24). */
-    if (!ctx->codec_hevc && ctx->roi_table_on) {
+    if (ctx->roi_table_on) {
         ((uint32_t *)slot)[152] |= 0x00000009u;
         /* Device 10-18 (.32/.34): works under CBR (whole frame -20 =
          * twice the bit rate, window +20 = SSIM 0.73 vs 0.97); under FixQP
@@ -6140,7 +6137,7 @@ static void fill_cmd_regs_enc1(const ALAvpuContext* ctx, uint32_t* cmd,
         /* ROI: QP table in EP2 (avpu_t31_roi_apply), the same two bits as
          * the T31 command (vendor SliceParamToCmdRegsEnc1: SliceParam+0x6c
          * -> cmd[9] bit 25 use the table, +0x6b -> bit 24 relative) */
-        if ((!ctx->codec_hevc && ctx->roi_table_on) || ctx->wm_table_on)
+        if (ctx->roi_table_on || ctx->wm_table_on)
             cmd[0x09] |= 0x03000000u;
 #endif
 #if defined(PLATFORM_T31)
@@ -10491,10 +10488,6 @@ int AL_Codec_Encode_SetRoiAttr(void *codec, const void *roi_attr)
 
     if (enc == NULL || attr == NULL || avpu_t31_roi_disabled())
         return -1;
-#if !defined(PLATFORM_T31)
-    if (enc->avpu.codec_hevc)
-        return -1;
-#endif
     for (i = 0; i < IMP_ENC_ROI_WIN_COUNT; i++) {
         const IMPEncoderRoiWin *w = &attr->st_roi[i];
 
@@ -10537,8 +10530,7 @@ int AL_Codec_Encode_SetRoiAttr(void *codec, const void *roi_attr)
     const IMPEncoderRoiAttr *attr = (const IMPEncoderRoiAttr *)roi_attr;
     uint32_t i;
 
-    if (enc == NULL || attr == NULL || enc->avpu.codec_hevc ||
-        !avpu_t41_roi_experimental())
+    if (enc == NULL || attr == NULL || !avpu_t41_roi_experimental())
         return -1;
     for (i = 0; i < IMP_ENC_ROI_WIN_COUNT; i++) {
         const IMPEncoderRoiWin *w = &attr->st_roi[i];
@@ -10594,15 +10586,16 @@ int AL_Codec_Encode_SetMapRoi(void *codec, const void *roi_attr)
     uint32_t cols, rows, mb, i;
     int8_t *table = NULL;
 
-    if (enc == NULL || attr == NULL || enc->avpu.codec_hevc ||
+    if (enc == NULL || attr == NULL ||
 #if defined(PLATFORM_T41)
         !avpu_t41_roi_experimental())
 #else
         avpu_t31_roi_disabled())
 #endif
         return -1;
-    cols = (enc->avpu.enc_w + 15u) >> 4;
-    rows = (enc->avpu.enc_h + 15u) >> 4;
+    cols = avpu_roi_block_shift(&enc->avpu);
+    rows = (enc->avpu.enc_h + (1u << cols) - 1u) >> cols;
+    cols = (enc->avpu.enc_w + (1u << cols) - 1u) >> cols;
     mb = cols * rows;
     if (attr->map != NULL && attr->mapSize > 0) {
         if ((uint32_t)attr->mapSize != mb || attr->mode != 0 ||
@@ -12153,16 +12146,17 @@ static size_t avpu_interm_layout(ALAvpuContext *ctx, uint32_t width,
 #endif
     ctx->interm_ep2_size = avpu_get_enc1_ep2_size(width, height);
 #if defined(PLATFORM_T41)
-    if (!ctx->codec_hevc &&
-        avpu_t41_roi_experimental()) {
-        /* vendor T41 AVC: header + 4 bytes per
-         * macroblock (the ROI QP table) */
-        uint32_t avc_ep2 = avpu_align_up_u32(
-            4u * (((width + 15u) >> 4) *
-                  ((height + 15u) >> 4)), 128u) + 0x40u;
+    if (avpu_t41_roi_experimental()) {
+        /* vendor T41 1.2.5 AL_QPTable_GetFlexibleSize (+0xcfc, numBytes
+         * {4, 8, 32} by CTB size): header + 4 bytes per macroblock for
+         * AVC, + 8 bytes per 32x32 CTB for HEVC (the ROI QP table) */
+        uint32_t entries = ctx->codec_hevc
+            ? 8u * ((width + 31u) >> 5) * ((height + 31u) >> 5)
+            : 4u * ((width + 15u) >> 4) * ((height + 15u) >> 4);
+        uint32_t ep2 = avpu_align_up_u32(entries, 128u) + 0x40u;
 
-        if (avc_ep2 > ctx->interm_ep2_size)
-            ctx->interm_ep2_size = avc_ep2;
+        if (ep2 > ctx->interm_ep2_size)
+            ctx->interm_ep2_size = ep2;
     }
 #endif
 #if defined(PLATFORM_T31) || defined(PLATFORM_T40)
