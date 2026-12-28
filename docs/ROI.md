@@ -211,7 +211,24 @@ pictures are skip macroblocks there and show nothing):
 QP; a window covers every CTB it touches. Checked with `tools/roitest`
 (`ROITEST_H265=1`): detail in the window at off / -10 / +12 / absolute 20 =
 14.4 / 17.0 / 8.8 / 17.6, the rest unchanged, two windows at once, no decoder
-message. H.265 on T40 / T41 is still refused.
+message.
+
+**H.265 on T40 and T41** (#2603, 2026-12-28), windows and `SetChnMapRoi` (one
+map byte per 32x32 CTB). Vendor block sizes from `GetRoiParam` (T40 1.3.1
++0x4b8, T41 1.2.6 0x33a74): H.265 32x32 blocks of 8 bytes, H.264 16x16 blocks of 1 byte
+(T40) and 4 bytes (T41).
+
+- T40 takes the T31 table (bytes 0..4 the QP). The vendor writes byte 0 only
+  and leaves 0x20 in byte 3; the vendor's own watermark table fills 0..4.
+- T41 takes the vendor table: byte 0 the QP, byte 3 0x20, the window size
+  rounded to the nearest CTB (`on_encoder_group_data_update`
+  0x35a10..0x35de0), the same two bits in cmd[152]. EP2 grows to
+  `0x40 + align128(8 * CTBs)` (`AL_QPTable_GetFlexibleSize`, 1.2.5 +0xcfc).
+
+T41 (sc5336, 640x360, FixQP 32, `ROITEST_H265=1`): detail in the window at
+off / -10 / +12 = 9.1 / 10.6 / 5.7, back to 9.1 without it, equal in the four
+16x16 quarters of the CTBs, the CTBs next to the window unchanged, no decoder
+message. T40: host test only, device run owed.
 
 ## T23 (native Helix, branch `claude/t23-roi`)
 
