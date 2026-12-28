@@ -8,7 +8,7 @@ SOCS := T31 T40 T41 T21 T23
 MSOCS := T31 T40 T41 T21 T23
 DEF_T41 := -DPLATFORM_T40
 
-check: $(SOCS:%=run-%) $(MSOCS:%=matrix-%) csc-range
+check: $(SOCS:%=run-%) $(MSOCS:%=matrix-%) csc-range sps-order
 
 run-%:
 	mkdir -p $(D)
@@ -26,3 +26,7 @@ csc-range:
 	mkdir -p $(D)
 	$(CC) $(FLAGS) -DPLATFORM_T32 tests/core/csc_range_test.c -o $(D)/csc-range
 	timeout 30 $(D)/csc-range
+
+# #2586: the SPS refresh runs again after the scene-cut decision (the second call follows helix_eprc_scene_cut)
+sps-order:
+	awk '/helix_eprc_scene_cut\(encoder\)/ {s=1} s && /t30_csc_sps_refresh\(encoder, idr\)/ {f=1} END {exit !f}' src/t30/t30_helix_encoder.c
