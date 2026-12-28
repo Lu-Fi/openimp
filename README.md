@@ -30,7 +30,7 @@ vendor IMP API, so existing camera applications link against it unchanged.
 
 The `aperto` branch carries the released open stack (RC3 `v2026.11.07-rc3`, device-tested on
 T10/T20/T21/T23/T30/T31/T40/T41; T32/T33 came after RC3) on top of the original `main` line; see [Branches and releases](#branches-and-releases).
-Current development happens daily on [Lu-Fi `next`](https://github.com/Lu-Fi/openimp/tree/next); since RC3 it gained light-box gate runs per SoC and the Release 1 soak gate (as of 2026-12-27, 2 of 10 SoCs have a green light-box run plus a 3-day soak of the box camera; Release 1 is not tagged yet, current state in the [release gates](docs/FEATURE_MATRIX.md#release-gates)), and the T32/T33 API now follows the vendor 2.2.0 library (QEMU, T33 also on the T33L module); details in [CHANGELOG.md](CHANGELOG.md).
+Current development happens daily on [Lu-Fi `next`](https://github.com/Lu-Fi/openimp/tree/next); since RC3 it gained light-box gate runs per SoC and the Release 1 soak gate (as of 2026-12-28, 2 of 10 SoCs have a green light-box run plus a 3-day soak of the box camera; Release 1 is not tagged yet, current state in the [release gates](docs/FEATURE_MATRIX.md#release-gates)), and the T32/T33 API now follows the vendor 2.2.0 library (QEMU, T33 also on the T33L module); details in [CHANGELOG.md](CHANGELOG.md).
 
 ## Status
 
@@ -51,7 +51,7 @@ Open stack = open-tx-isp + OpenIMP. **Newest release candidate: RC3 `v2026.11.07
 
 ### Completeness
 
-Vendor IMP/SU functions per SoC on 2026-12-27, `next` after RC3 `v2026.11.07-rc3` (from the "All areas" coverage summary of [FEATURE_MATRIX](docs/FEATURE_MATRIX.md#coverage-summary); rendered: https://lu-fi.github.io/openimp/feature-matrix.html). "Works" = device-tested or vendor no-op (a round trip counts as working); "implemented" = exists but not device-tested; gaps = error, missing, stub or cache-only; "?" = state not yet judged. All streamer-used functions work on every gate SoC (RC3 gate).
+Vendor IMP/SU functions per SoC on 2026-12-28, `next` after RC3 `v2026.11.07-rc3` (from the "All areas" coverage summary of [FEATURE_MATRIX](docs/FEATURE_MATRIX.md#coverage-summary); rendered: https://lu-fi.github.io/openimp/feature-matrix.html). "Works" = device-tested or vendor no-op (a round trip counts as working); "implemented" = exists but not device-tested; gaps = error, missing, stub or cache-only; "?" = state not yet judged. All streamer-used functions work on every gate SoC (RC3 gate).
 
 | SoC | Vendor functions | Works | Implemented, not device-tested | Gaps | ? | Status |
 |---|--:|--:|--:|--:|--:|---|
