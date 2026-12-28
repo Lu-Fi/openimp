@@ -601,7 +601,8 @@ int32_t IMP_ISP_Tuning_GetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
 }
 
 /* The CSC colour gamut the ISP delivers its frames in (IMPISPCSCColorGamut, 0..6), -1 when it cannot be read:
- * the per-frame field the vendor encode loop compares for IMP_Encoder_SetAutoVui (#930). */
+ * the per-frame field the vendor encode loop compares for IMP_Encoder_SetAutoVui (#930); before an application CSC
+ * call the mode of the bin (#2585, beyond vendor). */
 int OpenIMP_T32_CscGamut(void)
 {
     uint8_t x[92];
@@ -613,6 +614,13 @@ int OpenIMP_T32_CscGamut(void)
     if (tun_ptr(0, T32_GET, ID_CSC, x) != 0)
         return -1;
     memcpy(&mode, x, 4);
+    /* #2585: the API image stays at mode 0 until an application call, the block converts with the bin's mode */
+    if (mode == 0 && !__atomic_load_n(&openimp_csc_matrix, __ATOMIC_RELAXED)) {
+        int g = openimp_csc_gamut_start();
+
+        if (g >= 0)
+            mode = (uint32_t)g;
+    }
     return (int)mode;
 }
 

@@ -127,6 +127,15 @@ static inline int openimp_csc_start_limited(void)
     i = w ? openimp_csc_preset_of_coef((float)(w & 0x1ffu) / 1024.0f) : -1;
     return i >= 0 && (i & 1);
 }
+
+/* #2585: the CSC gamut (0..5, the preset of the API numbering) the block converts with before an application call:
+ * the preset of the Y row; -1 when it cannot be read or is none of the six */
+static inline int openimp_csc_gamut_start(void)
+{
+    uint32_t w = openimp_t32_csc_word();
+
+    return w ? openimp_csc_preset_of_coef((float)(w & 0x1ffu) / 1024.0f) : -1;
+}
 #endif
 
 /* the matrix in use when the application has set none: T32 / T33 read the CSC block, the others start fixed */
