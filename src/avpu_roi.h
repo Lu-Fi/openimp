@@ -11,9 +11,8 @@
  *     neighbours at 0 would need +26 on the way out),
  *   - the spread between the highest and the lowest entry (uncovered
  *     macroblocks count as 0) is at most 25,
- *   - picture QP + entry stays inside 0..51 and the rate control's
- *     min_qp..max_qp (positive deltas above max_qp are only ignored by the
- *     hardware, but then the stream QP is not what the caller asked for).
+ *   - picture QP + entry stays inside min_qp..max_qp of the caller; the
+ *     encoders pass 0..51, a window may leave the rate control's range (#2601).
  * Windows that ask for more are clamped (quality wins: when the spread is
  * too large the higher QPs are lowered).  Absolute windows are first turned
  * into a delta against the picture QP.

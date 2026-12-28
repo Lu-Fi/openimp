@@ -407,7 +407,7 @@ static void mk_enc(int chn, int W, int H, int fps, int fixqp, int qp, int kbps, 
         if (rcs && !strcmp(rcs, "cvbr")) m = IMP_ENC_RC_MODE_CAPPED_VBR;
         if (rcs && !strcmp(rcs, "cq")) m = IMP_ENC_RC_MODE_CAPPED_QUALITY;
         memset(&a, 0, sizeof(a));
-        CK(IMP_Encoder_SetDefaultParam(&a, IMP_ENC_PROFILE_AVC_HIGH, m,
+        CK(IMP_Encoder_SetDefaultParam(&a, getenv("ROITEST_H265") ? IMP_ENC_PROFILE_HEVC_MAIN : IMP_ENC_PROFILE_AVC_HIGH, m,
                                        W, H, fps, 1, fps * 2, 2, fixqp ? qp : -1, fixqp ? 0 : kbps), "SetDefaultParam");
         if (m == IMP_ENC_RC_MODE_VBR || m == IMP_ENC_RC_MODE_CAPPED_VBR || m == IMP_ENC_RC_MODE_CAPPED_QUALITY) {
             a.rcAttr.attrRcMode.attrCappedVbr.iMinQP = minqp;
