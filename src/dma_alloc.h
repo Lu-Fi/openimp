@@ -48,6 +48,8 @@ int DMA_PoolAllocDescriptor(int pool_id, IMPDMABufferInfo *info_out, int size, c
 int DMA_FreePhys(uint32_t phys_addr);
 /* T23 fast start (#1173): the kernel-primed channel 0 buffers (RVBMPool0) if they match frame_size x count. */
 int DMA_FastStartTakePool0(int frame_size, int count, IMPDMABufferInfo *info);
+/* Behind each channel 0 frame of the driver: frees refused primed buffers once the ISP has left them (#2548). */
+void DMA_FastStartFrame0(void);
 
 /**
  * Translate DMA physical address to virtual address.
