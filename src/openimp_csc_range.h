@@ -75,7 +75,7 @@ static inline int openimp_csc_matrix_of_coef(float kr)
     return i < 0 ? 2 : openimp_csc_matrix_of_mode((unsigned int)i);
 }
 
-/* an ISP restart in the same process: the driver is back at its preset, so the application's tags are gone (#2581) */
+/* the ISP starts with its preset: the application's tags are gone (#2581) */
 static inline void openimp_csc_reset(void)
 {
     __atomic_store_n(&openimp_csc_limited, 0, __ATOMIC_RELAXED);
@@ -89,6 +89,29 @@ static inline void openimp_csc_set(unsigned int mode, unsigned int user_mode, in
     __atomic_store_n(&openimp_csc_matrix,
                      mode == user_mode ? openimp_csc_matrix_of_coef(kr) : openimp_csc_matrix_of_mode(mode),
                      __ATOMIC_RELAXED);
+}
+
+/*
+ * After a sensor start (restart = 1) and after EnableTuning (0): the tags follow the CSC the driver reports, not what
+ * the library remembers.  Whether a sensor start goes back to the preset depends on the driver (T41: only after
+ * DelSensor / AddSensor, T31: not at all).  rc = result of the Get call: without an answer (no tuning node open) the tags
+ * stay until the next EnableTuning; the rest as for openimp_csc_set.
+ */
+static inline void openimp_csc_sync(int restart, int rc, unsigned int mode, unsigned int user_mode, int y_offset, float kr)
+{
+#if defined(PLATFORM_T32)
+    (void)restart;
+    if (!rc && mode == 0) {             /* also "no call yet": the CSC block decides */
+        openimp_csc_reset();
+        return;
+    }
+#else
+    (void)restart;
+    if (mode == 0 && !__atomic_load_n(&openimp_csc_matrix, __ATOMIC_RELAXED))
+        return;                         /* some drivers report 0 until the first call */
+#endif
+    if (!rc && mode <= user_mode)
+        openimp_csc_set(mode, user_mode, y_offset, kr);
 }
 
 #if defined(PLATFORM_T32)

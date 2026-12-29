@@ -175,6 +175,7 @@ static int32_t tun_pass(int num, int dir, uint32_t id, void *p)
 
 /* ---- enable / disable ---------------------------------------------------- */
 void OpenIMP_ISP_MaskSensorOn(int num, int restart);    /* isp/openimp_isp_mask.h */
+void OpenIMP_T32_CscSync(int restart);
 
 int32_t IMP_ISP_EnableTuning(void)
 {
@@ -202,6 +203,7 @@ int32_t IMP_ISP_EnableTuning(void)
     for (i = 0; i < T32_VI_MAX; i++)
         if (OpenIMP_T32_SensorState(i) == 2 && tun_ioctl(i, T32_GET, ID_SENSOR_FPS, 0, &fps) == 0)
             IMP_LOG_DBG(TAG, "VI %d sensor fps %u/%u", i, fps >> 16, fps & 0xffff);
+    OpenIMP_T32_CscSync(0);
     OpenIMP_ISP_MaskSensorOn(-1, 0);    /* masks that waited for tuning (#2456) */
     return 0;
 }
@@ -598,6 +600,24 @@ int32_t IMP_ISP_Tuning_GetISPCSCAttr(IMPVI_NUM num, IMPISPCSCAttr *csc)
     memcpy(out, &mode, 4);
     memcpy(csc, out, sizeof(out));
     return 0;
+}
+
+/* the colour tags of the stream headers follow the driver's CSC (openimp_csc_range.h) */
+void OpenIMP_T32_CscSync(int restart)
+{
+    IMPISPCSCAttr csc;
+    uint8_t b[92];
+    uint32_t mode = 0;
+    float kr = 0;
+    int rc = -1;
+
+    memset(&csc, 0, sizeof(csc));
+    if (tun.fd >= 0)
+        rc = IMP_ISP_Tuning_GetISPCSCAttr(IMPVI_MAIN, &csc);
+    memcpy(b, &csc, sizeof(b));
+    memcpy(&mode, b, 4);
+    memcpy(&kr, b + 4, 4);
+    openimp_csc_sync(restart, rc, mode, CSC_MODE_USER, b[40], kr);
 }
 
 /* The CSC colour gamut the ISP delivers its frames in (IMPISPCSCColorGamut, 0..6), -1 when it cannot be read:

@@ -160,6 +160,26 @@ static void ts_mask_sensor_on(int num, int restart)
         OpenIMP_ISP_MaskSensorOn(num, restart);
 }
 
+#if defined(PLATFORM_T23) || defined(PLATFORM_T31) || (defined(PLATFORM_T21) && !defined(PLATFORM_T20))
+#if defined(PLATFORM_T23)
+int IMP_ISP_MultiCamera_Tuning_GetCsc_Attr(int num, void *p);
+#define TS_CSC_GET(v) IMP_ISP_MultiCamera_Tuning_GetCsc_Attr(0, v)
+#else
+int IMP_ISP_Tuning_GetCsc_Attr(void *attr);
+#define TS_CSC_GET(v) IMP_ISP_Tuning_GetCsc_Attr(v)
+#endif
+/* the colour tags of the stream headers follow the driver's CSC (openimp_csc_range.h) */
+static void ts_csc_sync(int restart)
+{
+    int32_t v[16] = { 0 };              /* mode, 15 parameters */
+    int rc = ((ISPDevice *)gISP)->tuning ? TS_CSC_GET(v) : -1;
+
+    openimp_csc_sync(restart, rc, (unsigned int)v[0], 4u, v[10], (float)v[1] / 1024.0f);
+}
+#else
+#define ts_csc_sync(restart) do { } while (0)
+#endif
+
 int IMP_ISP_Open(void)
 {
     int32_t result = 0;
@@ -6298,6 +6318,7 @@ int IMP_ISP_EnableSensor(void)
     tseries_t30_temper_alloc(isp);
 #endif
     isp->opened = 3;                    /* running; vendor += 2 counts a repeated call */
+    ts_csc_sync(1);
     ts_mask_sensor_on(0, 1);            /* the masks of the application (#2456) */
     return 0;
 }
@@ -6882,6 +6903,7 @@ int IMP_ISP_EnableTuning(void)
 #if defined(PLATFORM_T20) || defined(PLATFORM_T30)
     ofp_tuning_enabled();
 #endif
+    ts_csc_sync(0);
     ts_mask_sensor_on(-1, 0);           /* masks that waited for tuning (#2456) */
     return 0;
 }

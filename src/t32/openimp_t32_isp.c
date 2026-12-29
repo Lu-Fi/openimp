@@ -260,6 +260,8 @@ extern void OpenIMP_T32_BypassReplay(int fd, int num) __attribute__((weak));    
 extern void OpenIMP_T32_TuningIspClosed(void) __attribute__((weak));
 extern void OpenIMP_T32_CtlIspClosed(void) __attribute__((weak));               /* openimp_t32_isp_ctl.c */
 
+extern void OpenIMP_T32_CscSync(int restart) __attribute__((weak));   /* openimp_t32_tuning.c */
+
 int IMP_ISP_Open(void)
 {
     /* the vendor tx-isp-t32.ko copies 96 bytes (its driver_version buffer),
@@ -530,6 +532,8 @@ int IMP_ISP_EnableSensor(IMPVI_NUM num, IMPSensorInfo *info)
     if (rc == 0)
         t32.sensor_enabled = 1;
     pthread_mutex_unlock(&t32.lock);
+    if (rc == 0 && num == IMPVI_MAIN && OpenIMP_T32_CscSync)
+        OpenIMP_T32_CscSync(1);
     if (rc == 0 && OpenIMP_ISP_MaskSensorOn)
         OpenIMP_ISP_MaskSensorOn((int)num, 1);  /* the masks of the application (#2456) */
     return rc < 0 ? -1 : 0;
