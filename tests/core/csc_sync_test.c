@@ -1,5 +1,6 @@
 /*
  * #2607: the colour tags follow what the driver reports after a sensor start and after EnableTuning.
+ * #2609: the CSC block of T32 / T33 (each read maps /dev/mem) is read once per sensor start.
  * Built per SoC; header only.  The calls into it from the ISP files are checked in vui_range.mk.
  */
 #include <assert.h>
@@ -11,8 +12,9 @@
 
 #if defined(PLATFORM_T32)
 static uint32_t word = 0x106, clip = 0xf0eb1010u;       /* bin: BT.601 limited */
-uint32_t openimp_t32_csc_word(void) { return word; }
-uint32_t openimp_t32_csc_clip(void) { return clip; }
+static int reads;
+uint32_t openimp_t32_csc_word(void) { reads++; return word; }
+uint32_t openimp_t32_csc_clip(void) { reads++; return clip; }
 #define USER 6
 #define START_RANGE 0
 #define START_MATRIX 5
@@ -26,6 +28,8 @@ uint32_t openimp_t32_csc_clip(void) { return clip; }
 
 int main(void)
 {
+    int i;
+
     openimp_csc_reset();
     TAGS(START_RANGE, START_MATRIX);
     openimp_csc_sync(0, 0, 0, USER, 0, 0.0f);           /* driver without a call yet: the start preset */
@@ -51,6 +55,24 @@ int main(void)
     openimp_csc_sync(1, -1, 0, USER, 0, 0.0f);          /* no tuning node at a sensor start: EnableTuning asks again */
     TAGS(0, 1);
 
+#if defined(PLATFORM_T32)
+    openimp_csc_reset();
+    reads = 0;
+    for (i = 0; i < 1000; i++)
+        assert(openimp_csc_gamut_start() == 1 && openimp_vui_range() == 0 && openimp_vui_matrix() == 5);
+    printf("csc block reads in 1000 frames: %d\n", reads);
+    assert(reads == 2);
+    word = 0xda; clip = 0xff00ff00u;                    /* another bin at the next sensor start */
+    openimp_csc_sync(1, 0, 0, USER, 0, 0.0f);
+    assert(openimp_csc_gamut_start() == 2 && openimp_vui_range() == 1 && openimp_vui_matrix() == 1);
+    openimp_csc_reset();
+    word = 0;                                           /* not readable yet: asked again */
+    assert(openimp_csc_gamut_start() == -1);
+    word = 0xda;
+    assert(openimp_csc_gamut_start() == 2);
+#else
+    (void)i;
+#endif
     puts("csc_sync_test: ok");
     return 0;
 }

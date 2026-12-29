@@ -75,9 +75,23 @@ static inline int openimp_csc_matrix_of_coef(float kr)
     return i < 0 ? 2 : openimp_csc_matrix_of_mode((unsigned int)i);
 }
 
+#if defined(PLATFORM_T32)
+/* CSC block words [0] Y row, [1] clip: read once per sensor start, each read maps /dev/mem (AutoVui asks per frame) */
+__attribute__((weak, visibility("hidden"))) uint32_t openimp_csc_start_words[2];
+
+static inline void openimp_csc_forget_words(void)
+{
+    __atomic_store_n(&openimp_csc_start_words[0], 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&openimp_csc_start_words[1], 0, __ATOMIC_RELAXED);
+}
+#endif
+
 /* the ISP starts with its preset: the application's tags are gone (#2581) */
 static inline void openimp_csc_reset(void)
 {
+#if defined(PLATFORM_T32)
+    openimp_csc_forget_words();
+#endif
     __atomic_store_n(&openimp_csc_limited, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&openimp_csc_matrix, 0, __ATOMIC_RELAXED);
 }
@@ -100,7 +114,8 @@ static inline void openimp_csc_set(unsigned int mode, unsigned int user_mode, in
 static inline void openimp_csc_sync(int restart, int rc, unsigned int mode, unsigned int user_mode, int y_offset, float kr)
 {
 #if defined(PLATFORM_T32)
-    (void)restart;
+    if (restart)
+        openimp_csc_forget_words();
     if (!rc && mode == 0) {             /* also "no call yet": the CSC block decides */
         openimp_csc_reset();
         return;
@@ -133,6 +148,17 @@ __attribute__((weak, visibility("hidden"))) uint32_t openimp_t32_csc_clip(void)
 }
 #endif
 
+static inline uint32_t openimp_csc_start_word(int clip)
+{
+    uint32_t v = __atomic_load_n(&openimp_csc_start_words[clip], __ATOMIC_RELAXED);
+
+    if (!v) {
+        v = clip ? openimp_t32_csc_clip() : openimp_t32_csc_word();
+        __atomic_store_n(&openimp_csc_start_words[clip], v, __ATOMIC_RELAXED);
+    }
+    return v;
+}
+
 /* matrix_coefficients of a CSC block word: the Y row decides, anything else (also unread) is "unspecified" (2) */
 static inline int openimp_csc_matrix_of_t32_word(uint32_t w)
 {
@@ -142,7 +168,7 @@ static inline int openimp_csc_matrix_of_t32_word(uint32_t w)
 /* limited range of the start matrix: the Y minimum of the clip table, else the Y row of a limited preset */
 static inline int openimp_csc_start_limited(void)
 {
-    uint32_t clip = openimp_t32_csc_clip(), w = openimp_t32_csc_word();
+    uint32_t clip = openimp_csc_start_word(1), w = openimp_csc_start_word(0);
     int i;
 
     if (clip)
@@ -155,7 +181,7 @@ static inline int openimp_csc_start_limited(void)
  * the preset of the Y row; -1 when it cannot be read or is none of the six */
 static inline int openimp_csc_gamut_start(void)
 {
-    uint32_t w = openimp_t32_csc_word();
+    uint32_t w = openimp_csc_start_word(0);
 
     return w ? openimp_csc_preset_of_coef((float)(w & 0x1ffu) / 1024.0f) : -1;
 }
@@ -165,7 +191,7 @@ static inline int openimp_csc_gamut_start(void)
 static inline int openimp_csc_start_matrix(void)
 {
 #if defined(PLATFORM_T32)
-    return openimp_csc_matrix_of_t32_word(openimp_t32_csc_word());
+    return openimp_csc_matrix_of_t32_word(openimp_csc_start_word(0));
 #else
     return OPENIMP_CSC_START_MATRIX;
 #endif

@@ -320,7 +320,7 @@ static void bin_cases(void)
     for (codec = 1; codec <= 2; codec++)
         for (i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
             openimp_csc_set(0, 6, 0, 0.0f);
-            __atomic_store_n(&openimp_csc_matrix, 0, __ATOMIC_RELAXED);     /* no application call yet */
+            openimp_csc_reset();        /* sensor start with this bin, no application call yet (#2609: one read per start) */
             csc_block_word = c[i].word;
             chan(codec);
             matrix(c[i].name, codec, 0, c[i].want);
