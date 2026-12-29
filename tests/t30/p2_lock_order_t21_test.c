@@ -26,6 +26,11 @@
  * over the network): push must still lose at most one frame in a row,
  * pull loses two or more (the #1147 gaps; checked, so the test notices
  * when the reproduction stops working).
+ *
+ * #2557: the whole model runs on the virtual clock of vtime.c. The order
+ * of the threads and every number below depend on the code and the seed
+ * (P2_SEED=n, default: all seeds 0..P2_SEEDS-1, one process each), not on
+ * the host load, so one run is a proof and nothing is repeated.
  */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -33,6 +38,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <unistd.h>
+#include <sys/wait.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +46,7 @@
 #include <imp/imp_encoder.h>
 #include <imp/imp_system.h>
 #include "dma_alloc.h"
+#include "vtime.h"
 
 int EncoderExit(void);
 static int failures;
@@ -109,16 +116,12 @@ int AL_Codec_Encode_SetRcTrig(void *c, float l, int m) { (void)c; (void)l; (void
 int AL_Codec_Encode_SetSuperFrame(void *c, uint32_t m, uint32_t i, uint32_t p)
 { (void)c; (void)m; (void)i; (void)p; return 0; }
 
-/* ---- timing: a 25 fps frame stretched x2 for host scheduling margin;
+/* ---- timing: a 25 fps frame stretched x2 (virtual time);
  * AVC0 + AVC1 + JPEG > one period, as a 1080p snapshot on T21 ---- */
-/* Time dilation (#1339): P2_TIME_SCALE=n multiplies every duration of the model (frame period, job times, app hold)
- * by n; the relations the checks rely on stay the same, so a loaded host can be given more margin. The make check
- * target runs the test through timed_retry.sh (scale 1, 2, 4). */
-static uint64_t tscale = 1;
-#define PERIOD_US   (80000u * tscale)
-#define AVC0_US     (40000u * tscale)       /* 1080p H.264 picture */
-#define AVC1_US     (10000u * tscale)       /* 360p H.264 picture */
-#define JPEG_US     (44000u * tscale)       /* 1080p JPEG */
+#define PERIOD_US   80000u
+#define AVC0_US     40000u       /* 1080p H.264 picture */
+#define AVC1_US     10000u       /* 360p H.264 picture */
+#define JPEG_US     44000u       /* 1080p JPEG */
 #define RUN_FRAMES    100       /* 8 s */
 #define JPEG_EVERY  (5 * PERIOD_US)  /* the 5 fps snapshot thread */
 
@@ -130,47 +133,14 @@ static uint64_t mono_us(void)
     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
 
-/* Host noise (#2221): every sleep of the model measures how late it woke up. A run that fails while one of the
- * model's own sleeps was late by more than a tenth of a frame period says nothing about the library (a descheduled
- * model thread loses a frame in any code), so it is reported as noisy (exit 77) and timed_retry.sh runs it again;
- * a failure on a quiet host stays a failure. The lateness is counted from the moment the thread was ready
- * (`since`), so time spent blocked inside the library is not taken for host noise. */
-static uint64_t jitter_max_us;
-static uint64_t stall_us;       /* P2_TEST_STALL_US: the classifier below is tested with one forced late wake-up */
-static int stalled;
 static uint64_t t_start;
-#define JITTER_LIMIT_US (PERIOD_US / 10u)
 
-static void note_late(uint64_t want, uint64_t since)
-{
-    uint64_t n = mono_us(), from = want > since ? want : since;
-
-    uint64_t cur = __atomic_load_n(&jitter_max_us, __ATOMIC_RELAXED);
-
-    while (n > from && n - from > cur &&
-           !__atomic_compare_exchange_n(&jitter_max_us, &cur, n - from, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
-        ;
-}
-
-static void model_sleep(uint64_t us)
-{
-    uint64_t t0 = mono_us();
-
-    usleep((useconds_t)us);
-    note_late(t0 + us, t0);
-}
-
-static void sleep_until(uint64_t t, uint64_t since)
+static void sleep_until(uint64_t t)
 {
     uint64_t n = mono_us();
 
     if (t > n)
         usleep((useconds_t)(t - n));
-    if (stall_us && !stalled && n > t_start + 20u * PERIOD_US) {   /* test hook: one descheduled model thread */
-        stalled = 1;
-        usleep((useconds_t)stall_us);
-    }
-    note_late(t, since);
 }
 
 /* ---- fake capture driver + VBM ready queue (2 sources, 2 buffers) ---- */
@@ -368,7 +338,7 @@ int AL_Codec_Encode_Process(void *codec, void *f, void *u)
         pthread_cond_wait(&vpu_turn, &vpu);
     pthread_mutex_unlock(&vpu);
     TR("%6llu job c%d\n", (unsigned long long)(mono_us() - t_start) / 1000u, c->id);
-    model_sleep((uint64_t)job_us[c->id]);
+    usleep((useconds_t)job_us[c->id]);
     pthread_mutex_lock(&vpu);
     vpu_serving++;
     encoded[c->id]++;
@@ -409,7 +379,7 @@ static void *video_thread(void *arg)
         if (IMP_Encoder_PollingStream(ch, 100) != 0)
             continue;
         if (ch == 0 && app_hold_us && (n++ % 10u) == 0u)
-            model_sleep(app_hold_us);    /* a big picture on the wire */
+            usleep((useconds_t)app_hold_us);    /* a big picture on the wire */
         memset(&st, 0, sizeof(st));
         (void)IMP_Encoder_ReleaseStream(ch, &st);
     }
@@ -424,17 +394,14 @@ static void *jpeg_thread(void *arg)
     uint64_t next = mono_us() + PERIOD_US * 5u;
 
     (void)arg;
-    uint64_t ready = mono_us();
-
     while (running) {
-        sleep_until(next, ready);
+        sleep_until(next);
         next += JPEG_EVERY;
         if (IMP_Encoder_PollingStream(2, 1000) != 0)
             continue;
         memset(&st, 0, sizeof(st));
         if (IMP_Encoder_ReleaseStream(2, &st) == 0)
             snapshots++;
-        ready = mono_us();
     }
     return NULL;
 }
@@ -458,7 +425,7 @@ static void make_attr(IMPEncoderCHNAttr *attr, int jpeg, int w, int h)
     }
 }
 
-int main(void)
+static int run(unsigned int seed)
 {
     IMPEncoderCHNAttr attr;
     IMPCell fs0 = { DEV_ID_FS, 0, 0 }, fs1 = { DEV_ID_FS, 1, 0 };
@@ -467,22 +434,16 @@ int main(void)
     uint64_t t;
     int s, b, i;
 
-    {
-        const char *sc = getenv("P2_TIME_SCALE");
-
-        tscale = sc && strtoull(sc, NULL, 10) ? strtoull(sc, NULL, 10) : 1;
-    }
     job_us[0] = (int)AVC0_US; job_us[1] = (int)AVC1_US; job_us[2] = (int)JPEG_US; job_us[3] = 0;
     trace = getenv("P2_LOCK_ORDER_TRACE") != NULL;
-    if (getenv("P2_TEST_STALL_US"))
-        stall_us = strtoull(getenv("P2_TEST_STALL_US"), NULL, 10);
     {
         const char *e = getenv("OPENIMP_T20_PUSH");
         const char *h = getenv("P2_APP_HOLD_US");
 
         push_mode = !(e && e[0] == '0');
-        app_hold_us = (h ? strtoull(h, NULL, 10) : 0u) * tscale;
+        app_hold_us = h ? strtoull(h, NULL, 10) : 0u;
     }
+    vtime_seed(seed);
     t_start = mono_us();
     for (s = 0; s < SRCS; s++) {
         filling[s] = 0;
@@ -517,31 +478,26 @@ int main(void)
     pthread_create(&th[1], NULL, video_thread, (void *)(intptr_t)1);
     pthread_create(&th[2], NULL, jpeg_thread, NULL);
 
-    /* the sensor: both channels' frames end at the same time */
+    /* the sensor: both channels' frames end at the same time, each channel is the first to be told on every other
+     * frame (#2557: the old faults need channel 0 first at a snapshot) */
     t = mono_us() + PERIOD_US;
-    {
-        uint64_t ready = mono_us();
-
-        for (i = 0; i < RUN_FRAMES; i++) {
-            sleep_until(t, ready);
-            isp_frame(1, (int64_t)t);
-            isp_frame(0, (int64_t)t);
-            ready = mono_us();
-            t += PERIOD_US;
-        }
+    for (i = 0; i < RUN_FRAMES; i++) {
+        sleep_until(t);
+        isp_frame(!(i & 1), (int64_t)t);
+        isp_frame(i & 1, (int64_t)t);
+        t += PERIOD_US;
     }
     running = 0;
     for (i = 0; i < 3; i++)
         pthread_join(th[i], NULL);
 
-    fprintf(stderr, "p2_lock_order_t21_test (%s, app hold %llu us): ch0 captured %d lost %d (max run %d), "
+    fprintf(stderr, "p2_lock_order_t21_test (seed %u, %s, app hold %llu us): ch0 captured %d lost %d (max run %d), "
             "ch1 captured %d lost %d (max run %d), encoded %d/%d/%d, snapshots %d, "
             "hold max %llu/%llu ms\n",
-            push_mode ? "push" : "pull", (unsigned long long)app_hold_us, captured[0], lost[0], lost_run_max[0], captured[1], lost[1],
+            seed, push_mode ? "push" : "pull", (unsigned long long)app_hold_us, captured[0], lost[0], lost_run_max[0], captured[1], lost[1],
             lost_run_max[1], encoded[0], encoded[1], encoded[2], snapshots,
             (unsigned long long)hold_max_us[0] / 1000u,
             (unsigned long long)hold_max_us[1] / 1000u);
-    fprintf(stderr, "p2_lock_order_t21_test: worst late wake-up of a model sleep %llu us\n", (unsigned long long)jitter_max_us);
     CHECK(snapshots >= RUN_FRAMES / 5 / 2);     /* the JPEG thread ran */
     CHECK(encoded[2] >= RUN_FRAMES / 5 / 2);
     CHECK(lost[1] == 0);                         /* sub stream: no loss */
@@ -562,21 +518,36 @@ int main(void)
     (void)EncoderExit();
     if (failures) {
         fprintf(stderr, "p2_lock_order_t21_test: %d failure(s)\n", failures);
-        if (jitter_max_us > JITTER_LIMIT_US) {
-            fprintf(stderr, "p2_lock_order_t21_test: noisy host (a model sleep woke %llu us late, limit %llu): "
-                    "result not usable, exit 77\n", (unsigned long long)jitter_max_us,
-                    (unsigned long long)JITTER_LIMIT_US);
-            return 77;
-        }
         return 1;
-    }
-    if (jitter_max_us > JITTER_LIMIT_US) {
-        /* #2557: a pass on a noisy host proves nothing either: a starved model cannot overlap its jobs, so a lock-order
-         * fault can be hidden in exactly such a run. Only a quiet pass counts. */
-        fprintf(stderr, "p2_lock_order_t21_test: passed, but a model sleep woke %llu us late (limit %llu): "
-                "not a proof, exit 78\n", (unsigned long long)jitter_max_us, (unsigned long long)JITTER_LIMIT_US);
-        return 78;
     }
     fprintf(stderr, "p2_lock_order_t21_test: ok\n");
     return 0;
+}
+
+/* the library keeps its state in statics, so each seed gets its own process; the parent never starts a thread */
+int main(void)
+{
+    const char *one = getenv("P2_SEED"), *all = getenv("P2_SEEDS");
+    unsigned int n = all ? (unsigned int)atoi(all) : 8u, seed, bad = 0;
+
+    if (one)
+        return run((unsigned int)atoi(one));
+    for (seed = 0; seed < n; seed++) {
+        int status = 0;
+        pid_t pid = fork();
+
+        if (pid == 0)
+            exit(run(seed));
+        if (pid < 0 || waitpid(pid, &status, 0) != pid) {
+            perror("fork");
+            return 2;
+        }
+        if (!WIFEXITED(status) || WEXITSTATUS(status)) {
+            fprintf(stderr, "p2_lock_order_t21_test: seed %u failed (status 0x%x), P2_SEED=%u repeats it\n",
+                    seed, (unsigned int)status, seed);
+            bad++;
+        }
+    }
+    fprintf(stderr, "p2_lock_order_t21_test: %u of %u seeds failed\n", bad, n);
+    return bad || !n ? 1 : 0;
 }

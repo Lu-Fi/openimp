@@ -415,9 +415,13 @@ p2_push_t20_test: p2_push_t20_test.c $(P2_T1X_SOURCES) $(ROOT)/src/demask/demask
 
 # #1072: a Helix JPEG (lent from channel 0) must not overtake channel 1
 # waiting for p2_core_lock with its capture buffer taken (T21 pull path).
-p2_lock_order_t21_test: p2_lock_order_t21_test.c $(ROOT)/src/t40/openimp_p2_encoder.c
-	$(CC) $(CFLAGS) $(P2_T1X_FLAGS) -DPLATFORM_T21 $(ROOT)/src/core/imp_log_emit.c -o $@ p2_lock_order_t21_test.c \
+# #2557: on the virtual clock of vtime.c (wrapped pthread, sleep and clock calls), independent of the host load.
+p2_lock_order_t21_test: p2_lock_order_t21_test.c vtime.c vtime.h vtime.opt $(ROOT)/src/t40/openimp_p2_encoder.c $(ROOT)/src/t40/p2_fair_lock.h
+	$(CC) $(CFLAGS) $(P2_T1X_FLAGS) @vtime.opt -DPLATFORM_T21 $(ROOT)/src/core/imp_log_emit.c -o $@ p2_lock_order_t21_test.c vtime.c \
 		$(ROOT)/src/t40/openimp_p2_encoder.c $(ROOT)/src/openimp_profile.c $(ROOT)/src/t40/t31_stream_layout.c -lpthread
+
+vtime_test: vtime_test.c vtime.c vtime.h vtime.opt
+	$(CC) $(CFLAGS) @vtime.opt -no-pie -o $@ vtime_test.c vtime.c -lpthread
 
 p2_t1x_test_t21: $(P2_T1X_SOURCES)
 	$(CC) $(CFLAGS) $(P2_T1X_FLAGS) -DPLATFORM_T21 $(ROOT)/src/core/imp_log_emit.c -o $@ $(P2_T1X_SOURCES) -lpthread
@@ -491,11 +495,15 @@ check: check-main check-jpeg
 	@$(MAKE) --no-print-directory check-timing
 
 # The Helix JPEG runs take minutes: their own step, so the top-level `make check` runs them in parallel (#2348).
+# Guard (#1274): a stripe loop that never ends fails the check instead of hanging it. The limit is CPU time, so a busy
+# host cannot trip it (#2557): 200 s = 4 x the slowest binary (T30, 49 s of CPU on the build host, load 30). The wall
+# limit is only for a test that blocks without using the CPU.
+HJPEG_RUN = ulimit -t 200; timeout 1800
 check-jpeg: helix_jpeg_test_t21 helix_jpeg_test_t30 helix_jpeg_test_t20 helix_jpeg_test_t23
-	./helix_jpeg_test_t21
-	timeout 300 ./helix_jpeg_test_t30	# guard (#1274): a stripe loop that never ends fails the check instead of hanging it
-	./helix_jpeg_test_t20
-	./helix_jpeg_test_t23
+	$(HJPEG_RUN) ./helix_jpeg_test_t21
+	$(HJPEG_RUN) ./helix_jpeg_test_t30
+	$(HJPEG_RUN) ./helix_jpeg_test_t20
+	$(HJPEG_RUN) ./helix_jpeg_test_t23
 
 check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31 p2_t30_enc_test isp_t1x_test_t20 isp_t1x_test_t21 isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test p2_t1x_test_t20 p2_t1x_test_t21 rmem_highwater_test dma_lookup_uaf_test sp_alloc_form_test alloc_form_test flush_cache_form_test ref_ring_test ref_ring_test_t23 descriptor_test t21_stock_list_test t23_stock_list_test annexb_test level_test nv12_compact_test helix_encoder_test \
 	helix_encoder_test_t21 helix_encoder_test_t20 t20_rmem_layout_test t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
@@ -570,16 +578,17 @@ check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_
 	./dmic_t30_test
 	./check_exports.sh
 
-check-timing: p2_push_t20_test p2_lock_order_t21_test fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31
+check-timing: p2_push_t20_test vtime_test p2_lock_order_t21_test fs_lifecycle_test_t21 fs_lifecycle_test_t20 fs_lifecycle_test_t23 fs_lifecycle_test_t30 fs_lifecycle_test_t31
 	./p2_push_t20_test
 	OPENIMP_T20_PUSH_RELEASE_THREAD=0 ./p2_push_t20_test
-	./timed_retry.sh ./p2_lock_order_t21_test
-	OPENIMP_T20_PUSH=0 ./timed_retry.sh ./p2_lock_order_t21_test
-	P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
-	OPENIMP_T20_PUSH=0 P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
-	OPENIMP_T21_EARLY_UNLOCK=1 ./timed_retry.sh ./p2_lock_order_t21_test
-	OPENIMP_T21_EARLY_UNLOCK=1 P2_APP_HOLD_US=250000 ./timed_retry.sh ./p2_lock_order_t21_test
-	sh p2_lock_order_mutants.sh "$(CC)"	# #2221: the old faults stay red, the noisy-host class is not a fault
+	./vtime_test
+	timeout 300 ./p2_lock_order_t21_test
+	OPENIMP_T20_PUSH=0 timeout 300 ./p2_lock_order_t21_test
+	P2_APP_HOLD_US=250000 timeout 300 ./p2_lock_order_t21_test
+	OPENIMP_T20_PUSH=0 P2_APP_HOLD_US=250000 timeout 300 ./p2_lock_order_t21_test
+	OPENIMP_T21_EARLY_UNLOCK=1 timeout 300 ./p2_lock_order_t21_test
+	OPENIMP_T21_EARLY_UNLOCK=1 P2_APP_HOLD_US=250000 timeout 300 ./p2_lock_order_t21_test
+	sh p2_lock_order_mutants.sh "$(CC)"	# #2221, #2557: the old faults are red with every seed
 	./fs_lifecycle_test_t21
 	./fs_lifecycle_test_t20
 	# #896 opt-in OPENIMP_FS_RT=1 (SCHED_FIFO capture worker, refused on a
@@ -669,7 +678,7 @@ dmic_t30_test: dmic_t30_test.c $(ROOT)/src/t31/openimp_t31_dmic.c
 
 clean:
 	$(RM) -r build_t20_rmem
-	$(RM) codec_rc_helix_test p2_t30_enc_test p2_lock_order_t21_test radix_cmdlist_test radix_cmdlist_cap_test radix_diff radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test radix_smoke radix_hevc_headers.265 hevc_diff hevc_cfg_diff
+	$(RM) codec_rc_helix_test p2_t30_enc_test p2_lock_order_t21_test vtime_test radix_cmdlist_test radix_cmdlist_cap_test radix_diff radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test radix_smoke radix_hevc_headers.265 hevc_diff hevc_cfg_diff
 	$(RM) p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test ncu_test
 	$(RM) isp_t31_movestate_test isp_t20_movestate_test isp_t21_movestate_test isp_t30_movestate_test isp_t31_awbzone_test isp_t1x_test_t20 isp_t1x_test_t21 p2_t1x_test_t20 p2_t1x_test_t21 isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_t31
 	$(RM) descriptor_test t21_stock_list_test t23_stock_list_test annexb_test level_test helix_encoder_test \
