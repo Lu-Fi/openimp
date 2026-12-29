@@ -133,6 +133,24 @@ Notes:
   another build or strip method. The T21 and T41 figures here (697, 779)
   are reproducible.
 
+### Kernel modules on 2026-12-29 (openimp #2505)
+
+Four modules needed more RAM than the stock ones; the table above is from before that work. Default builds, same method for file and
+xz. "RAM kept" is what stays after loading: every allocated section without `.modinfo` and `.init*`, which the loader frees. Bytes for
+RAM, KB for file and xz, ours / stock.
+
+| SoC | RAM kept | file | xz | limit of `build_local.sh` (RAM) |
+|---|---|---|---|---|
+| T21 | 630,206 / 615,725 | 399 / 697 | 123 / 122 | 634,000 |
+| T23 | 869,170 / 855,317 | 761 / 1108 | 210 / 228 | 874,000 |
+| T40 | 738,255 / 759,961 | 853 / 974 | 264 / 228 | 759,977 |
+| T41 | 569,018 / 568,189 | 701 / 778 | 254 / 227 | 580,000 |
+
+- T23: stock allocates 13,696 bytes more on the heap for the AE statistics, ours are in `.bss`: the same size within 200 bytes.
+- T21: 14 KB are left, mostly `.bss` + `.data` (13.5 KB).
+- Where it went: placeholders of the lifted source (T40, 332 KB), helpers that old kernels inline into every caller (T41 107 KB, T23
+  10.5 KB, T21 1.5 KB), copies of the stock `.rodata` (T41 30 KB, T21 12 KB), data of functions without a caller (T23 34 KB).
+
 ### Test pattern feature cost
 
 The test pattern runtime API (`openimp_testpattern.o`, always linked, same
