@@ -396,3 +396,9 @@ $(eval $(call isp_mask_clip,t23-attr,-DPLATFORM_T23 -DTEST_WHOLE,isp/isp_t23_tun
 .PHONY: ivs-foreign-mutants
 ivs-foreign-mutants:
 	sh ivs_foreign_copy_mutants.sh "$(CC)"
+
+# fast_start=1: refused primed buffers are freed behind the first channel 0 frame, only when the driver says so (#2548)
+.PHONY: fast-start-free
+check: fast-start-free
+fast-start-free:
+	CC="$(CC)" sh ./fast_start_free.sh --mutate

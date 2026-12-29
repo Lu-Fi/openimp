@@ -799,10 +799,12 @@ static void rmem_log_alloc_failed(const RmemArena *a, size_t req,
 static int g_fs_checked;
 static IMPDMABufferInfo g_fs_pool0;
 static uint32_t g_fs_frame, g_fs_nrvbs;
+static int g_fs_recheck;            /* refused: look at fs_chn0_paddr again behind the next channel 0 frame */
+static pthread_mutex_t g_fs_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static int dma_fs_param(const char *name, uint32_t *v)
 {
-    char path[96], b[32];
+    char path[96], b[32], *end;
     int fd, n;
 
     snprintf(path, sizeof(path), "/sys/module/tx_isp_t23/parameters/%s", name);
@@ -814,8 +816,8 @@ static int dma_fs_param(const char *name, uint32_t *v)
     if (n <= 0)
         return -1;
     b[n] = 0;
-    *v = (uint32_t)strtoul(b, NULL, 0);
-    return 0;
+    *v = (uint32_t)strtoul(b, &end, 0);
+    return end == b ? -1 : 0;
 }
 
 static int dma_alloc_descriptor_internal(int pool_id, IMPDMABufferInfo *info_out, int size, const char *tag, int top);
@@ -859,23 +861,63 @@ static void dma_fast_start_reserve(void)
 
 int DMA_FastStartTakePool0(int frame_size, int count, IMPDMABufferInfo *info)
 {
-    if (info == NULL || g_fs_pool0.phys_addr == 0)
+    if (info == NULL)
         return -1;
+    pthread_mutex_lock(&g_fs_lock);
+    if (g_fs_pool0.phys_addr == 0) {
+        pthread_mutex_unlock(&g_fs_lock);
+        return -1;
+    }
     if ((uint32_t)frame_size != g_fs_frame || (uint32_t)count != g_fs_nrvbs) {
-        /* stays reserved: the ISP keeps writing the primed buffers until the user buffers take over */
+        /* stays reserved: the ISP keeps writing the primed buffers until the user buffers take over
+         * (DMA_FastStartFrame0) */
+        __atomic_store_n(&g_fs_recheck, 1, __ATOMIC_RELAXED);
+        pthread_mutex_unlock(&g_fs_lock);
         IMP_LOG_ERR("DMA", "fast start: channel 0 pool %d x %d != kernel prime %u x %u (init_vw/init_vh/nrvbs), not adopted",
                     count, frame_size, g_fs_nrvbs, g_fs_frame);
         return -1;
     }
     *info = g_fs_pool0;
     memset(&g_fs_pool0, 0, sizeof(g_fs_pool0));
+    pthread_mutex_unlock(&g_fs_lock);
     return 0;
+}
+
+/*
+ * #2548: a channel 0 frame came out of the driver.  After a refused prime the driver sets fs_chn0_paddr to 0 once a
+ * frame has ended outside the primed buffers, before it hands that frame out.  Only this value says that the ISP no
+ * longer writes there; a driver that leaves it set (before open-tx-isp #2548) keeps the range reserved as before.
+ * One look per refused pool, not per frame.
+ */
+void DMA_FastStartFrame0(void)
+{
+    uint32_t paddr, old = 0;
+
+    if (!__atomic_load_n(&g_fs_recheck, __ATOMIC_RELAXED))
+        return;
+    pthread_mutex_lock(&g_fs_lock);
+    if (g_fs_recheck) {
+        __atomic_store_n(&g_fs_recheck, 0, __ATOMIC_RELAXED);
+        if (dma_fs_param("fs_chn0_paddr", &paddr) == 0 && paddr == 0) {
+            old = g_fs_pool0.phys_addr;
+            memset(&g_fs_pool0, 0, sizeof(g_fs_pool0));
+        }
+    }
+    pthread_mutex_unlock(&g_fs_lock);
+    if (old == 0)
+        return;
+    DMA_FreePhys(old);
+    LOG_DMA("fast start: the ISP has left the refused buffers 0x%08x, %u bytes free again", old, g_fs_nrvbs * g_fs_frame);
 }
 #else
 int DMA_FastStartTakePool0(int frame_size, int count, IMPDMABufferInfo *info)
 {
     (void)frame_size; (void)count; (void)info;
     return -1;
+}
+
+void DMA_FastStartFrame0(void)
+{
 }
 #endif
 

@@ -2786,6 +2786,10 @@ int VBMKernelDequeue(int chn, int fd, void **frame_out) {
         }
         return -1;
     }
+#if defined(PLATFORM_T23)
+    if (chn == 0)
+        DMA_FastStartFrame0();      /* refused fast-start buffers (#2548) */
+#endif
     if (idx < 0 || idx >= pool->frame_count) {
         static unsigned int bad_idx;
 
