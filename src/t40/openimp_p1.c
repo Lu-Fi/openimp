@@ -46,6 +46,7 @@
 #include "openimp_testpattern_rt.h"
 #endif
 #include "openimp_fb_logic.h"
+#include "openimp_framechan_open.h"
 #include <openimp_fallback.h>
 #include "imp_log_int.h"
 #include "openimp_csc_range.h"
@@ -1699,7 +1700,7 @@ int IMP_FrameSource_CreateChn(int channel, IMPFSChnAttr *attr)
 {
     char path[20];
     struct openimp_fs_channel *chn;
-    int fd;
+    int fd, err, tries;
 
     if (channel < 0 || channel >= OPENIMP_FS_CHANNELS || !attr)
         return -1;
@@ -1708,21 +1709,30 @@ int IMP_FrameSource_CreateChn(int channel, IMPFSChnAttr *attr)
                     "ExternInject channel\n", channel);
         return -1;
     }
-    lock_p1();
-    prepare_p1();
-    chn = &p1.channels[channel];
-    if (chn->created) {
-        unlock_p1();
-        return -1;
-    }
     memcpy(path, "/dev/framechan0", 16);
     path[14] = (char)('0' + channel);
     path[15] = '\0';
-    fd = open(path, O_RDWR | O_CLOEXEC);
-    if (fd < 0) {
-        p1.last_errno = errno;
+    for (tries = 1;; tries++) {
+        lock_p1();
+        prepare_p1();
+        chn = &p1.channels[channel];
+        if (chn->created) {
+            unlock_p1();
+            return -1;
+        }
+        fd = open(path, O_RDWR | O_CLOEXEC);
+        if (fd >= 0)
+            break;
+        err = errno;
+        p1.last_errno = err;
         unlock_p1();
-        return -1;
+        if (tries >= OPENIMP_FRAMECHAN_TRIES) {
+            IMP_LOG_ERR("Framesource", "CreateChn(%d): open %s: %s\n",
+                        channel, path, strerror(err));
+            errno = err;
+            return -1;
+        }
+        usleep(OPENIMP_FRAMECHAN_WAIT_US);
     }
     memset(chn, 0, sizeof(*chn));
     chn->fd = fd;
