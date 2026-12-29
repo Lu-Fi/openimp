@@ -72,6 +72,7 @@
 
 #include "dma_alloc.h"
 #include "imp_log_int.h"
+#include "openimp_framechan_open.h"
 #include "core/thread_name.h"
 #include "isp/openimp_isp_mask_size.h"
 #include "t32/openimp_t32_ioctl.h"
@@ -1290,22 +1291,29 @@ int IMP_FrameSource_CreateChn(int chnNum, IMPFSChnAttr *chn_attr)
 {
     struct t32_fs_chn *c = fs_get(chnNum);
     char path[24];
-    int fd;
+    int fd, err, tries;
 
     if (!c || !fs_attr_ok(chnNum, chn_attr))
         return -1;
-    pthread_mutex_lock(&fs_lock);
-    if (c->created || inj_state_locked(chnNum)) {
-        pthread_mutex_unlock(&fs_lock);
-        IMP_LOG_ERR(TAG, "chn %d already created", chnNum);
-        return -1;
-    }
     snprintf(path, sizeof(path), "/dev/framechan%d", chnNum);
-    fd = open(path, O_RDWR | O_CLOEXEC);
-    if (fd < 0) {
+    for (tries = 1;; tries++) {
+        pthread_mutex_lock(&fs_lock);
+        if (c->created || inj_state_locked(chnNum)) {
+            pthread_mutex_unlock(&fs_lock);
+            IMP_LOG_ERR(TAG, "chn %d already created", chnNum);
+            return -1;
+        }
+        fd = open(path, O_RDWR | O_CLOEXEC);
+        if (fd >= 0)
+            break;
+        err = errno;
         pthread_mutex_unlock(&fs_lock);
-        IMP_LOG_ERR(TAG, "open %s: %s", path, strerror(errno));
-        return -1;
+        if (tries >= OPENIMP_FRAMECHAN_TRIES) {
+            IMP_LOG_ERR(TAG, "open %s: %s", path, strerror(err));
+            errno = err;
+            return -1;
+        }
+        usleep(OPENIMP_FRAMECHAN_WAIT_US);
     }
     c->fd = fd;
     c->attr = *chn_attr;

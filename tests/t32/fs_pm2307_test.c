@@ -174,12 +174,22 @@ static int n_queued(void)
     return n;
 }
 
+/* #2614: /dev/framechan0 is missing for the first open_missing tries */
+static int open_missing, open_tries, open_waits, open_lock_held;
 static int fake_open(const char *path, int flags)
 {
     (void)path;
     (void)flags;
+    open_tries++;
+    if (open_missing > 0) {
+        open_missing--;
+        errno = ENOENT;
+        return -1;
+    }
     return 100;
 }
+
+static int open_wait(unsigned int us);
 
 /* PM_Suspend / PM_Resume write /sys/power/wake_(un)lock: never touch the host's files */
 static int pm_writes;
@@ -239,11 +249,24 @@ int64_t IMP_System_GetTimeStamp(void)
 #define ioctl(fd, req, arg) fake_ioctl((fd), (req), (arg))
 #define open(path, flags) fake_open((path), (flags))
 #define close(fd) fake_close(fd)
+#define usleep(us) (open_missing >= 0 && (us) == OPENIMP_FRAMECHAN_WAIT_US ? open_wait(us) : (usleep)(us))
 #define fopen(path, mode) fake_fopen((path), (mode))
 #include "../../src/t32/openimp_t32_fs.c"
 #undef fopen
 #undef close
 #undef open
+#undef usleep
+
+static int open_wait(unsigned int us)
+{
+    (void)us;
+    open_waits++;
+    if (pthread_mutex_trylock(&fs_lock) != 0)
+        open_lock_held++;
+    else
+        pthread_mutex_unlock(&fs_lock);
+    return 0;
+}
 #undef ioctl
 
 /* remaining externals (never reached here); the ISP LDC / MemPool stubs are in fs_pm2307_stubs.c */
@@ -353,6 +376,24 @@ static void second_disable(void)
 {
     second_rc[0] = IMP_FrameSource_PM_Suspend(0);
     second_rc[1] = IMP_FrameSource_DisableChn(0);
+}
+
+/* #2614: after DelSensor / AddSensor the node is missing for a moment; the vendor tries 257 times, 10 ms apart */
+static void late_node_test(const IMPFSChnAttr *attr)
+{
+    IMPFSChnAttr a = *attr;
+    int rc;
+
+    open_missing = 256; open_tries = open_waits = 0;
+    rc = IMP_FrameSource_CreateChn(0, &a);
+    CHECK(rc == 0 && open_tries == 257 && open_waits == 256, "late node: rc %d, %d tries, %d waits", rc, open_tries, open_waits);
+    CHECK(open_lock_held == 0, "late node: %d waits with the lock held", open_lock_held);
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "late node: destroy");
+    open_missing = 1000; open_tries = open_waits = 0; errno = 0;
+    rc = IMP_FrameSource_CreateChn(0, &a);
+    CHECK(rc == -1 && errno == ENOENT && open_tries == 257 && open_waits == 256,
+          "no node: rc %d, errno %d, %d tries, %d waits", rc, errno, open_tries, open_waits);
+    open_missing = 0;
 }
 
 static void two_disable_test(const IMPFSChnAttr *attr)
@@ -686,6 +727,7 @@ int main(void)
 
     requeue_test(&a);
     bind_source_test(&a);
+    late_node_test(&a);
     two_disable_test(&a);
     snap_test(&a);
     inject_test(&a);
