@@ -136,6 +136,10 @@ int DMA_FastStartTakePool0(int frame_size, int count, IMPDMABufferInfo *info)
     return -1;
 }
 
+void DMA_FastStartFrame0(void)
+{
+}
+
 int DMA_FreePhys(uint32_t phys)
 {
     int i;
