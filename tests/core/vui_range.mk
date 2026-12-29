@@ -31,7 +31,7 @@ csc-range:
 sps-order:
 	awk '/helix_eprc_scene_cut\(encoder\)/ {s=1} s && /t30_csc_sps_refresh\(encoder, idr\)/ {f=1} END {exit !f}' src/t30/t30_helix_encoder.c
 
-# #2607: tags from the CSC the driver reports
+# #2607 / #2609: tags from the driver's CSC, one read of the CSC block per sensor start
 csc-sync: $(MSOCS:%=sync-%) sync-T32
 
 sync-%:

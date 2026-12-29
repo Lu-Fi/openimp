@@ -35,20 +35,27 @@ int main(void)
     openimp_csc_reset();
     word = YROW(0.25678f); clip = 0xf0eb1010u;
     assert(openimp_vui_range() == 0);                       /* limited bin, no application call */
+    openimp_csc_reset();                                    /* the block is read once per sensor start (#2609) */
     clip = 0; assert(openimp_vui_range() == 0);             /* clip not readable: limited Y row */
+    openimp_csc_reset();
     word = YROW(0.299f); assert(openimp_vui_range() == 1);
+    openimp_csc_reset();
     word = YROW(0.25678f); clip = 0xff00ff00u; assert(openimp_vui_range() == 1);
 
     /* #2585: AutoVui's gamut before an application call = the preset of the bin */
     openimp_csc_reset();
     for (i = 0; i < 6; i++) {
+        openimp_csc_reset();
         word = YROW(openimp_csc_preset_kr[i]);
         assert(openimp_csc_gamut_start() == (int)i);
     }
+    openimp_csc_reset();
     word = YROW(0.5f); assert(openimp_csc_gamut_start() == -1);
+    openimp_csc_reset();
     word = 0; assert(openimp_csc_gamut_start() == -1);
 
     /* an application call, then an ISP restart in the same process */
+    openimp_csc_reset();
     word = YROW(0.299f); clip = 0;
     openimp_csc_set(3, 6, 0, 0.0f);                         /* BT.709 limited */
     assert(openimp_vui_range() == 0 && openimp_vui_matrix() == 1);
