@@ -34,6 +34,7 @@
 #include <imp/imp_encoder.h>
 #include <imp/imp_isp.h>
 
+#include "openimp_t33_modctl.h"
 #include "../openimp_csc_range.h"
 #include "imp_log_int.h"
 #include "isp/isp_mask_rgb2yuv.h"
@@ -307,7 +308,30 @@ BCSH(BcshHue, ID_BCSH_HUE, BCSH_HUE)
 #ifndef PLATFORM_T33	/* the T33 2.0.2.1 API has no BCSH RGB offset (#390) */
 PASS(BcshRGBOffsetAttr, IMPISPBCSHRGBOffsetAttr, ID_BCSH_RGB_OFFSET)
 #endif
+#ifdef PLATFORM_T33     /* the TOP word has another bit order than the API (#2617) */
+int32_t IMP_ISP_Tuning_SetModuleControl(IMPVI_NUM num, IMPISPModuleCtl *p)
+{
+    uint32_t top = 0;
+    int32_t rc = tun_pass(num, T32_GET, ID_MODULE_CTL, p ? &top : NULL);
+
+    if (rc)
+        return rc;
+    top = t33_modctl_to_top(p->key, top);
+    return tun_ptr(num, T32_SET, ID_MODULE_CTL, &top);
+}
+
+int32_t IMP_ISP_Tuning_GetModuleControl(IMPVI_NUM num, IMPISPModuleCtl *p)
+{
+    uint32_t top = 0;
+    int32_t rc = tun_pass(num, T32_GET, ID_MODULE_CTL, p ? &top : NULL);
+
+    if (!rc)
+        p->key = t33_modctl_from_top(top, p->key);
+    return rc;
+}
+#else
 PASS(ModuleControl, IMPISPModuleCtl, ID_MODULE_CTL)
+#endif
 PASS(Module_Ratio, IMPISPModuleRatioAttr, ID_MODULE_RATIO)
 PASS(StatisConfig, IMPISPStatisConfig, ID_STATIS_CONFIG)
 PASS(AeExprInfo, IMPISPAEExprInfo, ID_AE_EXPR_INFO)

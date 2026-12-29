@@ -384,7 +384,7 @@ enc-mono:
 
 # #2225 guard: without headers vui / enc-lock / enc-abi fail, with the opt-out they pass
 vendor-hdr-guard:
-	@for t in vui enc-lock enc-abi snapraw isp-mask-clip-t32 isp-mask-wire-t32; do \
+	@for t in vui enc-lock enc-abi snapraw modctl2617 isp-mask-clip-t32 isp-mask-wire-t32; do \
 		if $(MAKE) --no-print-directory $$t T32_VUI_HEADERS= T33_VUI_HEADERS= ENC_ABI_T32= ENC_ABI_T33= \
 			T32_VENDOR_HEADERS_OPTIONAL= >/dev/null 2>&1; then \
 			echo "FAIL: make $$t passes without vendor headers (#2225)"; exit 1; fi; \
@@ -522,6 +522,24 @@ ifneq ($(and $(T32_VUI_HEADERS),$(T33_VUI_HEADERS)),)
 	$(call isp_session_run,t33,-DPLATFORM_T32 -DPLATFORM_T33,$(T33_VUI_HEADERS))
 else
 	@echo "WARNING: isp session test SKIPPED: no vendor headers"
+endif
+
+# module bypass word: T33 converts API <-> TOP bits like vendor 2.0.2.1, T32 passes the word (#2617)
+define modctl_run
+	$(CC) -std=gnu99 -D_GNU_SOURCE -O1 -g '-D_Static_assert(c,m)=' -w -fno-pie -no-pie $(2) -I$(3) \
+		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/src/isp \
+		-o $(BUILD)/$(1)-modctl2617-test ../t33/modctl2617_test.c -pthread -lm -Wl,--wrap=ioctl,--unresolved-symbols=ignore-all
+	timeout 60 $(BUILD)/$(1)-modctl2617-test
+endef
+.PHONY: modctl2617
+check-main: modctl2617
+modctl2617: ../t33/modctl2617_test.c $(PROJECT_DIR)/src/t32/openimp_t32_tuning.c $(PROJECT_DIR)/src/t32/openimp_t33_modctl.h
+ifneq ($(and $(T32_VUI_HEADERS),$(T33_VUI_HEADERS)),)
+	@mkdir -p $(BUILD)
+	$(call modctl_run,t32,-DPLATFORM_T32,$(T32_VUI_HEADERS))
+	$(call modctl_run,t33,-DPLATFORM_T32 -DPLATFORM_T33,$(T33_VUI_HEADERS))
+else
+	$(call vendor_hdr_missing,t32/t33 module control,T32_HEADERS / T33_HEADERS,T32 2.2.0 / T33 2.0.2.1)
 endif
 
 snapraw: snapraw_test.c $(PROJECT_DIR)/src/t32/openimp_t32_isp_ctl.c

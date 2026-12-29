@@ -249,6 +249,8 @@ typedef struct {
  * Bypass bits of the ISP modules (IMP_ISP_Tuning_Set/GetModuleControl).  The
  * library hands the word to the driver, so the bit order is the one of the
  * SoC's ISP (vendor headers; T10/T20/T30 have none and use the T31 names).
+ * T33: these names are the T32 order; the library converts to the T33 word, as
+ * the vendor library does.  There bits 20 (DECMP) to 31 have no effect in Set.
  */
 typedef union {
     unsigned int key;
