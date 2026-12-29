@@ -1,0 +1,3 @@
+-Wl,--wrap=pthread_mutex_init,--wrap=pthread_mutex_destroy,--wrap=pthread_mutex_lock,--wrap=pthread_mutex_trylock,--wrap=pthread_mutex_unlock
+-Wl,--wrap=pthread_cond_init,--wrap=pthread_cond_destroy,--wrap=pthread_cond_wait,--wrap=pthread_cond_timedwait,--wrap=pthread_cond_signal,--wrap=pthread_cond_broadcast
+-Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=usleep,--wrap=nanosleep,--wrap=clock_gettime

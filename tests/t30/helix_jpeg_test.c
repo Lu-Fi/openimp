@@ -328,6 +328,18 @@ static int quantize(double coefficient, uint32_t entry)
     return (int)lround(coefficient / step);
 }
 
+/* cos((2 * n + 1) * k * pi / 16) of the transforms below: the calls to cos() were nearly all of the run time (#2557) */
+static double dct_cos[8][8];
+
+static void __attribute__((constructor)) dct_cos_init(void)
+{
+    int n, k;
+
+    for (n = 0; n < 8; n++)
+        for (k = 0; k < 8; k++)
+            dct_cos[n][k] = cos((2 * n + 1) * k * M_PI / 16.0);
+}
+
 static void code_block(BitWriter *w, const double block[64],
                        const uint32_t *qmem, const uint32_t *ac,
                        const uint32_t *dc, int *predictor)
@@ -342,8 +354,8 @@ static void code_block(BitWriter *w, const double block[64],
             for (y = 0; y < 8; y++)
                 for (x = 0; x < 8; x++)
                     sum += block[y * 8 + x] *
-                           cos((2 * x + 1) * u * M_PI / 16.0) *
-                           cos((2 * y + 1) * v * M_PI / 16.0);
+                           dct_cos[x][u] *
+                           dct_cos[y][v];
             sum *= 0.25 * (u ? 1.0 : M_SQRT1_2) * (v ? 1.0 : M_SQRT1_2);
             coefficient[zigzag[v * 8 + u]] =
                 quantize(sum, qmem[zigzag[v * 8 + u]]);
@@ -672,8 +684,8 @@ static void decode_block(BitReader *r, const DecodeTable *dc,
                 for (u = 0; u < 8; u++)
                     sum += (u ? 1.0 : M_SQRT1_2) * (v ? 1.0 : M_SQRT1_2) *
                            coefficient[zigzag[v * 8 + u]] *
-                           cos((2 * x + 1) * u * M_PI / 16.0) *
-                           cos((2 * y + 1) * v * M_PI / 16.0);
+                           dct_cos[x][u] *
+                           dct_cos[y][v];
             out[y * 8 + x] = sum / 4.0 + 128.0;
         }
 }
