@@ -8,7 +8,7 @@ SOCS := T31 T40 T41 T21 T23
 MSOCS := T31 T40 T41 T21 T23
 DEF_T41 := -DPLATFORM_T40
 
-check: $(SOCS:%=run-%) $(MSOCS:%=matrix-%) csc-range sps-order
+check: $(SOCS:%=run-%) $(MSOCS:%=matrix-%) csc-range csc-sync csc-sync-calls sps-order
 
 run-%:
 	mkdir -p $(D)
@@ -30,3 +30,15 @@ csc-range:
 # #2586: the SPS refresh runs again after the scene-cut decision (the second call follows helix_eprc_scene_cut)
 sps-order:
 	awk '/helix_eprc_scene_cut\(encoder\)/ {s=1} s && /t30_csc_sps_refresh\(encoder, idr\)/ {f=1} END {exit !f}' src/t30/t30_helix_encoder.c
+
+# #2607: tags from the CSC the driver reports
+csc-sync: $(MSOCS:%=sync-%) sync-T32
+
+sync-%:
+	mkdir -p $(D)
+	$(CC) $(FLAGS) -DPLATFORM_$* $(DEF_$*) tests/core/csc_sync_test.c -o $(D)/sync-$*
+	timeout 30 $(D)/sync-$*
+
+# every EnableSensor asks with restart = 1, every EnableTuning with 0
+csc-sync-calls:
+	sh tests/core/csc_sync_calls.sh

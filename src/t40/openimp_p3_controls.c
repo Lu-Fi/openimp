@@ -2485,3 +2485,15 @@ int IMP_ISP_Tuning_GetDefog_Strength(uint8_t *ratio)
                  attr.ratio_attr[IMP_ISP_MODULE_DEFOG].ratio : 128;
     return result;
 }
+
+/* the colour tags of the stream headers follow the driver's CSC (openimp_csc_range.h) */
+void OpenIMP_P3_CscSync(int restart)
+{
+    IMPISPCSCAttr csc;
+    int rc;
+
+    memset(&csc, 0, sizeof(csc));
+    rc = IMP_ISP_Tuning_GetISPCSCAttr(IMPVI_MAIN, &csc);
+    openimp_csc_sync(restart, rc, (unsigned int)csc.ColorGamut, IMP_ISP_CG_USER, csc.Matrix.CscOffset[0],
+                     csc.Matrix.CscCoef[0]);
+}
