@@ -175,7 +175,7 @@ static int n_queued(void)
 }
 
 /* #2614: /dev/framechan0 is missing for the first open_missing tries */
-static int open_missing, open_tries, open_waits, open_lock_held;
+static int open_missing, open_tries, open_waits, open_lock_held, open_err = ENOENT;
 static int fake_open(const char *path, int flags)
 {
     (void)path;
@@ -183,7 +183,7 @@ static int fake_open(const char *path, int flags)
     open_tries++;
     if (open_missing > 0) {
         open_missing--;
-        errno = ENOENT;
+        errno = open_err;
         return -1;
     }
     return 100;
@@ -393,6 +393,16 @@ static void late_node_test(const IMPFSChnAttr *attr)
     rc = IMP_FrameSource_CreateChn(0, &a);
     CHECK(rc == -1 && errno == ENOENT && open_tries == 257 && open_waits == 256,
           "no node: rc %d, errno %d, %d tries, %d waits", rc, errno, open_tries, open_waits);
+    /* #2633: an old node without a device is waited for as well, any other error is final */
+    open_err = ENODEV; open_missing = 3; open_tries = open_waits = 0;
+    rc = IMP_FrameSource_CreateChn(0, &a);
+    CHECK(rc == 0 && open_tries == 4 && open_waits == 3, "old node: rc %d, %d tries, %d waits", rc, open_tries, open_waits);
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "old node: destroy");
+    open_err = EBUSY; open_missing = 3; open_tries = open_waits = 0; errno = 0;
+    rc = IMP_FrameSource_CreateChn(0, &a);
+    CHECK(rc == -1 && errno == EBUSY && open_tries == 1 && open_waits == 0,
+          "busy node: rc %d, errno %d, %d tries, %d waits", rc, errno, open_tries, open_waits);
+    open_err = ENOENT;
     open_missing = 0;
 }
 
