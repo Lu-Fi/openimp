@@ -19,6 +19,7 @@ static int fake_wait(unsigned int us);
 #undef usleep
 
 static int missing, tries, waits, wait_us, held, create_at;
+static int open_err = ENOENT;
 static char last[32];
 
 static int fake_open(const char *path, int flags)
@@ -28,7 +29,7 @@ static int fake_open(const char *path, int flags)
     tries++;
     if (missing > 0) {
         missing--;
-        errno = ENOENT;
+        errno = open_err;
         return -1;
     }
     return 77;
@@ -98,6 +99,14 @@ int main(void)
     /* never: -1 with the reason */
     CHECK(create(1, 1000) == -1 && errno == ENOENT && tries == 257 && waits == 256);
     CHECK(!p1.channels[1].created);
+    /* an old node without a device is waited for as well (#2633), any other error is final */
+    open_err = ENODEV;
+    CHECK(create(1, 3) == 0 && tries == 4);
+    open_err = EBUSY;
+    CHECK(create(1, 3) == -1 && errno == EBUSY && tries == 1 && waits == 0 && !p1.channels[1].created && !p1_lock);
+    open_err = EACCES;
+    CHECK(create(1, 3) == -1 && errno == EACCES && tries == 1 && waits == 0 && p1.last_errno == EACCES);
+    open_err = ENOENT;
     /* created by another thread during the wait: refused, not opened twice */
     create_at = 2;
     CHECK(create(1, 5) == -1 && tries == 2);

@@ -1296,3 +1296,6 @@ The vendor has no such case: its first client always gets the primed channel 0 (
 
 ### 6.x (#2617) T33 `SetModuleControl` keeps the DECMP bypass bit of the ISP (2026-12-29)
 The vendor library (T33 2.0.2.1, `IMP_ISP_Tuning_SetModuleControl` 0x11270c) builds the bypass word on the stack and never writes its bits 21 to 31; the driver takes bit 21 (DECMP), so the vendor hands over whatever the stack held. OpenIMP reads the running word first and keeps that bit (one more ioctl per Set). If that read fails, Set returns the error and changes nothing. All other bits are converted as in the vendor library.
+
+### 6.x (#2614) T32 / T33 / T40 / T41 `CreateChn` waits for a late `/dev/framechanN` (2026-12-29)
+Stock opens the node in `EnableChn` and tries 257 times, 10 ms apart, whatever the error is (T41 1.2.5 libimp 0x7340c / 0x734c4, T40 1.3.1 0x95a14, T32 2.2.0 0x144d94, T33 2.0.2.1 0x13f224); its `CreateChn` does not open anything. OpenIMP opens in `CreateChn`, so the wait is there, and only for a node that is on its way: ENOENT, or ENODEV of an old node (#2633). Every other error is returned at once, where stock would fail after 2.6 s in `EnableChn`. No switch.

@@ -33,6 +33,8 @@ n=0
 for m in \
 	"('tries >= OPENIMP_FRAMECHAN_TRIES', '1')" \
 	"('tries >= OPENIMP_FRAMECHAN_TRIES', 'tries >= 256')" \
+	"(' || !OPENIMP_FRAMECHAN_COMING(err)', '')" \
+	"('!OPENIMP_FRAMECHAN_COMING(err)', 'err != ENOENT')" \
 	"('usleep(OPENIMP_FRAMECHAN_WAIT_US)', 'usleep(1000)')" \
 	"('        p1.last_errno = err;\n        unlock_p1();\n        if (tries', '        p1.last_errno = err;\n        if (tries')"; do
 	if run T41 "$m"; then echo "FAIL: mutant survived or not built: $m"; exit 1; fi

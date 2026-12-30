@@ -1308,7 +1308,7 @@ int IMP_FrameSource_CreateChn(int chnNum, IMPFSChnAttr *chn_attr)
             break;
         err = errno;
         pthread_mutex_unlock(&fs_lock);
-        if (tries >= OPENIMP_FRAMECHAN_TRIES) {
+        if (tries >= OPENIMP_FRAMECHAN_TRIES || !OPENIMP_FRAMECHAN_COMING(err)) {
             IMP_LOG_ERR(TAG, "open %s: %s", path, strerror(err));
             errno = err;
             return -1;

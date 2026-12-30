@@ -1726,7 +1726,7 @@ int IMP_FrameSource_CreateChn(int channel, IMPFSChnAttr *attr)
         err = errno;
         p1.last_errno = err;
         unlock_p1();
-        if (tries >= OPENIMP_FRAMECHAN_TRIES) {
+        if (tries >= OPENIMP_FRAMECHAN_TRIES || !OPENIMP_FRAMECHAN_COMING(err)) {
             IMP_LOG_ERR("Framesource", "CreateChn(%d): open %s: %s\n",
                         channel, path, strerror(err));
             errno = err;
