@@ -2921,7 +2921,7 @@
         "T21": "apitest apitest-cov 2026-10-27 .24",
         "T40": "apitest t40pass 2026-11-04 .184",
         "T32": "apitest t32-1124 2026-11-24 .136",
-        "T33": "apitest t33c1117 2026-11-17 .122 (case modctl run alone: same value written and read back equal; the gamma-bypass bit moves the picture, Y 67.6 -> 74.2 after 250 ms and 78.7 settled, restored; the earlier FAIL in the full run was the picture left dark by the SetGammaAttr case, #673)"
+        "T33": "2026-12-29 .122 (#2617: the 20 API bits checked against the ISP bypass register, Get returns what Set wrote); apitest t33c1117 2026-11-17 .122 (case modctl run alone: same value written and read back equal; the gamma-bypass bit moves the picture, Y 67.6 -> 74.2 after 250 ms and 78.7 settled, restored; the earlier FAIL in the full run was the picture left dark by the SetGammaAttr case, #673)"
       }
     },
     "ISP_Tuning_Get/SetModule_Ratio": {
