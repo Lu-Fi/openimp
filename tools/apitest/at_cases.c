@@ -27,6 +27,7 @@
 #else
 #define CA_SFX "_t41"
 #endif
+#include "at_rules.h"
 #include "apitest.h"
 #ifdef APITEST_T33
 #define IMPEncoderChnAttr IMPEncoderCHNAttr          /* T33 2.0.2.1 spelling */
@@ -1263,12 +1264,17 @@ static void cs_scene(void)
         Fst base, s, back;
         int i, rs = 0, rb_ok = 1, eff = 0, rg, rec_ok = 1, ms;
         char buf[260] = "";
+#ifdef PLATFORM_T30
+        const int t30 = 1;
+#else
+        const int t30 = 0;
+#endif
 
         rg = IMP_ISP_Tuning_GetSceneMode(&orig);
         base = fst(800);
         for (i = 0; i < 3; i++) {
             rs |= IMP_ISP_Tuning_SetSceneMode(modes[i]); cur = (IMPISPSceneMode)-1; IMP_ISP_Tuning_GetSceneMode(&cur);
-            if (cur != modes[i]) rb_ok = 0;
+            if (!at_scene_rb_ok(t30, (int)modes[i], (int)orig, (int)cur)) rb_ok = 0;
             s = fst(2000);
             if (s.ok && (dabs(s.y - base.y) > 3 || dabs(s.h - base.h) > 0.3 || dabs(s.c - base.c) > 0.5)) eff = 1;
             rs |= IMP_ISP_Tuning_SetSceneMode(orig); back = recover(base.y, &ms);      /* back to the original mode between the modes */
@@ -1276,7 +1282,7 @@ static void cs_scene(void)
             snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), "%smode %d: Y%.1f H%.2f C%.1f, back to mode %d %s (Y%.1f%s)", i ? "; " : "", (int)modes[i], s.y, s.h, s.c, (int)orig,
                      ms >= 0 ? "ok" : "NOT RECOVERED", back.y, ms >= 0 ? "" : " after 8 s");
         }
-        rep(FN(IMP_ISP_Tuning_SetSceneMode), rs, (rs == 0 && rb_ok && rec_ok) ? V_PASS : V_FAIL, "%sreadback %s; base Y%.1f H%.2f C%.1f; %s", RTMSG(eff), rb_ok ? "ok" : "WRONG", base.y, base.h, base.c, buf);
+        rep(FN(IMP_ISP_Tuning_SetSceneMode), rs, (rs == 0 && rb_ok && rec_ok) ? V_PASS : V_FAIL, "%sreadback %s%s; base Y%.1f H%.2f C%.1f; %s", RTMSG(eff), rb_ok ? "ok" : "WRONG", t30 ? " (T30: the mode must not change, stock stores nothing)" : "", base.y, base.h, base.c, buf);
         rep(FN(IMP_ISP_Tuning_GetSceneMode), rg, (rg == 0 && rb_ok) ? V_PASS : V_FAIL, "mode %d, readback of the 3 modes set %s", (int)orig, rb_ok ? "ok" : "WRONG");
     }
 }
@@ -7845,22 +7851,27 @@ static void t30pass_temperstrength(void)
 
 static void t30pass_sensorreg(void)
 {
-    uint32_t id_h = 0, id_l = 0, v = 0, v2 = 0;
+    uint32_t hi = 0, lo = 0, v = 0, v2 = 0;
+    struct at_sreg sr;
     int r1, r2, rs = -1, rg = -1;
 
     if (!IMP_ISP_GetSensorRegister || !IMP_ISP_SetSensorRegister) {
         rep(LBL("t30pass_sensorreg"), 0, V_NA, "IMP_ISP_Get/SetSensorRegister not exported by this libimp");
         return;
     }
-    r1 = IMP_ISP_GetSensorRegister(0x3107, &id_h);
-    r2 = IMP_ISP_GetSensorRegister(0x3108, &id_l);
-    if (r1 == 0 && r2 == 0 && IMP_ISP_GetSensorRegister(0x3e03, &v) == 0) {   /* gain mode register: written back unchanged */
-        rs = IMP_ISP_SetSensorRegister(0x3e03, v);
-        rg = IMP_ISP_GetSensorRegister(0x3e03, &v2);
+    if (!at_t30_sreg(g_sensor.name, &sr)) {
+        rep(LBL("t30pass_sensorreg"), 0, V_NA, "no register of the sensor %s is known to be safe for a write-back (at_rules.h)", g_sensor.name);
+        return;
     }
-    rep(LBL("t30pass_sensorreg"), r1 | r2 | rs | rg, (r1 == 0 && r2 == 0 && rs == 0 && rg == 0 && (id_h & 0xff) == 0x32 && (id_l & 0xff) == 0x35 && v == v2 && flow()) ? V_PASS : V_FAIL,
-        "rt: GetSensorRegister chip id 0x3107/0x3108 = 0x%02x/0x%02x (want 0x32/0x35, ret %d/%d); 0x3e03 = 0x%02x written back unchanged (ret %d), read 0x%02x (ret %d); frames flow",
-        id_h, id_l, r1, r2, v, rs, v2, rg);
+    r1 = IMP_ISP_GetSensorRegister(sr.hi, &hi);
+    r2 = IMP_ISP_GetSensorRegister(sr.lo, &lo);
+    if (r1 == 0 && r2 == 0 && IMP_ISP_GetSensorRegister(sr.wb, &v) == 0) {   /* written back unchanged */
+        rs = IMP_ISP_SetSensorRegister(sr.wb, v);
+        rg = IMP_ISP_GetSensorRegister(sr.wb, &v2);
+    }
+    rep(LBL("t30pass_sensorreg"), r1 | r2 | rs | rg, (r1 == 0 && r2 == 0 && rs == 0 && rg == 0 && at_t30_sreg_ok(&sr, hi, lo) && v == v2 && flow()) ? V_PASS : V_FAIL,
+        "rt: %s: GetSensorRegister 0x%04x/0x%04x = 0x%02x/0x%02x (want %s 0x%04x, ret %d/%d); 0x%04x = 0x%02x written back unchanged (ret %d), read 0x%02x (ret %d); frames flow",
+        g_sensor.name, sr.hi, sr.lo, hi, lo, sr.id >= 0 ? "id" : "at least", sr.id >= 0 ? sr.id : sr.min, r1, r2, sr.wb, v, rs, v2, rg);
 }
 
 static void t30pass_movestate(void)

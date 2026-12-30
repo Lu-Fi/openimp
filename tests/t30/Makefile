@@ -277,6 +277,9 @@ SYSTEM_FLAGS = -Wno-unused-result '-D_Static_assert(c,m)=' -DPLATFORM_T21 \
 
 # T30 chip name / CPU id from the SoC registers (#2345)
 CPU_ID_SOURCES := cpu_id_test.c $(ROOT)/src/t40/openimp_p0.c $(ROOT)/src/t31/openimp_t31_state.c
+apitest_rules_test: apitest_rules_test.c $(ROOT)/tools/apitest/at_rules.h
+	$(CC) -std=gnu99 -Wall -Werror -o $@ apitest_rules_test.c
+
 cpu_id_test: $(CPU_ID_SOURCES)
 	$(CC) $(CFLAGS) -Wno-unused-result '-D_Static_assert(c,m)=' -DPLATFORM_T30 -I$(ROOT)/include -I$(ROOT)/src \
 		-D_GNU_SOURCE -include fcntl.h -include unistd.h -include sys/mman.h -Dopen=fake_open -Dclose=fake_close \
@@ -509,7 +512,7 @@ check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_
 	helix_encoder_test_t21 helix_encoder_test_t20 t20_rmem_layout_test t21_rmem_layout_test t30_rmem_layout_test t23_ring_layout_test \
 	t21_sinter_map_test t21_front_crop_test \
 	ivs_framework_test_t21 ivs_framework_test_t20 ivs_framework_test_t30 ivs_move_bench_t20 \
-	system_test cpu_id_test rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
+	system_test cpu_id_test apitest_rules_test rc_readback_test_t21 rc_readback_test_t20 rc_readback_test_t23 \
 	p2_gap_test_t21 p2_gap_test_t20 osd_attach_test isp_gap_test_t21 isp_gap_test_t20 \
 	p2_gap_test_t30 osd_attach_test_t30 isp_gap_test_t30 decoder_test_t30 dmic_t30_test radix_cmdlist_test radix_cmdlist_cap_test radix_cabac_test radix_hevc_test radix_hevc_chan_test radix_encoder_test codec_rc_helix_test ncu_test
 	./ncu_test
@@ -563,6 +566,7 @@ check-main: isp_tune_cache_test_t20 isp_tune_cache_test_t30 isp_tune_cache_test_
 	./ivs_move_bench_t20 equiv
 	./system_test
 	./cpu_id_test
+	./apitest_rules_test
 	./rc_readback_test_t21
 	./rc_readback_test_t20
 	./rc_readback_test_t23
