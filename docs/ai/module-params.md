@@ -57,7 +57,8 @@ T32 12). The rest exist only in special builds (section 3 lists them by name).
 | `awb_lux_hyst` | T21 | 0644 | 10 | AWB low-light hysteresis band in percent; `0` = vendor behaviour. |
 | `awb_ir_freeze` | T21 | 0644 | 1 | Freeze AWB at night and restore the day gains; `0` = vendor behaviour. |
 | `warn_stack` | T21 | 0644 | 0 | `1` restores the vendor stack dump after every warning. |
-| `simple_3a`, `simple_awb` | T30 | bool, 0 / 0644 | 1 | Calibration-driven AE/AWB path. |
+| `simple_3a` | T30 | bool, 0444 | 0 (1 before 2026-12-30, #2052) | `0` = vendor AE graph; `1` = compact AE: no AE strategy, no sensor digital gain, no `ae_speed`. |
+| `simple_awb` | T30 | bool, 0444 | 0 | `1` = compact AWB instead of the vendor AWB graph, only together with `simple_3a=1`. |
 | `t20_simple_ae`, `t20_simple_awb`, `t20_simple_nr` | T10, T20 | bool, 0644 | 1 | Bounded AE / AWB / gain-driven denoise instead of the recovered OEM state graphs. |
 | `t40_dmsc_follow`, `t40_dmsc_day_follow` | T40 | bool, 0644 | 1 | Demosaic follows the night bank and total gain (OEM behaviour). |
 | `t40_ae_target_oem` | T40 | 0644 | 1 | AE target and metering like the OEM (#84, #232); `0` = old fixed target. |
@@ -351,8 +352,8 @@ description in the source.
 | `isptop` | int | 0 (load line only) | `0 (not initialised)` | The top of isp's output |
 | `ispw` | int | 0 (load line only) | `0 (not initialised)` | The width of isp's output |
 | `print_level` | int | 0 (load line only) | `1` | isp print level |
-| `simple_3a` | bool | 0 (load line only) | `true` | use the calibration-driven recovery AE/AWB path |
-| `simple_awb` | bool | 0644 | `true` | enable calibration-driven recovery AWB updates |
+| `simple_3a` | bool | 0444 | `0 (not initialised)` | 1 = compact recovery AE instead of the vendor AE graph (default 0) |
+| `simple_awb` | bool | 0444 | `0 (not initialised)` | 1 = compact recovery AWB instead of the vendor AWB graph (default 0, needs simple_3a=1) |
 
 ### T31 (module `tx-isp-t31`, sysfs `/sys/module/tx_isp_t31/parameters/`)
 
