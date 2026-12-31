@@ -104,7 +104,7 @@ CHECK_STEPS := \
 # A test that waits for another thread: poll the event with a stall deadline, never sleep-then-check; prove it with
 # tools/quota_stress.sh 8 2% <bin> (a CPU-quota cgroup shows the flake a quiet host hides, #2389).
 # Waits that assume N frames per wall-clock window: tools/starve_stress.sh 10 <bin> (nice 19 on 2 busy CPUs, #2410).
-CHECK_SERIAL ?= -C tests/t30 check-timing|-C tests/t31 check-timing|-C tests/t32 check-timing|-f tests/core/p2_fair_lock_cancel.mk check
+CHECK_SERIAL ?= -C tests/t30 check-timing|-C tests/t31 check-timing|-C tests/t32 check-timing|-f tests/core/p2_fair_lock_cancel.mk check|-C tests/tdwatch check
 # CHECK_JOBS is also the -j of a jobserver the steps share, so the test binaries of one step build in parallel too
 # (the test runs inside a step stay in recipe order).
 CHECK_JOBS ?= $(shell n=$$(nproc 2>/dev/null || echo 4); [ "$$n" -gt 8 ] && n=8; echo $$n)
