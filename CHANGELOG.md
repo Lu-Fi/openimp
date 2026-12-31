@@ -1,6 +1,7 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- T32 / T33 (buffered mode): the FrameSource no longer drops the CPU cache lines of the whole picture for every frame (2026-12-31, #1322, vendor-equal: libimp T32 2.2.0 does it in the IVS module alone, `imp_flush_frame` 0x15a764 called at 0x158d74): the pass cost 4.2 % of the T32 CPU at 25 fps (2560x1440 + 640x360), 1.7 ms per main picture. It stays for a picture the CPU reads: `GetFrame`, `SnapFrame`, the delay FIFO, rotation / I2D / LDC, the software OSD, and for a new buffer or one the CPU had before
 - Docs: `awb_sat_weight` of `oimp_awb_plus` stays off: no benefit shown in the light box on T31, T41, T32, T33 (2026-12-31, #1649, docs only)
 - T31: frames without a usable capture time can no longer restart the time stamps (2026-12-31, #2651, host-tested): such a frame gets last + 1 us when frames come faster than the clock, and a lead of 1 s over the clock was taken for a clock that moved back, so the stamps fell by 1 s once. The clock is now compared with its own highest value. A real step back (`IMP_System_Exit` / `Init`, `IMP_System_RebaseTimeStamp`) still restarts them, also in several small steps. Seen only in the host test, whose fake driver makes over a million frames per second; a camera never gets there
 - Tests: the frame channel test waits for the same buffer with a time limit, not for 8 frames (2026-12-31, #2651, test only, same check)
