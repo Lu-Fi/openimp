@@ -565,6 +565,10 @@ static void enc_pad_rows(const IMPFrameInfo *f, uint32_t stride)
     if (!y || h < 2u || h == h16 || !stride)
         return;
     uv = y + stride * h16;
+    /* the engine wrote the rows: drop the lines of the last picture before the CPU copies them (#1322: the FrameSource
+     * no longer drops the lines of the whole picture for every frame) */
+    OpenIMP_T32_VpuFlush(y + (h - 1u) * stride, stride, OI_T32_VPU_FLUSH_INV);
+    OpenIMP_T32_VpuFlush(uv + (h / 2u - 1u) * stride, stride, OI_T32_VPU_FLUSH_INV);
     for (r = h; r < h16; r++)
         memcpy(y + r * stride, y + (h - 1u) * stride, stride);
     for (r = h / 2u; r < h16 / 2u; r++)
