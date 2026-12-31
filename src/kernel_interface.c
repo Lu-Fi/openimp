@@ -2573,6 +2573,7 @@ static const char *const fs_ts_clock_name[FS_TS_CLOCK_COUNT] = {
 
 typedef struct {
     int64_t last;           /* last published P0 timestamp, -1 = none */
+    int64_t max_now;        /* highest P0 clock seen since the (re)start */
     int64_t last_log;       /* P0 time of the last summary line */
     uint32_t period_us;     /* frame period from the channel attributes */
     uint32_t frames;
@@ -2583,7 +2584,7 @@ typedef struct {
 } FsTsState;
 
 static FsTsState fs_ts_state[MAX_VBM_POOLS] = {
-    [0 ... MAX_VBM_POOLS - 1] = { .last = -1, .last_log = -1 }
+    [0 ... MAX_VBM_POOLS - 1] = { .last = -1, .max_now = -1, .last_log = -1 }
 };
 static int fs_ts_clock = -1;    /* clock that matched last, -1 = none yet */
 
@@ -2686,14 +2687,20 @@ static int64_t fs_frame_timestamp(int chn, uint64_t stamp)
      * session's last timestamp then no longer compares with anything;
      * keeping it would synthesize last + 1 us for every frame until the
      * new timebase caught up with the old one.  Start the channel over.
+     * Compare the clock with the clock: synthesized stamps can run ahead
+     * of it (last + 1 us per frame) without any step back (#2651).
      */
-    if (st->last >= 0 && now >= 0 && now + FS_TS_REBASE_US < st->last) {
+    if (now >= 0 && now + FS_TS_REBASE_US < st->max_now) {
         fprintf(stderr, "[KernelIF] ch%d timestamp base moved back "
-                "(now %lld us, last %lld us), restarting the sequence\n",
-                chn, (long long)now, (long long)st->last);
+                "(now %lld us, was %lld us, last %lld us), restarting the "
+                "sequence\n", chn, (long long)now, (long long)st->max_now,
+                (long long)st->last);
         st->last = -1;
+        st->max_now = -1;
         st->last_log = -1;
     }
+    if (now > st->max_now)
+        st->max_now = now;
     if (clock >= 0)
         ts = OpenIMP_P0_NormalizeMonotonicTimeStamp(raw);
     if (ts < 0) {

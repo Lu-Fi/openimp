@@ -250,6 +250,7 @@ static int fake_can_complete(const struct fake_chan *c)
         return c->queued > 0 && (unsigned int)c->queued >= banks;
     return c->queued > (fake_need_two ? 1 : 0);
 }
+static int fake_no_stamp;           /* #2651: DQBUF without a capture time */
 static uint64_t fake_done_ms[256];   /* wall time of frame n (n % 256) */
 
 static int fake_high_fd;            /* open gives a descriptor from here on */
@@ -487,6 +488,8 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
             if (fake_frame_budget > 0)
                 fake_frame_budget--;
             ts_us = 40000ull * ++fake_frames_done;
+            if (fake_no_stamp)
+                ts_us = 0;
             fake_done_ms[fake_frames_done % 256] = now_ms();
             words[0] = (uint32_t)c->queue[0];
             words[0x14 / 4] = (uint32_t)(ts_us / 1000000u);
@@ -644,7 +647,15 @@ int is_has_simd128(void) { return 0; }
 int get_cpu_id(void) { return 0; }
 int ISP_EnsureLinkStreamOn(int sensor) { (void)sensor; return 0; }
 int IMP_FrameSource_GetPool(int chn) { (void)chn; return -1; }
-int64_t IMP_System_GetTimeStamp(void) { return (int64_t)now_ms() * 1000; }
+static int64_t clock_frozen = -1, clock_back;   /* us, #2651 */
+int64_t IMP_System_GetTimeStamp(void)
+{
+    int64_t t = __atomic_load_n(&clock_frozen, __ATOMIC_SEQ_CST);
+
+    if (t < 0)
+        t = (int64_t)now_ms() * 1000;
+    return t - __atomic_load_n(&clock_back, __ATOMIC_SEQ_CST);
+}
 int64_t OpenIMP_P0_NormalizeMonotonicTimeStamp(uint64_t t) { return (int64_t)t; }
 void *VBMGetInstance(void) { return NULL; }
 int VBMDumpPoolInfo(void) { return 0; }
@@ -1184,6 +1195,102 @@ static void test_qbuf_fail(void)
     qbuf_fail_case(EBUSY, 1, "qbuf EBUSY");
 }
 
+static __attribute__((unused)) unsigned int frames_done(void)
+{
+    unsigned int n;
+
+    pthread_mutex_lock(&fake_lock);
+    n = fake_frames_done;
+    pthread_mutex_unlock(&fake_lock);
+    return n;
+}
+
+#if defined(PLATFORM_T31)
+/* One frame, given back at once; its stamp, or -1 after 60 s. A single
+ * GetFrame can miss for 2 s here: the fake driver has no frame rate, and the
+ * capture thread takes a ready frame back within a microsecond. */
+static int64_t next_stamp(void)
+{
+    uint64_t deadline = now_ms() + 60000u;
+    IMPFrameInfo *fi = NULL;
+    int64_t ts;
+
+    while (IMP_FrameSource_GetFrame(0, &fi) != 0 || !fi) {
+        if (now_ms() >= deadline)
+            return -1;
+        fi = NULL;
+    }
+    ts = fi->timeStamp;
+    IMP_FrameSource_ReleaseFrame(0, fi);
+    return ts;
+}
+
+/* #2651: frames without a capture time get last + 1 us when they come faster
+ * than the clock. That lead is no clock step: the stamps must keep rising.
+ * The clock stands still and the frames are counted, so the load of the host
+ * does not matter. A clock that really steps back restarts the stamps. */
+static void test_ts_rebase(void)
+{
+    IMPFSChnAttr a = attr_for(640, 360, 3);
+    int64_t last = -1, ts = -1, base;
+    uint64_t deadline;
+    unsigned int first;
+    int i, back = 0;
+
+    fake_no_stamp = 1;
+    base = (int64_t)now_ms() * 1000;
+    __atomic_store_n(&clock_frozen, base, __ATOMIC_SEQ_CST);
+    CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "create");
+    CHECK(IMP_FrameSource_EnableChn(0) == 0, "enable");
+    first = frames_done();
+    deadline = now_ms() + 300000u;   /* sanitizer builds */
+    while (frames_done() - first < 1200000u &&
+           now_ms() < deadline) {
+        ts = next_stamp();
+        if (ts < 0)
+            continue;
+        if (ts <= last && !back++)
+            fprintf(report, "ts rebase: stamp %lld after %lld, clock %lld\n",
+                    (long long)ts, (long long)last, (long long)base);
+        last = ts;
+    }
+    CHECK(frames_done() - first >= 1200000u,
+          "too few frames in 300 s");
+    CHECK(back == 0, "%d stamps went back without a clock step", back);
+    CHECK(last > base + 1000000, "no lead of 1 s reached: %lld us",
+          (long long)(last - base));
+
+    /* one step of 5 s, then three of 0.6 s (more than 1 s only together) */
+    for (i = 0; i < 4; i++) {
+        __atomic_add_fetch(&clock_back, i ? 600000 : 5000000, __ATOMIC_SEQ_CST);
+        if (i == 1 || i == 2) {
+            sleep_ms(20);           /* let the capture thread see each step */
+            continue;
+        }
+        deadline = now_ms() + 60000u;
+        do
+            ts = next_stamp();
+        while ((ts < 0 || ts >= last - 1000000) && now_ms() < deadline);
+        CHECK(ts >= 0 && ts < last - 1000000,
+              "clock step %d back not taken: stamp %lld, before %lld", i,
+              (long long)ts, (long long)last);
+        last = ts;
+        for (back = 0; back < 50; back++) {
+            ts = next_stamp();
+            CHECK(ts > last, "after the restart: stamp %lld after %lld",
+                  (long long)ts, (long long)last);
+            last = ts;
+        }
+    }
+    CHECK(IMP_FrameSource_DisableChn(0) == 0, "disable");
+    CHECK(IMP_FrameSource_DestroyChn(0) == 0, "destroy");
+    __atomic_store_n(&clock_back, 0, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&clock_frozen, -1, __ATOMIC_SEQ_CST);
+    fake_no_stamp = 0;
+    check_clean("ts rebase");
+}
+#endif
+
 /* GetFrame waits for a frame (stock T20 3.12.0, T21 1.0.33, T30 1.0.5,
  * T31 1.1.6 and T23 1.3.0: up to 2 s on the depth list): the very first
  * call after EnableChn must return a frame without a retry loop. */
@@ -1217,7 +1324,7 @@ static void check_compact_frame(int w, int h, int expect_compact)
     IMPFrameInfo *fi = NULL;
     uint32_t idx, got_size;
     uintptr_t got_virt;
-    int tries;
+    uint64_t deadline;
 
     dma_pattern = 1;
     CHECK(IMP_FrameSource_CreateChn(0, &a) == 0, "create");
@@ -1236,7 +1343,9 @@ static void check_compact_frame(int w, int h, int expect_compact)
     /* the same pool frame again, without the copy */
     CHECK(IMP_FrameSource_SetFrameDepthCopyType(0, 1) == 0, "no-copy type");
     fi = NULL;
-    for (tries = 0; tries < 8; tries++) {
+    /* nothing fixes which buffer is ready next: a time limit, not a count (#2651) */
+    deadline = now_ms() + 60000u;
+    while (now_ms() < deadline) {
         CHECK(IMP_FrameSource_GetFrame(0, &fi) == 0 && fi != NULL,
               "raw GetFrame");
         if (!fi || (uint32_t)fi->index == idx)
@@ -1349,16 +1458,6 @@ static void test_pull_during_disable(void)
 /* The delay FIFO of SetMaxDelay/SetDelay/SetChnFifoAttr/GetTimedFrame:
  * nrVBs + maxdelay buffers, the newest `delay` frames held back, the one
  * nearest to a timestamp copied out. */
-static unsigned int frames_done(void)
-{
-    unsigned int n;
-
-    pthread_mutex_lock(&fake_lock);
-    n = fake_frames_done;
-    pthread_mutex_unlock(&fake_lock);
-    return n;
-}
-
 /* the one open frame channel (-1 if not exactly one) */
 static int open_chan_fd(int chn)
 {
@@ -3572,6 +3671,9 @@ int main(void)
     RUN(high_fd);
     RUN(stale_release);
     RUN(qbuf_fail);
+#if defined(PLATFORM_T31)
+    RUN(ts_rebase);
+#endif
 #if defined(PLATFORM_T31) || defined(PLATFORM_T23)
     RUN(fcrop_format);
 #endif
