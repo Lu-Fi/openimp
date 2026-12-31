@@ -5,6 +5,7 @@
  * (25 fps / 50 Hz) and a frame dropped inside a pair (#1200).  Frames: synthetic NV12 luma, bands at their physical phase.
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -31,6 +32,28 @@ static void *app_thread(void *arg)
 {
     IMP_ISP_Tuning_SetAntiFlickerAttr(IMPISP_ANTIFLICKER_60HZ);
     return arg;
+}
+
+/* #2674: a device node is never opened on the host: every /dev/ open is answered from a stub fd (/dev/null is not a
+ * camera) and counted; the check at the end fails if none was seen, so the stub cannot silently stop applying */
+static int dev_opens;
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...)
+{
+    mode_t mode = 0;
+
+    if (path && !strncmp(path, "/dev/", 5)) {
+        dev_opens++;
+        return __real_open("/dev/null", O_RDWR);
+    }
+    if (flags & O_CREAT) {
+        __builtin_va_list ap;
+
+        __builtin_va_start(ap, flags);
+        mode = __builtin_va_arg(ap, mode_t);
+        __builtin_va_end(ap);
+    }
+    return __real_open(path, flags, mode);
 }
 
 int __wrap_ioctl(int fd, unsigned long req, ...)
@@ -233,6 +256,7 @@ int main(int argc, char **argv)
         /* a new tuning session starts from the bin: the grid is set again */
         dev.tuning = NULL;
         CHECK(IMP_ISP_EnableTuning() == 0, "retry: new session");
+        CHECK(dev_opens >= 1, "retry: the device open went to the stub, not to the host");
         af_calls = 0;
         for (i = 0; i < 6; i++)
             frame(50);

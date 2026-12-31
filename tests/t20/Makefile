@@ -34,7 +34,7 @@ $(BYPASS_TEST): bypass_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -fno-pie -no-pie \
 		"-D_Static_assert(a,b)=" -DPLATFORM_T20 -DPLATFORM_T21 -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		bypass_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c \
-		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -o $@
+		-Wl,--wrap=ioctl,--wrap=open,--unresolved-symbols=ignore-all -lpthread -o $@
 
 # openimp #1972: T21 GetAFMetrices takes the metric from the control value
 AF_METRIC_TEST := $(BUILD)/t21-af-metric-test
@@ -47,7 +47,7 @@ $(AF_METRIC_TEST): t21_af_metric_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -fno-pie -no-pie \
 		"-D_Static_assert(a,b)=" -DPLATFORM_T21 -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		t21_af_metric_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c \
-		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -o $@
+		-Wl,--wrap=ioctl,--wrap=open,--unresolved-symbols=ignore-all -lpthread -o $@
 
 # #954 guard (replaces the #939 copy default): T10/T20 Helix JPEG runs one VPU job by default
 # (HELIX_ONE_JOB_DEFAULT 1 on PLATFORM_T20 and, since #1072, PLATFORM_T21), the encoder lends the capture frame when
@@ -74,7 +74,7 @@ $(FLIP_TEST): flip_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -fno-pie -no-pie \
 		"-D_Static_assert(a,b)=" -DPLATFORM_T20 -DPLATFORM_T21 -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		flip_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c \
-		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -o $@
+		-Wl,--wrap=ioctl,--wrap=open,--unresolved-symbols=ignore-all -lpthread -o $@
 
 # host test of IMP_Decoder_* on T10/T20/T21 (src/t23/openimp_t23_decoder.c as OPENIMP_DECODER_SW_ONLY + the software JPEG decoder)
 # openimp #2588: the IVS rmem copy reserves the shared bitstream buffer first
@@ -130,7 +130,7 @@ $(BUILD)/flip-guard-t21 $(BUILD)/flip-guard-t30: $(BUILD)/flip-guard-%: flip_gua
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -fno-pie -no-pie \
 		"-D_Static_assert(a,b)=" -DPLATFORM_$(shell echo $* | tr a-z A-Z) -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		flip_guard_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c \
-		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -o $@
+		-Wl,--wrap=ioctl,--wrap=open,--unresolved-symbols=ignore-all -lpthread -o $@
 
 # #1306: push_cond monotonic for every P2_PUSH build (source guard)
 pushcond-check:
@@ -147,4 +147,4 @@ $(FLICKER_GLUE_TEST): flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -fno-pie -no-pie \
 		"-D_Static_assert(a,b)=" -DPLATFORM_T20 -DPLATFORM_T21 -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $(PROJECT_DIR)/src/core/imp_log_emit.c \
-		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -lm -o $@
+		-Wl,--wrap=ioctl,--wrap=open,--unresolved-symbols=ignore-all -lpthread -lm -o $@
