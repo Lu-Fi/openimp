@@ -460,6 +460,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-31: Light box, Eufy T40XP, sc830ai short run 5000 K (#230)
+
+- New report `docs/lightbox/eufy-t40xp-sc830ai-box-1230-2026-12-31-5000.html` (GATE FAIL, better 4 (incl. 0 beyond vendor) / equal 103 / worse 0 / invalid 3; open-tx-isp 7440441bd5a9ecdca0bffa0600e4d059b7417150 + OpenIMP libimp acd82a82522563547ec6807da6c06809de379a6b), both stacks, flashed image, numbers and box pictures. The gate does not pass only because 3 CPU rows are invalid (one low idle reading on the stock half).
+
 ## 2026-12-31: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
