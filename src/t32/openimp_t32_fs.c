@@ -491,8 +491,8 @@ static int fs_cpu_sink_locked(int chn);
 static void fs_ex_offer_locked(struct t32_fs_chn *c, struct t32_fs_buf *b);
 
 /*
- * #1322: the CPU cache lines of a capture buffer are dropped only for a picture the CPU reads.  The engines read DRAM,
- * and the pass over a 2560x1440 picture costs 1.7 ms (4.3 % of the T32 CPU at 25 fps).  The vendor 2.2.0 library does it
+ * #1322: the CPU cache lines of a capture buffer are dropped only for a picture the CPU reads.  The engines read DRAM.
+ * The vendor 2.2.0 library does it
  * in the IVS module alone (imp_flush_frame 0x15a764, called at 0x158d74; ours: ivs_invalidate).
  */
 static void fs_cpu_view(const struct t32_fs_chn *c, struct t32_fs_buf *b)
