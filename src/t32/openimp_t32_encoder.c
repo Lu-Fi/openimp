@@ -264,6 +264,8 @@ struct t32_enc_grp {
 };
 
 static pthread_mutex_t enc_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t grp_free;         /* a group gave its kept frame back (#1823), CLOCK_MONOTONIC */
+static pthread_once_t grp_free_once = PTHREAD_ONCE_INIT;
 /* #2298: the rate controller block's lifetime.  Held around t32_rc_init /
  * t32_rc_reconfig / t32_rc_free and the GetChnAttrRcMode read-back, so the
  * read-back never walks a freed block.  Leaf lock: taken after enc_lock (the
@@ -2036,6 +2038,7 @@ static void *enc_thread(void *arg)
         else
         if (--g->refs == 0) {
             g->frame = NULL;
+            pthread_cond_broadcast(&grp_free);
             pthread_mutex_unlock(&enc_lock);
             OpenIMP_FrameSource_ReleaseSinkFrame(fs, frame);
             pthread_mutex_lock(&enc_lock);
@@ -2063,6 +2066,43 @@ static int rate_pass_locked(struct t32_enc_chn *e)
         return 0;
     e->rate_acc -= full;
     return 1;
+}
+
+static void grp_free_init(void)
+{
+    pthread_condattr_t ca;
+
+    pthread_condattr_init(&ca);
+    pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+    pthread_cond_init(&grp_free, &ca);
+    pthread_condattr_destroy(&ca);
+}
+
+/*
+ * #1823: the group still codes the last frame and an H.26x channel is due: wait for it, at most one frame time.  A
+ * picture of some 100 KB (the scene comes back after a flat one) takes a little longer than a frame; the next frame was
+ * dropped at once then, although its buffer is only needed again when the frame after it starts.  Not for an IVDC frame:
+ * its lines are overwritten meanwhile.
+ */
+static void grp_wait_locked(struct t32_enc_grp *g, int grp, const IMPFrameInfo *frame, uint32_t sn, uint32_t sd)
+{
+    uint64_t ns = sn && sd ? 1000000000ull * sd / sn : 40000000ull;
+    struct timespec ts;
+    int i, due = 0;
+
+    for (i = 0; i < T32_ENC_CHNS; i++)
+        due |= enc_chn[i].created && enc_chn[i].registered && enc_chn[i].grp == grp && enc_chn[i].recv &&
+               enc_chn[i].h264 && enc_chn[i].rate_due;
+    if (!due || frame->phyAddr == OI_T32_IVDC_SRC_Y)
+        return;
+    if (ns > 100000000ull)
+        ns = 100000000ull;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    ns += (uint64_t)ts.tv_nsec;
+    ts.tv_sec += (time_t)(ns / 1000000000ull);
+    ts.tv_nsec = (long)(ns % 1000000000ull);
+    while (g->created && g->frame && pthread_cond_timedwait(&grp_free, &enc_lock, &ts) == 0)
+        ;
 }
 
 /* FrameSource sink of an encoder group (runs in the channel's frame thread) */
@@ -2112,6 +2152,8 @@ static int enc_sink(void *ctx, int fs_chn, IMPFrameInfo *frame)
         if (!e->rate_due && rate_pass_locked(e))
             e->rate_due = 1;
     }
+    if (g->created && g->frame)
+        grp_wait_locked(g, grp, frame, sn, sd);
     if (!g->created || g->frame) {      /* still coding the last one: drop */
         for (i = 0; i < T32_ENC_CHNS; i++)
             if (enc_chn[i].created && enc_chn[i].registered && enc_chn[i].grp == grp &&
@@ -2189,6 +2231,7 @@ int IMP_Encoder_CreateGroup(int encGroup)
         return -1;
     }
     memset(&enc_grp[encGroup], 0, sizeof(enc_grp[encGroup]));
+    pthread_once(&grp_free_once, grp_free_init);
     enc_grp[encGroup].created = 1;
     pthread_mutex_unlock(&enc_lock);
     rc = OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, encGroup, enc_sink, (void *)(intptr_t)encGroup);

@@ -22,7 +22,8 @@ int OpenIMP_FrameSource_RegisterSink(int devID, int grpID, OpenIMP_T32_FrameSink
     enc_layer_ctx = ctx;
     return 0;
 }
-int OpenIMP_FrameSource_SrcRate(int fs_chn, uint32_t *num, uint32_t *den) { (void)fs_chn; *num = 25; *den = 1; return 0; }
+uint32_t enc_layer_src_fps = 25;
+int OpenIMP_FrameSource_SrcRate(int fs_chn, uint32_t *num, uint32_t *den) { (void)fs_chn; *num = enc_layer_src_fps; *den = 1; return 0; }
 int OpenIMP_T32_FsSourceOf(int devID, int grpID) { (void)devID; (void)grpID; return 0; }
 /* the largest free rmem block (#2486, enc_whole_test) */
 size_t enc_layer_rmem = SIZE_MAX;
