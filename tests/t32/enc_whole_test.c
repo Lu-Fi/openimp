@@ -14,22 +14,40 @@
 
 #include "imp/imp_encoder.h"
 #include "t32/openimp_t32_fs.h"
+#include "t32/openimp_t32_hera.h"
 #include "t32/openimp_t32_ioctl.h"
+#include "t32/openimp_t32_ivdc.h"
 #include "t32/openimp_t32_vpu.h"
 
 extern OpenIMP_T32_FrameSink enc_layer_sink;
 extern void *enc_layer_ctx;
 extern size_t enc_layer_rmem;
+extern uint32_t enc_layer_src_fps;
 
 /* ---- the scripted engine: as the kernel, a job that is not released blocks the next START / RUN ------------ */
 static struct { long rc; uint32_t status, len; } step[8];
 static volatile unsigned nstep, at, n_run, n_start, n_wait, n_set;
 static uint32_t sec_kb, whole_bytes = 512000;
+static volatile unsigned n_running;             /* engines at work */
+static volatile unsigned engine_ms;            /* the engine needs that long for a picture */
 static uint32_t job_limit[8];                   /* its limit_bs_len */
 static uint32_t job_index[8];                   /* the quality index of each JPEG job */
 
+static void sleep_ms(unsigned ms)
+{
+    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000 };
+
+    nanosleep(&ts, NULL);
+}
+
 static void result(T32VpuResult *r)
 {
+    if (engine_ms) {                            /* with two channels the second one takes twice as long */
+        unsigned second = __sync_fetch_and_add(&n_running, 1);
+
+        sleep_ms(engine_ms << second);
+        (void)__sync_fetch_and_sub(&n_running, 1);
+    }
     memset(r, 0, sizeof(*r));
     if (at < nstep) {
         r->rc = step[at].rc;
@@ -82,6 +100,11 @@ void OpenIMP_T32_EncSections(int jpeg, uint32_t jpeg_bs, uint32_t *section_kb, u
     *bytes = kb_bytes();
 }
 size_t t33_hera_h264_list(const void *t, uint32_t *list) { (void)t; list[0] = list[1] = 0; return 1; }
+
+#ifndef PLATFORM_T33
+size_t t32_hera_h264_list(const T32HeraH264Pic *p, uint32_t *list) { (void)p; list[0] = list[1] = 0; return 1; }
+size_t t32_h264_escape(uint8_t *dst, const uint8_t *src, size_t len, int *esc) { (void)esc; memcpy(dst, src, len); return len; }
+#endif
 
 int t32_rc_init(void);
 int t32_rc_init(void) { return 0; }
@@ -196,6 +219,118 @@ static void drop(int chn)
     (void)IMP_Encoder_DestroyChn(chn);
 }
 
+/* #1823: H.264 and JPEG on one frame: it goes back once, after the slower engine */
+static int two_channels(void)
+{
+    int i, ok;
+
+    if (channel(1, IMP_ENC_PROFILE_JPEG, 0))
+        return 2;
+    SCRIPT({ 0, 0x1, 4000 }, { 0, 0x1, 4000 });
+    at = n_run = n_start = n_wait = n_set = 0;
+    n_release = n_release_running = 0;
+    engine_ms = 30;
+    enc_layer_sink(enc_layer_ctx, 0, &frame);
+    for (i = 0; i < 400 && !n_release; i++)
+        sleep_ms(5);
+    sleep_ms(100);
+    engine_ms = 0;
+    ok = n_run + n_start == 2 && n_release == 1 && n_release_running == 0;
+    fails += !ok;
+    printf("%s H.264 and JPEG: the frame goes back once, after both engines (%u jobs, %u times, %u at work)\n",
+           ok ? "ok  " : "FAIL", n_run + n_start, n_release, n_release_running);
+    drop(1);
+    return 0;
+}
+
+/* #1823: the engine is done: the group's frame goes back to the FrameSource before the CPU copies the stream, once */
+static volatile unsigned n_release, n_release_at_copy = 99, n_release_running;
+int OpenIMP_FrameSource_ReleaseSinkFrame(int chn, IMPFrameInfo *f)
+{
+    (void)chn;
+    if (f != &frame)
+        n_release += 100;
+    n_release++;
+    n_release_running += n_running;
+    return 0;
+}
+int OpenIMP_T32_VpuFlush(const void *p, uint32_t len, uint32_t op)
+{
+    (void)p; (void)len;
+    if (op == OI_T32_VPU_FLUSH_INV && n_release_at_copy == 99)   /* the first step of the copy */
+        n_release_at_copy = n_release;
+    return 0;
+}
+static void early_release(void)
+{
+    int ok;
+
+    SCRIPT({ 0, 0x1, 4000 });
+    n_release = 0;
+    n_release_at_copy = 99;
+    ok = picture(0) != 0;
+    sleep_ms(50);
+    ok = ok && n_release_at_copy == 1 && n_release == 1;
+    fails += !ok;
+    printf("%s H.264: the frame goes back before the stream is copied (%u at the copy, %u in all)\n", ok ? "ok  " : "FAIL",
+           n_release_at_copy, n_release);
+}
+
+/* #1823: a frame that comes while the group codes the last one.  Returns what the sink said (1 = kept) and leaves the
+ * engine idle; *ms = the time in the sink */
+static int late_frame(unsigned busy_ms, uint32_t pa, unsigned *ms)
+{
+    static IMPFrameInfo late;
+    struct timespec a, b;
+    int kept, i;
+
+    late = frame;
+    if (pa)
+        late.phyAddr = pa;
+    SCRIPT({ 0, 0x1, 4000 }, { 0, 0x1, 4000 });
+    at = n_run = n_start = n_wait = n_set = 0;
+    engine_ms = busy_ms;
+    for (i = 0; i < 400 && !n_run && !n_start; i++) {
+        if (i % 10 == 0)
+            enc_layer_sink(enc_layer_ctx, 0, &frame);
+        sleep_ms(1);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    kept = enc_layer_sink(enc_layer_ctx, 0, &late);
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    *ms = (unsigned)((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000);
+    sleep_ms(busy_ms * 2 + 20);
+    engine_ms = 0;
+    (void)IMP_Encoder_FlushStream(0);
+    return kept;
+}
+
+static void late_frames(void)
+{
+    unsigned ms = 0;
+    int i, kept = 0;
+
+    early_release();
+    enc_layer_src_fps = 5;              /* the wait may last 100 ms: room for a busy test host */
+    for (i = 0; i < 3 && !kept; i++)
+        kept = late_frame(30, 0, &ms);
+    if (!kept)
+        fails++;
+    printf("%s H.264: a frame during the last picture is coded, too (%u ms)\n", kept ? "ok  " : "FAIL", ms);
+    kept = kept && ms < 90;
+    fails += !kept;
+    printf("%s ... as soon as the group is free\n", kept ? "ok  " : "FAIL");
+    kept = late_frame(400, 0, &ms);
+    if (kept || ms < 90)
+        fails++;
+    printf("%s H.264: a picture of 400 ms: the frame is dropped after 100 ms (%u ms)\n", !kept && ms >= 90 ? "ok  " : "FAIL", ms);
+    kept = late_frame(400, OI_T32_IVDC_SRC_Y, &ms);
+    if (kept || ms > 80)
+        fails++;
+    printf("%s H.264: an IVDC frame does not wait (%u ms)\n", !kept && ms <= 80 ? "ok  " : "FAIL", ms);
+    enc_layer_src_fps = 25;
+}
+
 #ifndef PLATFORM_T33
 /* #1823: a T32 JPEG channel without bufSize at 2560x1440: the slot takes 512000 bytes, the engine's buffer 913408.  The
  * job's limit is the slot (vendor 2.2.0 job word 0x7d000), and the picture after an over-limit one is one run. */
@@ -224,6 +359,13 @@ static int t32_jpeg(void)
     SCRIPT({ 0, 0x1, 490000 });
     expect("T32 JPEG 2560x1440, the next picture in one run", picture(0), 1, 1, 0, 0, 0);
     index_is("T32 JPEG starts at the index that fitted", 0, 66);
+    drop(0);
+    buf_size = 400000;
+    if (IMP_Encoder_SetMaxStreamCnt(0, 2) != 0 || channel(0, IMP_ENC_PROFILE_AVC_MAIN, 0))
+        return 2;
+    late_frames();
+    if (two_channels())
+        return 2;
     drop(0);
     return 0;
 }
@@ -306,6 +448,9 @@ int main(void)
         return 2;
     nal_is("first picture after FlushStream", 5);
     nal_is("second picture after FlushStream", 1);
+    late_frames();
+    if (two_channels())
+        return 2;
     drop(0);
 
     /* #2487: SetJpegQp 40 = index 58, steps of 8 when over the limit */

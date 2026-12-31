@@ -114,7 +114,7 @@ FSPM_DEPS := $(FSPM_SRC) $(PROJECT_DIR)/src/isp/openimp_isp_mask_size.h $(PROJEC
 FSPM_BIN := $(BUILD)/t32-fs-pm2307-test
 FSPM33_BIN := $(BUILD)/t33-fs-pm2307-test
 
-.PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes enc-whole enc-life isp-osd snapraw
+.PHONY: mempool-carve check check-main check-timing check-drv vui enc-lock enc-abi rect-abi vendor-hdr-guard enc-codes enc-whole enc-life isp-osd snapraw h264-esc
 # check = check-main + check-timing.  The top-level `make check` runs check-main in its parallel part and
 # check-timing (encoder stream queue drain, encoder lock / E1 API threads, encoder codes with PollingStream waits:
 # timing-sensitive under host load) alone in its serial part (#2348).
@@ -149,6 +149,7 @@ check-main: $(YUVRC_BIN) $(DBK_BIN) $(FSTS_BIN) $(TEST_BIN) $(HERA_BIN) $(RC_BIN
 	$(FSPM33_BIN) >/dev/null 2>&1 || $(FSPM33_BIN)
 	sh check_enc_pad.sh
 	sh check_vpu_fill_wb.sh
+	$(MAKE) h264-esc
 	$(TEST_BIN)
 	$(MAKE) vui
 	$(MAKE) snapraw
@@ -452,6 +453,12 @@ ifneq ($(T33_VUI_HEADERS),)
 else
 	$(call vendor_hdr_missing,t33 enc-life,T33_HEADERS,T33 2.0.2.1)
 endif
+
+# #1823: the emulation prevention scan against the plain byte loop
+h264-esc: h264esc_test.c $(PROJECT_DIR)/src/t32/openimp_t32_h264.c
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -O2 $(INC) -o $(BUILD)/t32-h264esc-test $^
+	$(BUILD)/t32-h264esc-test
 
 # #2409 (review E3-39): T33 section mode off = one CHANNEL_RUN a picture, as vendor 2.0.2.1 (same objects as enc-lock)
 # #1823: the T32 JPEG job limit is the stream slot

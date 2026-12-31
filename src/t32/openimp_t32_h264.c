@@ -47,16 +47,30 @@ static void trailing(T32Bits *b)
 
 size_t t32_h264_escape(uint8_t *dst, const uint8_t *src, size_t len, int *esc)
 {
-    size_t i, n = 0;
+    size_t i = 0, n = 0;
     int zeros = *esc;
 
-    for (i = 0; i < len; i++) {
+    while (i < len) {
+        /* #1823: a picture of 500 KB is scanned while the group holds its frame: eight bytes without a zero at once */
+        while (zeros < 2 && len - i >= 8) {
+            uint32_t v[2];
+
+            memcpy(v, src + i, 8);
+            if ((((v[0] - 0x01010101u) & ~v[0]) | ((v[1] - 0x01010101u) & ~v[1])) & 0x80808080u)
+                break;
+            memcpy(dst + n, v, 8);
+            zeros = 0;
+            i += 8;
+            n += 8;
+        }
+        if (i == len)
+            break;
         if (zeros >= 2 && src[i] <= 3) {
             dst[n++] = 3;
             zeros = 0;
         }
         dst[n++] = src[i];
-        zeros = src[i] ? 0 : zeros + 1;
+        zeros = src[i++] ? 0 : zeros + 1;
     }
     *esc = zeros;
     return n;
