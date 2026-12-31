@@ -214,6 +214,7 @@ static int fake_inject;
 /* #2312: the next fake_qbuf_fail_n QBUFs fail with fake_qbuf_fail_err */
 static int fake_qbuf_fail_err, fake_qbuf_fail_n, fake_qbuf_fail_idx = -1;
 static int fake_qbuf_requeued;  /* later successful QBUFs of that index */
+static __thread int fake_qbuf_requeued_here; /* those of the calling thread (#2651) */
 #if !defined(PLATFORM_T20) && (defined(PLATFORM_T21) || defined(PLATFORM_T23))
 static uint32_t fake_live_fmt[0x70 / 4];
 #endif
@@ -463,7 +464,10 @@ int __wrap_ioctl(int fd, unsigned long request, void *arg)
         c->queue_addr[c->queued] = addr;
         c->queue[c->queued++] = (int)index;
         if ((int)index == fake_qbuf_fail_idx)
+        {
             fake_qbuf_requeued++;
+            fake_qbuf_requeued_here++;
+        }
         break;
     }
     case 0xc0445611u:                           /* DQBUF */
@@ -1115,11 +1119,14 @@ static void qbuf_fail_case(int err, int fails, const char *what)
     fake_qbuf_fail_err = err;
     fake_qbuf_fail_n = fails;
     pthread_mutex_unlock(&fake_lock);
+    /* count only what this thread queues: the capture thread may take and
+     * queue the buffer many times before the check runs (#2651) */
+    fake_qbuf_requeued_here = 0;
     IMP_FrameSource_ReleaseFrame(0, fi);
     CHECK(fake_qbuf_fail_n == 0, "%s: release did not QBUF", what);
     if (err == EINTR)
-        CHECK(fake_qbuf_requeued == 1, "%s: EINTR not retried in the release (%d)",
-              what, fake_qbuf_requeued);
+        CHECK(fake_qbuf_requeued_here == 1, "%s: EINTR not retried in the release (%d)",
+              what, fake_qbuf_requeued_here);
     /* 60 s stall deadline (#2416): a starved test (nice 19 on busy CPUs)
      * gets only a few frames in a fixed 3 s window; the checks are unchanged */
     deadline = now_ms() + 60000u;
@@ -1128,8 +1135,13 @@ static void qbuf_fail_case(int err, int fails, const char *what)
         if (IMP_FrameSource_GetFrame(0, &fi) != 0 || !fi)
             continue;
         got++;
-        if (fi->timeStamp <= last_ts)
+        if (fi->timeStamp <= last_ts) {
             stale++;
+            /* #2651: name the frame, the cause of the one seen is open */
+            printf("%s: stale frame %d: idx %d ts %lld last %lld now %llu ms\n",
+                   what, got, fi->index, (long long)fi->timeStamp,
+                   (long long)last_ts, (unsigned long long)now_ms());
+        }
         last_ts = fi->timeStamp;
         IMP_FrameSource_ReleaseFrame(0, fi);
     }
