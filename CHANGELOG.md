@@ -461,6 +461,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-31: Light box, Eufy T40XP, sc830ai full run 5000 K (#230)
+
+- Re-generated report `docs/lightbox/eufy-t40xp-sc830ai-box-1230-2026-12-31-5000.html` (GATE PASS, better 5 (incl. 0 beyond vendor) / equal 105 / worse 0 / invalid 0; open-tx-isp 7440441bd5a9ecdca0bffa0600e4d059b7417150 + OpenIMP libimp acd82a82522563547ec6807da6c06809de379a6b), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
+
 ## 2026-12-31: Light box, Eufy T40XP, sc830ai short run 3000 K (#230)
 
 - New report `docs/lightbox/eufy-t40xp-sc830ai-box-1230-2026-12-31-3000.html` (GATE FAIL, better 7 (incl. 0 beyond vendor) / equal 76 / worse 0 / invalid 14; open-tx-isp 7440441bd5a9ecdca0bffa0600e4d059b7417150 + OpenIMP libimp acd82a82522563547ec6807da6c06809de379a6b), both stacks, flashed image, numbers and box pictures. The gate does not pass only because 14 H.265 quality rows are invalid (the stock reference picture moved).

@@ -5,8 +5,8 @@
   "fail": 0,
   "fail_by_handling": {},
   "flaky": 0,
-  "info": 90,
-  "invalid": 3,
+  "info": 93,
+  "invalid": 0,
   "n/a": 2,
   "not_run": 10,
   "not_run_planned": 10,
@@ -180,51 +180,26 @@
  },
  "gate": {
   "accepted": 0,
-  "better": 4,
+  "better": 5,
   "beyond": 0,
-  "equal": 103,
+  "equal": 105,
   "info": 43,
-  "invalid": 3,
-  "invalid_rows": [
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "CPU load by fixed work, 0 clients (%)",
-    "open": "8.2",
-    "vendor": "0.0",
-    "why": "runner guard: INVALID, not judged: idle baseline differs 13.1 % between the stacks (204933 vs 178004 it/s, > 5 %); fixed-work loop, one nice-19 loop per core: 0.0 % = 1 - wal"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "CPU load by fixed work, 1 clients (%)",
-    "open": "10.4",
-    "vendor": "2.2",
-    "why": "runner guard: INVALID, not judged: idle baseline differs 13.1 % between the stacks (204933 vs 178004 it/s, > 5 %); fixed-work loop, one nice-19 loop per core: 11.2 % = 1 - wa"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "CPU load by fixed work, 2 clients (%)",
-    "open": "10.3",
-    "vendor": "3.0",
-    "why": "runner guard: INVALID, not judged: idle baseline differs 13.1 % between the stacks (204933 vs 178004 it/s, > 5 %); fixed-work loop, one nice-19 loop per core: 11.6 % = 1 - wa"
-   }
-  ],
+  "invalid": 0,
+  "invalid_rows": [],
   "na": 12,
-  "passed": false,
+  "passed": true,
   "strict": {
-   "better": 25,
+   "better": 28,
    "by_rule": {
     "equality band (tolerances.json)": 5,
     "warn counts as equal": 2
    },
    "equal": 75,
    "info": 43,
-   "invalid": 3,
-   "line": "STRICT worse 7 (0 outside the band, 7 inside) / better 25 / equal 75 / invalid 3",
+   "invalid": 0,
+   "line": "STRICT worse 7 (0 outside the band, 7 inside) / better 28 / equal 75 / invalid 0",
    "moved_better": {
-    "equality band (tolerances.json)": 13,
+    "equality band (tolerances.json)": 15,
     "repeat rule": 1,
     "warn counts as equal": 7
    },
@@ -316,7 +291,7 @@
   "worse": [],
   "worse_n": 0
  },
- "generated": "2026-12-31 08:45",
+ "generated": "2026-12-31 17:12",
  "generator": "lightbox_report.py",
  "image": {
   "BUILD_ID": null,
@@ -573,7 +548,8 @@
  "reload": {},
  "runs": [
   "run-t40-1230-r1230a",
-  "run-t40-1230-r1230c"
+  "run-t40-1230-r1230c",
+  "run-t40-1231r-rep5"
  ],
  "schema": 1,
  "sensor": "sc830ai",
@@ -601,9 +577,10 @@
  "time": "01:37",
  "versions": {
   "generator": "2026.11.25.2",
-  "mixed_runner": false,
+  "mixed_runner": true,
   "runner": [
-   "2026.12.06.3 (md5 set 30efe39c)"
+   "2026.12.06.3 (md5 set 30efe39c)",
+   "2026.12.06.3 (md5 set 3f635a77)"
   ],
   "tolerances": "2 interim (user OK 2026-11-23)"
  }
