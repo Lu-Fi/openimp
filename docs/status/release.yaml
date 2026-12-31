@@ -85,7 +85,7 @@ gates:
           T23: docs/lightbox/tapo-c500-t23-sc2336p-kajplats-gate-1130b-2026-11-30-5000.html   # gate rerun 2026-11-30/12-01 (cam .23, #1061/#1062 image), 5000 K + 3000 K both GATE PASS, worse 0 (#1047, #230)
           T30: null
           T31: null   # REVOKED 2026-12-14 (#1465): re-rated pages invalid 14 + 14 (no encoder noise-ceiling proof) and #1464 open (T31 5000 K encoder picture drift); old page kept: docs/lightbox/wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000.html
-          T40: null
+          T40: null   # short box run 2026-12-30/31 (cam .184): worse 0 at 5000 K and 3000 K, not passed: 3 + 14 invalid rows (stock half); pages docs/lightbox/eufy-t40xp-sc830ai-box-1230-2026-12-31-5000.html and -3000.html (#230)
           T41: null   # REVOKED 2026-12-14 (#1465): re-rated 3000 K page invalid 20 (no encoder noise-ceiling proof), 5000 K passes; old page kept: docs/lightbox/cinnado-d1-t41nq-sc5336-kajplats-gate-1203-2026-12-07-5000.html
           T32: docs/lightbox/t32-prj007-gc4653-box-1209-2026-12-11-3000.html   # gate run 2026-12-09..11 (cam .136, PRJ007 gc4653), 3000 K GATE PASS, worse 0, better 9 (2 beyond vendor) (#1314, #230)
           T33: docs/lightbox/t33l-cv2005-gate-1221-2026-12-21-3000.html   # T33L module .122 (cv2005): 3000 K r1219a GATE PASS worse 0 (better 6, beyond 2); 5000 K combined page t33l-cv2005-gate-1221-2026-12-21-5000.html (r1219b + enc r1221b) GATE PASS worse 0, re-rated 2026-12-21 with the #1557 thermal rule
