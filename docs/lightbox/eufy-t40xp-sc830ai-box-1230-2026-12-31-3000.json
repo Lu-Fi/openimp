@@ -5,13 +5,13 @@
   "fail": 0,
   "fail_by_handling": {},
   "flaky": 0,
-  "info": 65,
-  "invalid": 14,
+  "info": 68,
+  "invalid": 0,
   "n/a": 2,
   "not_run": 11,
   "not_run_planned": 11,
   "not_run_preflight": 0,
-  "pass": 49,
+  "pass": 63,
   "reference": 0,
   "warn": 2
  },
@@ -19,302 +19,188 @@
  "encoder": {
   "h264_cbr1000": {
    "open": {
-    "I_mean_B": 55221.4,
-    "P_mean_B": 3628.5495,
-    "P_over_I": 0.0657,
-    "kbps": 993.3107,
-    "psnr_mean": 47.7992,
-    "psnr_min": 46.4108,
+    "I_mean_B": 55293.88,
+    "P_mean_B": 3650.7326,
+    "P_over_I": 0.066,
+    "kbps": 997.2624,
+    "psnr_mean": 47.9942,
+    "psnr_min": 46.5977,
     "ssim_mean": 0.9918
    },
    "vendor": {
-    "I_mean_B": 55675.12,
-    "P_mean_B": 3649.0905,
-    "P_over_I": 0.0655,
-    "kbps": 1000.0627,
-    "psnr_mean": 44.9089,
-    "psnr_min": 44.1437,
-    "ssim_mean": 0.9914
+    "I_mean_B": 55670.96,
+    "P_mean_B": 3623.9254,
+    "P_over_I": 0.0651,
+    "kbps": 1012.6516,
+    "psnr_mean": 46.1277,
+    "psnr_min": 45.1697,
+    "ssim_mean": 0.9913
    }
   },
   "h264_cbr2000": {
    "open": {
-    "I_mean_B": 71432.88,
-    "P_mean_B": 7079.1811,
-    "P_over_I": 0.0991,
-    "kbps": 1647.5646,
-    "psnr_mean": 48.3787,
-    "psnr_min": 47.5199,
+    "I_mean_B": 71382.16,
+    "P_mean_B": 6961.5347,
+    "P_over_I": 0.0975,
+    "kbps": 1629.2106,
+    "psnr_mean": 48.3275,
+    "psnr_min": 47.6079,
     "ssim_mean": 0.9919
    },
    "vendor": {
-    "I_mean_B": 71972.12,
-    "P_mean_B": 7306.2947,
-    "P_over_I": 0.1015,
-    "kbps": 1686.4014,
-    "psnr_mean": 47.1919,
-    "psnr_min": 46.5984,
+    "I_mean_B": 72178.48,
+    "P_mean_B": 7199.6272,
+    "P_over_I": 0.0997,
+    "kbps": 1692.305,
+    "psnr_mean": 47.0386,
+    "psnr_min": 46.4849,
     "ssim_mean": 0.9915
    }
   },
   "h264_fixqp25": {
    "open": {
-    "I_mean_B": 78814.3333,
-    "P_mean_B": 5776.3158,
-    "P_over_I": 0.0733,
-    "kbps": 1537.1222,
-    "psnr_mean": 48.1449,
-    "psnr_min": 47.9187,
+    "I_mean_B": 78676.1905,
+    "P_mean_B": 5801.8316,
+    "P_over_I": 0.0737,
+    "kbps": 1541.7634,
+    "psnr_mean": 48.2299,
+    "psnr_min": 48.0561,
     "ssim_mean": 0.9928
    },
    "vendor": {
-    "I_mean_B": 79147.25,
-    "P_mean_B": 5967.0895,
-    "P_over_I": 0.0754,
-    "kbps": 1539.404,
-    "psnr_mean": 47.0113,
-    "psnr_min": 46.8664,
-    "ssim_mean": 0.9925
+    "I_mean_B": 79146.5714,
+    "P_mean_B": 5797.7237,
+    "P_over_I": 0.0733,
+    "kbps": 1543.6189,
+    "psnr_mean": 46.3473,
+    "psnr_min": 46.194,
+    "ssim_mean": 0.9924
    }
   },
   "h264_fixqp35": {
    "open": {
-    "I_mean_B": 28994.55,
-    "P_mean_B": 176.1421,
-    "P_over_I": 0.0061,
-    "kbps": 258.2123,
-    "psnr_mean": 44.0981,
-    "psnr_min": 44.0082,
+    "I_mean_B": 28973.15,
+    "P_mean_B": 147.4184,
+    "P_over_I": 0.0051,
+    "kbps": 253.7857,
+    "psnr_mean": 44.0586,
+    "psnr_min": 44.004,
     "ssim_mean": 0.9869
    },
    "vendor": {
-    "I_mean_B": 29066.1,
-    "P_mean_B": 172.6395,
-    "P_over_I": 0.0059,
-    "kbps": 258.2134,
-    "psnr_mean": 43.2718,
-    "psnr_min": 43.1801,
-    "ssim_mean": 0.9865
+    "I_mean_B": 29132.65,
+    "P_mean_B": 166.8211,
+    "P_over_I": 0.0057,
+    "kbps": 257.8751,
+    "psnr_mean": 42.9273,
+    "psnr_min": 42.8805,
+    "ssim_mean": 0.9866
    }
   },
   "h265_cbr1000": {
    "open": {
-    "I_mean_B": 48394.6,
-    "P_mean_B": 4048.0821,
-    "P_over_I": 0.0836,
-    "kbps": 1002.4653,
-    "psnr_mean": 47.9763,
-    "psnr_min": 47.2344,
-    "ssim_mean": 0.9913
+    "I_mean_B": 48052.44,
+    "P_mean_B": 4025.1747,
+    "P_over_I": 0.0838,
+    "kbps": 996.2461,
+    "psnr_mean": 47.8355,
+    "psnr_min": 47.1222,
+    "ssim_mean": 0.9914
    },
    "vendor": {
-    "I_mean_B": 48512.32,
-    "P_mean_B": 4033.1621,
-    "P_over_I": 0.0831,
-    "kbps": 1001.1392,
-    "psnr_mean": 46.7462,
-    "psnr_min": 46.1626,
-    "ssim_mean": 0.9911
+    "I_mean_B": 48812.04,
+    "P_mean_B": 3955.24,
+    "P_over_I": 0.081,
+    "kbps": 991.6928,
+    "psnr_mean": 45.7296,
+    "psnr_min": 45.221,
+    "ssim_mean": 0.9909
    }
   },
   "h265_cbr2000": {
    "open": {
-    "I_mean_B": 58147.28,
-    "P_mean_B": 5210.0695,
-    "P_over_I": 0.0896,
-    "kbps": 1257.1088,
-    "psnr_mean": 48.3488,
-    "psnr_min": 47.6237,
-    "ssim_mean": 0.9913
+    "I_mean_B": 58122.2,
+    "P_mean_B": 5130.0632,
+    "P_over_I": 0.0883,
+    "kbps": 1244.7472,
+    "psnr_mean": 48.1244,
+    "psnr_min": 47.4197,
+    "ssim_mean": 0.9912
    },
    "vendor": {
-    "I_mean_B": 59026.64,
-    "P_mean_B": 5741.1579,
-    "P_over_I": 0.0973,
-    "kbps": 1344.8691,
-    "psnr_mean": 46.5318,
-    "psnr_min": 45.9446,
-    "ssim_mean": 0.9908
+    "I_mean_B": 58858.44,
+    "P_mean_B": 5371.0526,
+    "P_over_I": 0.0913,
+    "kbps": 1287.2675,
+    "psnr_mean": 48.0833,
+    "psnr_min": 47.3866,
+    "ssim_mean": 0.9909
    }
   },
   "h265_fixqp25": {
    "open": {
-    "I_mean_B": 47125.1,
-    "P_mean_B": 3570.4789,
-    "P_over_I": 0.0758,
-    "kbps": 917.6896,
-    "psnr_mean": 48.1063,
-    "psnr_min": 47.6222,
+    "I_mean_B": 46864.0952,
+    "P_mean_B": 3495.9211,
+    "P_over_I": 0.0746,
+    "kbps": 923.1008,
+    "psnr_mean": 48.0998,
+    "psnr_min": 47.6522,
     "ssim_mean": 0.9919
    },
    "vendor": {
-    "I_mean_B": 47626.5714,
-    "P_mean_B": 3619.0868,
-    "P_over_I": 0.076,
-    "kbps": 948.5538,
-    "psnr_mean": 45.2813,
-    "psnr_min": 44.9664,
-    "ssim_mean": 0.9915
+    "I_mean_B": 47534.3333,
+    "P_mean_B": 3516.8474,
+    "P_over_I": 0.074,
+    "kbps": 932.1729,
+    "psnr_mean": 47.3877,
+    "psnr_min": 46.9706,
+    "ssim_mean": 0.9916
    }
   },
   "h265_fixqp35": {
    "open": {
-    "I_mean_B": 13587.1,
-    "P_mean_B": 86.65,
-    "P_over_I": 0.0064,
-    "kbps": 121.776,
-    "psnr_mean": 43.2945,
-    "psnr_min": 43.2386,
-    "ssim_mean": 0.9837
+    "I_mean_B": 13562.2381,
+    "P_mean_B": 81.5211,
+    "P_over_I": 0.006,
+    "kbps": 126.0936,
+    "psnr_mean": 43.2302,
+    "psnr_min": 43.1603,
+    "ssim_mean": 0.9835
    },
    "vendor": {
-    "I_mean_B": 13796.8095,
-    "P_mean_B": 83.1684,
-    "P_over_I": 0.006,
-    "kbps": 128.2335,
-    "psnr_mean": 42.9169,
-    "psnr_min": 42.8288,
-    "ssim_mean": 0.9833
+    "I_mean_B": 13743.7,
+    "P_mean_B": 84.5421,
+    "P_over_I": 0.0062,
+    "kbps": 122.6524,
+    "psnr_mean": 42.9089,
+    "psnr_min": 42.8534,
+    "ssim_mean": 0.9832
    }
   }
  },
  "gate": {
   "accepted": 0,
-  "better": 7,
+  "better": 8,
   "beyond": 0,
-  "equal": 76,
-  "info": 33,
-  "invalid": 14,
-  "invalid_rows": [
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 FixQP 25: PSNR mean vs reference (dB)",
-    "open": "48.11",
-    "vendor": "45.28",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 FixQP 25: mean Y offset from its reference (Y)",
-    "open": "0.02",
-    "vendor": "0.79",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 FixQP 25: blocking / ghosting flags",
-    "open": "blk 1.38, blocking (border/inner step +0.38 > 0.10)",
-    "vendor": "blk 1.36, blocking (border/inner step +0.36 > 0.10), REFERENCE OFFSET (shading): mean Y equal but a smooth Y pattern differs from the reference (low-frequency PSNR 48.6 dB < 50; PSNR vs reference 47.2 dB is the ISP state, LSC/tone, not the coding: coding PSNR 49.69 dB) (#1047)",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi [follow-up ignored: follow-up names no runs (an exception must be bound to its runs)]"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 FixQP 35: PSNR mean vs reference (dB)",
-    "open": "43.29",
-    "vendor": "42.92",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 FixQP 35: mean Y offset from its reference (Y)",
-    "open": "0.03",
-    "vendor": "0.40",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 FixQP 35: blocking / ghosting flags",
-    "open": "blk 1.28, blocking (border/inner step +0.28 > 0.10)",
-    "vendor": "blk 1.27, blocking (border/inner step +0.27 > 0.10)",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi [follow-up ignored: follow-up names no runs (an exception must be bound to its runs)]"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 CBR 1000: PSNR mean / min (dB)",
-    "open": "47.98 / 47.23",
-    "vendor": "46.75 / 46.16",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 CBR 1000: SSIM mean / min",
-    "open": "0.9913 / 0.9895",
-    "vendor": "0.9911 / 0.9893",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 CBR 1000: mean Y offset from its reference (Y)",
-    "open": "0.05",
-    "vendor": "0.43",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 CBR 1000: blocking / ghosting flags",
-    "open": "blk 1.33, blocking (border/inner step +0.33 > 0.10)",
-    "vendor": "blk 1.32, blocking (border/inner step +0.32 > 0.10)",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi [follow-up ignored: follow-up names no runs (an exception must be bound to its runs)]"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 CBR 2000: PSNR mean / min (dB)",
-    "open": "48.35 / 47.62",
-    "vendor": "46.53 / 45.94",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 CBR 2000: SSIM mean / min",
-    "open": "0.9913 / 0.9894",
-    "vendor": "0.9908 / 0.9887",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 CBR 2000: mean Y offset from its reference (Y)",
-    "open": "0.08",
-    "vendor": "0.50",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi"
-   },
-   {
-    "cat": "invalid",
-    "cause": "unclassified:unknown",
-    "check": "H.265 CBR 2000: blocking / ghosting flags",
-    "open": "blk 1.31, blocking (border/inner step +0.31 > 0.10)",
-    "vendor": "blk 1.32, blocking (border/inner step +0.32 > 0.10)",
-    "why": "runner guard: encoder reference not sane (both stacks' quality rows invalid): vendor PSNR rises only 2.4 dB from FixQP 35 to 25 (>= 2.5 expected): the reference, not the codi [follow-up ignored: follow-up names no runs (an exception must be bound to its runs)]"
-   }
-  ],
+  "equal": 90,
+  "info": 35,
+  "invalid": 0,
+  "invalid_rows": [],
   "na": 13,
-  "passed": false,
+  "passed": true,
   "strict": {
    "better": 29,
    "by_rule": {
     "equality band (tolerances.json)": 4
    },
-   "equal": 56,
-   "info": 33,
-   "invalid": 8,
-   "line": "STRICT worse 4 (0 outside the band, 4 inside) / better 29 / equal 56 / invalid 8",
+   "equal": 65,
+   "info": 35,
+   "invalid": 0,
+   "line": "STRICT worse 4 (0 outside the band, 4 inside) / better 29 / equal 65 / invalid 0",
    "moved_better": {
-    "encoder reference sanity (FixQP PSNR rise)": 6,
-    "equality band (tolerances.json)": 11,
+    "equality band (tolerances.json)": 12,
     "repeat rule": 1,
-    "warn counts as equal": 4
+    "warn counts as equal": 8
    },
    "na": 13,
    "superseded": [],
@@ -371,7 +257,7 @@
   "worse": [],
   "worse_n": 0
  },
- "generated": "2026-12-31 08:47",
+ "generated": "2026-12-31 17:13",
  "generator": "lightbox_report.py",
  "image": {
   "BUILD_ID": null,
@@ -420,21 +306,21 @@
   },
   "enc.h264_cbr1000.psnr_mean": {
    "better": "higher",
-   "open": 47.7992,
+   "open": 47.9942,
    "unit": "dB",
-   "vendor": 44.9089
+   "vendor": 46.1277
   },
   "enc.h264_cbr1000.ssim_mean": {
    "better": "higher",
    "open": 0.9918,
    "unit": "SSIM",
-   "vendor": 0.9914
+   "vendor": 0.9913
   },
   "enc.h264_cbr2000.psnr_mean": {
    "better": "higher",
-   "open": 48.3787,
+   "open": 48.3275,
    "unit": "dB",
-   "vendor": 47.1919
+   "vendor": 47.0386
   },
   "enc.h264_cbr2000.ssim_mean": {
    "better": "higher",
@@ -444,147 +330,147 @@
   },
   "enc.h264_fixqp25.I_mean_B": {
    "better": "lower",
-   "open": 78814.3333,
+   "open": 78676.1905,
    "unit": "bytes",
-   "vendor": 79147.25
+   "vendor": 79146.5714
   },
   "enc.h264_fixqp25.P_mean_B": {
    "better": "lower",
-   "open": 5776.3158,
+   "open": 5801.8316,
    "unit": "bytes",
-   "vendor": 5967.0895
+   "vendor": 5797.7237
   },
   "enc.h264_fixqp25.P_over_I": {
    "better": "lower",
-   "open": 0.0733,
+   "open": 0.0737,
    "unit": "ratio",
-   "vendor": 0.0754
+   "vendor": 0.0733
   },
   "enc.h264_fixqp25.psnr_mean": {
    "better": "higher",
-   "open": 48.1449,
+   "open": 48.2299,
    "unit": "dB",
-   "vendor": 47.0113
+   "vendor": 46.3473
   },
   "enc.h264_fixqp25.ssim_mean": {
    "better": "higher",
    "open": 0.9928,
    "unit": "SSIM",
-   "vendor": 0.9925
+   "vendor": 0.9924
   },
   "enc.h264_fixqp35.I_mean_B": {
    "better": "lower",
-   "open": 28994.55,
+   "open": 28973.15,
    "unit": "bytes",
-   "vendor": 29066.1
+   "vendor": 29132.65
   },
   "enc.h264_fixqp35.P_mean_B": {
    "better": "lower",
-   "open": 176.1421,
+   "open": 147.4184,
    "unit": "bytes",
-   "vendor": 172.6395
+   "vendor": 166.8211
   },
   "enc.h264_fixqp35.P_over_I": {
    "better": "lower",
-   "open": 0.0061,
+   "open": 0.0051,
    "unit": "ratio",
-   "vendor": 0.0059
+   "vendor": 0.0057
   },
   "enc.h264_fixqp35.psnr_mean": {
    "better": "higher",
-   "open": 44.0981,
+   "open": 44.0586,
    "unit": "dB",
-   "vendor": 43.2718
+   "vendor": 42.9273
   },
   "enc.h264_fixqp35.ssim_mean": {
    "better": "higher",
    "open": 0.9869,
    "unit": "SSIM",
-   "vendor": 0.9865
+   "vendor": 0.9866
   },
   "enc.h265_cbr1000.psnr_mean": {
    "better": "higher",
-   "open": 47.9763,
+   "open": 47.8355,
    "unit": "dB",
-   "vendor": 46.7462
+   "vendor": 45.7296
   },
   "enc.h265_cbr1000.ssim_mean": {
    "better": "higher",
-   "open": 0.9913,
+   "open": 0.9914,
    "unit": "SSIM",
-   "vendor": 0.9911
+   "vendor": 0.9909
   },
   "enc.h265_cbr2000.psnr_mean": {
    "better": "higher",
-   "open": 48.3488,
+   "open": 48.1244,
    "unit": "dB",
-   "vendor": 46.5318
+   "vendor": 48.0833
   },
   "enc.h265_cbr2000.ssim_mean": {
    "better": "higher",
-   "open": 0.9913,
+   "open": 0.9912,
    "unit": "SSIM",
-   "vendor": 0.9908
+   "vendor": 0.9909
   },
   "enc.h265_fixqp25.I_mean_B": {
    "better": "lower",
-   "open": 47125.1,
+   "open": 46864.0952,
    "unit": "bytes",
-   "vendor": 47626.5714
+   "vendor": 47534.3333
   },
   "enc.h265_fixqp25.P_mean_B": {
    "better": "lower",
-   "open": 3570.4789,
+   "open": 3495.9211,
    "unit": "bytes",
-   "vendor": 3619.0868
+   "vendor": 3516.8474
   },
   "enc.h265_fixqp25.P_over_I": {
    "better": "lower",
-   "open": 0.0758,
+   "open": 0.0746,
    "unit": "ratio",
-   "vendor": 0.076
+   "vendor": 0.074
   },
   "enc.h265_fixqp25.psnr_mean": {
    "better": "higher",
-   "open": 48.1063,
+   "open": 48.0998,
    "unit": "dB",
-   "vendor": 45.2813
+   "vendor": 47.3877
   },
   "enc.h265_fixqp25.ssim_mean": {
    "better": "higher",
    "open": 0.9919,
    "unit": "SSIM",
-   "vendor": 0.9915
+   "vendor": 0.9916
   },
   "enc.h265_fixqp35.I_mean_B": {
    "better": "lower",
-   "open": 13587.1,
+   "open": 13562.2381,
    "unit": "bytes",
-   "vendor": 13796.8095
+   "vendor": 13743.7
   },
   "enc.h265_fixqp35.P_mean_B": {
    "better": "lower",
-   "open": 86.65,
+   "open": 81.5211,
    "unit": "bytes",
-   "vendor": 83.1684
+   "vendor": 84.5421
   },
   "enc.h265_fixqp35.P_over_I": {
    "better": "lower",
-   "open": 0.0064,
+   "open": 0.006,
    "unit": "ratio",
-   "vendor": 0.006
+   "vendor": 0.0062
   },
   "enc.h265_fixqp35.psnr_mean": {
    "better": "higher",
-   "open": 43.2945,
+   "open": 43.2302,
    "unit": "dB",
-   "vendor": 42.9169
+   "vendor": 42.9089
   },
   "enc.h265_fixqp35.ssim_mean": {
    "better": "higher",
-   "open": 0.9837,
+   "open": 0.9835,
    "unit": "SSIM",
-   "vendor": 0.9833
+   "vendor": 0.9832
   },
   "p1.day.luma": {
    "better": "",
@@ -628,7 +514,8 @@
  "reload": {},
  "runs": [
   "run-t40-1230-r1230b",
-  "run-t40-1230-r1230d"
+  "run-t40-1230-r1230d",
+  "run-t40-1231r-rep3"
  ],
  "schema": 1,
  "sensor": "sc830ai",
@@ -658,7 +545,8 @@
   "generator": "2026.11.25.2",
   "mixed_runner": true,
   "runner": [
-   "2026.12.06.3 (md5 set 30efe39c)"
+   "2026.12.06.3 (md5 set 30efe39c)",
+   "2026.12.06.3 (md5 set 3f635a77)"
   ],
   "tolerances": "2 interim (user OK 2026-11-23)"
  }
