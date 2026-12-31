@@ -228,11 +228,13 @@ int DMA_FreePhys(uint32_t pa)
     (void)pa;
     return 0;
 }
+static int invs;                        /* whole-picture invalidates (#1322) */
 int DMA_RmemFlushCache(void *p, uint32_t n, int dir)
 {
     (void)p;
     (void)n;
-    (void)dir;
+    if (dir == 2)
+        __atomic_add_fetch(&invs, 1, __ATOMIC_SEQ_CST);
     return 0;
 }
 void DMA_RmemStreamStarted(void)
@@ -315,6 +317,74 @@ static void one_frame(void)
     for (i = 0; i < 60000 && !__atomic_load_n(&held, __ATOMIC_SEQ_CST); i++)
         usleep(1000);
     assert(held);
+}
+
+/* #1322: the frame thread drops the picture's cache lines only for a CPU reader */
+static int inv_seen;
+static int inv_sink(void *ctx, int chn, IMPFrameInfo *frame)
+{
+    (void)ctx;
+    (void)chn;
+    __atomic_store_n(&inv_seen, __atomic_load_n(&invs, __ATOMIC_SEQ_CST), __ATOMIC_SEQ_CST);
+    __atomic_store_n(&held, frame, __ATOMIC_SEQ_CST);
+    return 0;
+}
+
+static int inv_frames(int n)                    /* invalidates over n frames, each counted before its sink ran */
+{
+    int from = __atomic_load_n(&invs, __ATOMIC_SEQ_CST);
+
+    while (n--)
+        one_frame();
+    return __atomic_load_n(&inv_seen, __ATOMIC_SEQ_CST) - from;
+}
+
+static void inv_test(const IMPFSChnAttr *attr)
+{
+    IMPCell fs = { DEV_ID_FS, 0, 0 }, enc = { DEV_ID_ENC, 0, 0 }, osd = { DEV_ID_OSD, 0, 0 }, ivs = { DEV_ID_IVS, 0, 0 };
+    IMPFSChnAttr a = *attr;
+    int n, nb;
+
+    memset(dq_queued, 0, sizeof(dq_queued));
+    assert(OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, inv_sink, NULL) == 0);
+    assert(IMP_FrameSource_CreateChn(0, &a) == 0);
+    assert(IMP_System_Bind(&fs, &enc) == 0);
+    assert(IMP_FrameSource_EnableChn(0) == 0);
+    nb = fs_chn[0].nbufs;
+    n = inv_frames(30);
+    CHECK(n >= 1 && n <= nb, "encoder only: %d invalidates in 30 frames, %d buffers", n, nb);
+    n = inv_frames(10);
+    CHECK(n == 0 || nb > 2, "encoder only, all buffers seen: %d invalidates in 10 frames", n);
+    assert(OpenIMP_FrameSource_RegisterSink(DEV_ID_IVS, 0, inv_sink, NULL) == 0);
+    assert(IMP_System_Bind(&fs, &ivs) == 0);
+    n = inv_frames(10);
+    CHECK(n <= nb, "IVS drops its own lines: %d invalidates in 10 frames", n);
+    assert(IMP_System_UnBind(&fs, &ivs) == 0);
+    assert(OpenIMP_FrameSource_RegisterSink(DEV_ID_OSD, 0, inv_sink, NULL) == 0);
+    assert(IMP_System_Bind(&fs, &osd) == 0);
+    n = inv_frames(10);
+    CHECK(n == 10, "a CPU receiver (OSD): %d invalidates in 10 frames, want 10", n);
+    assert(IMP_System_UnBind(&fs, &osd) == 0);
+    n = inv_frames(30);
+    CHECK(n >= 1 && n <= nb, "after the CPU receiver: %d invalidates in 30 frames, %d buffers", n, nb);
+    pthread_mutex_lock(&fs_lock);
+    fs_chn[0].ex_want++;                        /* as IMP_FrameSource_GetFrameEx waiting for a frame */
+    pthread_mutex_unlock(&fs_lock);
+    n = inv_frames(1);
+    CHECK(n == 1, "GetFrameEx: %d invalidates, want 1", n);
+    pthread_mutex_lock(&fs_lock);
+    fs_chn[0].ex_want--;
+    if (fs_chn[0].ex_buf) {
+        fs_chn[0].ex_buf->holds--;
+        fs_chn[0].ex_buf = NULL;
+    }
+    pthread_mutex_unlock(&fs_lock);
+    assert(OpenIMP_FrameSource_RegisterSink(DEV_ID_OSD, 0, NULL, NULL) == 0);
+    assert(OpenIMP_FrameSource_RegisterSink(DEV_ID_IVS, 0, NULL, NULL) == 0);
+    assert(IMP_System_UnBind(&fs, &enc) == 0);
+    assert(IMP_FrameSource_DisableChn(0) == 0);
+    assert(IMP_FrameSource_DestroyChn(0) == 0);
+    assert(OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, NULL, NULL) == 0);
 }
 
 static void requeue_test(const IMPFSChnAttr *attr)
@@ -736,6 +806,7 @@ int main(void)
     CHECK(bad_cancel == 0 && bad_join == 0, "%d stale cancels, %d stale joins", bad_cancel, bad_join);
 
     requeue_test(&a);
+    inv_test(&a);
     bind_source_test(&a);
     late_node_test(&a);
     two_disable_test(&a);

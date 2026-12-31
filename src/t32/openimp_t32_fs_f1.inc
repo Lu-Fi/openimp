@@ -108,6 +108,31 @@ static int fs_collect_sinks_locked(int chn, int direct, OpenIMP_T32_FrameSink *f
     return n;
 }
 
+/* 1: a receiver behind the channel other than the encoder (reads by DMA, enc_pad_rows drops its own lines) and IVS
+ * (ivs_invalidate), e.g. the software OSD: it reads / draws the picture with the CPU (#1322) */
+static int fs_cpu_sink_locked(int chn)
+{
+    IMPCell from[T32_FS_MAX_BINDS + 1];
+    int i, j, k, nfrom = 1;
+
+    from[0].deviceID = DEV_ID_FS;
+    from[0].groupID = chn;
+    for (k = 0; k < nfrom; k++)
+        for (i = 0; i < T32_FS_MAX_BINDS; i++) {
+            if (!fs_bind[i].used || fs_bind[i].src.deviceID != from[k].deviceID ||
+                fs_bind[i].src.groupID != from[k].groupID)
+                continue;
+            for (j = 0; j < T32_FS_MAX_SINKS; j++)
+                if (fs_sink[j].used && fs_sink[j].dev == (int)fs_bind[i].dst.deviceID &&
+                    fs_sink[j].grp == (int)fs_bind[i].dst.groupID && fs_sink[j].dev != DEV_ID_ENC &&
+                    fs_sink[j].dev != DEV_ID_IVS)
+                    return 1;
+            if (nfrom <= T32_FS_MAX_BINDS)
+                from[nfrom++] = fs_bind[i].dst;
+        }
+    return 0;
+}
+
 static int inj_get_attr_locked(int chn, IMPFSChnAttr *a)
 {
     if (!inj_state_locked(chn))
@@ -377,6 +402,7 @@ static int inj_release_locked(int chn, IMPFrameInfo *frame)
 static void fs_ex_offer_locked(struct t32_fs_chn *c, struct t32_fs_buf *b)
 {
     if (c->ex_want > 0 && !c->ex_buf && !c->direct) {
+        fs_cpu_view(c, b);
         c->ex_buf = b;
         b->holds++;
         pthread_cond_broadcast(&c->ready);

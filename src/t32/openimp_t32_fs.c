@@ -112,6 +112,8 @@ struct t32_fs_buf {
     uint32_t uv_off;            /* UV plane - Y plane of the picture (stride x ALIGN16(h), or the joint's) */
     int jview;                  /* dma is a view into a joint frame (#784), not owned */
     int jheld;                  /* sub channel of a joint: held until the joint frame is queued again */
+    int cpu_clean;              /* 1: no CPU reader or writer since the last invalidate (fs_cpu_view, #1322) */
+    int cpu_valid;              /* 1: this picture's cache lines were dropped, the CPU may read it */
 };
 
 enum { SLOT_FREE, SLOT_FILLING, SLOT_READY, SLOT_USER };
@@ -483,6 +485,44 @@ static void fs_packed_info(const struct t32_fs_chn *c, int chn, const struct t32
     f->virAddr = (uint32_t)(uintptr_t)data;
 }
 
+static int fs_collect_sinks_locked(int chn, int direct, OpenIMP_T32_FrameSink *fn, void **ctx,
+                                   int max);
+static int fs_cpu_sink_locked(int chn);
+static void fs_ex_offer_locked(struct t32_fs_chn *c, struct t32_fs_buf *b);
+
+/*
+ * #1322: the CPU cache lines of a capture buffer are dropped only for a picture the CPU reads.  The engines read DRAM,
+ * and the pass over a 2560x1440 picture costs 1.7 ms (4.3 % of the T32 CPU at 25 fps).  The vendor 2.2.0 library does it
+ * in the IVS module alone (imp_flush_frame 0x15a764, called at 0x158d74; ours: ivs_invalidate).
+ */
+static void fs_cpu_view(const struct t32_fs_chn *c, struct t32_fs_buf *b)
+{
+    b->cpu_clean = 0;
+    if (b->cpu_valid || c->direct)
+        return;
+    b->cpu_valid = 1;
+    DMA_RmemFlushCache((void *)(uintptr_t)b->dma.virt_addr, c->alloc, 2);
+}
+
+/* after DQBUF, before the picture goes out: 0 = no invalidate, 2 = the CPU reads this channel's pictures (copies, a
+ * turned / unwarped picture, a receiver that is neither encoder nor IVS), 1 = only this buffer (new, or the CPU had
+ * it before and may have left dirty lines). */
+static int fs_cpu_wants(int chn, const struct t32_fs_chn *c, const struct t32_fs_buf *b)
+{
+    int want;
+
+    pthread_mutex_lock(&fs_lock);
+    want = c->i2d_on || c->depth > 0 || c->ex_want > 0 || c->snap == 1 ||
+           (c->cache && c->cache_cap > 0) || fs_cpu_sink_locked(chn);
+#if defined(PLATFORM_T33)
+    want = want || c->rot_mode;
+#else
+    want = want || c->ldc_on;
+#endif
+    pthread_mutex_unlock(&fs_lock);
+    return want ? 2 : !b->cpu_clean;
+}
+
 /* delay FIFO and SnapFrame: called by the frame thread for every passed frame */
 static void fs_cache_feed(int chn, struct t32_fs_chn *c, struct t32_fs_buf *b)
 {
@@ -508,6 +548,7 @@ static void fs_cache_feed(int chn, struct t32_fs_chn *c, struct t32_fs_buf *b)
     pthread_mutex_unlock(&fs_lock);
     if (!e && !snap_buf)
         return;
+    fs_cpu_view(c, b);
     if (e)
         fs_pack_nv12(c, b, e->data);
     if (snap_buf) {
@@ -539,9 +580,6 @@ static void fs_cache_free_locked(struct t32_fs_chn *c)
     c->cache_cap = c->cache_next = 0;
 }
 
-static int fs_collect_sinks_locked(int chn, int direct, OpenIMP_T32_FrameSink *fn, void **ctx,
-                                   int max);
-static void fs_ex_offer_locked(struct t32_fs_chn *c, struct t32_fs_buf *b);
 
 /* ---- T32 I2D (#445) ------------------------------------------------------
  * Vendor libimp T32 2.2.0 (i2d_enable_ch%d, VBMCreateI2dPool): a channel
@@ -946,6 +984,7 @@ static void fs_deliver(int chn, struct t32_fs_chn *c, struct t32_fs_buf *b)
         /* SetFrameDepthCopyType(chn, 1) (#784, vendor 2.0.2.1 0x144eb4 / GetFrame 0x14d0dc / ReleaseFrame 0x14db2c):
          * GetFrame gets the capture buffer itself, held (VBMLockFrameByPaddr) until ReleaseFrame, the height rounded
          * up to 16 (the UV plane follows ALIGN16(height) rows); no copy */
+        fs_cpu_view(c, b);
         slot->nb = b;
         b->holds++;
         slot->frame = b->frame;
@@ -960,6 +999,7 @@ static void fs_deliver(int chn, struct t32_fs_chn *c, struct t32_fs_buf *b)
     pthread_mutex_unlock(&fs_lock);
 
     if (slot) {
+        fs_cpu_view(c, b);
 #ifndef PLATFORM_T33
         /* T32 (#855): the vendor 2.2.0 library hands GetFrame a packed NV12 frame (UV at width * height; device A/B on
          * the same driver, 640x360: vendor chroma aligned with the luma, ours shifted down by 8 chroma rows because the
@@ -1031,7 +1071,7 @@ static void *fs_thread(void *arg)
     /* LISTEN_BUF's word goes in as -1 first and then as the last answer
      * (the driver only writes it), as the vendor library passes it */
     int32_t count = -1;
-    int cst;
+    int cst, want;
 
     openimp_thread_setnamef("oimp-fs-%d", chn);
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cst);
@@ -1066,8 +1106,11 @@ static void *fs_thread(void *arg)
         b->frame.timeStamp = t32_fs_dqbuf_ts(q.ts_sec, q.ts_usec, OpenIMP_T32_TimeStampBase());
         if (c->joint)
             fs_joint_flush(c, b);
-        else if (!c->direct)
-            DMA_RmemFlushCache((void *)(uintptr_t)b->dma.virt_addr, c->alloc, 2);
+        b->cpu_valid = c->joint != NULL;
+        if (!c->joint && !c->direct && (want = fs_cpu_wants(chn, c, b)) != 0) {
+            fs_cpu_view(c, b);
+            b->cpu_clean = want == 1;
+        }
         pthread_mutex_lock(&fs_lock);
         c->frames++;
         c->seq = q.sequence;
@@ -1538,6 +1581,7 @@ int IMP_FrameSource_EnableChn(int chnNum)
     for (i = 0; i < T32_FS_MAX_BUFS; i++) {
         c->buf[i].uv_off = c->stride * ALIGN_UP(c->height, 16);
         c->buf[i].jview = c->buf[i].jheld = 0;
+        c->buf[i].cpu_clean = 0;
     }
     /* a channel in a joint (#784, vendor VBMCreateJointPool): its buffers are views into the joint frames */
     if (fs_joint_attach_locked(c, chnNum) < 0)
