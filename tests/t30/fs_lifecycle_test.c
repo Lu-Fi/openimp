@@ -1138,7 +1138,7 @@ static void qbuf_fail_case(int err, int fails, const char *what)
         if (fi->timeStamp <= last_ts) {
             stale++;
             /* #2651: name the frame, the cause of the one seen is open */
-            printf("%s: stale frame %d: idx %d ts %lld last %lld now %llu ms\n",
+            fprintf(report, "%s: stale frame %d: idx %d ts %lld last %lld now %llu ms\n",
                    what, got, fi->index, (long long)fi->timeStamp,
                    (long long)last_ts, (unsigned long long)now_ms());
         }
