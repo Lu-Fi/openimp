@@ -147,4 +147,4 @@ $(FLICKER_GLUE_TEST): flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-function -fno-pie -no-pie \
 		"-D_Static_assert(a,b)=" -DPLATFORM_T20 -DPLATFORM_T21 -I$(PROJECT_DIR)/src -I$(PROJECT_DIR)/include \
 		flicker_glue_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c $(PROJECT_DIR)/src/core/imp_log_emit.c \
-		-Wl,--wrap=ioctl,--unresolved-symbols=ignore-all -lpthread -lm -o $@
+		-Wl,--wrap=ioctl,--wrap=open,--unresolved-symbols=ignore-all -lpthread -lm -o $@

@@ -27,6 +27,24 @@ static int af_calls, af_val;             /* anti-flicker controls only (0x980918
 int IMP_Log_Get_Option(void) { return 0; }
 void imp_log_fun(int level, int option, int type, ...) { (void)level; (void)option; (void)type; }
 
+/* EnableTuning opens /dev/video0: never the test host's camera, and the same result on a host without one (#2674) */
+static int tuning_opens;
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...)
+{
+    int mode;
+    __builtin_va_list ap;
+
+    __builtin_va_start(ap, flags);
+    mode = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    if (!strcmp(path, "/dev/video0")) {
+        tuning_opens++;
+        path = "/dev/null";
+    }
+    return __real_open(path, flags, mode);
+}
+
 static void *app_thread(void *arg)
 {
     IMP_ISP_Tuning_SetAntiFlickerAttr(IMPISP_ANTIFLICKER_60HZ);
@@ -233,6 +251,7 @@ int main(int argc, char **argv)
         /* a new tuning session starts from the bin: the grid is set again */
         dev.tuning = NULL;
         CHECK(IMP_ISP_EnableTuning() == 0, "retry: new session");
+        CHECK(tuning_opens == 1, "retry: the test's own tuning node");
         af_calls = 0;
         for (i = 0; i < 6; i++)
             frame(50);
