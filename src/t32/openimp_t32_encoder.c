@@ -678,6 +678,15 @@ static void jpeg_fitted(struct t32_enc_chn *e, uint32_t index, uint32_t len, uin
     e->jpeg_idx = e->yuv || index <= want + step ? 0u : index - step;
 }
 
+/*
+ * #1823: jpeg_encode result of a channel in a group whose picture was over the limit: the next source frame is coded at
+ * the coarser quality (e->jpeg_idx).  A second run on the same frame kept the group's frame for more than one frame
+ * time, and the group's H.264 channel missed a picture at every jump of the picture size.  Vendor 2.0.2.1 leaves the
+ * picture, too (0xdd994); a low-rate channel would then miss a turn, so ours stays due (rate_due).  A stand-alone
+ * context (#752) has one picture and codes it again at once.
+ */
+#define JPEG_NEXT_FRAME 1
+
 /* a picture at @index is over @limit: the next index to try, 0 when there is none */
 static uint32_t jpeg_coarser(struct t32_enc_chn *e, uint32_t index, uint32_t limit)
 {
@@ -835,6 +844,10 @@ static int jpeg_encode_sections(struct t32_enc_chn *e, const IMPFrameInfo *f, st
         index = jpeg_coarser(e, index, limit);
         if (!index)
             return -1;
+        if (!e->yuv) {
+            e->jpeg_idx = index;
+            return JPEG_NEXT_FRAME;
+        }
     }
 }
 
@@ -894,6 +907,10 @@ static int jpeg_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
         index = jpeg_coarser(e, index, limit);
         if (!index)
             return -1;
+        if (!e->yuv) {
+            e->jpeg_idx = index;
+            return JPEG_NEXT_FRAME;
+        }
     }
 }
 #endif
@@ -1911,7 +1928,7 @@ static void *enc_thread(void *arg)
     for (;;) {
         struct t32_enc_grp *g;
         IMPFrameInfo *frame;
-        int fs, si, ok;
+        int fs, si, ok = 0, again = 0;
         uint32_t len = 0;
 
         while (!e->quit && !e->pending)
@@ -1944,7 +1961,9 @@ static void *enc_thread(void *arg)
             else if (e->h264)
                 ok = si >= 0 && ef && h264_encode(e, ef, &e->slot[si]) == 0;
             else
-                ok = si >= 0 && ef && jpeg_encode(e, ef, &e->slot[si], &len) == 0;
+                again = si >= 0 && ef ? jpeg_encode(e, ef, &e->slot[si], &len) : -1;
+            if (!e->h264)
+                ok = again == 0;
         }
 
         pthread_mutex_lock(&enc_lock);
@@ -2000,6 +2019,8 @@ static void *enc_thread(void *arg)
 #endif
             if (write(e->pipefd[1], "s", 1) != 1)
                 IMP_LOG_WARN(TAG, "stream notify pipe full");
+        } else if (again == JPEG_NEXT_FRAME) {
+            e->rate_due = 1;            /* #1823: the next source frame, whatever the channel's rate */
         } else {
             e->errors++;
         }

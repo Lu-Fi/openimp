@@ -161,6 +161,15 @@ static void nal_is(const char *what, int nal)
 
 static uint32_t buf_size = 400000;
 
+/* #1823: a picture over the limit is one engine run at @index and no data: the group gets its frame back, the next
+ * source frame is coded at a coarser quality (two runs on one frame cost the H.264 channel of the group a picture) */
+static void over_limit(const char *what, uint32_t index)
+{
+    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 });
+    expect(what, picture(0), 0, 1, 0, 0, 0);
+    index_is("... at the expected index", 0, index);
+}
+
 static int channel(int chn, int prof, uint32_t kb)
 {
     IMPEncoderChnAttr a;
@@ -206,10 +215,10 @@ static int t32_jpeg(void)
     buf_size = 0;
     if (channel(0, IMP_ENC_PROFILE_JPEG, 0))
         return 2;
-    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { 0, 0x1, 490000 });
-    expect("T32 JPEG 2560x1440, over the slot: coded again", picture(0), 1, 2, 0, 0, 0);
-    if (job_limit[0] != 512000u || job_limit[1] != 512000u) {
-        printf("FAIL T32 JPEG limit_bs_len %u %u, want 512000\n", job_limit[0], job_limit[1]);
+    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 });
+    expect("T32 JPEG 2560x1440, over the slot: one run, the frame goes back", picture(0), 0, 1, 0, 0, 0);
+    if (job_limit[0] != 512000u) {
+        printf("FAIL T32 JPEG limit_bs_len %u, want 512000\n", job_limit[0]);
         fails++;
     }
     SCRIPT({ 0, 0x1, 490000 });
@@ -247,10 +256,14 @@ int main(void)
         return 2;
     SCRIPT({ 0, 0x1, 4000 });
     expect("JPEG, mode off", picture(0), 1, 1, 0, 0, 0);
-    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { 0, 0x1, 4000 });
-    expect("JPEG, mode off, over the limit: coded again", picture(0), 1, 2, 0, 0, 0);
-    SCRIPT({ 0, 0x10, 4000 }, { 0, 0x1, 4000 });
-    expect("JPEG, mode off, section stop: not delivered", picture(0), 1, 2, 0, 0, 0);
+    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 });
+    expect("JPEG, mode off, over the limit: one run, the frame goes back", picture(0), 0, 1, 0, 0, 0);
+    SCRIPT({ 0, 0x1, 4000 });
+    expect("JPEG, mode off, over the limit: the next frame", picture(0), 1, 1, 0, 0, 0);
+    SCRIPT({ 0, 0x10, 4000 });
+    expect("JPEG, mode off, section stop: not delivered", picture(0), 0, 1, 0, 0, 0);
+    SCRIPT({ 0, 0x1, 4000 });
+    expect("JPEG, mode off, section stop: the next frame", picture(0), 1, 1, 0, 0, 0);
     SCRIPT({ 0x10000001, 0x8, 0 });
     expect("JPEG, mode off, engine error", picture(0), 0, 1, 0, 0, 0);
     SCRIPT({ 0, 0x1, 4000 });
@@ -299,9 +312,11 @@ int main(void)
     whole_bytes = 65536;
     if (channel(0, IMP_ENC_PROFILE_JPEG, 0))
         return 2;
-    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { 0, 0x1, 60000 });
-    expect("JPEG, small buffer: two retries", picture(0), 1, 3, 0, 0, 0);
-    index_is("first picture ends at index 74", 2, 74);
+    over_limit("JPEG, small buffer: over the limit", 58);
+    over_limit("JPEG, small buffer: over the limit again", 66);
+    SCRIPT({ 0, 0x1, 60000 });
+    expect("JPEG, small buffer: the third frame fits", picture(0), 1, 1, 0, 0, 0);
+    index_is("first picture ends at index 74", 0, 74);
     SCRIPT({ 0, 0x1, 60000 });
     expect("JPEG, small buffer: the next picture in one run", picture(0), 1, 1, 0, 0, 0);
     index_is("it starts at index 74", 0, 74);
@@ -316,11 +331,13 @@ int main(void)
     SCRIPT({ 0, 0x1, 20000 });
     expect("JPEG, small buffer: back", picture(0), 1, 1, 0, 0, 0);
     index_is("the requested quality again", 0, 58);
-    SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 },
-           { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 },
-           { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 }, { OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 });
-    expect("JPEG, buffer too small for any quality", picture(0), 0, 6, 0, 0, 0);
-    index_is("the last try is index 98", 5, 98);
+    {
+        static const uint32_t idx[6] = { 58, 66, 74, 82, 90, 98 };
+        unsigned i;
+
+        for (i = 0; i < 6; i++)
+            over_limit("JPEG, buffer too small for any quality", idx[i]);
+    }
     SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 });
     expect("JPEG, buffer too small: one try for the next picture", picture(0), 0, 1, 0, 0, 0);
     drop(0);
