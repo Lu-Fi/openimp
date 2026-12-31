@@ -461,6 +461,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2026-12-31: Eufy T40XP light box reports, repeats combined (#230)
+
+- The 5000 K and 3000 K reports now include the repeats of the invalid CPU (5000 K) and H.265 (3000 K) rows: both GATE PASS, worse 0, invalid 0 (superseded CPU phase of the first 5000 K runs skipped, user decision 2026-12-31). Feature matrix: the 5000 K CPU rows added (stock 1-client value 23.1 % is one high reading).
+
 ## 2026-12-31: Light box, Eufy T40XP, sc830ai full run 5000 K (#230)
 
 - Re-generated report `docs/lightbox/eufy-t40xp-sc830ai-box-1230-2026-12-31-5000.html` (GATE PASS, better 5 (incl. 0 beyond vendor) / equal 105 / worse 0 / invalid 0; open-tx-isp 7440441bd5a9ecdca0bffa0600e4d059b7417150 + OpenIMP libimp acd82a82522563547ec6807da6c06809de379a6b), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
