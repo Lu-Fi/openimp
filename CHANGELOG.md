@@ -1,6 +1,7 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- T41: a JPEG over IVDC (`direct_mode=1`) can no longer write past its bitstream buffer (2026-12-31, #2667, beyond vendor, host-tested, not yet run on a camera): the core ignores the limit register and the buffer was 1 MiB for every size and quality (stock: 0x1fa400 bytes, no check). The buffer now holds the longest output the quantizer tables allow (3.6 MiB for 1080p at quality 75, more rmem than before); without the rmem a coarser quality is used, or the picture is refused. `OPENIMP_HELIX_JPEG_BS_KB` is still the upper limit, its T41 default is 32768 now.
 - Docs: `awb_sat_weight` of `oimp_awb_plus` stays off: no benefit shown in the light box on T31, T41, T32, T33 (2026-12-31, #1649, docs only)
 - T31: frames without a usable capture time can no longer restart the time stamps (2026-12-31, #2651, host-tested): such a frame gets last + 1 us when frames come faster than the clock, and a lead of 1 s over the clock was taken for a clock that moved back, so the stamps fell by 1 s once. The clock is now compared with its own highest value. A real step back (`IMP_System_Exit` / `Init`, `IMP_System_RebaseTimeStamp`) still restarts them, also in several small steps. Seen only in the host test, whose fake driver makes over a million frames per second; a camera never gets there
 - Tests: the frame channel test waits for the same buffer with a time limit, not for 8 frames (2026-12-31, #2651, test only, same check)

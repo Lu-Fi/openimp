@@ -742,6 +742,10 @@ static struct {
     const char *dump_dir;      /* OPENIMP_HELIX_JPEG_DUMP */
     uint32_t dumps;
     uint32_t probe_limit;      /* JPGC_MAX_BS probe, bytes (0 = off) */
+#if defined(PLATFORM_T41)
+    uint32_t bound_refused;    /* #2667: buffer size rmem did not give */
+    uint32_t bound_warned;     /* the need the quality warning was for */
+#endif
     IMPDMABufferInfo probe;
     IMPDMABufferInfo *active;  /* buffer of the last job */
     const char *reason;        /* why the last job failed */
@@ -914,11 +918,20 @@ static int helix_jpeg_open_locked(void)
     /* the stock T23 library limits JPEG to its encoder pool (2.4 MB or
      * 600 KB); 1 MiB holds a quality-75 1080p picture several times over */
     helix_jpeg.bs_limit = helix_env_uint("OPENIMP_HELIX_JPEG_BS_KB",
+#if defined(PLATFORM_T41)
+                                         32768u, /* the worst case (#2667) */
+#else
                                          1024u,
+#endif
                                          256u, 65536u) << 10;
     helix_jpeg.dump_dir = getenv("OPENIMP_HELIX_JPEG_DUMP");
     helix_jpeg.probe_limit = helix_env_uint(
         "OPENIMP_HELIX_JPEG_PROBE_MAX_BS_KB", 0u, 1u, 4096u) << 10;
+#if defined(PLATFORM_T41)
+    helix_jpeg.bound_refused = 0;
+    helix_jpeg.probe_limit = 0; /* ignored by the core, and the probe buffer
+                                 * would not hold the worst case (#2667) */
+#endif
     /* fewer macroblock rows per job than the buffer allows (testing the
      * striped path) */
     helix_jpeg.stripe_rows = helix_env_uint(
@@ -1154,6 +1167,108 @@ static void helix_pad_rows(const HelixJpegFrame *frame, uint32_t stride,
     (void)DMA_RmemFlushCache(chroma + (size_t)stride * chroma_rows,
                              stride * (chroma_end - chroma_rows), 1);
 }
+
+#if defined(PLATFORM_T41)
+/* T41 (#2667): the core ignores JPGC_MAX_BS and an IVDC picture is one job,
+ * so the buffer must hold the longest output its tables allow.  Bytes per
+ * macroblock for the tables of HelixJpeg_QualityTables: a block of 8-bit
+ * samples has at most 64 * 128^2 of energy, which limits its levels; the
+ * most Huffman bits plus stuffed bytes under that limit, computed by
+ * tests/t41/ivdc_jpeg_bound_test.c.  Larger steps never need more. */
+static const struct {
+    uint8_t quality;
+    uint16_t bytes;
+} helix_t41_bound[] = {
+    { 100, 1273 }, { 99, 1158 }, { 95, 813 }, { 90, 633 }, { 85, 554 },
+    { 80, 503 }, { 75, 468 }, { 70, 445 }, { 60, 402 }, { 50, 373 },
+    { 40, 344 }, { 30, 309 }, { 20, 260 }, { 10, 218 },
+};
+#define HELIX_T41_BOUNDS (sizeof(helix_t41_bound) / sizeof(helix_t41_bound[0]))
+
+/* Bytes one macroblock can take with these tables: the coarsest quality
+ * whose steps are all at most as large (quality 100 has only ones). */
+static uint32_t helix_t41_mcu_bound(const uint8_t qt[128])
+{
+    uint8_t ref[128];
+    unsigned int i, k;
+
+    for (i = HELIX_T41_BOUNDS; i-- > 1u;) {
+        HelixJpeg_QualityTables(helix_t41_bound[i].quality, ref);
+        for (k = 0; k < 128u && ref[k] <= qt[k]; k++)
+            ;
+        if (k == 128u)
+            break;
+    }
+    return helix_t41_bound[i].bytes;
+}
+
+static uint32_t helix_t41_need(uint32_t mcus, uint32_t mcu_bytes)
+{
+    uint64_t need = (uint64_t)mcus * mcu_bytes + 256u; /* last bursts */
+
+    if (need < HELIX_BITSTREAM_MIN)
+        need = HELIX_BITSTREAM_MIN;
+    return need > INT32_MAX / 4 ? INT32_MAX / 4
+                                : ((uint32_t)need + 0xfffu) & ~0xfffu;
+}
+
+static int helix_job_buffer(uint32_t capacity);
+
+/* The kept buffer has room for need bytes of bitstream.  A size that rmem
+ * refused, or a larger one, is not asked for with every picture again. */
+static int helix_t41_room(uint32_t need)
+{
+    if (helix_jpeg.job.phys_addr &&
+        helix_jpeg.job.size >= HELIX_DESCRIPTOR_AREA + need)
+        return 1;
+    if (need > helix_jpeg.bs_limit ||
+        (helix_jpeg.bound_refused && need >= helix_jpeg.bound_refused))
+        return 0;
+    if (helix_job_buffer(need) == 0)
+        return 1;
+    helix_jpeg.bound_refused = need;
+    return 0;
+}
+
+/* A buffer no picture of mcus macroblocks can overrun.  When rmem (or
+ * OPENIMP_HELIX_JPEG_BS_KB) does not give it, *use is set to coarser tables
+ * (in coarse): the finest quality whose worst case has a buffer.  Negative
+ * when not even quality 10 has one: the picture is refused.  (Stock: one
+ * buffer of 0x1fa400 bytes for every size and quality, no check; libimp
+ * 1.2.5 EncoderInit 0x4790, ivpu_size.) */
+static int helix_t41_bound_buffer(uint32_t mcus, const uint8_t qt[128],
+                                  uint8_t coarse[128], const uint8_t **use)
+{
+    uint32_t mcu_bytes = helix_t41_mcu_bound(qt);
+    uint32_t need = helix_t41_need(mcus, mcu_bytes);
+    unsigned int i, k;
+
+    *use = qt;
+    if (helix_t41_room(need))
+        return 0;
+    for (i = 0; i < HELIX_T41_BOUNDS; i++) {
+        if (helix_t41_bound[i].bytes >= mcu_bytes ||
+            !helix_t41_room(helix_t41_need(mcus, helix_t41_bound[i].bytes)))
+            continue;
+        HelixJpeg_QualityTables(helix_t41_bound[i].quality, coarse);
+        for (k = 0; k < 128u; k++)
+            if (coarse[k] < qt[k])
+                coarse[k] = qt[k];
+        *use = coarse;
+        if (helix_jpeg.bound_warned != need) {
+            helix_jpeg.bound_warned = need;
+            IMP_LOG_WARN("Encoder", "Helix JPEG: no %u-byte buffer for the "
+                         "largest picture of these tables, quality %u "
+                         "instead (buffer %u)", need,
+                         helix_t41_bound[i].quality, helix_jpeg.job.size);
+        }
+        helix_jpeg.reason = NULL;
+        return 0;
+    }
+    helix_jpeg.reason = "no buffer for the largest picture";
+    return HELIX_SKIPPED;
+}
+#endif
 
 /* Bitstream size for a picture: at most OPENIMP_HELIX_JPEG_BS_KB (default
  * 1 MiB, like the stock JPGC maximum bitstream; the stock T23 library uses
@@ -2306,7 +2421,17 @@ source_set:
         goto done;
     }
     helix_jpeg.stripes = 1u;
+#if defined(PLATFORM_T41)
+    ret = helix_t41_bound_buffer(slice.mb_width * slice.mb_height, qt, coarse,
+                                 &header_qt);
+    if (ret != 0)
+        return ret;
+    slice.qt = header_qt;
+    (void)nv12;
+    capacity = helix_jpeg.job.size - HELIX_DESCRIPTOR_AREA;
+#else
     capacity = helix_bitstream_capacity(nv12, qt);
+#endif
     *capacity_out = capacity;
     ret = helix_jpeg_job_locked(&slice, capacity, &overflow, capacity_out);
     /* Reached the JPGC_MAX_BS limit: repeat the picture in the same buffer

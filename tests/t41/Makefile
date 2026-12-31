@@ -674,3 +674,15 @@ t41-hang:
 		-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src t41_hang_test.c $(PROJECT_DIR)/src/fifo.c $(PROJECT_DIR)/src/t40/t41_stream_layout.c $(PROJECT_DIR)/src/openimp_profile.c -pthread \
 		-Wl,--unresolved-symbols=ignore-all -o "$(PROJECT_DIR)/build/tests/t41-hang-test"
 	timeout 60 "$(PROJECT_DIR)/build/tests/t41-hang-test"
+
+# JPEG over IVDC: no picture can overrun the bitstream buffer (#2667).  No PIE: 32-bit addresses.
+JPEG_BOUND_BIN := $(PROJECT_DIR)/build/tests/t41-ivdc-jpeg-bound-test
+JPEG_BOUND_CC = $(CC) $(CFLAGS) -std=gnu99 -D_GNU_SOURCE -DPLATFORM_T41 -fno-pie -no-pie \
+	-I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src
+.PHONY: jpeg-bound
+jpeg-bound:
+	@mkdir -p $(dir $(JPEG_BOUND_BIN))
+	$(JPEG_BOUND_CC) -o $(JPEG_BOUND_BIN) ivdc_jpeg_bound_test.c $(PROJECT_DIR)/src/core/imp_log_emit.c -lm -pthread
+	$(JPEG_BOUND_BIN)
+	sh ivdc_jpeg_bound_mutants.sh "$(JPEG_BOUND_CC)"
+check: jpeg-bound

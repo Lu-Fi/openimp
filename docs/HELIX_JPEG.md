@@ -275,6 +275,22 @@ OpenIMP does the same (`HelixJpeg_QualityTables()`).
   register `JPGC_NRSM` showed no effect). 1080p in the 2 MB T21 buffer: 12
   jobs of 6 (+1) rows, 41-68 ms per picture on cam-D (one job before:
   37-47 ms); 360p: 2 jobs.
+* Bitstream overflow guard (T41, JPEG over IVDC, #2667): this core ignores
+  `JPGC_MAX_BS` too (0xb0068 in the T41 list): on a T41 (sc5336) jobs with a
+  16 KB or 64 KB limit wrote 282 to 295 KB, status 0x11, no error interrupt.
+  Stripes are not possible, the lines of an IVDC picture pass once. So the
+  buffer holds the longest output the quantizer tables allow. A block of
+  8-bit samples has limited energy, this limits its levels and with them its
+  Huffman bits and stuffed bytes: 468 bytes per macroblock at quality 75,
+  1158 at 99 (`helix_t41_bound`). 1080p at quality 75 takes 3.6 MiB of rmem,
+  2880x1620 8.2 MiB. White noise at 1080p and quality 75 makes about 1.1 to
+  1.4 MiB, a room about 0.3 MiB. When rmem or `OPENIMP_HELIX_JPEG_BS_KB`
+  (T41 default 32768) does not give the size, the picture is made with the
+  finest quality that has a buffer (one warning); below quality 10 it is
+  refused. The stock library has one buffer of 0x1fa400 bytes for all
+  channels (libimp 1.2.5 `EncoderInit` 0x4790, `ivpu_size`,
+  `IMP_Encoder_SetIvpuBsSize`) and checks nothing. Test:
+  tests/t41/ivdc_jpeg_bound_test.c.
 * Dropped final burst: the core writes its bitstream in 128-byte bursts
   and drops the last, partial one of a job. On cam-D the final 1..127
   bytes of a job were not in memory after RUN (also 5 ms later), and the
