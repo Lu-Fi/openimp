@@ -1299,3 +1299,6 @@ The vendor library (T33 2.0.2.1, `IMP_ISP_Tuning_SetModuleControl` 0x11270c) bui
 
 ### 6.x (#2614) T32 / T33 / T40 / T41 `CreateChn` waits for a late `/dev/framechanN` (2026-12-29)
 Stock opens the node in `EnableChn` and tries 257 times, 10 ms apart, whatever the error is (T41 1.2.5 libimp 0x7340c / 0x734c4, T40 1.3.1 0x95a14, T32 2.2.0 0x144d94, T33 2.0.2.1 0x13f224); its `CreateChn` does not open anything. OpenIMP opens in `CreateChn`, so the wait is there, and only for a node that is on its way: ENOENT, or ENODEV of an old node (#2633). Every other error is returned at once, where stock would fail after 2.6 s in `EnableChn`. No switch.
+
+### 6.x (#2667) T41 JPEG over IVDC: a picture cannot overrun its bitstream buffer (2026-12-31)
+The JPEG core ignores its bitstream limit. Stock uses one buffer of 0x1fa400 bytes for every picture size and quality and checks nothing (libimp 1.2.5 `EncoderInit` 0x4790, `ivpu_size`; `hwicodec_pf_jpege_t10_enc` starts the job without a limit), so a large, noisy picture of high quality overwrites the memory behind it. OpenIMP sizes the buffer for the longest output the quantizer tables allow (1080p, quality 75: 3.6 MiB). Without that much rmem it takes a coarser quality that fits and logs it once, or refuses the picture. Only `direct_mode=1` with a JPEG channel is affected. Host-tested, not run on a camera.
