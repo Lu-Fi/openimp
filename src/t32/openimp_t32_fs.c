@@ -2377,6 +2377,41 @@ int OpenIMP_FrameSource_ReleaseSinkFrame(int fs_chn_num, IMPFrameInfo *frame)
     return rc;
 }
 
+/* the buffer of a captured frame that a sink keeps, or NULL; under fs_lock */
+static struct t32_fs_buf *sink_buf_locked(int chn, const IMPFrameInfo *frame)
+{
+    struct t32_fs_chn *c = fs_get(chn);
+
+    if (!c || !frame || !c->enabled || frame->index < 0 || frame->index >= c->nbufs ||
+        frame != &c->buf[frame->index].frame || c->buf[frame->index].holds <= 0)
+        return NULL;
+    return &c->buf[frame->index];
+}
+
+int OpenIMP_FrameSource_HoldSinkFrame(int fs_chn, IMPFrameInfo *frame)
+{
+    struct t32_fs_buf *b;
+
+    pthread_once(&fs_once, fs_init_once);
+    pthread_mutex_lock(&fs_lock);
+    b = sink_buf_locked(fs_chn, frame);
+    if (b)
+        b->holds++;
+    pthread_mutex_unlock(&fs_lock);
+    return b ? 0 : -1;
+}
+
+void OpenIMP_FrameSource_UnholdSinkFrame(int fs_chn, IMPFrameInfo *frame, int64_t ts)
+{
+    int same;
+
+    pthread_mutex_lock(&fs_lock);
+    same = sink_buf_locked(fs_chn, frame) != NULL && frame->timeStamp == ts;
+    pthread_mutex_unlock(&fs_lock);
+    if (same)
+        (void)OpenIMP_FrameSource_ReleaseSinkFrame(fs_chn, frame);
+}
+
 /* the source rate of a channel for the encoder's frame-rate drop (#921): the sensor rate of its last DQBUF, before
  * the first frame (or without one, ExternInject) the channel's outFrmRate.  0 or -1 */
 int OpenIMP_FrameSource_SrcRate(int fs_chn_num, uint32_t *num, uint32_t *den)
