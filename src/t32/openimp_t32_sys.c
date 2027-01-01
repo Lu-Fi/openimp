@@ -62,6 +62,8 @@
 int IMP_MemPool_InitPool(int pool_id, uint32_t size, int flags);
 int IMP_MemPool_Release(int pool_id);
 int IMP_MemPool_GetById(int pool_id, void *info_out);
+int IMP_FrameSource_ClearPoolId(void);
+int IMP_Encoder_ClearPoolId(void);
 
 #define BUF_ERR_PARAM   0x800a0013
 #define BUF_ERR_INIT    0x800a0004
@@ -321,7 +323,11 @@ int IMP_System_MemPoolFree(int poolId)
 
     if (IMP_MemPool_GetById(poolId, &info) != 0)
         return -1;
-    return IMP_MemPool_Release(poolId) < 0 ? -1 : 0;
+    if (IMP_MemPool_Release(poolId) < 0)
+        return -1;
+    (void)IMP_FrameSource_ClearPoolId();        /* stock: every binding goes (T32 2.2.0 0x2a598) */
+    (void)IMP_Encoder_ClearPoolId();
+    return 0;
 }
 
 /* ---- registers through /dev/mem (vendor read_reg_32 / write_reg_32) ------ */
@@ -480,8 +486,7 @@ void IMP_System_WriteReg32(uint32_t addr, uint32_t val)
  * IMP_Encoder_SetPool / GetPool (#447), vendor libimp T32 2.2.0 / T33 2.0.2.1
  * (disassembly): channel 0..32, the pool must exist (MemPoolRequest), one
  * pool per channel; every failure is -1; GetPool answers the id or -1.  The
- * association is kept for the application; the T32 encoder allocates its
- * stream and reference buffers from the one rmem arena (as the T31 build).
+ * buffers of the channel come from the pool (ebuf_alloc, #2720).
  */
 #define T32_ENC_POOL_CHNS 33
 static int enc_pool[T32_ENC_POOL_CHNS];
@@ -518,4 +523,12 @@ int IMP_Encoder_GetPool(int chnNum)
     rc = enc_pool_init ? enc_pool[chnNum] : -1;
     pthread_mutex_unlock(&enc_pool_lock);
     return rc;
+}
+
+int IMP_Encoder_ClearPoolId(void)
+{
+    pthread_mutex_lock(&enc_pool_lock);
+    enc_pool_init = 0;
+    pthread_mutex_unlock(&enc_pool_lock);
+    return 0;
 }

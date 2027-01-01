@@ -115,6 +115,8 @@ compile t32_jpegd src/t32/openimp_t32_jpegd.c
 compile t32_decoder src/t32/openimp_t32_decoder.c
 # rate control (#295): H.264 and H.265 on the port of the vendor's eprc T33
 # revision behind its i264e / i265e glue; QVBR on the T23 revision (src/eprc)
+# source pictures of another size than the channel (stock c_resize_c, #2720)
+compile t33_resize src/t32/openimp_t33_resize.c -O2 -Werror
 compile t32_rc src/t32/openimp_t32_rc.c
 compile t32_rc33 src/t32/openimp_t32_rc33.c -O2
 compile t32_eprc_t33_h264 src/eprc/eprc_t33_h264.c -O2 -ffp-contract=off -fwrapv

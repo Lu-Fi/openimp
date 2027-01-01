@@ -112,6 +112,8 @@ int DMA_AllocDescriptor(IMPDMABufferInfo *info, int size, const char *tag)
     return 0;
 }
 
+#include "../pool_stub.h"
+
 int DMA_AllocDescriptorTop(IMPDMABufferInfo *info, int size,
                            const char *tag)
 {

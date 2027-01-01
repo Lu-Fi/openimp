@@ -99,6 +99,9 @@ static int mbrc_calls, mbrc_value = -1;
 static int sf_calls;
 static uint32_t sf_mode, sf_i, sf_p;
 
+#define POOL_STUB_CODEC
+#include "../pool_stub.h"
+
 int AL_Codec_Encode_Create(void **codec, void *params)
 { (void)params; *codec = calloc(1, 64); return *codec ? 0 : -1; }
 int AL_Codec_Encode_Destroy(void *codec) { free(codec); return 0; }

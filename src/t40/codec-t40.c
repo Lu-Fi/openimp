@@ -9637,8 +9637,11 @@ struct AL_CodecEncode {
     T23FrameLoss frameloss;
     int frameloss_dropped;         /* the last Process dropped its picture */
 #endif
-#if defined(PLATFORM_T40)
-    /* IMP_Encoder_SetPool (#2454): pool id + 1 (0 = none) and the buffers
+#if defined(PLATFORM_T23)
+    int pool_ref;                  /* IMP_Encoder_SetPool (#2721): pool id + 1, 0 = none */
+#endif
+#if defined(PLATFORM_T40) || defined(PLATFORM_T31)
+    /* IMP_Encoder_SetPool (#2454, T31 #2721): pool id + 1 (0 = none) and the buffers
      * taken at CreateChn for the session that starts with the first picture */
 #define AVPU_POOL_BUFS 24
     int pool_ref;
@@ -11805,7 +11808,8 @@ static int t23_native_create(AL_CodecEncode *enc, uint32_t width,
         enc->hw_params.gop_length = 25u;
     if (!enc->hw_params.bitrate)
         enc->hw_params.bitrate = 2000000u;
-    if (OpenIMP_T30_HelixCreate(&enc->t30_helix, &enc->hw_params) != 0) {
+    if (OpenIMP_T30_HelixCreatePool(&enc->t30_helix, &enc->hw_params,
+                                    enc->pool_ref) != 0) {
         enc->t30_helix = NULL;
         return -1;
     }
@@ -11865,7 +11869,23 @@ static int t23_native_precreate(AL_CodecEncode *enc)
 }
 #endif
 
-int AL_Codec_Encode_Create(void **codec, void *params) {
+static int codec_encode_create(void **codec, void *params, int pool_ref);
+
+int AL_Codec_Encode_Create(void **codec, void *params)
+{
+    return codec_encode_create(codec, params, 0);
+}
+
+#if defined(PLATFORM_T23)
+/* T23 (#2721): the encoder buffers are taken inside the create, so a bound
+ * channel hands its pool over with it (pool_id -1: none) */
+int AL_Codec_Encode_CreatePool(void **codec, void *params, int pool_id)
+{
+    return codec_encode_create(codec, params, pool_id + 1);
+}
+#endif
+
+static int codec_encode_create(void **codec, void *params, int pool_ref) {
     CODEC_STARTUP_MARKER("openimp/codec marker A0 Create entry\n");
     codec_startup_trace("openimp/codec startup: Create entry codec=%p params=%p\n",
                         codec, params);
@@ -11885,6 +11905,11 @@ int AL_Codec_Encode_Create(void **codec, void *params) {
     }
 
     memset(enc, 0, sizeof(AL_CodecEncode));
+#if defined(PLATFORM_T23)
+    enc->pool_ref = pool_ref;
+#else
+    (void)pool_ref;
+#endif
 #if defined(PLATFORM_T30) || defined(PLATFORM_T23)
     pthread_mutex_init(&enc->ud_lock, NULL);
 #endif
@@ -12216,9 +12241,10 @@ static size_t avpu_rec_buffer_size(const ALAvpuContext *ctx, uint32_t width,
 #endif
 #define AVPU_CL_SLOTS 0x13
 
-#if defined(PLATFORM_T40)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T31)
 /*
- * IMP_Encoder_SetPool (#2454), vendor T40 1.3.1 / T41 1.2.5:
+ * IMP_Encoder_SetPool (#2454, T31 #2721), vendor T40 1.3.1 / T41 1.2.5 / T31
+ * 1.1.6 (AL_Codec_Encode_Create 0x798c4, AL_DmaAlloc_GetAllocator 0x36d90):
  * AL_Codec_Encode_Create reads the pool of the channel (T40 0x6ff48, T41
  * 0x3a0a4) and hands its allocator to AL_Encoder_Create and to the stream
  * buffer pool, so the EP1, command list, EP3, reference, intermediate and
@@ -12613,7 +12639,7 @@ static int al_codec_encode_destroy_impl(void *codec) {
         enc->avpu.stream_header_shadow = NULL;
 
     }
-#if defined(PLATFORM_T40)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T31)
     avpu_pool_release_reserved(enc);    /* no picture was encoded */
 #endif
     if (enc->hw_encoder_fd >= 0) {
@@ -14564,7 +14590,7 @@ static int al_codec_encode_process_impl(void *codec, void *frame,
 #endif
 
                             avpu_log_dma_layout(&enc->avpu);
-#if defined(PLATFORM_T40)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T31)
                             avpu_pool_release_reserved(enc);    /* a changed count */
 #endif
                         }

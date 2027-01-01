@@ -94,6 +94,8 @@ int DMA_AllocDescriptor(IMPDMABufferInfo *info, int size, const char *tag)
     return arena_alloc(info, size, 0, tag);
 }
 
+#include "../pool_stub.h"
+
 int DMA_AllocDescriptorTop(IMPDMABufferInfo *info, int size,
                            const char *tag)
 {

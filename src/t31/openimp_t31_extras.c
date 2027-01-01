@@ -13,14 +13,11 @@
 #include <imp/imp_system.h>
 
 #define EXTRAS_ENC_CHANNELS 9      /* NR_MAX_ENC_CHN */
-#define EXTRAS_POOLS        32
 
 /* Implemented by the encoder module; declared here with opaque pointers so
  * this file does not depend on OpenIMP's generic encoder header layout. */
 extern int IMP_Encoder_Query(int encChn, void *stat);
 extern int IMP_Encoder_GetStream(int encChn, void *stream, int block);
-extern int IMP_Encoder_SetPool(int encChn, int poolId);
-extern int IMP_Encoder_GetPool(int encChn);
 
 static pthread_mutex_t extras_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -29,12 +26,6 @@ static struct {
     int release_num;
     int release_den;
 } extras_enc[EXTRAS_ENC_CHANNELS];
-
-static struct {
-    int requested;
-    size_t size;
-    char name[32];
-} extras_pools[EXTRAS_POOLS];
 
 static int extras_enc_valid(int channel)
 {
@@ -110,53 +101,33 @@ int IMP_Encoder_SetFrameRelease(int encChn, int num, int den)
     return 0;
 }
 
-/* libimp frees its whole channel->pool table; the argument is unused. */
-int IMP_Encoder_ClearPoolId(int encChn)
-{
-    int channel;
+/* As stock 1.1.6 (0x1e264, IMP_MemPool_InitPool): the block is reserved in
+ * rmem, channels bound with IMP_FrameSource_SetPool / IMP_Encoder_SetPool take
+ * their buffers from it (#2721).  A second request for an id fails. */
+int IMP_MemPool_InitPool(int pool_id, uint32_t size, int flags);
+int IMP_MemPool_Release(int pool_id);
+int IMP_MemPool_GetById(int pool_id, void *info_out);
+int IMP_FrameSource_ClearPoolId(void);
+int IMP_Encoder_ClearPoolId(int encChn);
 
-    (void)encChn;
-    for (channel = 0; channel < EXTRAS_ENC_CHANNELS; channel++) {
-        if (IMP_Encoder_GetPool(channel) >= 0)
-            (void)IMP_Encoder_SetPool(channel, -1);
-    }
-    return 0;
-}
-
-/* libimp reserves "size" bytes of rmem per pool and channels bound with
- * IMP_FrameSource_SetPool/IMP_Encoder_SetPool allocate from it. OpenIMP
- * allocates every channel from the one rmem arena, so a pool is a name only:
- * reserving memory nothing would draw from would just shrink the arena. */
 int IMP_System_MemPoolRequest(int poolId, size_t size, const char *name)
 {
-    if (poolId < 0 || poolId >= EXTRAS_POOLS || size == 0)
+    (void)name;
+    if (size > INT32_MAX)
         return -1;
-    pthread_mutex_lock(&extras_lock);
-    if (extras_pools[poolId].requested) {
-        pthread_mutex_unlock(&extras_lock);
-        return -1;          /* libimp: "already request" */
-    }
-    extras_pools[poolId].requested = 1;
-    extras_pools[poolId].size = size;
-    memset(extras_pools[poolId].name, 0, sizeof(extras_pools[poolId].name));
-    if (name)
-        strncpy(extras_pools[poolId].name, name,
-                sizeof(extras_pools[poolId].name) - 1);
-    pthread_mutex_unlock(&extras_lock);
-    return 0;
+    return IMP_MemPool_InitPool(poolId, (uint32_t)size, 0);
 }
 
+/* stock 0x1e270: after the release every pool binding goes.  A pool with
+ * buffers in use stays (-1). */
 int IMP_System_MemPoolFree(int poolId)
 {
-    if (poolId < 0 || poolId >= EXTRAS_POOLS)
+    uint8_t info[256];
+
+    if (IMP_MemPool_GetById(poolId, info) != 0 || IMP_MemPool_Release(poolId) < 0)
         return -1;
-    pthread_mutex_lock(&extras_lock);
-    if (!extras_pools[poolId].requested) {
-        pthread_mutex_unlock(&extras_lock);
-        return -1;          /* libimp: "pool null error" */
-    }
-    memset(&extras_pools[poolId], 0, sizeof(extras_pools[poolId]));
-    pthread_mutex_unlock(&extras_lock);
+    (void)IMP_FrameSource_ClearPoolId();
+    (void)IMP_Encoder_ClearPoolId(0);
     return 0;
 }
 

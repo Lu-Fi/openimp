@@ -18,6 +18,9 @@ int OpenIMP_T30_HelixSetUserData(T30HelixEncoder *encoder, uint32_t count,
                                  const uint32_t *lengths,
                                  const uint8_t (*data)[T30_USER_DATA_MAX_SIZE]);
 
+/* pool_ref: pool id + 1 (T23 IMP_Encoder_SetPool), 0 = the common memory */
+int OpenIMP_T30_HelixCreatePool(T30HelixEncoder **encoder,
+                                const HWEncoderParams *params, int pool_ref);
 int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder,
                             const HWEncoderParams *params);
 int OpenIMP_T30_HelixEncode(T30HelixEncoder *encoder,

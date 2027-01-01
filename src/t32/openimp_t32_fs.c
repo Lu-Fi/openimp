@@ -2159,6 +2159,16 @@ int IMP_FrameSource_SetPool(int chnNum, int poolID)
     return rc;
 }
 
+/* stock: the whole table goes (IMP_System_MemPoolFree calls it, #2720) */
+int IMP_FrameSource_ClearPoolId(void)
+{
+    pthread_once(&fs_once, fs_init_once);
+    pthread_mutex_lock(&fs_lock);
+    fs_pool_init = 0;
+    pthread_mutex_unlock(&fs_lock);
+    return 0;
+}
+
 /* vendor: the bound pool id, 0x80010020 while none is bound */
 int IMP_FrameSource_GetPool(int chnNum)
 {

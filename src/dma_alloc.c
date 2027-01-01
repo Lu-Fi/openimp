@@ -633,14 +633,14 @@ unavailable:
     return -1;
 }
 
-/* IMP_MemPool pools (T32 / T33 IMP_System_MemPoolRequest).  Like the vendor
+/* IMP_MemPool pools (T23 / T31 / T32 / T33 IMP_System_MemPoolRequest).  Like the vendor
  * (#2322, review S-08) a pool is one block taken from rmem at InitPool and
  * the allocations made for the pool (DMA_PoolAllocDescriptor /
  * IMP_PoolAlloc with its id) are carved out of that block; a full pool
  * fails the allocation (no fallback to the arena, T41 doc row 5.1).  The
  * block's own record is kept out of the registry, so a carved buffer at
  * offset 0 is never confused with the pool. */
-#define MAX_MEM_POOLS 16
+#define MAX_MEM_POOLS 32        /* stock request_mempool */
 #define DMA_FLAG_POOL_CARVED 0x8
 
 typedef struct {

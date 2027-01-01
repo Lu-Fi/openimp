@@ -35,11 +35,28 @@ int DMA_RmemStats(size_t *used, size_t *size, size_t *largest_free)
         *largest_free = enc_layer_rmem;
     return 0;
 }
+/* #2720: bytes live in the pool of a channel and outside of every pool; a pool with no room */
+uint32_t enc_layer_pool_bytes, enc_layer_common_bytes, enc_layer_pool_room = 0xffffffffu;
+int enc_layer_pool_id = -1;
 int OpenIMP_T32_VpuBufAlloc(T32VpuBuf *b, uint32_t size, const char *tag)
+{
+    return OpenIMP_T32_VpuBufAllocPool(b, size, tag, -1);
+}
+int OpenIMP_T32_VpuBufAllocPool(T32VpuBuf *b, uint32_t size, const char *tag, int pool)
 {
     void *p;
 
     (void)tag;
+    if (pool >= 0) {
+        enc_layer_pool_id = pool;
+        if (enc_layer_pool_bytes + size > enc_layer_pool_room) {
+            memset(b, 0, sizeof(*b));
+            return -1;
+        }
+        enc_layer_pool_bytes += size;
+    } else {
+        enc_layer_common_bytes += size;
+    }
     memset(b, 0, sizeof(*b));
     if (size > enc_layer_rmem)
         return -1;

@@ -246,11 +246,18 @@ int OpenIMP_T32_VpuWriteReg(uint32_t paddr, uint32_t value)
 
 int OpenIMP_T32_VpuBufAlloc(T32VpuBuf *b, uint32_t size, const char *tag)
 {
+    return OpenIMP_T32_VpuBufAllocPool(b, size, tag, -1);
+}
+
+/* pool >= 0: from that pool (IMP_Encoder_SetPool, #2720); a full pool fails, no way back to the common memory */
+int OpenIMP_T32_VpuBufAllocPool(T32VpuBuf *b, uint32_t size, const char *tag, int pool)
+{
     if (!b || !size)
         return -1;
     memset(b, 0, sizeof(*b));
     size = (size + 255u) & ~255u;       /* engine addresses: 256-byte aligned */
-    if (DMA_AllocDescriptorTop(&b->dma, (int)size, tag) < 0 || !b->dma.phys_addr ||
+    if ((pool >= 0 ? DMA_PoolAllocDescriptor(pool, &b->dma, (int)size, tag) :
+                     DMA_AllocDescriptorTop(&b->dma, (int)size, tag)) < 0 || !b->dma.phys_addr ||
         !b->dma.virt_addr || (b->dma.phys_addr & 255u)) {
         IMP_LOG_ERR(TAG, "%s: cannot allocate %u bytes (pa 0x%08x)", tag, size, b->dma.phys_addr);
         if (b->dma.phys_addr)

@@ -145,6 +145,9 @@ static int stub_released;       /* streams given back to the codec */
 static int stub_out_max;        /* most slots out at once */
 static int stub_count;          /* SetStreamBufferCount */
 
+#define POOL_STUB_CODEC
+#include "../pool_stub.h"
+
 int AL_Codec_Encode_Create(void **codec, void *params)
 {
     (void)params;

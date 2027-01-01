@@ -98,6 +98,8 @@ int DMA_AllocDescriptor(IMPDMABufferInfo *info, int size, const char *tag)
  * below the 2 MiB the tests keep their capture frames in. */
 static uint32_t rmem_top = RMEM_SIZE - (2u << 20);
 
+#include "../pool_stub.h"
+
 int DMA_AllocDescriptorTop(IMPDMABufferInfo *info, int size,
                            const char *tag)
 {

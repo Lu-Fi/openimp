@@ -76,3 +76,7 @@ dma_lookup_uaf_test
 sp_alloc_form_test
 alloc_form_test
 flush_cache_form_test
+frm_used_test_t20
+frm_used_test_t21
+frm_used_test_t23
+frm_used_test_t30

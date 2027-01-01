@@ -60,6 +60,7 @@ int OpenIMP_T32_VpuWriteReg(uint32_t paddr, uint32_t value);
 
 /* rmem buffers for jobs and bitstreams (long-lived: top of the arena) */
 int OpenIMP_T32_VpuBufAlloc(T32VpuBuf *b, uint32_t size, const char *tag);
+int OpenIMP_T32_VpuBufAllocPool(T32VpuBuf *b, uint32_t size, const char *tag, int pool);
 void OpenIMP_T32_VpuBufFree(T32VpuBuf *b);
 static inline void *t32_vpu_buf_va(const T32VpuBuf *b) { return (void *)(uintptr_t)b->dma.virt_addr; }
 static inline uint32_t t32_vpu_buf_pa(const T32VpuBuf *b) { return b->dma.phys_addr; }

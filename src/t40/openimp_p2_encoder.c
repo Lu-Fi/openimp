@@ -2033,9 +2033,17 @@ static uint32_t t23_fill_section_packs(P2EncoderChannel *channel,
 
 extern int AL_Codec_Encode_SetDefaultParam(void *param);
 extern int AL_Codec_Encode_Create(void **codec, void *params);
-#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T31) || \
+    defined(PLATFORM_T23)
 extern int AL_Codec_Encode_SetPool(void *codec, int pool_id);
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)   /* src/dma_alloc.c */
+extern int IMP_MemPool_GetById(int pool_id, void *info_out);
+#else
 extern void *IMP_MemPool_GetById(int pool_id);
+#endif
+#if defined(PLATFORM_T23)
+extern int AL_Codec_Encode_CreatePool(void **codec, void *params, int pool_id);
+#endif
 #endif
 extern int AL_Codec_Encode_SetStreamBufferCount(void *codec, int count);
 #if defined(PLATFORM_T41)
@@ -3696,7 +3704,13 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         return p2_create_fail(ch, channel, P2_EC_CODEC);
     }
 #endif
+#if defined(PLATFORM_T23)
+    /* #2721: the buffers of a bound channel come from its pool */
+    if (AL_Codec_Encode_CreatePool(&ch->codec, params,
+                                   IMP_Encoder_GetPool(channel)) != 0) {
+#else
     if (AL_Codec_Encode_Create(&ch->codec, params) != 0) {
+#endif
         return p2_create_fail(ch, channel, P2_EC_CODEC);
     }
     P2_STARTUP_MARKER("openimp/P2 marker C8 codec create returned\n");
@@ -4052,7 +4066,7 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         return p2_create_fail(ch, channel, (int)0x80048008u);
     }
 #endif
-#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T31)
     {
         /* #2454: the buffers of a bound channel come from its pool, a pool
          * without room for all of them fails the create (vendor
@@ -4170,6 +4184,16 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
         (void)AL_Codec_Encode_SetJpegQl(ch->codec, 1,
                                         ch->jpeg_quality.qmem_table);
 #endif
+#endif
+#if defined(PLATFORM_T20) || defined(PLATFORM_T23)
+    /* the channel starts (as before), GetChnDenoise says what runs: no
+     * second pass (openimp #2719) */
+    if (attr->rcAttr.attrDenoise.enable && ch->denoise.dnType != 0) {
+        IMP_LOG_WARN("Encoder", "CreateChn(%d): denoise type %d needs a second "
+                     "coding pass, coded without it\n", channel,
+                     (int)attr->rcAttr.attrDenoise.dnType);
+        ch->denoise.dnType = 0;
+    }
 #endif
 #if defined(P2_SUPERFRM_EPRC)
     p2_superframe_defaults(ch);
@@ -10272,15 +10296,27 @@ int IMP_Encoder_GetChnEncType(int channel, IMPEncoderEncType *type)
     return 0;
 }
 
-#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
-/* IMP_Encoder_SetPool / GetPool as vendor T40 1.3.1 (0x74050 / 0x74248) and
- * T41 1.2.5 (0x3ea50 / 0x3ec48): a table for channels 0..32, independent of
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T31) || \
+    defined(PLATFORM_T23)
+/* IMP_Encoder_SetPool / GetPool as vendor T40 1.3.1 (0x74050 / 0x74248),
+ * T41 1.2.5 (0x3ea50 / 0x3ec48), T31 1.1.6 (0x7e13c) and T23 1.3.0 (0x5e690): a table for channels 0..32, independent of
  * CreateChn / DestroyChn.  -1 for a channel above 32, a pool that does not
  * exist (IMP_System_MemPoolRequest) and a channel that has one already;
  * GetPool -1 when none is bound.  The buffers follow at CreateChn. */
 #define P2_POOL_CHANNELS 33
 static int p2_pool_ref[P2_POOL_CHANNELS];       /* pool id + 1, 0 = none */
 static pthread_mutex_t p2_pool_ref_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int p2_pool_exists(int pool_id)
+{
+#if defined(PLATFORM_T31) || defined(PLATFORM_T23)
+    uint8_t info[256];
+
+    return IMP_MemPool_GetById(pool_id, info) == 0;
+#else
+    return IMP_MemPool_GetById(pool_id) != NULL;
+#endif
+}
 
 int IMP_Encoder_SetPool(int channel, int pool_id)
 {
@@ -10292,7 +10328,7 @@ int IMP_Encoder_SetPool(int channel, int pool_id)
         return -1;
     }
     pthread_mutex_lock(&p2_pool_ref_lock);
-    if (!IMP_MemPool_GetById(pool_id)) {
+    if (!p2_pool_exists(pool_id)) {
         IMP_LOG_ERR("Encoder", "SetPool(%d, %d): no such pool\n", channel,
                     pool_id);
     } else if (p2_pool_ref[channel]) {
@@ -10317,6 +10353,18 @@ int IMP_Encoder_GetPool(int channel)
     pthread_mutex_unlock(&p2_pool_ref_lock);
     return pool_id;
 }
+
+#if defined(PLATFORM_T31)
+/* stock 1.1.6: every binding goes, the argument is not used */
+int IMP_Encoder_ClearPoolId(int channel)
+{
+    (void)channel;
+    pthread_mutex_lock(&p2_pool_ref_lock);
+    memset(p2_pool_ref, 0, sizeof(p2_pool_ref));
+    pthread_mutex_unlock(&p2_pool_ref_lock);
+    return 0;
+}
+#endif
 
 /* IMP_System_MemPoolFree released the pool: unbind its channels */
 void OpenIMP_P2_EncPoolReleased(int pool_id)
@@ -10574,6 +10622,23 @@ int IMP_Encoder_GetChnROI(int channel, IMPEncoderROICfg *config)
     return 0;
 }
 
+#if defined(PLATFORM_T20) || defined(PLATFORM_T23)
+/* Stock codes a picture twice with type 1 / 2, the first time at dnIQp /
+ * dnPQp (T23 1.3.0 i264e_slice_write 0x3c348).  Ours has one pass: say so
+ * instead of answering 0 (openimp #2719, as the T30). */
+static bool p2_denoise_refused(const P2EncoderChannel *ch, int channel,
+                               const IMPEncoderAttrDenoise *config)
+{
+    if (!ch->attr.rcAttr.attrDenoise.enable ||
+        (config->dnType != 1 && config->dnType != 2))
+        return false;
+    IMP_LOG_ERR("Encoder", "SetChnDenoise(%d): type %d needs a second coding "
+                "pass, which this library does not have\n", channel,
+                (int)config->dnType);
+    return true;
+}
+#endif
+
 int IMP_Encoder_SetChnDenoise(int channel,
                              const IMPEncoderAttrDenoise *config)
 {
@@ -10583,6 +10648,10 @@ int IMP_Encoder_SetChnDenoise(int channel,
     if (!ch || !config)
         return -1;
     pthread_mutex_lock(&ch->lock);
+    if (p2_denoise_refused(ch, channel, config)) {
+        pthread_mutex_unlock(&ch->lock);
+        return -1;
+    }
     ch->denoise = *config;
     {
         /* OEM: the on/off switch stays as created, only type/QPs change */
@@ -10608,6 +10677,12 @@ int IMP_Encoder_SetChnDenoise(int channel,
     if (!ch)
         return 0;
     pthread_mutex_lock(&ch->lock);
+#if defined(PLATFORM_T20)
+    if (p2_denoise_refused(ch, channel, config)) {
+        pthread_mutex_unlock(&ch->lock);
+        return -1;
+    }
+#endif
     {
         P2DenoiseCache c = {ch->denoise.dnType, ch->denoise.dnIQp,
                             ch->denoise.dnPQp};

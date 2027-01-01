@@ -363,7 +363,14 @@ fragmenting rmem (the purpose the vendor document gives). Evidence: host `tests/
 `fs_pool_test.c`; QEMU T41 and cam .34 (libimp-only swap) apitest case `fspool`: 3 cycles, frames inside the pool,
 rmem in use unchanged after the cycles, 64 KB pool refused at EnableChn; sys/fs/enc areas PASS 158 FAIL 0.
 `IMP_Encoder_SetPool` (T40 / T41, #2454) takes the encoder buffers of a channel from its pool like the vendor; the pool
-release above unbinds encoder channels too. T32 / T33 still record the id only.
+release above unbinds encoder channels too. T23 / T31 (#2721) and T32 / T33 (#2720) do the same. What several channels share
+stays outside the pools: the bitstream area of the T23 (`vpuBs`) and the section buffers of the T32 / T33, as in the vendor
+library. An H.264 channel of the T23 that is bound takes its scratch buffer from the pool and does not reuse the spare one
+behind the bitstream area, so up to 1 MB more is taken than without a pool.
+
+Settings that need something OpenIMP does not have answer with an error instead of 0: `IMP_Encoder_SetChnDenoise` type 1 / 2 on
+T10 / T20 / T23 (#2719, as on T30; the vendor codes each picture twice) and `IMP_FrameSource_SetYuvAlign` on T32 / T33 when the
+picture would need padding (#2720, as on T41).
 
 ## 6. Robustness (open-tx-isp and OpenIMP)
 

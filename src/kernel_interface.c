@@ -1643,10 +1643,14 @@ static int vbm_create_pool(int chn, void *fmt, void *ops, void *priv) {
             frame_count, pool->frame_size, req_size, calc_size, pool->frame_size);
 
     /* Try to get pool from FrameSource */
-    /* A pool bound with IMP_FrameSource_SetPool is a name only (see
-     * IMP_System_MemPoolRequest): every channel allocates from the one rmem
-     * arena, so the public GetPool value is not used here. */
+    /* IMP_FrameSource_SetPool (#2721): the frames come from the pool, and a
+     * full pool fails the channel, as stock VBMCreatePool (T31 1.1.6 0x1f2a8,
+     * T23 1.3.0 0x1d724).  The other SoCs have no such call. */
+#if defined(PLATFORM_T23) || defined(PLATFORM_T31)
+    pool->pool_id = IMP_FrameSource_GetPool(chn);
+#else
     pool->pool_id = -1;
+#endif
 
     /* Allocate memory for frames via DMA allocator */
     int total_size = pool->frame_size * frame_count;

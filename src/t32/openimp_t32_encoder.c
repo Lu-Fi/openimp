@@ -81,8 +81,8 @@
 #ifdef PLATFORM_T33
 #include "t32/openimp_t33_hera.h"
 #include "t32/openimp_t33_hera_h265.h"
-#include "t32/openimp_t33_sections.h"
 #endif
+#include "t32/openimp_t33_sections.h"
 void OpenIMP_T32_EncFrmUsed(int encChn, IMPEncoderAttrFrmUsed *attr, int set);   /* SetChnFrmUsedMode */
 int OpenIMP_T32_EncTakeRdBufShareOff(int encChn);    /* openimp_t32_fs_enc_ext.c: SetRdBufShare(0) */
 int OpenIMP_T32_EncJpegMultiSection(void);           /* openimp_t32_fs_enc_ext.c: SetJpegMultiSectionMode */
@@ -91,9 +91,7 @@ void OpenIMP_T32_EncSections(int jpeg, uint32_t jpeg_bs, uint32_t *section_kb, u
 #include "t32/openimp_t32_vpu.h"
 #include "t32/openimp_t32_enc_e1.h"
 int OpenIMP_T32_EncQpgAIOn(int encChn);         /* SetChnQpgAIEnable (openimp_t32_fs_enc_ext.c) */
-#ifdef PLATFORM_T33
 #include "t32/openimp_t33_resize.h"
-#endif
 #include "t32/openimp_t32_gdr.h"
 #include "t32/openimp_t32_enc_codes.h"
 
@@ -245,14 +243,12 @@ struct t32_enc_chn {
      * words at 0xdc504..0xdc520), and never sets work_done back to 1 */
     uint32_t q_packs, q_bytes, q_frames;
     int q_done, q_post;                 /* q_post: JPEG picture notified, words pending (T33) */
-#ifdef PLATFORM_T33
     /* #99: a FrameSource picture of another size than the channel is scaled on the CPU like the vendor
      * input thread (0xedba8, c_resize_c 0x34540): scratch picture in rmem + the coefficient table */
     T32VpuBuf scl;
     uint16_t *scl_tab;
     uint32_t scl_pw, scl_ph;
     int scl_cur;                        /* the picture being coded is the scaled one: its padding rows are computed */
-#endif
     /* #1442: a JPEG picture over IVDC is handed to the JPEG thread and the group goes on (T33 vendor 2.0.2.1
      * input thread 0xedba8: frame type 3 at 0xde854 -> 0xdfadc, sem_post of the JPEG thread at 0xdfafc, next
      * channel at 0xde02c; T32 vendor 2.2.0 on_encoder_group_data_update 0xf1cf8 -> 0xf2fe8, sem_post 0xf3008,
@@ -292,6 +288,13 @@ static uint32_t enc_jpeg_bs_size;       /* IMP_Encoder_SetJpegBsSize, 0 = defaul
 static int chn_no(const struct t32_enc_chn *e)
 {
     return e >= enc_chn && e < enc_chn + T32_ENC_CHNS ? (int)(e - enc_chn) : -1;
+}
+
+/* a channel buffer: from the pool of IMP_Encoder_SetPool, else the common memory (#2720; vendor __jz_video_vbm_malloc,
+ * T32 2.2.0 0xcbbe4; stand-alone contexts have no channel number and no pool).  The section buffer of the engine is shared. */
+static int ebuf_alloc(const struct t32_enc_chn *e, T32VpuBuf *b, uint32_t size, const char *tag)
+{
+    return OpenIMP_T32_VpuBufAllocPool(b, size, tag, e->yuv ? -1 : IMP_Encoder_GetPool(chn_no(e)));
 }
 
 /*
@@ -360,12 +363,8 @@ static void t33_bs_plan(const struct t32_enc_chn *e, int k, uint32_t *section_kb
 
     if (*section_kb || *bytes <= small || DMA_RmemStats(NULL, NULL, &largest) != 0)
         return;
-#ifdef PLATFORM_T33
     if (*bytes == T33_BS_IVPU_DEFAULT)
         need += 3ull * ALIGN16(e->attr.encAttr.picWidth) * ALIGN16(e->attr.encAttr.picHeight);
-#else
-    (void)e;
-#endif
     if (largest >= need)
         return;
     IMP_LOG_NOTICE(TAG, "section mode off: no room for the %u KiB %s stream buffer (largest free rmem block %u KiB), "
@@ -609,12 +608,9 @@ static void enc_source(struct t32_enc_chn *e, const IMPFrameInfo *f, uint32_t *y
         /* a caller's NV12 (YuvEncode / InputJpege, #752): UV after the even height, vendor 2.0.2.1
          * YuvEncode 0x104b4c job +0x64 = ((h + 1) & ~1) * ALIGN16(w) + Y, InputJpege 0x105430 C = Y + w * h */
         *c = f->phyAddr + *stride * (e->yuv ? (f->height + 1u) & ~1u : ALIGN16(f->height));
-#ifdef PLATFORM_T33
         if (e->scl_cur)
             ;                   /* c_resize_c computes the rows below the picture (QEMU A/B, crop run sc-v) */
-        else
-#endif
-        if (e->h264 && !e->yuv)
+        else if (e->h264 && !e->yuv)
             enc_pad_rows(f, *stride);
     }
     e->vpu.node.frame_type = ivdc ? OI_T32_FRAME_TYPE_IVDC : 0;
@@ -652,7 +648,7 @@ static void enc_grey_source(struct t32_enc_chn *e, uint32_t stride, uint32_t h, 
         if (e->avc.grey_fail >= need)
             return;                     /* this size failed already (logged once): keep the source chroma */
         OpenIMP_T32_VpuBufFree(&e->avc.grey);
-        if (OpenIMP_T32_VpuBufAlloc(&e->avc.grey, need, "t32_grey_c") != 0) {
+        if (ebuf_alloc(e, &e->avc.grey, need, "t32_grey_c") != 0) {
             e->avc.grey_fail = need;
             return;
         }
@@ -1018,7 +1014,7 @@ static int h264_take(struct t32_enc_chn *e, uint8_t *out, uint32_t cap, uint32_t
     (void)esc; (void)raw;
     return sec_take(e, out, cap, at, from, to, half);
 #else
-    uint32_t half_bytes = e->avc.section_kb * 1024u, n = to - from;
+    uint32_t half_bytes = e->avc.section_kb ? e->avc.section_kb * 1024u : e->avc.bs_bytes, n = to - from;
     const uint8_t *src = (const uint8_t *)t32_vpu_buf_va(&e->avc.ebs) + (half ? half_bytes : 0u);
 
     if (to < from || n > half_bytes)
@@ -1515,7 +1511,7 @@ static int h264_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
     }
 #endif
     p.bs0 = t32_vpu_buf_pa(&a->ebs);
-    p.bs1 = p.bs0 + a->section_kb * 1024u;
+    p.bs1 = a->section_kb ? p.bs0 + a->section_kb * 1024u : 0u;
     p.section_kb = a->section_kb;
     for (i = 0; i < 4; i++)
         aux[i] = t32_vpu_buf_pa(&a->aux[i]);
@@ -1811,7 +1807,7 @@ static int h265_encode(struct t32_enc_chn *e, const IMPFrameInfo *f, struct t32_
     }
 #endif
     p.bs0 = t32_vpu_buf_pa(&a->ebs);
-    p.bs1 = p.bs0 + a->section_kb * 1024u;
+    p.bs1 = a->section_kb ? p.bs0 + a->section_kb * 1024u : 0u;
     p.section_kb = a->section_kb;
     {
         /* #2408: the controller's per-unit tables (GDR rows, ROI QP, AI, motion search) into the
@@ -1921,8 +1917,7 @@ static int slot_free_locked(struct t32_enc_chn *e)
     return t32_encq_free(&e->q);
 }
 
-#ifdef PLATFORM_T33
-/* The vendor encoder channel takes a picture of another size than the channel (FrameSource channel larger than
+/* The vendor encoder channel (T32 2.2.0 and T33 2.0.2.1: the same c_resize_c, instruction for instruction) takes a picture of another size than the channel (FrameSource channel larger than
  * picWidth x picHeight) through c_resize_c with the attribute crop window; ResizeMode (SetChnResizeMode) only
  * decides where the vendor puts the result (1: into the capture buffer itself, 0: an rmem buffer), the picture is
  * the same.  The scaled picture is built in the channel's own rmem buffer here.  *out is the picture handed to
@@ -1943,7 +1938,7 @@ static const IMPFrameInfo *t33_scale_frame(struct t32_enc_chn *e, const IMPFrame
         free(e->scl_tab);
         e->scl_tab = NULL;
         e->scl_pw = e->scl_ph = 0;
-        if (OpenIMP_T32_VpuBufAlloc(&e->scl, need, "enc-scale"))
+        if (ebuf_alloc(e, &e->scl, need, "enc-scale"))
             return NULL;
         e->scl_tab = calloc(T33_RESIZE_TAB(pw, ph16), sizeof(uint16_t));
         if (!e->scl_tab) {
@@ -1966,7 +1961,6 @@ static const IMPFrameInfo *t33_scale_frame(struct t32_enc_chn *e, const IMPFrame
     out->virAddr = (uint32_t)(uintptr_t)t32_vpu_buf_va(&e->scl);
     return out;
 }
-#endif
 
 /* the held frame goes back; enc_lock is left for the call into the FrameSource */
 static void used_drop_locked(struct t32_enc_chn *e)
@@ -2041,14 +2035,12 @@ static void *enc_thread(void *arg)
 
         {
             const IMPFrameInfo *ef = frame;
-#ifdef PLATFORM_T33
             IMPFrameInfo sf;
 
             if (frame && !e->yuv && (frame->width != e->attr.encAttr.picWidth ||
                                      frame->height != e->attr.encAttr.picHeight))
                 ef = t33_scale_frame(e, frame, &sf);
             e->scl_cur = ef != frame;
-#endif
             if (e->hevc)
                 ok = si >= 0 && ef && h265_encode(e, ef, &e->slot[si]) == 0;
             else if (e->h264)
@@ -2272,11 +2264,8 @@ static int enc_sink(void *ctx, int fs_chn, IMPFrameInfo *frame)
             e->skipped++;
             continue;
         }
-        if ((frame->width != e->attr.encAttr.picWidth || frame->height != e->attr.encAttr.picHeight)
-#ifdef PLATFORM_T33
-            && !(frame->virAddr && !e->ivdc && !e->yuv)     /* scaled in the encoder thread (#99) */
-#endif
-            ) {
+        if ((frame->width != e->attr.encAttr.picWidth || frame->height != e->attr.encAttr.picHeight) &&
+            !(frame->virAddr && !e->ivdc && !e->yuv)) {     /* scaled in the encoder thread (#99, T32 #2720) */
             if (!e->size_logged++)
                 IMP_LOG_ERR(TAG, "chn %d: frame %ux%u, channel %ux%u (no scaling in the encoder)",
                             i, frame->width, frame->height, e->attr.encAttr.picWidth,
@@ -2470,19 +2459,17 @@ static int ebs_alloc(struct t32_enc_chn *e)
 {
     if (e->bs_shared)
         return t33_bs_get(e);
-    return OpenIMP_T32_VpuBufAlloc(&e->avc.ebs, e->avc.bs_bytes, "t32_hera_bs");
+    return ebuf_alloc(e, &e->avc.ebs, e->avc.bs_bytes, "t32_hera_bs");
 }
 
 static void h264_free(struct t32_enc_chn *e)
 {
     int i;
 
-#ifdef PLATFORM_T33
     OpenIMP_T32_VpuBufFree(&e->scl);
     free(e->scl_tab);
     e->scl_tab = NULL;
     e->scl_pw = e->scl_ph = 0;
-#endif
     OpenIMP_T32_VpuBufFree(&e->avc.list);
     OpenIMP_T32_VpuBufFree(&e->avc.ring);
     OpenIMP_T32_VpuBufFree(&e->avc.grey);
@@ -2501,7 +2488,7 @@ static int h265_setup(struct t32_enc_chn *e)
     struct t32_h264 *a = &e->avc;
     const IMPEncoderCHNAttr *at = &e->attr;
     /* #2408: one work buffer as the vendor (CPS, then the per-unit tables); aux[1..] unused */
-    if (OpenIMP_T32_VpuBufAlloc(&a->aux[T32_HERA5_CPS],
+    if (ebuf_alloc(e, &a->aux[T32_HERA5_CPS],
                                 t32_hera_h265_work_size(ALIGN16(at->encAttr.picWidth),
                                                         (at->encAttr.picHeight + 7u) & ~7u),
                                 "t32_hera5_cps") != 0 ||
@@ -2537,9 +2524,7 @@ static int h264_setup(struct t32_enc_chn *e)
     a->section_kb = T32_HERA_SECTION_KB;
     a->bs_bytes = 2u * T32_HERA_SECTION_KB * 1024u;
     e->bs_shared = 1;
-#ifdef PLATFORM_T33
-    OpenIMP_T32_EncSections(0, 0, &a->section_kb, &a->bs_bytes);
-#endif
+    OpenIMP_T32_EncSections(0, 0, &a->section_kb, &a->bs_bytes);   /* T32 2.2.0 EncoderInit 0xd9fe4: the same words */
     if (env && atoi(env) > 0 && atoi(env) <= 4096) {
         a->section_kb = (uint32_t)atoi(env);
         a->bs_bytes = 2u * a->section_kb * 1024u;
@@ -2582,14 +2567,14 @@ static int h264_setup(struct t32_enc_chn *e)
     if (a->noshare)
         ring_bytes = 2u * ALIGN16(w) * ALIGN16(at->encAttr.picHeight) * 3u / 2u;
 #endif
-    if (OpenIMP_T32_VpuBufAlloc(&a->list, T32_HERA_LIST_BYTES, "t32_hera_list") != 0 ||
-        OpenIMP_T32_VpuBufAlloc(&a->ring, ring_bytes, "t32_hera_ring") != 0)
+    if (ebuf_alloc(e, &a->list, T32_HERA_LIST_BYTES, "t32_hera_list") != 0 ||
+        ebuf_alloc(e, &a->ring, ring_bytes, "t32_hera_ring") != 0)
         return -1;
     if (e->hevc)
         return h265_setup(e);
     t32_hera_aux_sizes(w, ALIGN16(at->encAttr.picHeight), sizes);
     for (i = 0; i < 4; i++)
-        if (OpenIMP_T32_VpuBufAlloc(&a->aux[i], sizes[i], aux_tag[i]) != 0)
+        if (ebuf_alloc(e, &a->aux[i], sizes[i], aux_tag[i]) != 0)
             return -1;
     if (ebs_alloc(e) != 0)              /* last: a big one takes what is left (#2486) */
         return -1;
@@ -2740,7 +2725,7 @@ int IMP_Encoder_CreateChn(int encChn, IMPEncoderCHNAttr *attr)
                                e->h264 ? OI_T32_VPU_CODEC_H264ENC : OI_T32_VPU_CODEC_JPEGENC) != 0)
         goto fail_req;
     if (e->h264 ? h264_setup(e) != 0 :
-        OpenIMP_T32_VpuBufAlloc(&e->job, T32_JPEG_JOB_BYTES, "t32_jpeg_job") != 0)
+        ebuf_alloc(e, &e->job, T32_JPEG_JOB_BYTES, "t32_jpeg_job") != 0)
         goto fail_bufs;
 #ifdef PLATFORM_T33
     /* after h264_setup: it took the SetRdBufShare switch (#736) */
@@ -2760,7 +2745,7 @@ int IMP_Encoder_CreateChn(int encChn, IMPEncoderCHNAttr *attr)
     }
 #else
     /* JPEG out through the channel's whole-picture rmem buffer (#743) */
-    if (!e->h264 && OpenIMP_T32_VpuBufAlloc(&e->avc.ebs, t32_jpeg_out_size(attr), "t32_jpeg_bs") != 0)
+    if (!e->h264 && ebuf_alloc(e, &e->avc.ebs, t32_jpeg_out_size(attr), "t32_jpeg_bs") != 0)
         goto fail_bufs;
 #endif
     if (chn_alloc_bufs(e, alloc_streams(e->max_streams)) != 0)
@@ -3720,7 +3705,7 @@ void *OpenIMP_T32_EncYuvOpen(const T32YuvCfg *c)
         return NULL;
     }
     if (e->h264 ? h264_setup(e) != 0 :
-        OpenIMP_T32_VpuBufAlloc(&e->job, T32_JPEG_JOB_BYTES, "t32_yuv_jpeg_job") != 0)
+        ebuf_alloc(e, &e->job, T32_JPEG_JOB_BYTES, "t32_yuv_jpeg_job") != 0)
         goto fail;
 #ifdef PLATFORM_T33
     e->bs_size = t33_bs_size(a, !(e->h264 && e->avc.noshare));
@@ -3732,7 +3717,7 @@ void *OpenIMP_T32_EncYuvOpen(const T32YuvCfg *c)
     }
 #else
     e->bs_size = t33_bs_size(a, 1);
-    if (!e->h264 && OpenIMP_T32_VpuBufAlloc(&e->avc.ebs, t32_jpeg_out_size(a), "t32_yuv_jpeg_bs") != 0)
+    if (!e->h264 && ebuf_alloc(e, &e->avc.ebs, t32_jpeg_out_size(a), "t32_yuv_jpeg_bs") != 0)
         goto fail;
 #endif
     if (chn_alloc_bufs(e, 1) != 0)

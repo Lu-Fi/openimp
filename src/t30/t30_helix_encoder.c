@@ -325,6 +325,7 @@ struct T30HelixEncoder {
     T30ChannelNode channel;
     HWEncoderParams params;
     IMPDMABufferInfo descriptor;
+    int pool_ref;                  /* IMP_Encoder_SetPool: pool id + 1, 0 = none */
     IMPDMABufferInfo emc;
     IMPDMABufferInfo temporary;
 #if defined(HELIX_HSKIP)
@@ -575,8 +576,21 @@ static void t30_dma_release(IMPDMABufferInfo *dma)
     }
 }
 
+/* pool_ref: pool id + 1 of IMP_Encoder_SetPool (T23, openimp #2721), 0 = the
+ * common memory */
+static int t30_dma_take(IMPDMABufferInfo *dma, uint32_t size, const char *tag,
+                        int pool_ref)
+{
+#if defined(PLATFORM_T23)
+    if (pool_ref)
+        return DMA_PoolAllocDescriptor(pool_ref - 1, dma, (int)size, tag);
+#endif
+    (void)pool_ref;
+    return DMA_AllocDescriptorTop(dma, (int)size, tag);
+}
+
 static int t30_dma_allocate(IMPDMABufferInfo *dma, uint32_t size,
-                            const char *tag)
+                            const char *tag, int pool_ref)
 {
     /* Long-lived encoder buffers (kept from the first picture or channel
      * creation to DestroyChn) go to the top of the reserved arena, away
@@ -584,7 +598,7 @@ static int t30_dma_allocate(IMPDMABufferInfo *dma, uint32_t size,
      * bottom whenever a channel idles; mixed in between them, a pool's
      * hole would be cut up and its re-creation could fail. */
     if (size > INT32_MAX ||
-        DMA_AllocDescriptorTop(dma, (int)size, tag) != 0 ||
+        t30_dma_take(dma, size, tag, pool_ref) != 0 ||
         !dma->phys_addr || !dma->virt_addr) {
         LOG_CODEC("T30 Helix: DMA allocation failed tag=%s size=%u", tag,
                   size);
@@ -631,12 +645,12 @@ static int t30_zero_refs(void)
 }
 
 static int t30_dma_allocate_vpu(IMPDMABufferInfo *dma, uint32_t size,
-                                const char *tag)
+                                const char *tag, int pool_ref)
 {
     if (t30_zero_refs())
-        return t30_dma_allocate(dma, size, tag);
+        return t30_dma_allocate(dma, size, tag, pool_ref);
     if (size > INT32_MAX ||
-        DMA_AllocDescriptorTop(dma, (int)size, tag) != 0 ||
+        t30_dma_take(dma, size, tag, pool_ref) != 0 ||
         !dma->phys_addr || !dma->virt_addr) {
         LOG_CODEC("T30 Helix: DMA allocation failed tag=%s size=%u", tag,
                   size);
@@ -690,7 +704,7 @@ static void t30_color2grey_idr(T30HelixEncoder *encoder)
     }
     size = (uint32_t)encoder->sps.i_mb_width * 16u *
            (uint32_t)encoder->sps.i_mb_height * 16u / 2u;
-    if (t30_dma_allocate(&encoder->grey, size, "t30-helix-grey") != 0) {
+    if (t30_dma_allocate(&encoder->grey, size, "t30-helix-grey", encoder->pool_ref) != 0) {
         IMP_LOG_WARN("Encoder", "Helix: no memory for the grey chroma "
                      "plane (%u bytes), Color2Grey stays off", size);
         return;
@@ -917,7 +931,7 @@ static int t23_bs_attach(uint32_t size, const IMPDMABufferInfo *emc)
         unsigned int k;
 
         for (k = size < sizes[0] ? 0u : 1u; k < 2u && ret; k++) {
-            if (t30_dma_allocate_vpu(&t23_bs.dma, sizes[k], "t23-helix-bs") != 0)
+            if (t30_dma_allocate_vpu(&t23_bs.dma, sizes[k], "t23-helix-bs", 0) != 0)
                 continue;
             if ((uint64_t)t23_bs.dma.phys_addr + t23_bs.dma.size ==
                 emc->phys_addr) {
@@ -1052,8 +1066,8 @@ int OpenIMP_T23_HelixBs_Prepare(void)
 
         ret = -1;
         if (!t23_bs.guard.phys_addr &&
-            t30_dma_allocate_vpu(&t23_bs.guard, guard, "t23-helix-emc") == 0 &&
-            t30_dma_allocate_vpu(&t23_bs.dma, area, "t23-helix-bs") == 0) {
+            t30_dma_allocate_vpu(&t23_bs.guard, guard, "t23-helix-emc", 0) == 0 &&
+            t30_dma_allocate_vpu(&t23_bs.dma, area, "t23-helix-bs", 0) == 0) {
             if ((uint64_t)t23_bs.dma.phys_addr + t23_bs.dma.size ==
                 t23_bs.guard.phys_addr) {
                 t23_bs.guard_planned = 1;
@@ -3632,7 +3646,7 @@ static int t30_ref_share_alloc(T30HelixEncoder *encoder, const char *tag)
         return 0;
     }
     if (t30_dma_allocate_vpu(&encoder->reference[0].dma,
-                             t21_ref_ring_bytes_ex(mbw, mbh, exact), tag) != 0)
+                             t21_ref_ring_bytes_ex(mbw, mbh, exact), tag, encoder->pool_ref) != 0)
         return -1;
     t21_ref_ring_init_ex(&encoder->ring, encoder->reference[0].dma.phys_addr,
                          mbw, mbh, exact);
@@ -3661,8 +3675,8 @@ static void t30_ref_share_ignored(void)
 }
 #endif
 
-int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
-                            const HWEncoderParams *params)
+int OpenIMP_T30_HelixCreatePool(T30HelixEncoder **encoder_out,
+                                const HWEncoderParams *params, int pool_ref)
 {
     T30HelixEncoder *encoder;
     uint64_t frame_size;
@@ -3694,6 +3708,7 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
     if (!encoder)
         return -1;
     encoder->fd = -1;
+    encoder->pool_ref = pool_ref;
 #if defined(HELIX_T21_SYNTAX)
     encoder->eprc_qp = -1;
     {
@@ -3864,7 +3879,7 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
     for (i = 0; !encoder->ref_share && i < 2u; i++) {
         if (t30_dma_allocate_vpu(&encoder->reference[i].dma,
                                  (uint32_t)reference_size,
-                                 "t23-helix-ref") != 0)
+                                 "t23-helix-ref", encoder->pool_ref) != 0)
             goto fail;
         encoder->reference[i].y = encoder->reference[i].dma.phys_addr;
         encoder->reference[i].c = encoder->reference[i].y +
@@ -3881,10 +3896,11 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
      * starts at the 128-byte aligned slice
      * data; a page of slack keeps even a full window inside the
      * allocation.  Short of reserved memory: the 1 MiB T21 window. */
-    if (t23_bs_adopt_guard(&encoder->emc, encoder->scratch_size,
-                           (encoder->bitstream_kib << 10) + 4096u) != 0 &&
+    if ((encoder->pool_ref ||     /* a bound channel: its own, in the pool */
+         t23_bs_adopt_guard(&encoder->emc, encoder->scratch_size,
+                            (encoder->bitstream_kib << 10) + 4096u) != 0) &&
         t30_dma_allocate_vpu(&encoder->emc, encoder->scratch_size,
-                             "t23-helix-emc") != 0)
+                             "t23-helix-emc", encoder->pool_ref) != 0)
         goto fail;
     t23_emc_canary_arm(encoder);
     t23_emc_extent_arm(encoder);
@@ -3893,21 +3909,21 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
         encoder->shared_bs = 1;
     } else if (t30_dma_allocate_vpu(&encoder->temporary,
                                     (encoder->bitstream_kib << 10) + 4096u,
-                                    "t23-helix-bs") != 0) {
+                                    "t23-helix-bs", encoder->pool_ref) != 0) {
         if (window_forced || encoder->bitstream_kib <= 1024u ||
             t30_dma_allocate_vpu(&encoder->temporary, (1u << 20) + 4096u,
-                                 "t23-helix-bs") != 0)
+                                 "t23-helix-bs", encoder->pool_ref) != 0)
             goto fail;
         encoder->bitstream_kib = 1024u;
     }
     if (t30_dma_allocate(&encoder->descriptor, T30_DESCRIPTOR_WINDOW,
-                         "t23-helix-desc") != 0)
+                         "t23-helix-desc", encoder->pool_ref) != 0)
         goto fail;
     if (!encoder->shared_bs)
         t23_canary_arm(encoder);
 #else
     if (t30_dma_allocate(&encoder->descriptor, T30_DESCRIPTOR_WINDOW,
-                         "t30-helix-desc") != 0)
+                         "t30-helix-desc", encoder->pool_ref) != 0)
         goto fail;
 #if defined(HELIX_SHARED_BITSTREAM)
     /* Only the T21 command list points the VPU at an EMC scratch area.
@@ -3915,15 +3931,15 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
     if (
 #if defined(HELIX_T21_SYNTAX)
         t30_dma_allocate_vpu(&encoder->emc, encoder->scratch_size,
-                             "t30-helix-emc") != 0 ||
+                             "t30-helix-emc", encoder->pool_ref) != 0 ||
 #endif
         OpenIMP_HelixBitstream_Reserve(t30_bitstream_bytes(encoder)) != 0)
 #elif defined(PLATFORM_T21)
     if (t30_dma_allocate(&encoder->temporary, T30_BITSTREAM_WINDOW,
-                         "t30-helix-bs") != 0)
+                         "t30-helix-bs", encoder->pool_ref) != 0)
 #else
     if (t30_dma_allocate(&encoder->temporary, (uint32_t)frame_size * 2u,
-                         "t30-helix-bs") != 0)
+                         "t30-helix-bs", encoder->pool_ref) != 0)
 #endif
         goto fail;
 #if defined(PLATFORM_T20)
@@ -3941,7 +3957,7 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
         for (i = 0; i < 2u; i++) {
             if (t30_dma_allocate_vpu(&encoder->reference[i].dma,
                                      luma_plane + chroma_plane,
-                                     "t10-nvpu-ref") != 0)
+                                     "t10-nvpu-ref", encoder->pool_ref) != 0)
                 goto fail;
             encoder->reference[i].y = encoder->reference[i].dma.phys_addr;
             encoder->reference[i].c = encoder->reference[i].dma.phys_addr +
@@ -3960,7 +3976,7 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
          ; i++) {
         if (t30_dma_allocate_vpu(&encoder->reference[i].dma,
                                  (uint32_t)reference_size,
-                                 "t30-helix-ref") != 0)
+                                 "t30-helix-ref", encoder->pool_ref) != 0)
             goto fail;
         encoder->reference[i].y = encoder->reference[i].dma.phys_addr;
         encoder->reference[i].c = encoder->reference[i].y +
@@ -4058,6 +4074,12 @@ fail:
 #endif
     OpenIMP_T30_HelixDestroy(encoder);
     return -1;
+}
+
+int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
+                            const HWEncoderParams *params)
+{
+    return OpenIMP_T30_HelixCreatePool(encoder_out, params, 0);
 }
 
 /* The VPU encodes whole macroblocks, so a 1080-line picture is coded as
@@ -4292,7 +4314,7 @@ static int t20_hs_alloc3(T30HelixEncoder *e)
         uint32_t luma = (uint32_t)T10_H264_ReferencePlaneSize((uint8_t)mbw, (uint8_t)mbh, 0);
         uint32_t chroma = (uint32_t)T10_H264_ReferencePlaneSize((uint8_t)mbw, (uint8_t)mbh, 1);
 
-        if (t30_dma_allocate(&r->dma, luma + chroma, "t10-nvpu-ref") != 0)
+        if (t30_dma_allocate(&r->dma, luma + chroma, "t10-nvpu-ref", 0) != 0)
             return -1;
         r->y = r->dma.phys_addr;
         r->c = r->dma.phys_addr + luma;
@@ -4303,7 +4325,7 @@ static int t20_hs_alloc3(T30HelixEncoder *e)
 
         (void)mbw;
         (void)mbh;
-        if (t30_dma_allocate(&r->dma, luma + luma / 2u, "t30-helix-ref") != 0)
+        if (t30_dma_allocate(&r->dma, luma + luma / 2u, "t30-helix-ref", 0) != 0)
             return -1;
         r->y = r->dma.phys_addr;
         r->c = r->y + luma;
@@ -4325,7 +4347,7 @@ static int t21_hs_plain(T30HelixEncoder *e)
     {
         uint32_t luma = ((e->params.width + 15u) & ~15u) * ((e->params.height + 15u) & ~15u);
 
-        if (t30_dma_allocate(&r->dma, luma + luma / 2u, "t30-helix-ref") != 0)
+        if (t30_dma_allocate(&r->dma, luma + luma / 2u, "t30-helix-ref", 0) != 0)
             return -1;
         r->y = r->dma.phys_addr;
         r->c = r->y + luma;

@@ -658,3 +658,22 @@ $(ISP_MASK_CROP_BIN): isp_mask_crop_test.c $(PROJECT_DIR)/src/isp/isp_tseries.c 
 PACK_SECTIONS_SOC := T31
 include ../t40/pack_sections.mk
 check: pack-sections
+
+# #2721: IMP_System_MemPoolRequest / SetPool on T31 and T23: the buffers lie in the pool (real VBM, encoder, allocator)
+POOL_SRC := $(addprefix $(PROJECT_DIR)/src/,kernel_interface.c t40/openimp_p2_encoder.c openimp_profile.c fifo.c \
+	t40/t31_stream_layout.c t31/openimp_t31_compat.c core/imp_log_emit.c)
+POOL_SRC_T31 := $(addprefix $(PROJECT_DIR)/src/,t31/openimp_t31_extras.c t40/t31_rate_control.c t40/t31_al_rc.c t40/t31_hevc_headers.c)
+POOL_SRC_T23 := $(addprefix $(PROJECT_DIR)/src/,t23/openimp_t23_misc.c t23/openimp_t23_persist.c t23/openimp_t23_encoder.c t23/openimp_t23_ivdc.c t30/t30_helix_encoder.c t21/t21_h264_descriptor.c \
+	t30/h264enc/common.c t30/h264enc/cabac.c t30/h264enc/set.c t30/h264enc/slice.c t40/t31_rate_control.c eprc/eprc.c eprc/eprc_mbrc.c)
+.PHONY: pool-2721
+pool-2721: pool_2721_test.c pool_2721_dma.c $(POOL_SRC) $(POOL_SRC_T31) $(POOL_SRC_T23) $(PROJECT_DIR)/src/dma_alloc.c $(PROJECT_DIR)/src/t40/codec-t40.c
+	mkdir -p $(PROJECT_DIR)/build/tests
+	$(CC) -std=gnu99 -O1 -w '-D_Static_assert(c,m)=' -DPLATFORM_T31 -D_GNU_SOURCE -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+		-I$(PROJECT_DIR)/src/t40 pool_2721_test.c pool_2721_dma.c $(POOL_SRC) $(POOL_SRC_T31) -no-pie \
+		-Wl,--wrap=open,--wrap=ioctl,--unresolved-symbols=ignore-all -pthread -lm -o $(PROJECT_DIR)/build/tests/pool-2721-t31
+	timeout 60 $(PROJECT_DIR)/build/tests/pool-2721-t31
+	$(CC) -std=gnu99 -O1 -w '-D_Static_assert(c,m)=' -DPLATFORM_T23 -D_GNU_SOURCE -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src \
+		-I$(PROJECT_DIR)/src/t40 pool_2721_test.c pool_2721_dma.c $(POOL_SRC) $(POOL_SRC_T23) -no-pie \
+		-Wl,--wrap=open,--wrap=ioctl,--unresolved-symbols=ignore-all -pthread -lm -o $(PROJECT_DIR)/build/tests/pool-2721-t23
+	timeout 60 $(PROJECT_DIR)/build/tests/pool-2721-t23
+check: pool-2721

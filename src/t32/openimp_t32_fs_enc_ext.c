@@ -93,16 +93,26 @@ int IMP_FrameSource_SetYuvAlign(int chnNum, IMPFrameAlign *param)
         return E_FS_CHN;
     if (!param)
         return E_FS_NULL;
+    /* stock hands {w, h} to the driver at EnableChn (ioctl 0xc004548d, T32 0x144f54, T33 0x13f3ec); ours has no such
+     * call: an alignment the picture size has already is fine, one that needs padding is refused (as on T41, #2720) */
+    if (param->enable) {
+        static const int step[3] = { 8, 16, 32 };
+        IMPFSChnAttr a;
+
+        if ((unsigned)param->param.w > 2u || (unsigned)param->param.h > 2u)
+            return E_FS_STATE;
+        memset(&a, 0, sizeof(a));
+        if (IMP_FrameSource_GetChnAttr(chnNum, &a) != 0)
+            return E_FS_STATE;
+        if (a.picWidth % step[param->param.w] || a.picHeight % step[param->param.h]) {
+            IMP_LOG_ERR(TAG, "SetYuvAlign chn %d: %dx%d would need padding to %d / %d, which the frame channel cannot do",
+                        chnNum, a.picWidth, a.picHeight, step[param->param.w], step[param->param.h]);
+            return E_FS_STATE;
+        }
+    }
     pthread_mutex_lock(&ext_lock);
     fs_ext[chnNum].align = *param;
     pthread_mutex_unlock(&ext_lock);
-    return 0;
-}
-
-/* the pool-id tables are allocated only by the multi-pool path, which this library keeps in
- * the FrameSource / encoder channel state: nothing to free, 0 as the vendor */
-int IMP_FrameSource_ClearPoolId(void)
-{
     return 0;
 }
 
@@ -438,11 +448,6 @@ int IMP_Encoder_MappingTransform(void *in, int *out)
         }
         m->map[i] = t->map[m->map[i]];
     }
-    return 0;
-}
-
-int IMP_Encoder_ClearPoolId(void)
-{
     return 0;
 }
 

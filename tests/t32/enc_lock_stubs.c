@@ -33,7 +33,7 @@ Z(OpenIMP_T32_IvdcEncStart) Z(OpenIMP_T32_IvdcEncStop) Z(OpenIMP_T32_IvdcMode) Z
 Z(OpenIMP_T32_VpuClose) Z(OpenIMP_T32_VpuFlush) Z(OpenIMP_T32_VpuOpen) Z(OpenIMP_T32_VpuReadReg)
 W(OpenIMP_T32_VpuRelease) W(OpenIMP_T32_VpuRequest) W(OpenIMP_T32_VpuRun) W(OpenIMP_T32_VpuSetBsFull)
 W(OpenIMP_T32_VpuStart) W(OpenIMP_T32_VpuWait) W(OpenIMP_T32_VpuWaitBsFull) Z(OpenIMP_T32_VpuWriteReg)
-Z(openimp_t33_resize_c) W(t32_h264_escape) Z(t32_h264_pps) Z(t32_h264_sar_idc) Z(t32_h264_slice_head)
+W(openimp_t33_resize_c) W(t32_h264_escape) Z(t32_h264_pps) Z(t32_h264_sar_idc) Z(t32_h264_slice_head)
 Z(t32_h264_sps) Z(t32_h265_slice_head)
 /* #2720: SetChnFrmUsedMode off; no headers here: 12 bytes */
 #include <string.h>
@@ -45,6 +45,8 @@ void __attribute__((weak)) OpenIMP_T32_EncFrmUsed(int chn, void *attr, int set)
         memset(attr, 0, 12);
 }
 /* #2299: an H.265 channel needs non-empty VPS / SPS / PPS lengths (the sf check creates one) */
+/* #2720: no pool bound */
+int __attribute__((weak)) IMP_Encoder_GetPool(int chn); int IMP_Encoder_GetPool(int chn) { (void)chn; return -1; }
 #define L(f) int f(void); int f(void) { return 4; }
 L(t32_h265_pps) L(t32_h265_sps) L(t32_h265_vps)
 W(t32_hera_h264_list)  Z(t32_hera_h265_list) Z(t32_hera_ring_prev)

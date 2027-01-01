@@ -11,10 +11,7 @@
 #include "openimp_t23_ivdc.h"
 
 #define T23_FS_CHANNELS 9
-#define T23_MEM_POOLS   32
 
-static pthread_mutex_t misc_lock = PTHREAD_MUTEX_INITIALIZER;
-static size_t pool_request[T23_MEM_POOLS];
 
 static int fs_channel_created(int chn)
 {
@@ -45,20 +42,15 @@ int IMP_FrameSource_GetDirectModeAttr(int chn, int *data_threshold)
     return 0;
 }
 
-/* OEM: IMP_MemPool_InitPool(poolId, size, name) - carve a pool out of rmem
- * for the channels later bound to it with IMP_*_SetPool.  OpenIMP channels
- * allocate from the common rmem arena whatever pool they are given, so a
- * reserved pool would only take rmem away from them: the request is
- * validated and recorded, nothing is reserved. */
+/* As stock 1.3.0 (0x1c478, IMP_MemPool_InitPool): the block is reserved in
+ * rmem, channels bound with IMP_FrameSource_SetPool / IMP_Encoder_SetPool take
+ * their buffers from it (#2721).  A second request for an id fails. */
+int IMP_MemPool_InitPool(int pool_id, uint32_t size, int flags);
+
 int IMP_System_MemPoolRequest(int poolId, size_t size, char *name)
 {
-    if (poolId < 0 || poolId >= T23_MEM_POOLS || !size)
+    (void)name;
+    if (size > INT32_MAX)
         return -1;
-    pthread_mutex_lock(&misc_lock);
-    pool_request[poolId] = size;
-    pthread_mutex_unlock(&misc_lock);
-    IMP_LOG_INFO("System", "mempool %d (%s, %u bytes) recorded; OpenIMP "
-                 "allocates from the shared rmem arena", poolId,
-                 name ? name : "", (unsigned int)size);
-    return 0;
+    return IMP_MemPool_InitPool(poolId, (uint32_t)size, 0);
 }

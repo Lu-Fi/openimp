@@ -469,15 +469,26 @@ int main(void)
     dn.dnType = 1;
     dn.dnIQp = 30;
     CHECK(IMP_Encoder_SetChnDenoise(0, &dn) == 0);
+#if defined(PLATFORM_T20)
+    /* one coding pass here, stock needs two: refused, nothing stored (#2719) */
+    CHECK(IMP_Encoder_SetChnDenoise(1, &dn) == -1);
+    {
+        IMPEncoderAttrDenoise was;
+
+        memset(&was, 0xff, sizeof(was));
+        CHECK(IMP_Encoder_GetChnDenoise(1, &was) == 0 && was.dnType == 0 && was.dnIQp != 30);
+    }
+#else
     CHECK(IMP_Encoder_SetChnDenoise(1, &dn) == 0);
+#endif
     dn.dnType = 3;
     CHECK(IMP_Encoder_SetChnDenoise(1, &dn) == -1);
     dn.dnType = 0;
     CHECK(IMP_Encoder_SetChnDenoise(1, &dn) == 0);
     memset(&dn, 0, sizeof(dn));
     CHECK(IMP_Encoder_GetChnDenoise(1, &dn) == 0 && dn.dnType == 0);
-    /* a type on a channel created with denoise: T21 reads 0 back, T20/T10
-     * (3.12.0 runs the two-pass denoise) keep it */
+#if !defined(PLATFORM_T20)
+    /* a type on a channel created with denoise: T21 reads 0 back */
     memset(&dn, 0, sizeof(dn));
     dn.dnType = 2;
     dn.dnIQp = 31;
@@ -486,9 +497,6 @@ int main(void)
     memset(&dn, 0, sizeof(dn));
     CHECK(IMP_Encoder_GetChnDenoise(1, &dn) == 0 && dn.dnIQp == 31 &&
           dn.dnPQp == 33);
-#if defined(PLATFORM_T20)
-    CHECK(dn.dnType == 2);
-#else
     CHECK(dn.dnType == 0);
 #endif
 

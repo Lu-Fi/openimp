@@ -5,8 +5,9 @@
  * this code reproduces the HERA input picture of the vendor run (FrameSource 1280x720, encoder 640x360, 353280
  * bytes incl. the padding rows) byte for byte; the algorithm is the T30 1.0.5 c_resize_c port
  * (framesource_tseries.c), which is therefore the same routine on the T33.
+ * T32 (#2720): libimp 2.2.0 c_resize_c (0x314c0) is the same 808 instructions, only the addresses differ.
  */
-#ifdef PLATFORM_T33
+#ifdef PLATFORM_T32      /* T32 and T33 */
 #include <stdint.h>
 #include <string.h>
 
@@ -151,4 +152,4 @@ void openimp_t33_resize_c(const uint8_t *src, uint8_t *dst, int p3, int p4,
 }
 
 
-#endif /* PLATFORM_T33 */
+#endif /* PLATFORM_T32 */
