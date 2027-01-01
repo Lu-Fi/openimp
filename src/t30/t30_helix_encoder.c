@@ -6071,7 +6071,7 @@ int OpenIMP_T30_HelixReconfigure(T30HelixEncoder *encoder,
     T23RcConfig rc;
     uint32_t level;
     int frame_rate_changed;
-    int extras_changed;
+    int extras_changed, header_changed;
     int restart = 0;
 
     if (!encoder || !params)
@@ -6120,6 +6120,32 @@ int OpenIMP_T30_HelixReconfigure(T30HelixEncoder *encoder,
      * is the CreateChn value): a per-picture table, nothing to restart */
     encoder->params.fisheye = params->fisheye ? 1u : 0u;
     next.fisheye = encoder->params.fisheye;
+    /* IMP_Encoder_SetMbRC; SetChnColor2Grey and SetH264TransCfg (i264e_reconfig_color2gray_set 0x366e8,
+     * i264e_reconfig_trans_set 0x372f8): the next IDR picks them up, no controller restart */
+    helix_mbrc_set(encoder, params->mb_rc);
+    encoder->params.color2grey = params->color2grey ? 1u : 0u;
+    encoder->params.chroma_qp_offset = params->chroma_qp_offset;
+    /* IMP_Encoder_SetChnHSkipBlackEnhance: i264e_reconfig applies the flag with the next picture */
+    encoder->params.hskip_flags = (encoder->params.hskip_flags & ~HW_HSKIP_BLACK) |
+                                  (params->hskip_flags & HW_HSKIP_BLACK);
+    /* IMP_Encoder_SetChnHSkip, SetSuperFrameCfg: with the next IDR (i264e_idr_reconfig) */
+    header_changed =
+        params->hskip_type != encoder->params.hskip_type ||
+        params->hskip_m != encoder->params.hskip_m ||
+        params->hskip_n != encoder->params.hskip_n ||
+        params->hskip_flags != encoder->params.hskip_flags ||
+        params->super_mode != encoder->params.super_mode ||
+        params->super_i_bits != encoder->params.super_i_bits ||
+        params->super_p_bits != encoder->params.super_p_bits;
+    encoder->params.hskip_type = params->hskip_type;
+    encoder->params.hskip_m = params->hskip_m;
+    encoder->params.hskip_n = params->hskip_n;
+    encoder->params.hskip_flags = params->hskip_flags;
+    encoder->params.super_mode = params->super_mode;
+    encoder->params.super_i_bits = params->super_i_bits;
+    encoder->params.super_p_bits = params->super_p_bits;
+    if (header_changed)
+        helix_eprc_start(encoder);
 
     if (!extras_changed &&
         next.gop_length == encoder->params.gop_length &&
@@ -6365,6 +6391,7 @@ int OpenIMP_T30_HelixSetRoi(T30HelixEncoder *encoder,
     return 0;
 }
 
+#if !defined(PLATFORM_T23)      /* the T23 codec calls OpenIMP_T30_HelixReconfigure for every picture instead (#2711) */
 int OpenIMP_T30_HelixUpdateParams(T30HelixEncoder *encoder,
                                   const HWEncoderParams *requested)
 {
@@ -6385,15 +6412,13 @@ int OpenIMP_T30_HelixUpdateParams(T30HelixEncoder *encoder,
 #if defined(PLATFORM_T30)
     t30_mbrc_set(encoder, requested->mb_rc);
 #endif
-#if !defined(PLATFORM_T23)
     /* Color2Grey, chroma QP offset: picked up by the next IDR, no
      * rate-control change */
     encoder->params.color2grey = requested->color2grey ? 1u : 0u;
     encoder->params.chroma_qp_offset = requested->chroma_qp_offset;
-#endif
-#if defined(PLATFORM_T20) || defined(HELIX_T21_HSKIP) || defined(PLATFORM_T23)
+#if defined(PLATFORM_T20) || defined(HELIX_T21_HSKIP)
     /* IMP_Encoder_SetFisheyeEnableStatus: CreateChn sets the flag after the encoder was made (T21 makes it at
-     * CreateChn; T10/T20 with OPENIMP_HELIX_EARLY_CREATE=1; T23 creates it on the first picture) */
+     * CreateChn; T10/T20 with OPENIMP_HELIX_EARLY_CREATE=1) */
     encoder->params.fisheye = requested->fisheye ? 1u : 0u;
 #endif
     next = encoder->params;
@@ -6650,6 +6675,7 @@ int OpenIMP_T30_HelixUpdateParams(T30HelixEncoder *encoder,
               encoder->rate_control_enabled);
     return 0;
 }
+#endif
 
 void OpenIMP_T30_HelixDestroy(T30HelixEncoder *encoder)
 {
