@@ -4,6 +4,7 @@
  *   api      512 handles and the vendor's return codes
  *   groups   a region in several groups, each with its own attribute (#2467)
  *   order    regions of one layer are drawn in the order of registration (#2489)
+ *   scale    (T10 - T31) scalex / scaley of lines and rectangles
  *   parked   an IPU job of group 0 stands in the ioctl: OSD calls and the
  *            picture of group 1 do not wait for a lock (event based)
  *   pinned   the second bitmap update during one job waits for that job
@@ -538,6 +539,46 @@ static void test_order(void)
     osd_exit();
 }
 
+#if !defined(OSD_T23)
+/* #2722: scalex / scaley of the group attribute move the end points of a line and the
+ * corners of a rectangle, offPos comes after it (stock osd_draw_line) */
+static void test_scale(void)
+{
+    static const int type[2] = {OSD_REG_LINE, OSD_REG_RECT};
+    IMPOSDGrpRgnAttr g;
+    int i, h;
+
+    CHECK(IMP_OSD_CreateGroup(0) == 0 && IMP_OSD_Start(0) == 0);
+    for (i = 0; i < 2; i++) {
+        IMPOSDRgnAttr a = cover(0, 0);
+
+        a.type = type[i];
+        a.rect.p0.x = 4;
+        a.rect.p0.y = 8;
+        a.rect.p1.x = 12;
+        a.rect.p1.y = i ? 16 : 8;
+        a.fmt = PIX_FMT_MONOWHITE;
+        a.data.lineRectData.color = 0xffffffffu;
+        a.data.lineRectData.linewidth = 2;
+        h = region(0, a);
+        memset(&g, 0, sizeof(g));
+        g.show = 1;                         /* scale 0 = 1.0 */
+        CHECK(IMP_OSD_SetGrpRgnAttr(h, 0, &g) == 0);
+        CHECK(pixel(0, 8, 8) && !pixel(0, 24, 8) && !pixel(0, 16, 16));
+        g.scalex = g.scaley = 2.0f;
+        CHECK(IMP_OSD_SetGrpRgnAttr(h, 0, &g) == 0);
+        CHECK(pixel(0, 16, 16) && pixel(0, 22, 16) && !pixel(0, 5, 8));
+        g.offPos.x = 10;
+        g.offPos.y = 20;
+        CHECK(IMP_OSD_SetGrpRgnAttr(h, 0, &g) == 0);
+        CHECK(pixel(0, 26, 36) && pixel(0, 32, 36) && !pixel(0, 16, 16));
+        CHECK(IMP_OSD_UnRegisterRgn(h, 0) == 0 && IMP_OSD_DestroyRgn(h) == 0);
+    }
+    CHECK(IMP_OSD_DestroyGroup(0) == 0);
+    osd_exit();
+}
+#endif
+
 static void *parked_draw(void *arg)
 {
     (void)arg;
@@ -968,6 +1009,10 @@ int main(int argc, char **argv)
         test_groups();
     if (!*only || !strcmp(only, "order"))
         test_order();
+#if !defined(OSD_T23)
+    if (!*only || !strcmp(only, "scale"))
+        test_scale();
+#endif
     if (!*only || !strcmp(only, "parked"))
         test_parked();
     if ((!*only || !strcmp(only, "pinned")) && !NO_IPU)     /* T33 copies no picture */
