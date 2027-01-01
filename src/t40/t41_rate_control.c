@@ -53,6 +53,24 @@ int openimp_t41_rate_control_extract_feedback(
     return 0;
 }
 
+/* Beyond vendor (#2712): a CBR channel that is over its rate even at the
+ * maximum QP runs the measured clock ahead of the target clock without a
+ * limit (lI1i 0x102c4c just reads it), and stays at the maximum QP for
+ * minutes after the scene is easy again.  With controller->bound_debt the
+ * debt is kept at the size of the history (words[0], 3 s of the rate). */
+static void openimp_t41_rate_control_bound_debt(
+    OpenIMPT41RateControlWindow *window)
+{
+    uint32_t *w = window->words;
+    uint64_t limit = (uint64_t)w[0] * 90000u / w[4];
+
+    if (((const uint8_t *)&w[5])[0] == 0u || w[0] == 0u || w[6] <= w[8] ||
+        w[6] - w[8] <= limit)
+        return;
+    w[6] = w[8] + (uint32_t)limit;
+    w[7] = 0u;
+}
+
 int openimp_t41_rate_control_window_update(
     OpenIMPT41RateControlWindow *window, uint32_t completed_bits)
 {
@@ -1653,6 +1671,8 @@ int openimp_t41_rate_controller_complete(
     if (!controller || !controller->initialized || !completed_bits)
         return -1;
     effective_feedback = feedback ? *feedback : controller->feedback;
+    if (controller->bound_debt)
+        openimp_t41_rate_control_bound_debt(&controller->window);
     /* The stream gets no filler NAL, but the controller has to count it like
      * the OEM: without it the history of a scene that cannot use its rate
      * grows until its 32-bit level wraps, and the QP jumps to the maximum

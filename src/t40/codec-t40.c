@@ -7621,6 +7621,7 @@ static void avpu_end_encoding_callback(void *user_data)
 
                 openimp_t41_rate_controller_note_picture(
                     &ctx->t41_rate_controller, used_qp);
+                ctx->t41_rate_controller.bound_debt = 1;
                 controller_ret =
                     openimp_t41_rate_controller_complete(
                         &ctx->t41_rate_controller, payload_size * 8u,

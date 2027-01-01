@@ -1469,6 +1469,7 @@ static void test_long_run_history(void)
         feedback.field_20_percent = 10u;
         assert(openimp_t41_rate_controller_init(
                    &c, 1000000u, 25u, 1u, gops[g], 15u, 35u, 30u) == 0);
+        c.bound_debt = 1;
         for (i = 0u; i < 60000u; ++i) {
             int idr = i % gops[g] == 0u;
             uint32_t qp = openimp_t41_rate_controller_picture_qp(&c, idr);
@@ -1479,6 +1480,19 @@ static void test_long_run_history(void)
             assert(i < 100u || openimp_t41_rate_controller_qp(&c) >= 34u);
         }
         assert(c.selector.history_target_bits < 0);
+        assert(c.selector.history_target_bits >= -3000000 - 160000);
+
+        /* the scene is easy again: the QP falls within seconds */
+        for (i = 0u; i < 250u && openimp_t41_rate_controller_qp(&c) >= 30u; ++i) {
+            int idr = i % gops[g] == 0u;
+            uint32_t qp = openimp_t41_rate_controller_picture_qp(&c, idr);
+
+            openimp_t41_rate_controller_note_picture(&c, qp);
+            assert(openimp_t41_rate_controller_complete(
+                       &c, 8000u, idr, &feedback) == 0);
+        }
+        printf("T41 CBR: QP back after %u pictures\n", i);
+        assert(i < 250u);
     }
 }
 

@@ -137,6 +137,8 @@ typedef struct OpenIMPT41RateController {
     uint32_t scene_change_raises;   /* diagnostics: SC_PREVENTION steps */
     uint32_t picture_skipped;   /* OEM update argument 5; never set on T41 */
     int initialized;
+    int bound_debt;             /* 0: OEM; 1: a CBR debt ends at 3 s of the
+                                 * rate (the codec sets it, #2712) */
 } OpenIMPT41RateController;
 
 /* Recover the first, exact normalization stage of the OEM CBR controller.

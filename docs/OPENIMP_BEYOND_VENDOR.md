@@ -1302,3 +1302,8 @@ Stock opens the node in `EnableChn` and tries 257 times, 10 ms apart, whatever t
 
 ### 6.x (#2667) T41 JPEG over IVDC: a picture cannot overrun its bitstream buffer (2026-12-31)
 The JPEG core ignores its bitstream limit. Stock uses one buffer of 0x1fa400 bytes for every picture size and quality and checks nothing (libimp 1.2.5 `EncoderInit` 0x4790, `ivpu_size`; `hwicodec_pf_jpege_t10_enc` starts the job without a limit), so a large, noisy picture of high quality overwrites the memory behind it. OpenIMP sizes the buffer for the longest output the quantizer tables allow (1080p, quality 75: 3.6 MiB). Without that much rmem it takes a coarser quality that fits and logs it once, or refuses the picture. Only `direct_mode=1` with a JPEG channel is affected. T41 sc5336, 2027-01-01: 2880x1620 at quality 99 with full contrast and no noise reduction made 2.49 MB in a 21 MB buffer, more than the stock buffer holds; with a 4 MiB cap quality 80 was used, with 1 MiB the pictures were refused, both logged once.
+
+### 6.x (#2712) T41 CBR: the debt of the rate history ends at 3 s of the bit rate (T41, 2027-01-01; standing beyond-vendor OK 2026-12-22)
+What: `bound_debt` of the T41 rate controller (0 = vendor decisions, 1 set by the codec): the measured clock runs ahead of the target clock by at most the size of the history.
+Vendor: libimp 1.2.6 lI1i (0x102c4c) reads a level without a limit.
+Why: a channel that was over its rate at the maximum QP had to pay everything back first. Simulation, 1 Mbit/s, 40 minutes at four times the rate, then 200 kbit/s: more than an hour at the maximum QP before, 6 to 7 s now. T31 / T40 are limited to 4 buffers (docs/RC_MODES.md). Test: tests/t41 rate_control_test test_long_run_history.
