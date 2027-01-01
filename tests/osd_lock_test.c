@@ -5,6 +5,7 @@
  *   groups   a region in several groups, each with its own attribute (#2467)
  *   order    regions of one layer are drawn in the order of registration (#2489)
  *   scale    (T10 - T31) scalex / scaley of lines and rectangles
+ *   ts       SetRgnAttrWithTimestamp: the attribute of the picture's time (#2723)
  *   parked   an IPU job of group 0 stands in the ioctl: OSD calls and the
  *            picture of group 1 do not wait for a lock (event based)
  *   pinned   the second bitmap update during one job waits for that job
@@ -20,6 +21,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -316,6 +318,8 @@ int IMP_System_Bind(IMPCell *a, IMPCell *b) { (void)a; (void)b; return 0; }
 int IMP_System_UnBind(IMPCell *a, IMPCell *b) { (void)a; (void)b; return 0; }
 int IMP_System_GetBindbyDest(IMPCell *a, IMPCell *b) { (void)a; (void)b; return 0; }
 
+static int64_t frame_ts;        /* IMPFrameInfo.timeStamp of the picture */
+
 static void draw(int group, int n)
 {
     uint32_t fi[300];
@@ -327,6 +331,7 @@ static void draw(int group, int n)
     fi[5] = SIZE;
     fi[6] = PHYS + ((uint32_t)n << 20);
     fi[7] = (uint32_t)(uintptr_t)pic[n];
+    memcpy((uint8_t *)fi + offsetof(IMPFrameInfo, timeStamp), &frame_ts, sizeof(frame_ts));
 #if defined(OSD_T23)
     openimp_t23_osd_apply(group, fi);
 #else
@@ -536,6 +541,71 @@ static void test_order(void)
     for (i = 0; i < 2; i++)
         CHECK(IMP_OSD_UnRegisterRgn(h, i) == 0 && IMP_OSD_UnRegisterRgn(k, i) == 0 && IMP_OSD_DestroyGroup(i) == 0);
     CHECK(IMP_OSD_DestroyRgn(h) == 0 && IMP_OSD_DestroyRgn(k) == 0);
+    osd_exit();
+}
+
+/* #2723: stock osd_process / osd_update compare the time stamp of the picture with the queue of the region: before the
+ * first entry no region, then the entry it falls into, behind the last one the attribute of the last Set call */
+static void test_ts(void)
+{
+#if defined(PLATFORM_T33)           /* its covers are black or white */
+    static const uint32_t color[3] = {0xffffffffu, 0xff404040u, 0xffffffffu};
+#else
+    static const uint32_t color[3] = {0xffffffffu, 0xff808080u, 0xff404040u};
+#endif
+    IMPOSDRgnAttr a = cover(0, 0);
+    struct { uint64_t ts, minus, plus; } t;     /* IMPOSDRgnTimestamp, not in every header */
+    int i, k, h, lum[3];
+
+    CHECK(IMP_OSD_CreateGroup(0) == 0 && IMP_OSD_Start(0) == 0);
+    h = region(0, a);
+    for (i = 0; i < 3; i++) {
+        a.data.coverData.color = color[i];
+        CHECK(IMP_OSD_SetRgnAttr(h, &a) == 0);
+        lum[i] = pixel(0, 5, 0);
+    }
+    CHECK(lum[0] && lum[1] && lum[2] && lum[0] != lum[1] && lum[1] != lum[2]);
+    memset(&t, 0, sizeof(t));
+    for (i = 0; i < 3; i++) {
+        a.data.coverData.color = color[i];
+        t.ts = 1000u + 100u * (unsigned int)i;
+        CHECK(IMP_OSD_SetRgnAttrWithTimestamp(h, &a, (void *)&t) == 0);
+    }
+    frame_ts = 999;
+    CHECK(pixel(0, 5, 0) == 0);                 /* not yet */
+    frame_ts = 1000;
+    CHECK(pixel(0, 5, 0) == lum[0]);
+    frame_ts = 1099;
+    CHECK(pixel(0, 5, 0) == lum[0]);
+    frame_ts = 1100;
+    CHECK(pixel(0, 5, 0) == lum[1]);
+    frame_ts = 1050;                            /* an older picture behind it: its entry is gone */
+    CHECK(pixel(0, 5, 0) == 0);
+    frame_ts = 5000;
+    CHECK(pixel(0, 5, 0) == lum[2]);
+    a.data.coverData.color = color[0];
+    CHECK(IMP_OSD_SetRgnAttr(h, &a) == 0 && pixel(0, 5, 0) == lum[0]);
+    /* more entries than the queue holds: the newest stay */
+    for (i = 0; i < 40; i++) {
+        a.data.coverData.color = color[i % 3];
+        t.ts = 10000u + 100u * (unsigned int)i;
+        CHECK(IMP_OSD_SetRgnAttrWithTimestamp(h, &a, (void *)&t) == 0);
+    }
+    frame_ts = 10000 + 100 * 14 + 50;
+    CHECK(pixel(0, 5, 0) == 0);
+    for (k = 15; k < 40; k++) {
+        frame_ts = 10000 + 100 * k + 50;
+        CHECK(pixel(0, 5, 0) == lum[k % 3]);
+    }
+    frame_ts = 0;                               /* a picture without a time */
+    CHECK(pixel(0, 5, 0) == lum[39 % 3]);
+    a.type = OSD_REG_PIC;
+    CHECK(IMP_OSD_SetRgnAttrWithTimestamp(h, &a, (void *)&t) != 0);
+    a.type = OSD_REG_COVER;
+    CHECK(IMP_OSD_SetRgnAttrWithTimestamp(h, &a, (void *)&t) == 0);
+    CHECK(IMP_OSD_UnRegisterRgn(h, 0) == 0);
+    IMP_OSD_DestroyRgn(h);
+    CHECK(IMP_OSD_DestroyGroup(0) == 0);
     osd_exit();
 }
 
@@ -1009,6 +1079,8 @@ int main(int argc, char **argv)
         test_groups();
     if (!*only || !strcmp(only, "order"))
         test_order();
+    if (!*only || !strcmp(only, "ts"))
+        test_ts();
 #if !defined(OSD_T23)
     if (!*only || !strcmp(only, "scale"))
         test_scale();

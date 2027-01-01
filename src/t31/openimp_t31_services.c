@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,7 @@
 #if !defined(PLATFORM_T23)
 #include "openimp_t31_osd_abi.h"
 #include "openimp_t31_osd_draw.h"
+#include "osd_ts_queue.h"
 #include "t23/openimp_osd_clip.h"
 #include "t23/openimp_osd_cover_cpu.h"
 #include "t23/openimp_t23_osd_ipu.h"
@@ -104,6 +106,12 @@ struct t31_osd_region {
     uint32_t cover_word;        /* A,Y,U,V for COVER/LINE/RECT regions */
     struct t31_osd_mask *mask;  /* BITMAP, NULL = nothing to draw */
     unsigned int cover_out;     /* bit per group: t31_osd_cover_note() reported it */
+    OsdTsQueue *ts;             /* SetRgnAttrWithTimestamp, items: struct t31_osd_ts; NULL: never used */
+};
+
+struct t31_osd_ts {
+    IMPOSDRgnAttr attr;
+    uint32_t cover_word;
 };
 
 /*
@@ -131,6 +139,7 @@ static int osd_pool_size;
 struct osd_job {
     struct osd_job *next;
     uint32_t phys, virt;
+    uint64_t ts;                /* time stamp of the picture, 0 none */
 };
 static struct osd_job *osd_jobs;
 
@@ -624,6 +633,15 @@ static void osd_snap_free(struct osd_snap *snap, const struct osd_snap *few)
         free(snap);
 }
 
+/* Called with osd_lock held. */
+static void t31_osd_ts_free(struct t31_osd_region *r)
+{
+    while (r->ts && r->ts->count)
+        free(osd_ts_drop(r->ts));
+    free(r->ts);
+    r->ts = NULL;
+}
+
 /* Copy the shown regions of the group, all at one moment, in the order of
  * their registration (vendor: RegisterRgn appends to the list of the group,
  * SetGrpRgnAttr sorts it by layer; regions of one layer are drawn in that
@@ -671,9 +689,13 @@ static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, s
     for (i = 0, n = 0; i < osd_region_top; i++) {
         struct t31_osd_region *r = &osd_regions[i];
         struct osd_snap *c;
-        int j;
+        void *item;
+        int j, pick;
 
         if (!osd_rgn_shown(r, group))
+            continue;
+        pick = osd_ts_pick(r->ts, job->ts, free, &item);
+        if (pick == OSD_TS_HIDE)
             continue;
         for (j = n; j > 0 && (int)(snap[j - 1].seq - r->seq[group]) > 0; j--)
             snap[j] = snap[j - 1];
@@ -690,6 +712,13 @@ static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, s
         c->active = r->active;
         c->bitmap_virt = NULL;
         c->bitmap_phys = 0;
+        if (pick == OSD_TS_ITEM) {  /* LINE / RECT / COVER: nothing to pin */
+            c->attr = ((const struct t31_osd_ts *)item)->attr;
+            c->cover_word = ((const struct t31_osd_ts *)item)->cover_word;
+            c->active = -1;
+            c->mask = NULL;
+            continue;
+        }
         if (r->active >= 0) {
             c->bitmap_virt = r->bitmap[r->active].virt;
             c->bitmap_phys = r->bitmap[r->active].phys;
@@ -698,6 +727,11 @@ static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, s
         c->mask = r->mask;
         if (r->mask)
             r->mask->refs++;
+    }
+    if (!n) {                   /* their time has not come */
+        pthread_mutex_unlock(&osd_lock);
+        osd_snap_free(snap, few);
+        return 0;
     }
     job->next = osd_jobs;
     osd_jobs = job;
@@ -763,6 +797,7 @@ int openimp_t31_osd_apply_ex(int group, void *frame, unsigned int flags)
 
     job.phys = phys;
     job.virt = virt;
+    memcpy(&job.ts, fi + offsetof(IMPFrameInfo, timeStamp), sizeof(job.ts));
     total = osd_job_begin(group, &job, few, &snap);
     if (!total)
         return 0;
@@ -1120,6 +1155,7 @@ void openimp_t31_osd_exit(void)
         if (r->created) {
             t31_osd_free_bitmaps(r->bitmap);
             t31_osd_mask_put(r->mask);
+            t31_osd_ts_free(r);
         }
         memset(r, 0, sizeof(*r));
     }
@@ -1373,6 +1409,7 @@ int IMP_OSD_DestroyRgn(IMPRgnHandle handle)
     }
     memcpy(bitmap, r->bitmap, sizeof(bitmap));
     t31_osd_mask_put(r->mask);
+    t31_osd_ts_free(r);
     memset(r, 0, sizeof(*r));
     pthread_mutex_unlock(&osd_lock);
     t31_osd_free_bitmaps(bitmap);
@@ -1453,15 +1490,34 @@ int IMP_OSD_SetRgnAttr(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
 int IMP_OSD_SetRgnAttrWithTimestamp(IMPRgnHandle handle,
                                     IMPOSDRgnAttr *attr, void *timestamp)
 {
-    (void)timestamp;
-#if defined(PLATFORM_T31)
-    /* #889: vendor 1.1.6 (0xc4ebc) takes only LINE, RECT and COVER regions,
-     * checked first, else -1; the time stamp is queued there, here the
-     * attribute applies from the next frame on (vendor also applies at once) */
+    struct t31_osd_ts *t;
+    uint64_t ts;                /* IMPOSDRgnTimestamp: ts, minus, plus; the last two have no reader in stock */
+    void *old = NULL;
+
+    /* #889: vendor T31 1.1.6 (0xc4ebc; T20 3.12.0 0x83a8c, T21 1.0.33
+     * 0x7d4e4, T30 1.0.5 0xffbc8) takes only LINE, RECT and COVER regions,
+     * checked first, else -1; attribute and time stamp are queued, then
+     * IMP_OSD_SetRgnAttr is called at once.  osd_job_begin() picks the
+     * attribute of the picture (osd_ts_queue.h, #2723). */
     if (!attr || (attr->type != OSD_REG_LINE && attr->type != OSD_REG_RECT &&
                   attr->type != OSD_REG_COVER))
         return t31_fail(EINVAL);
-#endif
+    /* without memory the attribute just applies at once */
+    t = timestamp && valid_osd_region(handle) ? malloc(sizeof(*t)) : NULL;
+    if (t) {
+        struct t31_osd_region *r = &osd_regions[handle];
+
+        memcpy(&ts, timestamp, sizeof(ts));
+        t->attr = *attr;
+        t->cover_word = t31_osd_cover_word(attr->type == OSD_REG_COVER ? attr->data.coverData.color
+                                                                       : attr->data.lineRectData.color);
+        pthread_mutex_lock(&osd_lock);
+        if (r->created && !r->ts)
+            r->ts = calloc(1, sizeof(*r->ts));
+        old = r->created && r->ts ? osd_ts_put(r->ts, ts, t) : t;
+        pthread_mutex_unlock(&osd_lock);
+        free(old);
+    }
     return IMP_OSD_SetRgnAttr(handle, attr);
 }
 

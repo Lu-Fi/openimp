@@ -12502,7 +12502,7 @@
           "r†"
         ]
       },
-      "note": "audit: reaches the driver/kernel. T30 audit 2026-11-01 (OpenIMP claude/t30-audit, #18): Exported by the T30 1.0.5 vendor libimp and by OpenIMP's T30 build. QEMU T30 (sc4236 model, no camera): PASS (ts now +-100 ms). | 2027-01-01 (noop-0101): all SoCs: the attribute is set at once, the time window is not read; stock draws it on the frame it belongs to (#2723).",
+      "note": "audit: reaches the driver/kernel. T30 audit 2026-11-01 (OpenIMP claude/t30-audit, #18): Exported by the T30 1.0.5 vendor libimp and by OpenIMP's T30 build. QEMU T30 (sc4236 model, no camera): PASS (ts now +-100 ms). | T10/T20/T21/T23/T30/T31/T32/T33/T40/T41 2027-01-01: the time stamp decides on which picture the region is drawn, as the stock OSD loop (src/osd_ts_queue.h, compared with the stock instructions of T23 and T31); minus / plus have no reader in stock; host-tested, camera proof owed (#2723).",
       "ref": {
         "T10": "apitest t10wrench 2026-11-03 .31",
         "T20": "apitest agg47 2026-10-26 .107",
