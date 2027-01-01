@@ -1265,6 +1265,13 @@ static int helix_t41_bound_buffer(uint32_t mcus, const uint8_t qt[128],
         helix_jpeg.reason = NULL;
         return 0;
     }
+    if (helix_jpeg.bound_warned != need) { /* else the caller only sees no picture */
+        helix_jpeg.bound_warned = need;
+        IMP_LOG_WARN("Encoder", "Helix JPEG: picture of %u macroblocks refused, no "
+                     "buffer for the largest picture even at quality %u (more "
+                     "rmem or a larger OPENIMP_HELIX_JPEG_BS_KB)", mcus,
+                     helix_t41_bound[HELIX_T41_BOUNDS - 1u].quality);
+    }
     helix_jpeg.reason = "no buffer for the largest picture";
     return HELIX_SKIPPED;
 }

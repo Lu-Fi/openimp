@@ -287,7 +287,7 @@ OpenIMP does the same (`HelixJpeg_QualityTables()`).
   1.4 MiB, a room about 0.3 MiB. When rmem or `OPENIMP_HELIX_JPEG_BS_KB`
   (T41 default 32768) does not give the size, the picture is made with the
   finest quality that has a buffer (one warning); below quality 10 it is
-  refused. The stock library has one buffer of 0x1fa400 bytes for all
+  refused (one warning). The stock library has one buffer of 0x1fa400 bytes for all
   channels (libimp 1.2.5 `EncoderInit` 0x4790, `ivpu_size`,
   `IMP_Encoder_SetIvpuBsSize`) and checks nothing. Test:
   tests/t41/ivdc_jpeg_bound_test.c.
