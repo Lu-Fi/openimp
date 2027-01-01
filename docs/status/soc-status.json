@@ -37,7 +37,7 @@
    "plan_order": 1,
    "step": {
     "letter": "A",
-    "state": "flow test and coverage being built",
+    "state": "flow test present, ten real faults put back as a probe",
     "date": "2027-01-01",
     "source": "main, 2027-01-01"
    },
@@ -45,14 +45,21 @@
    "driver_dirs": [
     "t10"
    ],
-   "result_test_share": null,
+   "result_test_share": {
+    "percent": 60.5,
+    "date": "2027-01-01",
+    "source": "emulator run of the flow test; share of stock-driver code that runs"
+   },
    "machine_like": {
     "functions": 4,
     "lines": 304,
     "date": "2027-01-01",
     "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers); the two chips count together"
    },
-   "notes": [],
+   "notes": [
+    "Flow test present since 2027-01-01.",
+    "Together with the single tests 66.5 % of the stock driver code runs in the emulator."
+   ],
    "soak": {
     "passed": {
      "end": "2026-12-05 22:14",
@@ -68,7 +75,7 @@
    "plan_order": 1,
    "step": {
     "letter": "A",
-    "state": "flow test and coverage being built",
+    "state": "flow test present, ten real faults put back as a probe",
     "date": "2027-01-01",
     "source": "main, 2027-01-01"
    },
@@ -76,14 +83,21 @@
    "driver_dirs": [
     "t20"
    ],
-   "result_test_share": null,
+   "result_test_share": {
+    "percent": 60.5,
+    "date": "2027-01-01",
+    "source": "emulator run of the flow test; share of stock-driver code that runs"
+   },
    "machine_like": {
     "functions": 4,
     "lines": 304,
     "date": "2027-01-01",
     "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers); the two chips count together"
    },
-   "notes": [],
+   "notes": [
+    "Flow test present since 2027-01-01.",
+    "Together with the single tests 61.2 % of the stock driver code runs in the emulator. Of 199 small changes planted in the stock code that runs, the flow test noticed 97."
+   ],
    "soak": {
     "passed": {
      "end": "2026-12-08 15:23",
