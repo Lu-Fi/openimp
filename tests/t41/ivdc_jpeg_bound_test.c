@@ -272,6 +272,33 @@ static void picture(const char *name, uint32_t w, uint32_t h,
     printf("%s: %ux%u worst %u of %u\n", name, w, h, core_bytes, room);
 }
 
+/* the library log goes to stderr: number of lines with text since log_start() */
+static FILE *log_file;
+static int log_fd;
+
+static void log_start(void)
+{
+    fflush(stderr);
+    log_file = tmpfile();
+    log_fd = dup(2);
+    dup2(fileno(log_file), 2);
+}
+
+static int log_end(const char *text)
+{
+    char line[512];
+    int n = 0;
+
+    fflush(stderr);
+    dup2(log_fd, 2);
+    close(log_fd);
+    rewind(log_file);
+    while (fgets(line, sizeof(line), log_file))
+        n += strstr(line, text) != NULL;
+    fclose(log_file);
+    return n;
+}
+
 int main(void)
 {
     uint8_t q75[128], q99[128], own[128], used[128];
@@ -317,8 +344,11 @@ int main(void)
     restart(40u << 20, "1024");
     core_runs = 0;
     core_bytes = 4096;
+    log_start();
     CHECK(encode(2880, 1620, q75, used) != 0 && core_runs == 0,
           "a picture without a safe quality must be refused");
+    encode(2880, 1620, q75, used);
+    CHECK(log_end("refused") == 1, "a refusal is logged once");
     restart(0, NULL);
     CHECK(encode(1920, 1080, q75, used) != 0 && core_runs == 0,
           "no rmem: refused");
