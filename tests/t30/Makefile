@@ -730,6 +730,24 @@ clean: clean-poll-nolimit
 clean-poll-nolimit:
 	$(RM) $(POLL0_TESTS)
 
+# #2719: IMP_Encoder_SetChnFrmUsedMode, frames skipped and coded again as the stock channel thread does
+FRMUSED_TESTS := frm_used_test_t20 frm_used_test_t21 frm_used_test_t23 frm_used_test_t30
+frm_used_test_t20: FRMUSED_DEFS := -DPLATFORM_T20 -DPLATFORM_T21 $(ROOT)/src/demask/demask.c
+frm_used_test_t21: FRMUSED_DEFS := -DPLATFORM_T21
+frm_used_test_t23: FRMUSED_DEFS := -DPLATFORM_T23 -Wno-unused-function
+frm_used_test_t30: FRMUSED_DEFS := -DPLATFORM_T30
+$(FRMUSED_TESTS): frm_used_test.c p2_gap_stubs.c $(ROOT)/src/frm_used.h $(ROOT)/src/t40/openimp_p2_encoder.c $(ROOT)/src/demask/demask.c
+	$(CC) $(CFLAGS) $(P2_GAP_FLAGS) $(FRMUSED_DEFS) -o $@ frm_used_test.c \
+		p2_gap_stubs.c $(ROOT)/src/openimp_profile.c $(ROOT)/src/core/imp_log_emit.c -pthread
+.PHONY: frm-used
+frm-used: $(FRMUSED_TESTS)
+	for t in $(FRMUSED_TESTS); do ./$$t || exit 1; done
+check-main: frm-used
+clean: clean-frm-used
+.PHONY: clean-frm-used
+clean-frm-used:
+	$(RM) $(FRMUSED_TESTS)
+
 # #2527: GetFd / Query in a second thread during StopRecvPic .. DestroyChn
 GETFD_TESTS := getfd_restart_test_t20 getfd_restart_test_t21 getfd_restart_test_t23 getfd_restart_test_t30
 getfd_restart_test_t20: GETFD_DEFS := -DPLATFORM_T20 -DPLATFORM_T21 $(ROOT)/src/demask/demask.c

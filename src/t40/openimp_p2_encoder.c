@@ -92,6 +92,10 @@ extern int OpenIMP_HelixJpeg_AvailableNoWait(void);
 #include "t40/p2_frame_pin.h"
 #include "t40/p2_fair_lock.h"
 #endif
+#if defined(PLATFORM_T23) || defined(PLATFORM_T30)
+#define P2_FRM_USED 1           /* IMP_Encoder_SetChnFrmUsedMode, T10 - T30 */
+#include "frm_used.h"
+#endif
 
 #include <imp/imp_common.h>
 #include <imp/imp_encoder.h>
@@ -447,6 +451,12 @@ typedef struct {
     IMPEncoderROICfg roi[8];
     IMPEncoderAttrDenoise denoise;
     IMPEncoderSuperFrmCfg superframe;
+#if defined(P2_FRM_USED)
+    FrmUsedState used;          /* encode thread only; StopRecvPic after it */
+    void *used_frame;           /* the held capture frame (REUSED) */
+    int used_source;
+    IMPFrameInfo used_info;     /* its description with the time of the picture */
+#endif
     IMPEncoderH264TransCfg h264_transform;
     IMPEncoderH265TransCfg h265_transform;
     IMPEncoderQpgMode qpg_mode;
@@ -454,7 +464,7 @@ typedef struct {
 #if defined(PLATFORM_T30) && !defined(PLATFORM_T23)
     /* stored like the OEM T20/T21 channel record (see the block after
      * IMP_Encoder_GetChnHSkip) */
-    IMPEncoderAttrFrmUsed frm_used;
+    IMPEncoderAttrFrmUsed frm_used;         /* T23: in openimp_t23_encoder.c */
     int fisheye;
     int change_ref;
 #if defined(P2_T30_NATIVE)
@@ -1185,6 +1195,70 @@ static void p2_jpeg_return_lent_frame(P2EncoderChannel *jpeg)
     if (frame)
         (void)p2_release_source_frame(source, frame);
 }
+
+#if defined(P2_FRM_USED)
+static void p2_used_attr(P2EncoderChannel *ch, int channel, IMPEncoderAttrFrmUsed *attr)
+{
+#if defined(PLATFORM_T23)
+    (void)ch;
+    memset(attr, 0, sizeof(*attr));
+    if (openimp_t23_enc_frm_used)
+        openimp_t23_enc_frm_used(channel, attr, 0);
+#else
+    (void)channel;
+    pthread_mutex_lock(&ch->lock);
+    *attr = ch->frm_used;
+    pthread_mutex_unlock(&ch->lock);
+#endif
+}
+
+/* the held frame goes back to the FrameSource */
+static void p2_used_drop(P2EncoderChannel *ch)
+{
+    void *frame = ch->used_frame;
+
+    ch->used_frame = NULL;
+    if (frame)
+        (void)p2_release_source_frame(ch->used_source, frame);
+}
+
+static void p2_used_reset(P2EncoderChannel *ch)
+{
+    ch->used.left = 0;
+    p2_used_drop(ch);
+}
+
+/* Frame "frame" of the video channel: a FRM_USED_* answer; with KEEP it is held, with AGAIN used_info is the picture
+ * to code.  The stock pictures of a group all carry the time of the held frame; here each has the time of the frame
+ * it stands for, so the time stamps of the stream keep rising. */
+static int p2_used_pick(P2EncoderChannel *ch, int channel, const void *frame)
+{
+    IMPEncoderAttrFrmUsed attr;
+    int pick;
+
+    p2_used_attr(ch, channel, &attr);
+    pick = frm_used_pick(&ch->used, attr.enable, (uint32_t)attr.frmUsedMode, attr.frmUsedTimes);
+    if (pick == FRM_USED_CODE || pick == FRM_USED_KEEP)
+        p2_used_drop(ch);
+#if defined(PLATFORM_T23)
+    if (OpenIMP_T23_IvdcFrame(frame))       /* no picture in memory to code again */
+        return pick == FRM_USED_SKIP ? pick : FRM_USED_CODE;
+#endif
+    if (pick == FRM_USED_KEEP) {
+        if (p2_frame_pin_lend(&p2_frame_pins, ch->source_channel, (void *)frame) != 0)
+            return FRM_USED_CODE;
+        ch->used_frame = (void *)frame;
+        ch->used_source = ch->source_channel;
+        memcpy(&ch->used_info, frame, sizeof(ch->used_info));
+    } else if (pick == FRM_USED_AGAIN) {
+        if (!ch->used_frame)
+            return FRM_USED_CODE;
+        memcpy(&ch->used_info.timeStamp, (const uint8_t *)frame + offsetof(IMPFrameInfo, timeStamp),
+               sizeof(ch->used_info.timeStamp));
+    }
+    return pick;
+}
+#endif
 #else
 static int p2_release_source_frame(int channel, void *frame)
 {
@@ -4100,6 +4174,16 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
 #if defined(P2_SUPERFRM_EPRC)
     p2_superframe_defaults(ch);
 #endif
+#if defined(P2_FRM_USED)
+    /* the attribute of CreateChn replaces what was set before it, as in stock */
+    ch->used.left = 0;
+#if defined(PLATFORM_T23)
+    if (openimp_t23_enc_frm_used)
+        openimp_t23_enc_frm_used(channel, &ch->attr.rcAttr.attrFrmUsed, 1);
+#else
+    ch->frm_used = ch->attr.rcAttr.attrFrmUsed;
+#endif
+#endif
 #if defined(P2_T30_NATIVE)
     ch->h265_crop_set = 0;          /* a new i265e has no crop */
     p2_t30_hs_created(ch, attr);
@@ -4550,6 +4634,9 @@ again:
     ch->hold_packs = NULL;
     ch->cur_packs = NULL;
 #endif
+#if defined(P2_FRM_USED)
+    p2_used_reset(ch);
+#endif
     p2_free_jpeg_frame_buffer(ch);
     p2_jpeg_free_last(ch);
     ch->jpeg_frame_generation = 0;
@@ -4889,6 +4976,9 @@ int IMP_Encoder_StopRecvPic(int channel)
     p2_wait_poll_idle(ch);
 #if defined(P2_PUSH)
     __atomic_store_n(&ch->push_on, 0, __ATOMIC_RELEASE);
+#endif
+#if defined(P2_FRM_USED)
+    p2_used_reset(ch);              /* the group ends with the stream, the held frame goes back */
 #endif
     pthread_mutex_unlock(&ch->lock);
 #if defined(PLATFORM_T40) || defined(PLATFORM_T41)
@@ -6424,6 +6514,7 @@ static int p2_polling_stream(int channel, uint32_t timeout_ms, int push)
     P2PadNode pad = {0};
     int pad_sel = 0;
     int pad_pending = 0;
+    int used = FRM_USED_CODE;
 #endif
     uint64_t now_us;
     uint64_t frame_deadline_us;
@@ -6782,6 +6873,19 @@ p2_fps_mask_next:
                 goto done;
             goto p2_fps_mask_next;
         }
+#if defined(P2_FRM_USED)
+        if (frame && ch->codec_type != IMP_ENC_TYPE_JPEG) {
+            used = p2_used_pick(ch, channel, frame);
+            if (used == FRM_USED_SKIP) {
+                (void)p2_release_source_frame(ch->source_channel, frame);
+                frame = NULL;
+                if (!timeout_ms || p2_monotonic_us() >= frame_deadline_us ||
+                    !__atomic_load_n(&ch->receiving, __ATOMIC_RELAXED))
+                    goto done;
+                goto p2_fps_mask_next;
+            }
+        }
+#endif
 #if defined(PLATFORM_T41)
         /* #1221, vendor on_encoder_group_data_update 0x3488: an IVDC frame
          * is coded only by VPU0 at its own size (no encoder scaler, JPEG
@@ -7016,6 +7120,8 @@ p2_fps_mask_next:
         /* the hardware still reads the pad buffer: hand it back at the
          * completion point like the captured frame (review H2) */
         pad_pending = 1;
+    } else if (used == FRM_USED_AGAIN) {
+        process_result = AL_Codec_Encode_Process(ch->codec, &ch->used_info, &ch->used_info);
     } else
 #endif
     {
@@ -7025,6 +7131,15 @@ p2_fps_mask_next:
     if (p2_lockstat_on() && core_locked)
         p2_lockstat[channel].t_proc1 = p2_monotonic_us();
     stat_encoded = process_result == 0;
+#if defined(P2_FRM_USED)
+    if (ch->codec_type != IMP_ENC_TYPE_JPEG) {
+        /* stock: a picture that fails ends the group */
+        if (process_result == 0)
+            frm_used_coded(&ch->used);
+        else
+            p2_used_reset(ch);
+    }
+#endif
     if (fanout_after_picture) {
         /* #1072: the JPEG job asks for p2_core_lock only now, behind the
          * channels whose frames arrived during this picture */
@@ -7267,6 +7382,8 @@ done:
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30) /* T30: T21, T20 and the real T30 */
     if (pad_pending)
         p2_pad_release(&pad);
+    if (ch->codec_type != IMP_ENC_TYPE_JPEG && ch->used_frame && ch->used.left <= 0)
+        p2_used_drop(ch);       /* the group is over, its last picture is coded */
 #endif
     if (core_locked) {
         p2_core_lock_give();
@@ -10826,11 +10943,9 @@ int IMP_Encoder_GetChnCrop(int channel, IMPEncoderCropCfg *cfg)
  * byte channel record; channel >= 6 is -1 there (OpenIMP keeps its own
  * channel limit).  "created" is the vendor state word 1 (set by CreateChn). */
 
-/* OEM: copies the three words {enable, frmUsedMode, frmUsedTimes} into the
- * channel record, nothing else reads them in the OpenIMP encoder (the OEM
- * channel thread reuses or skips input frames by this mode when the source
- * is slower than the encoder; OpenIMP paces every channel at its frame
- * rate).  Valid before and after CreateChn. */
+/* OEM: copies the three words {enable, frmUsedMode, frmUsedTimes} into the channel record; the channel thread reads
+ * them for every frame (src/frm_used.h, p2_used_pick).  Valid before CreateChn too, which then puts the words of its
+ * attribute there. */
 int IMP_Encoder_SetChnFrmUsedMode(int channel, const IMPEncoderAttrFrmUsed *attr)
 {
     if (!p2_valid_channel(channel) || !attr)
