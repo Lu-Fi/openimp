@@ -80,6 +80,11 @@ typedef struct {
     uint32_t codec;
     uint32_t fluct_lvl;
     double ip_ratio;
+    /* IMP_Encoder_SetSuperFrameCfg: the I / P size limits in bits above which FRAME_REPEATE_JUDGE codes a picture
+     * again ([292] [296], T30 [280] [284]), limited as i264e_validate_parameters does; super_set 0: the OEM
+     * defaults.  H.264 only (the i265e rcInit does not read them). */
+    uint32_t super_set;
+    int32_t super_i_bits, super_p_bits;
 } EprcParams;
 
 /* OpenIMP extra state of EprcParams.gop1_rc (eprc_gop1.h) */

@@ -968,6 +968,69 @@ static void test_t20_superframe(void)
     OpenIMP_T30_HelixDestroy(encoder);
     fill_payload(5000u, 30);
 }
+#else
+/* IMP_Encoder_SetSuperFrameCfg on T21 / T23 / T30 (#2719): the limits reach the eprc controller with the next IDR
+ * picture (i264e_super_rc_set only marks them), a larger picture is coded again; NONE never does.  T23 with the
+ * shared reference ring judges IDR pictures only. */
+static void test_eprc_superframe(void)
+{
+    T30HelixEncoder *encoder;
+    HWEncoderParams p;
+    PictureInfo info;
+    unsigned int i, before;
+#if defined(PLATFORM_T21)
+    unsigned int idrs = 0;
+#endif
+
+    unsetenv("OPENIMP_T30_EPRC");
+    unsetenv("OPENIMP_T21_EPRC");
+    encoder = create(640, 368, 25, 4);
+    memset(&p, 0, sizeof(p));
+    p.width = 640;
+    p.height = 368;
+    p.fps_num = T30_FPS(25);
+    p.fps_den = 1;
+    p.gop_length = 4;
+    p.rc_mode = HW_RC_MODE_CBR;
+    p.bitrate = 2000000;
+    p.qp = 30;
+    p.min_qp = 20;
+    p.max_qp = 45;
+    assert(OpenIMP_T30_HelixUpdateParams(encoder, &p) == 0);
+    fill_payload(20000u, 30);           /* 160 kbit per picture */
+    info.idr = 1;
+    for (i = 0; i < 30u || info.idr; i++) {             /* the OEM limits: one pass; stop behind an IDR picture */
+        before = runs;
+        assert(encode(encoder, &info) == 0);
+        assert(runs == before + 1u);
+    }
+    p.super_mode = HW_SUPERFRM_REENCODE;
+    p.super_i_bits = 50000u;
+    p.super_p_bits = 50000u;
+    assert(OpenIMP_T30_HelixUpdateParams(encoder, &p) == 0);
+    for (i = 0; ; i++) {                /* the rest of the GOP: the old limits, then the IDR picture with the new */
+        before = runs;
+        assert(encode(encoder, &info) == 0);
+#if defined(PLATFORM_T21)
+        /* T21 1.0.33 0x9d42c: the first picture of a controller has the fixed limit 0x15e000 */
+        if (info.idr && idrs++ == 1u)
+#else
+        if (info.idr)
+#endif
+            break;
+        assert(i < 60u && runs == before + 1u);
+    }
+    assert(runs > before + 1u && runs <= before + 13u);       /* at most fps / 2 times */
+    p.super_mode = HW_SUPERFRM_NONE;
+    assert(OpenIMP_T30_HelixUpdateParams(encoder, &p) == 0);
+    for (i = 0; i < 9u; i++) {
+        before = runs;
+        assert(encode(encoder, &info) == 0);
+        assert(runs == before + 1u);
+    }
+    OpenIMP_T30_HelixDestroy(encoder);
+    fill_payload(5000u, 30);
+}
 #endif
 
 static void test_unaligned_width_rejected(void)
@@ -4078,6 +4141,9 @@ int main(int argc, char **argv)
 #endif
 #if defined(PLATFORM_T30)
     test_t30_me_window();
+#endif
+#if !defined(PLATFORM_T20)
+    test_eprc_superframe();
 #endif
 #if defined(PLATFORM_T20)
     test_t20_fixqp();

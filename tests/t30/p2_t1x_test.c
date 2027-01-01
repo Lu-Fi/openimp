@@ -408,11 +408,18 @@ int main(void)
     CHECK(IMP_Encoder_GetSuperFrameCfg(0, &sf) == 0 &&
           sf.superFrmMode == IMP_RC_SUPERFRM_NONE);
 #else
-    sf.superFrmMode = IMP_RC_SUPERFRM_REENCODE;
-    CHECK(IMP_Encoder_SetSuperFrameCfg(0, &sf) == -1);
-    sf.superFrmMode = IMP_RC_SUPERFRM_NONE;
+    /* T21: the start values of i264e_validate_parameters, then the limits go to the codec; the OEM does not read the
+     * mode, DISCARD codes again too (#2719) */
+    CHECK(sf.superFrmMode == IMP_RC_SUPERFRM_REENCODE && sf.superIFrmBitsThr > sf.superPFrmBitsThr &&
+          sf.superPFrmBitsThr > 0u);
+    sf.superIFrmBitsThr = 800000u;
+    sf.superPFrmBitsThr = 400000u;
     CHECK(IMP_Encoder_SetSuperFrameCfg(0, &sf) == 0);
-    CHECK(sf_calls == 0);
+    CHECK(sf_calls == 1 && sf_mode == 2u && sf_i == 800000u && sf_p == 400000u);
+    sf.superFrmMode = IMP_RC_SUPERFRM_DISCARD;
+    CHECK(IMP_Encoder_SetSuperFrameCfg(0, &sf) == 0 && sf_mode == 2u);
+    sf.superFrmMode = IMP_RC_SUPERFRM_NONE;
+    CHECK(IMP_Encoder_SetSuperFrameCfg(0, &sf) == 0 && sf_mode == 1u && sf_calls == 3);
 #endif
 
 #if defined(PLATFORM_T20)

@@ -328,6 +328,7 @@ int main(void)
     CHECK(IMP_Encoder_GetSuperFrameCfg(0, &sf) == 0 && sf.superFrmMode == IMP_RC_SUPERFRM_DISCARD &&
           sf.superIFrmBitsThr == 400000u && sf.superPFrmBitsThr == 200000u &&
           sf.superBFrmBitsThr == 100000u && sf.rcPriority == IMP_RC_PRIORITY_FRAMEBITS_FIRST);
+    CHECK(sf_calls == 1 && sf_mode == 2u && sf_i == 400000u && sf_p == 200000u);    /* DISCARD codes again (#2719) */
     sf.superFrmMode = (IMPEncoderSuperFrmMode)9; sf.superIFrmBitsThr = 0xffffffffu; sf.rcPriority = (IMPEncoderRcPriority)7;
     CHECK(IMP_Encoder_SetSuperFrameCfg(0, &sf) == 0);
     memset(&sf, 0, sizeof(sf));

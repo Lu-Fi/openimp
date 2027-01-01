@@ -2011,12 +2011,17 @@ extern int AL_Codec_Encode_GetH265ChromaQp(void *codec, int *cr, int *cb);
 extern int AL_Codec_Encode_GetChromaQpOffset(void *codec, int *offset);
 #endif
 #endif
-#if defined(PLATFORM_T20)
+#if defined(PLATFORM_T20) || defined(PLATFORM_T21) || defined(PLATFORM_T23) || defined(PLATFORM_T30)
 /* HW_SUPERFRM_NONE / HW_SUPERFRM_REENCODE in hw_encoder.h */
 #define P2_HW_SUPERFRM_NONE     1u
 #define P2_HW_SUPERFRM_REENCODE 2u
 extern int AL_Codec_Encode_SetSuperFrame(void *codec, uint32_t mode,
                                          uint32_t i_bits, uint32_t p_bits);
+#if !defined(PLATFORM_T20)
+#define P2_SUPERFRM_EPRC 1      /* the eprc controller judges (src/eprc) */
+#endif
+#endif
+#if defined(PLATFORM_T20)
 extern int AL_Codec_Encode_SetRcTrig(void *codec, float level, int new_max_qp);
 #endif
 #if defined(PLATFORM_T31) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
@@ -3294,8 +3299,9 @@ static uint32_t p2_legacy_stream_buffer(const P2EncoderChannel *ch,
 }
 #endif
 
-#if defined(P2_T30_NATIVE)
-/* T30 super-frame configuration (vendor T30 1.0.5 libimp; IMP_Encoder_Set/
+#if defined(P2_SUPERFRM_EPRC)
+/* T21 / T23 / T30 super-frame configuration (vendor T30 1.0.5 libimp, T21
+ * 1.0.33 0x48fd4 and T23 1.3.0 0x56758 alike; IMP_Encoder_Set/
  * GetSuperFrameCfg -> i264e parameter 13, i264e_super_rc_set/get,
  * i264e_validate_parameters 0x588ec, channel_i264e_encoder_init 0xb7f40,
  * IMP_Encoder_CreateChn 0xbb2b4; camera A/B in audit/t30/b1-all).
@@ -3313,15 +3319,23 @@ static uint32_t p2_legacy_stream_buffer(const P2EncoderChannel *ch,
  * stored as given; 0 on success.  JPEG and not created channels: 0 and
  * nothing (the OEM table slot is empty).  The OEM stages the values and the
  * controller takes them with the next picture, so a Get right after a Set
- * shows the old values until then; OpenIMP shows them at once.  The values
- * are kept and returned; OpenIMP's controller does not re-encode or drop
- * pictures by them (OEM effect not ported, docs/T30_SUPERFRAME.md). */
+ * shows the old values until then; OpenIMP shows them at once.  The H.264
+ * controller takes the limits with the next IDR picture and codes a larger
+ * picture again with a higher QP (docs/T30_SUPERFRAME.md; T23: IDR pictures
+ * only while the reference ring is shared).  The OEM does not read the mode:
+ * DISCARD codes again too; NONE codes nothing again here (as T10 / T20).
+ * The vendor i265e keeps the values without using them. */
+#if defined(PLATFORM_T23)
+#define P2_SUPERFRM_HEAD 0x2080u
+#else
+#define P2_SUPERFRM_HEAD 0x1080u
+#endif
 static int32_t p2_t30_clip3(int32_t value, int32_t low, int32_t high)
 {
     return value < low ? low : value > high ? high : value;
 }
 
-static void p2_t30_superframe_defaults(P2EncoderChannel *ch)
+static void p2_superframe_defaults(P2EncoderChannel *ch)
 {
     const IMPEncoderCHNAttr *attr = &ch->attr;
     uint32_t w = attr->encAttr.picWidth, h = attr->encAttr.picHeight;
@@ -3334,7 +3348,7 @@ static void p2_t30_superframe_defaults(P2EncoderChannel *ch)
     low = area * 3 / 50;
     high = area * 12 / (w < 0x321u ? 3 : 6);
     i_thr = p2_t30_clip3((int32_t)((p2_legacy_stream_buffer(ch, attr) -
-                                    0x1080u) * 8u), low, high);
+                                    P2_SUPERFRM_HEAD) * 8u), low, high);
     p_thr = p2_t30_clip3(14043429, low, (int32_t)((float)i_thr / 1.4f));
     b_thr = p2_t30_clip3(10802638, low, (int32_t)((float)p_thr / 1.3f));
     ch->superframe.superFrmMode = IMP_RC_SUPERFRM_REENCODE;
@@ -3344,13 +3358,23 @@ static void p2_t30_superframe_defaults(P2EncoderChannel *ch)
     ch->superframe.rcPriority = IMP_RC_PRIORITY_BITRATE_FIRST;
 }
 
-static int p2_t30_superframe_set(int channel,
+/* T30: 0 for a channel that is not created, as the OEM; T21 / T23: -1 */
+static int p2_superframe_channel(int channel)
+{
+#if defined(P2_T30_NATIVE)
+    return p2_valid_channel(channel) && channel <= 5;
+#else
+    return p2_valid_channel(channel) && p2_channels[channel].created;
+#endif
+}
+
+static int p2_superframe_set(int channel,
                                  const IMPEncoderSuperFrmCfg *config)
 {
     P2EncoderChannel *ch;
     uint32_t limit;
 
-    if (!p2_valid_channel(channel) || channel > 5 || !config)
+    if (!p2_superframe_channel(channel) || !config)
         return -1;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
@@ -3358,7 +3382,7 @@ static int p2_t30_superframe_set(int channel,
         pthread_mutex_unlock(&ch->lock);
         return 0;
     }
-    limit = (p2_legacy_stream_buffer(ch, &ch->attr) - 0x1080u) * 8u;
+    limit = (p2_legacy_stream_buffer(ch, &ch->attr) - P2_SUPERFRM_HEAD) * 8u;
     ch->superframe.superFrmMode = (IMPEncoderSuperFrmMode)p2_t30_clip3(
         (int32_t)config->superFrmMode, 0, 2);
     ch->superframe.superIFrmBitsThr =
@@ -3367,15 +3391,28 @@ static int p2_t30_superframe_set(int channel,
     ch->superframe.superBFrmBitsThr = config->superBFrmBitsThr;
     ch->superframe.rcPriority = (IMPEncoderRcPriority)p2_t30_clip3(
         (int32_t)config->rcPriority, 0, 2);
+    if (ch->codec && ch->codec_type == IMP_ENC_TYPE_AVC)
+        (void)AL_Codec_Encode_SetSuperFrame(
+            ch->codec,
+            ch->superframe.superFrmMode == IMP_RC_SUPERFRM_NONE
+                ? P2_HW_SUPERFRM_NONE : P2_HW_SUPERFRM_REENCODE,
+            ch->superframe.superIFrmBitsThr, ch->superframe.superPFrmBitsThr);
+#if defined(PLATFORM_T23)
+    if (openimp_t23_enc_push_superframe(ch->codec, ch->codec_type,
+                                        &ch->superframe) != 0) {
+        pthread_mutex_unlock(&ch->lock);
+        return -1;
+    }
+#endif
     pthread_mutex_unlock(&ch->lock);
     return 0;
 }
 
-static int p2_t30_superframe_get(int channel, IMPEncoderSuperFrmCfg *config)
+static int p2_superframe_get(int channel, IMPEncoderSuperFrmCfg *config)
 {
     P2EncoderChannel *ch;
 
-    if (!p2_valid_channel(channel) || channel > 5 || !config)
+    if (!p2_superframe_channel(channel) || !config)
         return -1;
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
@@ -4060,8 +4097,10 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
                                         ch->jpeg_quality.qmem_table);
 #endif
 #endif
+#if defined(P2_SUPERFRM_EPRC)
+    p2_superframe_defaults(ch);
+#endif
 #if defined(P2_T30_NATIVE)
-    p2_t30_superframe_defaults(ch);
     ch->h265_crop_set = 0;          /* a new i265e has no crop */
     p2_t30_hs_created(ch, attr);
 #endif
@@ -11205,52 +11244,37 @@ int IMP_Encoder_GetMbRC(int channel, int *enabled)
 int IMP_Encoder_SetSuperFrameCfg(int channel,
                                 const IMPEncoderSuperFrmCfg *config)
 {
-#if defined(P2_T30_NATIVE)
-    return p2_t30_superframe_set(channel, config);
+#if defined(P2_SUPERFRM_EPRC)
+    return p2_superframe_set(channel, config);
 #else
     P2EncoderChannel *ch = p2_legacy_config_channel(channel);
 
     if (!ch || !config)
         return -1;
-#if defined(PLATFORM_T20)
     /* T20/T10: the super-frame re-encode of the OEM controller (src/rc_t20,
      * src/rc_t10; OEM i264e parameter 13 -> its I/P thresholds).  It has
      * no frame discard. */
     if (config->superFrmMode != IMP_RC_SUPERFRM_NONE &&
         config->superFrmMode != IMP_RC_SUPERFRM_REENCODE)
         return -1;
-#elif !defined(PLATFORM_T23)
-    /* T21: the Helix eprc controller has no super-frame control */
-    if (config->superFrmMode != IMP_RC_SUPERFRM_NONE)
-        return -1;
-#endif
     pthread_mutex_lock(&ch->lock);
     ch->superframe = *config;
-#if defined(PLATFORM_T20)
     if (ch->codec && ch->codec_type == IMP_ENC_TYPE_AVC)
         (void)AL_Codec_Encode_SetSuperFrame(
             ch->codec,
             config->superFrmMode == IMP_RC_SUPERFRM_NONE
                 ? P2_HW_SUPERFRM_NONE : P2_HW_SUPERFRM_REENCODE,
             config->superIFrmBitsThr, config->superPFrmBitsThr);
-#endif
-#if defined(PLATFORM_T23)
-    if (openimp_t23_enc_push_superframe(ch->codec, ch->codec_type,
-                                        config) != 0) {
-        pthread_mutex_unlock(&ch->lock);
-        return -1;
-    }
-#endif
     pthread_mutex_unlock(&ch->lock);
     return 0;
-#endif /* !P2_T30_NATIVE */
+#endif /* !P2_SUPERFRM_EPRC */
 }
 
 int IMP_Encoder_GetSuperFrameCfg(int channel,
                                 IMPEncoderSuperFrmCfg *config)
 {
-#if defined(P2_T30_NATIVE)
-    return p2_t30_superframe_get(channel, config);
+#if defined(P2_SUPERFRM_EPRC)
+    return p2_superframe_get(channel, config);
 #else
     P2EncoderChannel *ch = p2_legacy_config_channel(channel);
 

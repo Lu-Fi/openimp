@@ -1280,6 +1280,37 @@ static void fisheye_test(void)
            "application ROI with the flag\n");
 }
 
+/* IMP_Encoder_SetSuperFrameCfg (#2719): a limit above the pictures ends the re-encodes of eprc_test at the next IDR
+ * picture, a limit below brings them back (IDR pictures only, shared reference ring), NONE codes nothing again */
+static void superframe_test(void)
+{
+    static const struct { uint32_t mode, bits; int again; } v[] = {
+        { HW_SUPERFRM_DEFAULT, 0u, 1 }, { HW_SUPERFRM_NONE, 0u, 0 }, { HW_SUPERFRM_REENCODE, 1u, 1 },
+    };
+    HWEncoderParams params;
+    T30HelixEncoder *encoder = NULL;
+    uint8_t *mem = rmem + RMEM_SIZE - FRAME_BYTES - 4096u;
+    unsigned int k, before, n = 0;
+    int idr;
+
+    unsetenv("OPENIMP_T23_EPRC");
+    rc_params(&params, HW_RC_MODE_CBR);
+    params.max_qp = 51;
+    assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+    for (k = 0; k < sizeof(v) / sizeof(v[0]); k++) {
+        params.super_mode = v[k].mode;
+        params.super_i_bits = params.super_p_bits = v[k].bits;
+        assert(OpenIMP_T30_HelixUpdateParams(encoder, &params) == 0);
+        do {
+            before = jobs;
+            (void)rc_frame(encoder, mem, n++, &idr);
+        } while (!idr);
+        printf("superframe: mode %u limit %u: %u passes\n", v[k].mode, v[k].bits, jobs - before);
+        assert((jobs - before > 1u) == v[k].again);
+    }
+    OpenIMP_T30_HelixDestroy(encoder);
+}
+
 /* IMP_Encoder_Setframelossthd: the IDR the codec requests after a dropped
  * picture is coded at the given QP (OEM picture +0x1a4), with the GOP
  * controller and with the OEM controller (eprc E+1828, within its QP
@@ -1483,6 +1514,7 @@ static int rc_test(void)
     printf("rate-control extras: P-to-P QP change %u without, %u with "
            "frmQPStep 1\n", plain_pp, limited_pp);
     eprc_test();
+    superframe_test();
     mean_motion_test();
     bottom_lines_test();
     overflow_test();

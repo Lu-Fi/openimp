@@ -169,19 +169,19 @@ static void e30_vbv_fields(const EprcParams *p, uint32_t *f280, uint32_t *f284)
     int32_t lo = (int32_t)(((int64_t)(pixels * 3) * 0x51eb851f) >> 36) -
                  ((pixels * 3) >> 31);
     int32_t hi = (pixels * 12) / (p->width < 801u ? 3 : 6);
-    int32_t v = 19660800;
+    int32_t v = p->super_set ? p->super_i_bits : 19660800;
 
     /* i264e_validate_parameters (0x488ec) stops before these fields for a
      * picture size it refuses; i264e then keeps the defaults */
     if (p->width < 256u || (p->width & 15u) || (p->height & 1u) || p->height < 16u) {
-        *f280 = 19660800u;
-        *f284 = 14043429u;
+        *f280 = (uint32_t)v;
+        *f284 = p->super_set ? (uint32_t)p->super_p_bits : 14043429u;
         return;
     }
     v = v < lo ? lo : v > hi ? hi : v;
     *f280 = (uint32_t)v;
     hi = (int32_t)((float)v / 1.4f);
-    v = 14043429;
+    v = p->super_set ? p->super_p_bits : 14043429;
     v = v < lo ? lo : v > hi ? hi : v;
     *f284 = (uint32_t)v;
 }
