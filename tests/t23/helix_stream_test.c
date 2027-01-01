@@ -494,7 +494,8 @@ static uint32_t encode_picture(const uint32_t *list, size_t pairs, int p,
  * sum1), and 0x5007c of the last P list */
 static int motion_regs_on;
 static uint32_t list_5007c;
-static uint32_t list_40000, list_ref, list_out, list_40120, list_rawc;
+static uint32_t list_40000, list_ref, list_out, list_40120, list_rawc, list_800dc, list_40078;
+static int pps_want;
 
 static uint32_t motion_reg(uint32_t reg, uint32_t n)
 {
@@ -566,6 +567,8 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
     check_addresses(list, pairs, p);
     list_40000 = reg_value(list, pairs, 0x40000);
     list_40120 = reg_value(list, pairs, 0x40120);
+    list_800dc = reg_value(list, pairs, 0x800dc);
+    list_40078 = reg_value(list, pairs, 0x40078);
     list_rawc = reg_value(list, pairs, 0x40014);
     list_out = reg_value(list, pairs, 0x60008);
     list_ref = p ? reg_value(list, pairs, 0x5006c) : 0u;
@@ -1280,6 +1283,133 @@ static void fisheye_test(void)
            "application ROI with the flag\n");
 }
 
+/* Settings changed on a running channel reach the stream (#2711): read from the PPS of the access unit and from the
+ * command list of the picture, not from the stored value.  Through OpenIMP_T30_HelixReconfigure, the call the T23
+ * codec makes for every picture; the first test set the values before the encoder was made and missed the fault. */
+static uint32_t pps_bits(const uint8_t *d, unsigned *at, unsigned n)
+{
+    uint32_t v = 0;
+
+    while (n--) {
+        v = v << 1 | (d[*at / 8u] >> (7u - *at % 8u) & 1u);
+        (*at)++;
+    }
+    return v;
+}
+static int pps_se(const uint8_t *d, unsigned *at)
+{
+    unsigned z = 0;
+    uint32_t v;
+
+    while (!pps_bits(d, at, 1))
+        z++;
+    v = (1u << z) - 1u + (z ? pps_bits(d, at, z) : 0u);
+    return v & 1u ? (int)(v / 2u + 1u) : -(int)(v / 2u);
+}
+/* chroma_qp_index_offset of the PPS in the access unit; 99: no PPS */
+static int pps_chroma(const uint8_t *d, uint32_t n)
+{
+    uint8_t r[32];
+    unsigned at = 0, i, k, z = 0;
+
+    for (i = 0; i + 5u < n; i++)
+        if (!d[i] && !d[i + 1u] && d[i + 2u] == 1u && (d[i + 3u] & 31u) == 8u)
+            break;
+    if (i + 5u >= n)
+        return 99;
+    for (i += 4u, k = 0; k < sizeof(r) && i < n; i++) {     /* without the emulation prevention bytes */
+        if (z >= 2u && d[i] == 3u) {
+            z = 0;
+            continue;
+        }
+        z = d[i] ? 0u : z + 1u;
+        r[k++] = d[i];
+    }
+    (void)pps_se(r, &at);           /* pps, sps id */
+    (void)pps_se(r, &at);
+    (void)pps_bits(r, &at, 2);
+    (void)pps_se(r, &at);           /* slice groups, l0, l1 */
+    (void)pps_se(r, &at);
+    (void)pps_se(r, &at);
+    (void)pps_bits(r, &at, 3);
+    (void)pps_se(r, &at);           /* init qp, qs */
+    (void)pps_se(r, &at);
+    return pps_se(r, &at);
+}
+
+static void runtime_settings_test(void)
+{
+    static const int offset[] = { 0, 6, -6, 12, 0 };
+    uint8_t *mem = rmem + RMEM_SIZE - FRAME_BYTES - 4096u;
+    HWEncoderParams params;
+    T30HelixEncoder *encoder = NULL;
+    uint32_t plain = 0;
+    unsigned k, frame = 0;
+
+    rc_params(&params, HW_RC_MODE_CBR);
+    params.max_qp = 51;
+    assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+    for (k = 0; k < sizeof(offset) / sizeof(offset[0]); k++) {
+        int old = pps_want, idr = 0;
+
+        params.chroma_qp_offset = offset[k];
+        params.color2grey = k & 1u;
+        assert(OpenIMP_T30_HelixReconfigure(encoder, &params) == 0);
+        do {
+            IMPFrameInfo info;
+            HWStreamBuffer *out = NULL;
+            int c;
+
+            make_frame(mem, frame);
+            memset(&info, 0, sizeof(info));
+            info.width = WIDTH;
+            info.height = HEIGHT;
+            info.pixfmt = 0x3231564eu;
+            info.size = FRAME_BYTES;
+            info.virAddr = (uint32_t)(uintptr_t)mem;
+            info.phyAddr = phys_of(mem);
+            info.timeStamp = (int64_t)frame++ * 66666;
+            assert(OpenIMP_T30_HelixEncode(encoder, &info, &out) == 0);
+            c = pps_chroma((const uint8_t *)(uintptr_t)out->virt_addr, out->length);
+            idr = c != 99;
+            if (idr) {
+                printf("runtime: offset %d -> PPS %d, 0x40120 %#x, 0x800dc %#x, chroma plane %s\n", offset[k], c,
+                       list_40120, list_800dc, list_rawc == plain || !plain ? "frame" : "grey");
+                assert(c == offset[k]);
+                pps_want = offset[k];
+            }
+            /* the picture is coded with the offset of the last PPS */
+            assert(list_40120 == ((uint32_t)(idr ? offset[k] : old) & 0x1fu));
+            assert((list_800dc >> 24 & 0x1fu) == list_40120);
+            if (!k)
+                plain = list_rawc;
+            else if (idr)
+                assert((list_rawc != plain) == (k & 1u));
+            if (idr && (k & 1u))
+                assert(*(const uint8_t *)virt_of(list_rawc) == 127u);
+            free((void *)(uintptr_t)out->virt_addr);
+            free(out);
+        } while (!idr);
+    }
+    /* IMP_Encoder_SetMbRC on the running channel: the macroblock registers of the P pictures */
+    for (k = 0; k < 2u; k++) {
+        uint32_t any = 0;
+        unsigned n;
+        int idr;
+
+        params.mb_rc = k ? HW_MBRC_ON : HW_MBRC_OFF;
+        assert(OpenIMP_T30_HelixReconfigure(encoder, &params) == 0);
+        (void)rc_frame(encoder, mem, frame++, &idr);    /* the controller still had the old value */
+        for (n = 0; n < 8u; n++) {
+            (void)rc_frame(encoder, mem, frame++, &idr);
+            any |= list_40078;
+        }
+        printf("runtime: MbRC %u -> 0x40078 %#x\n", k, any);
+        assert((any != 0u) == (k == 1u));
+    }
+    OpenIMP_T30_HelixDestroy(encoder);
+}
+
 /* IMP_Encoder_SetSuperFrameCfg (#2719): a limit above the pictures ends the re-encodes of eprc_test at the next IDR
  * picture, a limit below brings them back (IDR pictures only, shared reference ring), NONE codes nothing again */
 static void superframe_test(void)
@@ -1300,7 +1430,7 @@ static void superframe_test(void)
     for (k = 0; k < sizeof(v) / sizeof(v[0]); k++) {
         params.super_mode = v[k].mode;
         params.super_i_bits = params.super_p_bits = v[k].bits;
-        assert(OpenIMP_T30_HelixUpdateParams(encoder, &params) == 0);
+        assert(OpenIMP_T30_HelixReconfigure(encoder, &params) == 0);
         do {
             before = jobs;
             (void)rc_frame(encoder, mem, n++, &idr);
@@ -1514,6 +1644,7 @@ static int rc_test(void)
     printf("rate-control extras: P-to-P QP change %u without, %u with "
            "frmQPStep 1\n", plain_pp, limited_pp);
     eprc_test();
+    runtime_settings_test();
     superframe_test();
     mean_motion_test();
     bottom_lines_test();
@@ -1804,7 +1935,7 @@ static void black_off_test(void)
 
         if (frame == 4u) {
             params.hskip_flags = HW_HSKIP_SET;
-            assert(OpenIMP_T30_HelixUpdateParams(encoder, &params) == 0);
+            assert(OpenIMP_T30_HelixReconfigure(encoder, &params) == 0);
         }
         make_frame(mem, frame);
         memset(&info, 0, sizeof(info));
