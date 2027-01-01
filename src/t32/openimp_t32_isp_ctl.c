@@ -179,8 +179,8 @@ int32_t IMP_ISP_PM_GetMode(IMPVI_NUM num, IMPISPPMAttr *attr)
 }
 
 #if !defined(PLATFORM_T33)
-/* T32 2.2.0 (0x12c4c0): ISP not open f008; tuning not enabled f005; the callback is kept (one slot) and
- * IMP_ISP_PM_SetMode runs it around the one-shot switch (above). */
+/* T32 2.2.0 (0x12c4c0): ISP not open f008; tuning not enabled f005; the callback is kept (one slot).
+ * Stock runs it only on the one-shot path of the T33-V chips (is_t32v_chip, 0x132f70), never on a T32. */
 int32_t IMP_ISP_PM_SetOneByOneCallback(void (*cb)(IMPVI_NUM num, IMPISPOneByOneMode mode, void *data))
 {
     if (OpenIMP_T32_IspFd() < 0)

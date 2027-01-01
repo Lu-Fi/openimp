@@ -458,7 +458,7 @@ static void t31_osd_cover_cpu(struct osd_snap *r, uint32_t virt, uint32_t pitch,
 }
 
 /* Draw one LINE/RECT/BITMAP region into the frame like stock libimp: opaque,
- * on the CPU, offPos added, clipped. Needs fmt MONOWHITE for LINE/RECT. */
+ * on the CPU, LINE/RECT scaled, offPos added, clipped. Needs fmt MONOWHITE for LINE/RECT. */
 static void t31_osd_draw_cpu(struct osd_canvas *cv, const struct osd_snap *r)
 {
     const IMPOSDRgnAttr *a = &r->attr;
@@ -466,16 +466,15 @@ static void t31_osd_draw_cpu(struct osd_canvas *cv, const struct osd_snap *r)
 
     switch (a->type) {
     case OSD_REG_LINE:
-        if (a->fmt == T31_OSD_PIX_MONOWHITE)
-            osd_draw_line(cv, a->rect.p0.x, a->rect.p0.y, a->rect.p1.x,
-                          a->rect.p1.y, a->data.lineRectData.linewidth,
-                          r->cover_word, g->offPos.x, g->offPos.y);
-        break;
     case OSD_REG_RECT:
+        /* stock osd_draw_line (T20 3.12.0 0x7f7a4, T21 1.0.33 0x78828, T30
+         * 1.0.5 0xfb408, T31 1.1.6 0xbf094): end points and corners are
+         * trunc(p * scale), then offPos; scale 0 is 1.0 as on the T23 (#2722) */
         if (a->fmt == T31_OSD_PIX_MONOWHITE)
-            osd_draw_rect(cv, a->rect.p0.x, a->rect.p0.y, a->rect.p1.x,
-                          a->rect.p1.y, a->data.lineRectData.linewidth,
-                          r->cover_word, g->offPos.x, g->offPos.y);
+            (a->type == OSD_REG_LINE ? osd_draw_line : osd_draw_rect)(
+                cv, t23_osd_mul(a->rect.p0.x, g->scalex, 0), t23_osd_mul(a->rect.p0.y, g->scaley, 0),
+                t23_osd_mul(a->rect.p1.x, g->scalex, 0), t23_osd_mul(a->rect.p1.y, g->scaley, 0),
+                a->data.lineRectData.linewidth, r->cover_word, g->offPos.x, g->offPos.y);
         break;
     case OSD_REG_BITMAP: {
         uint32_t bw, bh;
