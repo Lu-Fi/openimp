@@ -25,6 +25,7 @@
 
 #include "dma_alloc.h"
 #include "imp_log_int.h"
+#include "osd_ts_queue.h"
 #include "t23/openimp_t23_osd.h"
 #include "t23/openimp_t23_osd_abi.h"
 #include "t23/openimp_t23_osd_pack.h"
@@ -148,6 +149,7 @@ struct t23_osd_region {
     struct t23_osd_bitmap bitmap[2];
     int last;                       /* bitmap[] written last, -1 none */
     uint32_t mask_out;              /* bit per group: osd_mask_note() reported */
+    OsdTsQueue *ts;                 /* SetRgnAttrWithTimestamp, items: struct osd_contents; NULL: never used */
 };
 
 struct t23_osd_group {
@@ -207,6 +209,7 @@ static pthread_mutex_t osd_snap_spare_lock = PTHREAD_MUTEX_INITIALIZER;
 struct osd_job {
     struct osd_job *next;
     uint32_t phys, virt;
+    uint64_t ts;                    /* time stamp of the picture, 0 none */
     int group, n;
     const struct osd_snap *snap;
 };
@@ -359,6 +362,20 @@ static void contents_put(struct osd_contents *c)
 {
     if (--c->refs == 0 && c->heap)
         free(c);
+}
+
+static void ts_put(void *item)
+{
+    contents_put(item);
+}
+
+/* Called with osd_lock held. */
+static void ts_free(struct t23_osd_region *r)
+{
+    while (r->ts && r->ts->count)
+        ts_put(osd_ts_drop(r->ts));
+    free(r->ts);
+    r->ts = NULL;
 }
 
 /* Empty contents for a region that the caller marked busy, called with
@@ -756,9 +773,13 @@ static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, s
     for (i = 0, n = 0; i < osd_region_top; i++) {
         struct t23_osd_region *r = osd_regions[i];
         struct osd_snap *s;
-        int j;
+        void *item;
+        int j, pick;
 
         if (!osd_rgn_shown(r, group))
+            continue;
+        pick = osd_ts_pick(r->ts, job->ts, ts_put, &item);
+        if (pick == OSD_TS_HIDE)
             continue;
         for (j = n; j > 0 && (int)(snap[j - 1].seq - r->seq[group]) > 0; j--)
             snap[j] = snap[j - 1];
@@ -769,13 +790,18 @@ static int osd_job_begin(int group, struct osd_job *job, struct osd_snap *few, s
         s->group = group;
         s->gen = r->gen;
         s->r = r;
-        s->c = r->cur;
+        s->c = pick == OSD_TS_ITEM ? item : r->cur;
         s->g = r->grp[group];
         s->mask_out = (int)(r->mask_out >> group & 1u);
         r->jobs++;
-        r->cur->refs++;
-        if (r->cur->active == 0 || r->cur->active == 1)
-            r->bitmap[r->cur->active].pins++;
+        s->c->refs++;
+        if (s->c->active == 0 || s->c->active == 1)
+            r->bitmap[s->c->active].pins++;
+    }
+    if (!n) {                       /* their time has not come */
+        pthread_mutex_unlock(&osd_lock);
+        osd_snap_free(snap, few);
+        return 0;
     }
     job->group = group;
     job->snap = snap;
@@ -1400,6 +1426,7 @@ static void osd_apply_draw(int group, void *frame)
         return;
     if (!frame) {                   /* IVDC: the picture never is in memory */
         job.phys = job.virt = 0;
+        job.ts = 0;
         total = osd_job_begin(group, &job, few, &snap);
         if (total) {
             osd_mask_note_all(snap, total, "the channel runs in direct (IVDC) mode", 0, 0);
@@ -1436,6 +1463,7 @@ static void osd_apply_draw(int group, void *frame)
 
     job.phys = phys;
     job.virt = virt;
+    memcpy(&job.ts, fi + offsetof(IMPFrameInfo, timeStamp), sizeof(job.ts));
     total = osd_job_begin(group, &job, few, &snap);
     if (!total)
         return;
@@ -1969,6 +1997,7 @@ void openimp_t23_osd_exit(void)
         if (!osd_regions[i])
             continue;
         free_bitmaps(osd_regions[i]);
+        ts_free(osd_regions[i]);
         contents_put(osd_regions[i]->cur);
         free(osd_regions[i]);
         osd_regions[i] = NULL;
@@ -2091,6 +2120,7 @@ void IMP_OSD_DestroyRgn(IMPRgnHandle handle)
         while (r->jobs)
             pthread_cond_wait(&osd_idle, &osd_lock);
         osd_regions[handle] = NULL;
+        ts_free(r);
         contents_put(r->cur);
         pthread_cond_broadcast(&osd_idle);
     }
@@ -2190,6 +2220,37 @@ int IMP_OSD_SetRgnAttr(IMPRgnHandle handle, IMPOSDRgnAttr *attr)
     return ret;
 }
 
+/* Without memory the attribute just applies at once (IMP_OSD_SetRgnAttr behind this). */
+static void ts_queue(IMPRgnHandle handle, const IMPOSDRgnAttr *attr, uint64_t ts)
+{
+    struct osd_contents *c = malloc(sizeof(*c));
+    struct t23_osd_region *r;
+    void *old;
+
+    if (!c)
+        return;
+    memset(c, 0, sizeof(*c));
+    c->refs = 1;
+    c->heap = 1;
+    c->active = -1;
+    rgn_attr_copy(&c->attr, attr);
+    pthread_mutex_lock(&osd_lock);
+    r = region_of(handle);
+    if (r) {
+        load_contents(r, c);        /* RECT / COVER: only the colour words */
+        if (!r->ts)
+            r->ts = calloc(1, sizeof(*r->ts));
+    }
+    if (r && r->ts) {
+        old = osd_ts_put(r->ts, ts, c);
+        if (old)
+            ts_put(old);
+    } else {
+        contents_put(c);
+    }
+    pthread_mutex_unlock(&osd_lock);
+}
+
 int IMP_OSD_SetRgnAttrWithTimestamp(IMPRgnHandle handle,
                                     IMPOSDRgnAttr *attr,
                                     IMPOSDRgnTimestamp *timestamp)
@@ -2198,10 +2259,9 @@ int IMP_OSD_SetRgnAttrWithTimestamp(IMPRgnHandle handle,
      * first (T23 1.3.0 0xae81c, T32 2.2.0 0x17cd88, T41 1.2.5: type 3 or 6,
      * else 0x80020040; T40 1.3.1: the same types, else -1).  It then queues
      * attribute + time stamp per region (fifo_put) and calls
-     * IMP_OSD_SetRgnAttr at once, returning its result.  The queue (change
-     * matched to the frame with that time stamp) is not reproduced: the
-     * attribute applies from the next frame on, as the immediate vendor call
-     * does.  NULL attr / timestamp are refused (the vendor dereferences them). */
+     * IMP_OSD_SetRgnAttr at once, returning its result; osd_job_begin() picks
+     * the attribute of the picture (osd_ts_queue.h, #2723).  NULL attr /
+     * timestamp are refused (the vendor dereferences them). */
     if (!attr || !timestamp)
         return T23_OSD_ERR_NOT_SUPPORT;
     if (attr->type != OSD_REG_RECT && attr->type != OSD_REG_COVER)
@@ -2210,6 +2270,7 @@ int IMP_OSD_SetRgnAttrWithTimestamp(IMPRgnHandle handle,
 #else
         return T23_OSD_ERR_NOT_SUPPORT;
 #endif
+    ts_queue(handle, attr, timestamp->ts);
     return IMP_OSD_SetRgnAttr(handle, attr);
 }
 

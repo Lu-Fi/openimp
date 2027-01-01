@@ -1323,3 +1323,6 @@ Stock ignores `superFrmMode` and codes pictures above the given limits again eve
 
 ### 6.x (#2719) `SetChnFrmUsedMode`: time stamps and second SKIP picture (2027-01-01)
 Cadence as stock (T10 - T33). Stock gives all pictures of a REUSED group the time stamp of the first frame (T23 1.3.0 0x4a86c); OpenIMP uses the time of the frame each picture stands for, so the stamps keep rising. In SKIP mode stock codes the first buffer of the group a second time after it was unlocked once (one `VBMLockFrameByVaddr`, two pictures); OpenIMP codes the second frame itself. Guard: `frm_used_test`.
+
+### 6.x (#2723) `SetRgnAttrWithTimestamp`: full queue and a later plain Set (2027-01-01)
+Which attribute a picture gets is as in stock. Stock refuses the call once 25 attributes wait (for example while the region is in no running group) and ignores a plain `IMP_OSD_SetRgnAttr` for a region that ever had a time stamp, because the last entry never leaves the queue (T31 1.1.6 0xc1540). OpenIMP drops the oldest entry, and the last plain Set counts once the queue is used up. Guard: `osd_lock_test ts`.
