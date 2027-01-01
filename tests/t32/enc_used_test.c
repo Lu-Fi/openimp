@@ -124,9 +124,12 @@ int OpenIMP_FrameSource_ReleaseSinkFrame(int fs, IMPFrameInfo *f)
     held[f - frame]--;
     return 0;
 }
+static int no_hold;             /* a pool without a buffer to spare (#2746) */
 int OpenIMP_FrameSource_HoldSinkFrame(int fs, IMPFrameInfo *f)
 {
     (void)fs;
+    if (no_hold)
+        return -1;
     CHECK(held[f - frame] > 0);
     held[f - frame]++;
     return 0;
@@ -230,6 +233,9 @@ int main(void)
     run(0, 1, 3, "CCCCCCCCCCCCCCCC");
     run(1, 1, 2, "CACACACACACACACA");
     run(1, 1, 5, "CAAAACAAAACAAAAC");
+    no_hold = 1;
+    run(1, 1, 5, "CCCCCCCCCCCCCCCC");
+    no_hold = 0;
     run(1, 2, 2, "CACACACACACACACA");
     run(1, 2, 3, "CA-CA-CA-CA-CA-C");
     run(1, 2, 7, "CA-----CA-----CA");

@@ -107,6 +107,7 @@ struct t32_fs_buf {
     T32IocBuffer q;             /* the words this buffer is queued with */
     IMPFrameInfo frame;         /* what a sink sees */
     int holds;                  /* sinks that kept it */
+    int64_t kept_ts;            /* time stamp + 1 of the picture HoldSinkFrame keeps, 0: none */
     int out;                    /* dequeued, not queued back yet */
     IMPDMABufferInfo i2d;       /* T32: the I2D output of this buffer (#445) */
     IMPDMABufferInfo ldc;       /* T32: the offline LDC output of this buffer (#978) */
@@ -2398,15 +2399,32 @@ static struct t32_fs_buf *sink_buf_locked(int chn, const IMPFrameInfo *frame)
     return &c->buf[frame->index];
 }
 
+/* #2746: the ISP keeps two buffers besides the held ones, a smaller pool gives none away (T10 / T20 capture stopped) */
+#define FS_DRIVER_MIN 2
+
 int OpenIMP_FrameSource_HoldSinkFrame(int fs_chn, IMPFrameInfo *frame)
 {
     struct t32_fs_buf *b;
+    int i, others = 0;
 
     pthread_once(&fs_once, fs_init_once);
     pthread_mutex_lock(&fs_lock);
     b = sink_buf_locked(fs_chn, frame);
-    if (b)
+    if (b) {
+        struct t32_fs_chn *c = fs_get(fs_chn);
+
+        for (i = 0; i < c->nbufs; i++) {
+            const struct t32_fs_buf *o = &c->buf[i];
+
+            others += o != b && o->holds > 0 && o->kept_ts == o->frame.timeStamp + 1;
+        }
+        if (others >= c->nbufs - FS_DRIVER_MIN)
+            b = NULL;
+    }
+    if (b) {
         b->holds++;
+        b->kept_ts = frame->timeStamp + 1;
+    }
     pthread_mutex_unlock(&fs_lock);
     return b ? 0 : -1;
 }

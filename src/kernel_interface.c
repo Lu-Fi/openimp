@@ -2489,6 +2489,18 @@ static void vbm_requeue_lost(int chn, VBMPool *pool)
     pthread_mutex_unlock(&pool->queue_mutex);
 }
 
+int VBMSpareBuffers(int chn)
+{
+    VBMPool *pool;
+
+    if (chn < 0 || chn >= MAX_VBM_POOLS)
+        return 0;
+    pool = vbm_instance[chn];
+    if (!pool || pool->ext)
+        return 0;
+    return pool->frame_count - vbm_delay[chn].max - VBM_DRIVER_MIN;
+}
+
 int VBMFeedDriver(int chn, int keep_ready)
 {
     VBMPool *pool;
