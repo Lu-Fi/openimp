@@ -193,19 +193,13 @@ static int t21_emit_motion_estimation(T21DescriptorWriter *writer,
      * rounds slice +8 / +12 up to whole macroblocks (640x360: 0x016f027f,
      * device list #825; T20 and T30 do the same).  With the visible size
      * the VPU stalled on the first P picture at heights 180 and 350 (no
-     * multiple of 8), on the T21 (#2426) as on the T30 (#400).  The T23 1.3.0 builder writes
-     * the visible size (640x360: 0x0167027f, #799).  The T23 stalls the same
-     * way (320x180, 480x270, 640x350, with and without the ring), so sizes
-     * that are no multiple of 8 are rounded up to one: the vendor word at
-     * every other size (#2429, beyond vendor). */
-#if defined(T21_HELIX_T23_DELTAS)
-    MOTION_EMIT(0x50060,
-                ((((uint32_t)config->height + 7u) & ~7u) - 1u) << 16 |
-                ((((uint32_t)config->width + 7u) & ~7u) - 1u));
-#else
+     * multiple of 8), on the T21 (#2426) as on the T30 (#400) and T23 (#2429).
+     * The T23 1.3.0 builder writes the visible size (1080: 0x0437, #799), but
+     * a decoder predicts from whole macroblocks: vectors into the rows below
+     * 1080 then read other pixels than the core did and the last rows drift
+     * until the next IDR (#2710, beyond vendor). */
     MOTION_EMIT(0x50060, ((uint32_t)config->mb_height * 16u - 1u) << 16 |
                          ((uint32_t)config->mb_width * 16u - 1u));
-#endif
     MOTION_EMIT(0x50064, (config->stride[1] << 16) |
                          config->stride[0]);
     MOTION_EMIT(0x50010, 0x800a8021u);
@@ -612,7 +606,9 @@ int T21_H264_BuildDescriptor(const T21H264SliceConfig *config,
     EMIT(0x80038, 0xcc000000u);
     EMIT(0x8003c, 0);
     EMIT(0x800d8, 0);
-    EMIT(0x800dc, 0);
+    /* T21 1.0.33 0x1e22c, T23 1.3.0 0x26fe0: the chroma QP offset (slice +457)
+     * also goes to the mode decision */
+    EMIT(0x800dc, ((uint32_t)config->chroma_qp_offset & 0x1fu) << 24);
     /* the vendor T21 1.0.33 writes 0x55004304 at 720p and 360p (device
      * capture, #825) and at 1080p: slice +0x174 is copied from the RC
      * context, not computed from the picture height */

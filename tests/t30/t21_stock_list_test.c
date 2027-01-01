@@ -69,7 +69,7 @@ static void compare(const char *path, int p, uint32_t w, uint32_t h)
 #if defined(PLATFORM_T23)
     /* see size_rules() */
     uint32_t vendor = (h - 1u) << 16 | (w - 1u);
-    uint32_t window = (((h + 7u) & ~7u) - 1u) << 16 | (((w + 7u) & ~7u) - 1u);
+    uint32_t window = (((h + 15u) & ~15u) - 1u) << 16 | (((w + 15u) & ~15u) - 1u);
 #endif
 
     load_stock(path);
@@ -154,26 +154,27 @@ static uint32_t word(size_t pairs, uint32_t reg)
 #if defined(PLATFORM_T23)
 /* The size rules of the T23 list, the same with and without the ring
  * (#2429): 1.3.0 rate control and SliceInit under unicorn with these sizes.
- * The window differs from the vendor on purpose where a side is no multiple
- * of 8 (vendor: side - 1, there the VPU stalls on the first P picture). */
+ * The window differs from the vendor on purpose (vendor: side - 1): whole
+ * macroblocks, as the decoder predicts from them (#2710); at sides that are
+ * no multiple of 8 the VPU stalls with the vendor word. */
 static void size_rules(void)
 {
     static const struct { uint16_t w, h; uint32_t window, fsc, emc; } v[] = {
         { 64, 64, 0x003f003fu, 0, 0x00040303u },
-        { 320, 180, 0x00b7013fu, 0, 0x00040b13u },
+        { 320, 180, 0x00bf013fu, 0, 0x00040b13u },
         { 320, 240, 0x00ef013fu, 0, 0x00040e13u },
         { 480, 270, 0x010f01dfu, 0, 0x0004101du },
         { 528, 288, 0x011f020fu, 0, 0x00041120u },
         { 544, 288, 0x011f021fu, 0, 0x00001121u },
-        { 636, 356, 0x0167027fu, 0, 0x00001627u },
+        { 636, 356, 0x016f027fu, 0, 0x00001627u },
         { 640, 350, 0x015f027fu, 0, 0x00001527u },
-        { 640, 360, 0x0167027fu, 0, 0x00001627u },
+        { 640, 360, 0x016f027fu, 0, 0x00001627u },
         { 800, 624, 0x026f031fu, 0, 0x00002631u },
         { 816, 608, 0x025f032fu, 0, 0x00002532u },
-        { 816, 609, 0x0267032fu, 0x08080303u, 0x00002632u },
+        { 816, 609, 0x026f032fu, 0x08080303u, 0x00002632u },
         { 640, 1920, 0x077f027fu, 0, 0x00007727u },
         { 1920, 608, 0x025f077fu, 0, 0x00002577u },
-        { 1920, 1080, 0x0437077fu, 0x08080303u, 0x00004377u },
+        { 1920, 1080, 0x043f077fu, 0x08080303u, 0x00004377u },
         { 2304, 1296, 0x050f08ffu, 0x08080303u, 0x0000508fu },
     };
 #else
@@ -237,6 +238,10 @@ static void size_rules(void)
                 c.descriptor = ours;
                 c.descriptor_words = WORDS;
                 assert(T21_H264_BuildDescriptor(&c, &pairs) == 0);
+                assert(word(pairs, 0x40120) == 0u && word(pairs, 0x800dc) == 0u);
+                c.chroma_qp_offset = -3;
+                assert(T21_H264_BuildDescriptor(&c, &pairs) == 0);
+                assert(word(pairs, 0x40120) == 0x1du && word(pairs, 0x800dc) == 0x1d000000u);
                 if (p) {
                     assert(word(pairs, 0x50060) == v[k].window);
                     assert(word(pairs, 0x5004c) == v[k].fsc);

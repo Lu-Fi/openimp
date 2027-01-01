@@ -944,7 +944,7 @@ Vendor: libimp 3.12.0 takes the average P QP - 1 as I QP (T10 RC_H264_calcIFrame
 Why: both loops only go down, to the minimum QP: 28 of 2 Mbit/s (T20 CBR, GOP 3) and 180 Mbit/s (T10 SMART, busy scene) in the host simulation. Test: tests/rc_t10, tests/rc_t20 longrun check.
 
 ### 6.x (#2429) T23 H.264 motion window at sizes that are no multiple of 8 (T23, 2026-12-26; standing beyond-vendor OK 2026-12-22)
-What: 0x50060 (motion search window) is the picture size with a side that is no multiple of 8 rounded up to one (320x180: 0x00b7013f). At every other size the word is the vendor word (640x360: 0x0167027f, 1920x1080: 0x0437077f).
+Replaced by #2710 (whole macroblocks). What: 0x50060 (motion search window) is the picture size with a side that is no multiple of 8 rounded up to one (320x180: 0x00b7013f). At every other size the word is the vendor word (640x360: 0x0167027f, 1920x1080: 0x0437077f).
 Vendor: libimp 1.3.0 `H264E_T21_SliceInit` writes the visible size minus 1 at every size (320x180: 0x00b3013f).
 Why: with the vendor word the VPU does not finish the first P picture (T23 camera, 320x180, 480x270 and 640x350, with and without the shared reference ring: job timeout after 2 s, core reset, only IDR pictures come out); with the rounded word 451 frames in 30 s, no error. The vendor library itself was not run at these sizes. T21 (#2426) and T30 (#400) had the same hang. Test: tests/t30 t23_stock_list_test (16 sizes, vendor window checked first).
 
@@ -1312,3 +1312,8 @@ Why: a channel that was over its rate at the maximum QP had to pay everything ba
 What (`hskip_skipped` in `src/hskip/hskip.c`): a black (all-skip) picture is a copy of its reference and the VPU does not run, so the structure goes on with the buffer of that reference.
 Vendor: libimp 3.12.0 `i264e_decide_slice_type_and_rd` 0x322b4 goes on with the reconstruction buffer it had chosen, which nobody wrote.
 Why: with the H1M skip types and BlackEnhance switched off in the middle of a GOP the next picture is coded against an old picture and is wrong until the next IDR. Test: tests/hskip (black switch), tests/t23 helix_stream_test hskip.
+
+### 6.x (#2710) T23 H.264 motion window covers the coded picture (T23, 2027-01-01; standing beyond-vendor OK 2026-12-22)
+What: 0x50060 is mb_width * 16 - 1, mb_height * 16 - 1 at every size (1920x1080: 0x043f077f, 640x360: 0x016f027f), as on the T21; this includes the sizes of #2429.
+Vendor: libimp 1.3.0 `H264E_T21_SliceInit` writes the visible size minus 1 (0x0437077f; recorded list tests/t30/fixtures/t23_stock_sub_P.txt: 0x0167027f).
+Why: a decoder predicts from whole macroblocks. A vector into the rows below the visible picture reads decoded pixels there and repeated edge pixels in the core, and the last rows drift until the next IDR. Derived from the standard and the command lists; the camera comparison is owed. Test: tests/t30 t23_stock_list_test.
