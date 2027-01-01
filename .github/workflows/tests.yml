@@ -1,0 +1,84 @@
+# Host tests on a clean machine. Reports only, blocks nothing. No secrets, no cache, no artifact.
+# The SoC headers come from the public gtxaspec/ingenic-headers, pinned.
+name: tests
+
+on:
+  push:
+    branches: [next, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/next' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  host-tests:
+    # a pull request from our own branch: its push has run already
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # a red branch is no failed run (no mail): the result is in the commit status; next and pull requests fail normally
+    continue-on-error: ${{ github.event_name == 'push' && github.ref != 'refs/heads/next' }}
+    outputs:
+      state: ${{ steps.result.outputs.state }}
+      text: ${{ steps.result.outputs.text }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: fedora:45   # gcc 16; the gcc 13 of Ubuntu 24.04 rejects some tests
+    steps:
+      - name: packages
+        run: |
+          dnf -y -q install --setopt=install_weak_deps=False make gcc gcc-c++ git python3 python3-pyyaml python3-pillow \
+            ffmpeg-free file bc patch perl binutils diffutils findutils which gawk util-linux zlib-devel
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          repository: gtxaspec/ingenic-headers
+          ref: 5bacc0f6ed70221081fe3f0aaa5e7f47aff89deb
+          path: .hdr
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$PWD"
+      - name: make check
+        run: |
+          set -o pipefail; H=$PWD/.hdr
+          make check CHECK_JOBS=4 T10_HEADERS=$H/T10/3.12.0/zh T20_HEADERS=$H/T20/3.12.0/zh T21_HEADERS=$H/T21/1.0.33/zh \
+            T23_HEADERS=$H/T23/1.3.0/en T30_HEADERS=$H/T30/1.0.5/zh T31_HEADERS=$H/T31/1.1.6/en \
+            T32_HEADERS=$H/T32/2.2.0/en T33_HEADERS=$H/T33/2.0.2.1/en T40_HEADERS=$H/T40/1.3.1/en \
+            T41_HEADERS=$H/T41/1.2.5/en T41L_HEADERS=$H/T41/1.2.6/en T41_P3_HEADERS=$H/T41/1.2.0/en \
+            T41_ISP_HEADERS=$H/T41/1.2.6/en 2>&1 | tee /tmp/check.log || echo red > /tmp/red
+      - name: result
+        id: result
+        if: always()
+        run: |
+          { grep '^check summary' /tmp/check.log; grep '^FAILED' /tmp/check.log; echo; echo "Parts that did not run here:"; echo
+            grep -E '(: skipped|test skipped \(|not installed,.*skipped|not built, skipped|SKIPPED)' /tmp/check.log | sort -u | sed 's/^/    /'
+          } | tee -a "$GITHUB_STEP_SUMMARY" || true
+          grep -q '^check summary:' /tmp/check.log || exit 1   # no result: the status becomes error
+          echo "text=$(sed -n 's/^check summary: //p' /tmp/check.log)" >> "$GITHUB_OUTPUT"
+          if [ ! -e /tmp/red ] && grep -q '^check summary: .* 0 failed' /tmp/check.log; then echo state=success >> "$GITHUB_OUTPUT"
+          else echo state=failure >> "$GITHUB_OUTPUT"; exit 1; fi
+
+  # own job, so that no repository code runs with the write right
+  status:
+    needs: host-tests
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: commit status host-tests (state error = the tests did not get to a result)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.host-tests.outputs.state || 'error' }}
+          TEXT: ${{ needs.host-tests.outputs.text || 'no result' }}
+        run: |
+          gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f context=host-tests -f state="$STATE" \
+            -f description="$TEXT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

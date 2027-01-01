@@ -405,8 +405,10 @@ static volatile int fx_stop;
 static void *fx_sender(void *arg)
 {
     (void)arg;
-    while (!fx_stop)
+    while (!fx_stop) {
         send(2, 100, BLOCK, 0);
+        usleep(20);     /* without a gap the switching thread can starve on the lock for minutes (seen on GitHub) */
+    }
     return NULL;
 }
 
@@ -600,8 +602,10 @@ static void *drc_runner(void *arg)
     static int16_t pcm[160];
 
     (void)arg;
-    while (!drc_stop)
+    while (!drc_stop) {
         t32_ai_effects(pcm, 160, 0);
+        usleep(20);     /* as in fx_sender */
+    }
     return NULL;
 }
 
