@@ -5996,6 +5996,19 @@ static int p2_polling_entry(int channel, uint32_t timeout_ms)
  * which waits for every poll in progress, is never held up for long. */
 #define P2_POLL0_SLICE_MS 50u
 
+/* The poll holds the channel lock or its poll count while it waits: a thread that is cancelled there would keep them and
+ * StopRecvPic / DestroyChn would never return (the vendor waits in sem_wait without a lock).  The cancel takes effect after the wait. */
+static int p2_polling_wait(int channel, uint32_t timeout_ms)
+{
+    int old, ret;
+
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old);
+    ret = p2_polling_entry(channel, timeout_ms);
+    pthread_setcancelstate(old, NULL);
+    pthread_testcancel();
+    return ret;
+}
+
 int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
 {
     P2EncoderChannel *ch;
@@ -6003,12 +6016,12 @@ int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
     int ret;
 
     if (timeout_ms || !p2_valid_channel(channel))
-        return p2_polling_entry(channel, timeout_ms);
+        return p2_polling_wait(channel, timeout_ms);
     ch = &p2_channels[channel];
     pthread_mutex_lock(&ch->lock);
     gen = ch->stop_gen;
     pthread_mutex_unlock(&ch->lock);
-    ret = p2_polling_entry(channel, P2_POLL0_SLICE_MS);
+    ret = p2_polling_wait(channel, P2_POLL0_SLICE_MS);
     for (;;) {
         uint64_t t0;
         int end;
@@ -6022,7 +6035,7 @@ int IMP_Encoder_PollingStream(int channel, uint32_t timeout_ms)
         if (end)
             return -1;
         t0 = p2_monotonic_us();
-        ret = p2_polling_entry(channel, P2_POLL0_SLICE_MS);
+        ret = p2_polling_wait(channel, P2_POLL0_SLICE_MS);
         /* not receiving yet: the slice returns at once, do not spin */
         if (ret == -1 && p2_monotonic_us() - t0 < 1000u)
             p2_sleep_us(P2_POLL0_SLICE_MS * 1000u);

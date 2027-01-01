@@ -95,6 +95,39 @@ static int waiter_sleeping(const struct waiter *w)
     return p && p[1] == ' ' && p[2] == 'S';
 }
 
+static void *stop_run(void *arg)
+{
+    struct waiter *w = arg;
+
+    w->rc = IMP_Encoder_StopRecvPic(w->chn);
+    __atomic_store_n(&w->done, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+/* a waiter that is cancelled keeps no lock: StopRecvPic still returns (the vendor waits in sem_wait without a lock) */
+static void cancel_check(int kind, const char *call)
+{
+    struct waiter w, s;
+    int i;
+
+    waiter_start(&w, kind, 0);
+    for (i = 0; i < 100 && !waiter_sleeping(&w); i++)
+        sleep_ms(100);
+    pthread_cancel(w.t);
+    pthread_join(w.t, NULL);
+    memset(&s, 0, sizeof(s));
+    pthread_create(&s.t, NULL, stop_run, &s);
+    for (i = 0; i < 50 && !s.done; i++)
+        sleep_ms(100);
+    rows++;
+    if (!s.done) {
+        printf("enc_codes: FAIL %s cancelled: StopRecvPic hangs\n", call);
+        _exit(1);
+    }
+    pthread_join(s.t, NULL);
+    expect("StartRecvPic", "again", IMP_Encoder_StartRecvPic(0), 0);
+}
+
 /* the waiter must still wait after 300 ms, then end within 5 s of `end` with `want` */
 static void waiter_check(struct waiter *w, const char *call, const char *cond, int (*end)(int), int end_want,
                          int want)
@@ -243,6 +276,8 @@ int main(void)
     waiter_check(&w, "PollingStream(0, 0)", "ended by UnRegisterChn", IMP_Encoder_UnRegisterChn, 0, E_TIMEOUT);
     expect("RegisterChn", "again", IMP_Encoder_RegisterChn(0, 0), 0);
     expect("StartRecvPic", "again", IMP_Encoder_StartRecvPic(0), 0);
+    cancel_check(0, "PollingStream(0, 0)");
+    cancel_check(1, "GetStream(0, block 1)");
     waiter_start(&w, 0, 0);
     waiter_check(&w, "PollingStream(0, 0)", "ended by DestroyChn", IMP_Encoder_DestroyChn, 0, E_TIMEOUT);
     expect("Query", "after DestroyChn", IMP_Encoder_Query(0, &st), E_NOCHN);

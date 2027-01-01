@@ -3367,6 +3367,19 @@ int IMP_Encoder_StopRecvPic(int encChn)
     return rc;
 }
 
+/* enc_lock held: one waiter less, DestroyChn waits for the last one */
+static void wait_ready_leave(struct t32_enc_chn *e)
+{
+    if (--e->waiters == 0 && e->quit)
+        pthread_cond_broadcast(&e->done);
+}
+
+static void wait_ready_cancelled(void *arg)
+{
+    wait_ready_leave(arg);
+    pthread_mutex_unlock(&enc_lock);
+}
+
 /* ---- streams ------------------------------------------------------------------ */
 /* timeout_ms < 0: no limit, 0: no wait.  #2267: a wait ends early (-1) when the channel is stopped,
  * unregistered or destroyed (stop_gen / quit); DestroyChn waits until every waiter has left */
@@ -3382,14 +3395,16 @@ static int wait_ready_locked(struct t32_enc_chn *e, int64_t timeout_ms)
     if (timeout_ms > 0)
         openimp_deadline_mono(&t, (uint64_t)timeout_ms * 1000u);
     e->waiters++;
+    /* a cancelled waiter must not keep enc_lock: the vendor waits in sem_wait without a lock */
+    pthread_cleanup_push(wait_ready_cancelled, e);
     while (!e->q.rcount && e->created && !e->quit && gen == e->stop_gen) {
         if (timeout_ms < 0)
             pthread_cond_wait(&e->done, &enc_lock);
         else if (pthread_cond_timedwait(&e->done, &enc_lock, &t) == ETIMEDOUT)
             break;
     }
-    if (--e->waiters == 0 && e->quit)
-        pthread_cond_broadcast(&e->done);
+    pthread_cleanup_pop(0);
+    wait_ready_leave(e);
     return e->q.rcount && !e->quit ? 0 : -1;
 }
 

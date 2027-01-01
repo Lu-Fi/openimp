@@ -1,6 +1,7 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- Encoder, all SoCs: a thread that is cancelled while it waits in `PollingStream` / `GetStream` no longer keeps the encoder lock, so `StopRecvPic` and `DestroyChn` return (2027-01-01, #2718, vendor-equal, host-tested). T32 / T33: the cancel takes effect at once; other SoCs: when the wait ends
 - T40 / T41: `SU_Key_DisableEvent` / `SU_Key_EnableEvent` write the whole list of disabled keys; a key that another program had disabled was cut off (2027-01-01, #2713, host-tested)
 - T41 CBR: after an overload the QP falls again within seconds instead of staying at the maximum for minutes (2027-01-01, #2712, beyond vendor, host-tested, camera proof owed): the debt of the rate history ends at 3 s of the bit rate
 - Helix encoder settings (2027-01-01, #2711, host-tested, camera proof owed). T10 / T20 / T21 / T23 / T30: after `SetChnHSkipBlackEnhance(0)` in the middle of a GOP the next picture is predicted from a buffer the VPU wrote (beyond vendor). T23: `SetH264TransCfg` and `SetChnColor2Grey` take effect from the next IDR (both returned 0 and did nothing). T21 / T23: the chroma QP offset is also in 0x800dc, as in the vendor lists

@@ -48,6 +48,45 @@ static int poll_ends(pthread_t t)
     return 1;
 }
 
+static volatile int stop_done;
+
+static void *timed_poller(void *arg)
+{
+    (void)arg;
+    IMP_Encoder_PollingStream(0, 1000);
+    return NULL;
+}
+
+static void *stopper(void *arg)
+{
+    (void)arg;
+    IMP_Encoder_StopRecvPic(0);
+    IMP_Encoder_UnRegisterChn(0);
+    __atomic_store_n(&stop_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+/* a thread cancelled in its poll keeps no lock and no poll count: the channel can still be stopped */
+static void cancelled_poll(void)
+{
+    pthread_t t, s;
+    int i;
+
+    CHECK(IMP_Encoder_StartRecvPic(0) == 0, "start");
+    CHECK(pthread_create(&t, NULL, timed_poller, NULL) == 0, "poll thread");
+    usleep(200000);
+    pthread_cancel(t);
+    pthread_join(t, NULL);
+    CHECK(pthread_create(&s, NULL, stopper, NULL) == 0, "stop thread");
+    for (i = 0; i < 300 && !__atomic_load_n(&stop_done, __ATOMIC_ACQUIRE); i++)
+        usleep(10000);
+    if (!stop_done) {
+        fprintf(stderr, "poll nolimit: FAIL StopRecvPic / UnRegisterChn hang after a cancelled poll\n");
+        _exit(1);
+    }
+    pthread_join(s, NULL);
+}
+
 int main(void)
 {
     IMPEncoderCHNAttr attr;
@@ -89,7 +128,7 @@ int main(void)
         CHECK(p2_monotonic_us() - t0 < 1000000u, "timed poll took %llu us",
               (unsigned long long)(p2_monotonic_us() - t0));
     }
-    CHECK(IMP_Encoder_UnRegisterChn(0) == 0, "unregister again");
+    cancelled_poll();
     CHECK(IMP_Encoder_DestroyChn(0) == 0, "destroy channel");
     CHECK(IMP_Encoder_DestroyGroup(0) == 0, "destroy group");
     if (failures) {
