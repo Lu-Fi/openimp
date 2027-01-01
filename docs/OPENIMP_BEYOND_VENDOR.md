@@ -1318,3 +1318,5 @@ Why: with the H1M skip types and BlackEnhance switched off in the middle of a GO
 What: 0x50060 is mb_width * 16 - 1, mb_height * 16 - 1 at every size (1920x1080: 0x043f077f, 640x360: 0x016f027f), as on the T21; this includes the sizes of #2429.
 Vendor: libimp 1.3.0 `H264E_T21_SliceInit` writes the visible size minus 1 (0x0437077f; recorded list tests/t30/fixtures/t23_stock_sub_P.txt: 0x0167027f).
 Why: a decoder predicts from whole macroblocks. A vector into the rows below the visible picture reads decoded pixels there and repeated edge pixels in the core, and the last rows drift until the next IDR. Derived from the standard and the command lists; the camera comparison is owed. Test: tests/t30 t23_stock_list_test.
+### 6.x (#2719) T21 / T23 / T30 `SetSuperFrameCfg` mode NONE (2027-01-01)
+Stock ignores `superFrmMode` and codes pictures above the given limits again even with `IMP_RC_SUPERFRM_NONE` (T23 1.3.0 `i264e_ratecontrol_init` 0x40d8c writes the constant 2). OpenIMP codes nothing again in this mode, as the header describes it and as on T10 / T20. Guard: `helix_encoder_test`.

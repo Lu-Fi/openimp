@@ -651,6 +651,25 @@ static int t30_dma_allocate_vpu(IMPDMABufferInfo *dma, uint32_t size,
     return 0;
 }
 
+#if defined(HELIX_T21_SYNTAX) || defined(PLATFORM_T30)
+/* IMP_Encoder_SetSuperFrameCfg (i264e parameter 13): the limits go to i264e_ratecontrol_init.  The OEM controller
+ * does not read the mode: DISCARD codes again as REENCODE does, nothing is dropped.  NONE: helix_super_judge(). */
+static void helix_eprc_super(const HWEncoderParams *hp, EprcParams *p)
+{
+    if (hp->super_mode != HW_SUPERFRM_REENCODE)
+        return;
+    p->super_set = 1u;
+    p->super_i_bits = (int32_t)(hp->super_i_bits > (uint32_t)INT32_MAX ? (uint32_t)INT32_MAX : hp->super_i_bits);
+    p->super_p_bits = (int32_t)(hp->super_p_bits > (uint32_t)INT32_MAX ? (uint32_t)INT32_MAX : hp->super_p_bits);
+}
+
+/* OpenIMP extra: mode NONE codes no picture again, as on the T10 / T20 (the OEM still judges with the limits) */
+static int helix_super_judge(const HWEncoderParams *hp)
+{
+    return hp->super_mode != HW_SUPERFRM_NONE;
+}
+#endif
+
 /* OEM i264e_idr_reconfig (T20 3.12.0 0x33a70, T23 1.3.0 0x36668): Color2Grey changes with the
  * next IDR.  On, a buffer of align16(width) x align16(height) / 2 bytes of
  * 127 is allocated and i264e_reconfig hands it to the VPU as the picture's
@@ -2483,6 +2502,7 @@ static void helix_eprc_params(const HWEncoderParams *hp, EprcParams *p)
     if (p->max_bitrate < 128u)
         p->max_bitrate = 128u;
     p->i_bias = app ? helix_rc_clip(hp->bias_level, -10, 10) : 0;
+    helix_eprc_super(hp, p);
     p->frm_qp_step = app ? helix_rc_step(hp->frm_qp_step, runtime)
                          : HELIX_I264E_FRM_STEP;
     p->gop_qp_step = app ? helix_rc_step(hp->gop_qp_step, runtime)
@@ -2693,7 +2713,7 @@ static int helix_eprc_end(T30HelixEncoder *encoder, int idr, uint32_t *qp)
 {
     uint32_t regs[EPRC_STAT_REGS];
     EprcPicture pic;
-    int may_repeat = !(encoder->ref_share && !idr);
+    int may_repeat = !(encoder->ref_share && !idr) && helix_super_judge(&encoder->params);
 
     if (helix_eprc_statistics(encoder, regs) == 0) {
         encoder->eprc_stat_fail_run = 0;
@@ -3162,6 +3182,7 @@ static void t30_eprc_begin(T30HelixEncoder *encoder, int restart_qp)
     if (vendor_qp)
         p.init_qp = restart_qp < (int)p.min_qp ? (int)p.min_qp :
                     restart_qp > (int)p.max_qp ? (int)p.max_qp : restart_qp;
+    helix_eprc_super(hp, &p);
     if (app) {
         p.i_bias = (int32_t)t30_eprc_clip((uint32_t)hp->bias_level, -3, 3);
         p.frm_qp_step = t30_eprc_clip(hp->frm_qp_step, 2, 51);
@@ -5681,7 +5702,7 @@ again:
                             header_length + encoder->channel.output_len,
                             encoder->eprc30_regs,
                             encoder->channel.cmpx, &pic,
-                            t30_reencodes < 4u) == 1) {
+                            t30_reencodes < 4u && helix_super_judge(&encoder->params)) == 1) {
             /* OEM FRAME_REPEATE_JUDGE_T30: code the picture again at the
              * new QP (the reference input is untouched) */
             encoder->eprc30_reencodes++;
@@ -6429,12 +6450,6 @@ int OpenIMP_T30_HelixUpdateParams(T30HelixEncoder *encoder,
     } else if (requested->rc_new_max_qp) {
         encoder->rc_trig_pending = 0;
     }
-    /* IMP_Encoder_SetSuperFrameCfg: new thresholds restart the controller */
-    if (requested->super_mode != HW_SUPERFRM_DEFAULT) {
-        next.super_mode = requested->super_mode;
-        next.super_i_bits = requested->super_i_bits;
-        next.super_p_bits = requested->super_p_bits;
-    }
     /* the application's range as given (a min QP of 0 is valid); a max QP
      * of 0 means "unchanged", as for the other fields */
     t20_range_changed = requested->max_qp &&
@@ -6458,6 +6473,13 @@ int OpenIMP_T30_HelixUpdateParams(T30HelixEncoder *encoder,
     next.hskip_n = requested->hskip_n;
     next.hskip_flags = requested->hskip_flags;
 #endif
+    /* IMP_Encoder_SetSuperFrameCfg: new thresholds restart the controller (T21 / T23 / T30:
+     * with the next IDR picture, i264e_super_rc_set only marks them) */
+    if (requested->super_mode != HW_SUPERFRM_DEFAULT) {
+        next.super_mode = requested->super_mode;
+        next.super_i_bits = requested->super_i_bits;
+        next.super_p_bits = requested->super_p_bits;
+    }
     t30_normalize_params(&next, &encoder->params);
 #if defined(HELIX_VENDOR_GOP)
     t30_gop_update(encoder, &next, helix_gop_cap(requested->gop_length),
