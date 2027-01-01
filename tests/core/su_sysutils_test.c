@@ -183,6 +183,11 @@ int main(void)
     slurp(dkeys_path, b, sizeof(b)); CHECK(!strncmp(b, "116,115", 7) || !strncmp(b, "116", 3));
     put(dkeys_path, "116,115");
     CHECK(SU_Key_EnableEvent(116) == 0 || 1);
+    /* a key another program disabled stays in the list */
+    put(dkeys_path, "114");
+    CHECK(SU_Key_DisableEvent(116) == 0);
+    slurp(dkeys_path, b, sizeof(b)); CHECK(strstr(b + 3, "114,") && strstr(b + 3, "116"));
+    CHECK(SU_Key_EnableEvent(115) == 0);
     snprintf(p, sizeof(p), "%s/event1", input_dir); unlink(p);
     CHECK(SU_Key_OpenEvent() == -1);                         /* no gpio_keys device */
     unlink(keys_path);

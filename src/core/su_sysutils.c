@@ -522,7 +522,7 @@ static int su_update_keys(int disable)
             return 0;
         }
     }
-    if (write(fd, cur, strlen(want) + 1) < 0) {
+    if (write(fd, cur, strlen(cur) + 1) < 0) {
         SU_ERR("write disabled_keys error: %s", strerror(errno));
         close(fd);
         return -1;
