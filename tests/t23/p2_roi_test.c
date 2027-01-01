@@ -190,6 +190,20 @@ int main(void)
     CHECK(IMP_Encoder_SetChnROI(0, &roi) == -1 && roi_calls == 2);
     CHECK(IMP_Encoder_GetChnROI(0, &roi) == -1);
 
+    {
+        /* the chroma QP offset and Color2Grey reach the native encoder */
+        IMPEncoderH264TransCfg tr;
+        IMPEncoderColor2GreyCfg grey;
+
+        memset(&grey, 0, sizeof(grey));
+        grey.enable = 1;
+        CHECK(IMP_Encoder_SetChnColor2Grey(0, &grey) == 0 && c2g_value == 1);
+
+        memset(&tr, 0, sizeof(tr));
+        tr.chroma_qp_index_offset = -3;
+        CHECK(IMP_Encoder_SetH264TransCfg(0, &tr) == 0 && chroma_calls == 1 && chroma_value == -3);
+    }
+
     CHECK(IMP_Encoder_DestroyChn(0) == 0);
     /* destroyed again: like never created */
     roi.u32Index = 1;

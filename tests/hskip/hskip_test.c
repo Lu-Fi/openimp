@@ -21,6 +21,46 @@ static void init(HSkip *s, unsigned gop, unsigned typ, unsigned m, unsigned n, u
         hskip_init(s, gop, typ, m, n, same);
 }
 
+/* A decoder (previous picture / long-term picture) next to the encoder's buffers: every picture is predicted from
+ * the same content on both sides, also when black (all-skip) pictures start and stop in the middle of a GOP. */
+static int black_switch_test(void)
+{
+    unsigned type, on, gop = 12, pics = 0;
+    int bad = 0;
+
+    for (type = 1; type <= 6u; type++) {
+        for (on = 1; on < gop; on++) {
+            HSkip s;
+            int unit[3] = { -1, -1, -1 }, last = -1, ltr = -1;
+            unsigned i;
+
+            init(&s, gop, type, gop - 1u, 1, 0);
+            for (i = 0; i < 2u * gop; i++) {
+                HSkipPic p;
+                int from, black;
+
+                hskip_decide(&s, 0, 0, &p);
+                from = p.idr ? -1 : p.reorder ? ltr : last;
+                black = !p.idr && i >= on && i < on + 4u && (p.ftype == HSKIP_FT_ENHANCE || (i & 1u));
+                pics++;
+                if (!p.idr && !black && unit[p.ref] != from && bad++ < 10)
+                    printf("FAIL black switch type %u on %u picture %u: unit predicts from %d, decoder from %d\n",
+                           type, on, i, unit[p.ref], from);
+                if (black) {
+                    hskip_skipped(&s);
+                    last = from;        /* a copy */
+                } else {
+                    unit[p.recon] = last = (int)i;
+                }
+                if (p.ltr_flag || p.mmco)
+                    ltr = last;
+            }
+        }
+    }
+    printf("%u pictures with black ones in between: %d wrong references\n", pics, bad);
+    return bad;
+}
+
 int main(int argc, char **argv)
 {
     FILE *f;
@@ -246,5 +286,6 @@ int main(int argc, char **argv)
         bad += (int)sbad;
         fclose(f);
     }
+    bad += black_switch_test();
     return bad != 0;
 }

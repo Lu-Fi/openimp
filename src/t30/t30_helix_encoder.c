@@ -558,7 +558,6 @@ struct T30HelixEncoder {
      * per picture as the OEM i264e_reconfig does (OpenIMP_T30_HelixSetRoi) */
     uint8_t roi[8][7];
     int roi_hw;                 /* the command list carries the regions */
-#if !defined(PLATFORM_T23)
     /* IMP_Encoder_SetChnColor2Grey: the grey chroma plane that replaces
      * the picture's (t30_color2grey_idr) */
     IMPDMABufferInfo grey;
@@ -566,7 +565,6 @@ struct T30HelixEncoder {
      * the command list since the last IDR (t30_chroma_qp_idr) */
     int chroma_qp_offset;
     int chroma_qp_warned;
-#endif
 };
 
 static void t30_dma_release(IMPDMABufferInfo *dma)
@@ -653,8 +651,7 @@ static int t30_dma_allocate_vpu(IMPDMABufferInfo *dma, uint32_t size,
     return 0;
 }
 
-#if !defined(PLATFORM_T23)
-/* OEM i264e_idr_reconfig (T20 3.12.0 0x33a70): Color2Grey changes with the
+/* OEM i264e_idr_reconfig (T20 3.12.0 0x33a70, T23 1.3.0 0x36668): Color2Grey changes with the
  * next IDR.  On, a buffer of align16(width) x align16(height) / 2 bytes of
  * 127 is allocated and i264e_reconfig hands it to the VPU as the picture's
  * chroma plane; off frees it.  If the allocation fails the colour stays
@@ -688,6 +685,7 @@ static void t30_color2grey_idr(T30HelixEncoder *encoder)
     IMP_LOG_INFO("Encoder", "Helix: Color2Grey from this IDR on");
 }
 
+
 static int t30_generate_headers(T30HelixEncoder *encoder);
 
 /* OEM i264e_reconfig_trans_set / i264e_idr_reconfig (T20 3.12.0 0x348fc,
@@ -704,7 +702,7 @@ static void t30_chroma_qp_idr(T30HelixEncoder *encoder)
 {
     int offset = (int)encoder->params.chroma_qp_offset;
 
-#if defined(HELIX_T21_HSKIP)
+#if defined(HELIX_T21_HSKIP) || defined(PLATFORM_T23)
     /* T21 1.0.33: the offset is clamped to -12..12 (a Set of 13 or 100 codes 12; camera, docs/T21_H264TRANS.md) */
     if (offset < -12)
         offset = -12;
@@ -714,7 +712,7 @@ static void t30_chroma_qp_idr(T30HelixEncoder *encoder)
     if (offset < -12 || offset > 12)
         offset = 0;
 #endif
-#if !defined(PLATFORM_T21)
+#if !defined(PLATFORM_T21) && !defined(PLATFORM_T23)
     /* T30 1.0.5 H264E_T30_SliceInit (0x366d0): 0x40120 comes from a slice
      * byte (+218) that the library only ever sets to 0; keep 0 */
     offset = 0;
@@ -745,7 +743,6 @@ static void t30_chroma_qp_idr(T30HelixEncoder *encoder)
     IMP_LOG_INFO("Encoder", "Helix: chroma QP offset %d from this IDR on",
                  offset);
 }
-#endif
 
 #if defined(PLATFORM_T23)
 /* #799 step 1a: the T21 EMC layout (the default before #774, now
@@ -1284,9 +1281,7 @@ static void t30_init_parameter_sets(T30HelixEncoder *encoder)
 #if defined(HELIX_T21_SYNTAX)
     pps->b_transform_8x8_mode = 1;
 #endif
-#if !defined(PLATFORM_T23)
     pps->i_chroma_qp_index_offset = encoder->chroma_qp_offset;
-#endif
 }
 
 static int t30_annexb_nal(bs_t *bits, uint8_t *destination,
@@ -1302,7 +1297,7 @@ static int t30_annexb_nal(bs_t *bits, uint8_t *destination,
     return (int)(writer.output - destination);
 }
 
-#if defined(HELIX_T21_SYNTAX) && !defined(PLATFORM_T23)
+#if defined(HELIX_T21_SYNTAX)
 int OpenIMP_T21_PpsWithChromaOffset(bs_t *bits, int offset);
 
 /* The T21 PPS (t21_high_profile_pps, with its scaling matrices) with
@@ -1364,7 +1359,6 @@ static int t30_generate_headers(T30HelixEncoder *encoder)
     encoder->headers_size = (uint32_t)length;
 
 #if defined(HELIX_T21_SYNTAX)
-#if !defined(PLATFORM_T23)
     if (encoder->chroma_qp_offset) {
         memset(temporary, 0, sizeof(temporary));
         bs_init(&bits, temporary, sizeof(temporary));
@@ -1381,7 +1375,6 @@ static int t30_generate_headers(T30HelixEncoder *encoder)
         encoder->headers_size += (uint32_t)length;
         return 0;
     }
-#endif
     if (sizeof(t21_high_profile_pps) >
         sizeof(encoder->headers) - encoder->headers_size)
         return -1;
@@ -1769,10 +1762,12 @@ static void t30_fill_slice(T30HelixEncoder *encoder,
         slice->raw_stride = 0x1000u;
     }
 #endif
-#if !defined(PLATFORM_T23)
-    if (encoder->grey.phys_addr)
-        slice->raw[1] = encoder->grey.phys_addr;
+    if (encoder->grey.phys_addr
+#if defined(PLATFORM_T23)
+        && !encoder->ivdc_on    /* direct input has no chroma plane to swap */
 #endif
+       )
+        slice->raw[1] = encoder->grey.phys_addr;
 #if defined(PLATFORM_T30)
     if (encoder->bs_now && idr && encoder->bs_filled) {
         /* OPENIMP_T30_BLACK_START: the black IDR reads the reconstruction
@@ -1886,9 +1881,7 @@ static void t30_fill_slice(T30HelixEncoder *encoder,
         fisheye_roi_hw(1, 1, encoder->frame_number, idr, encoder->params.fps_num, encoder->params.fps_den, (int)qp,
                        slice->roi);
 #endif
-#if !defined(PLATFORM_T23)
     slice->chroma_qp_offset = (int8_t)encoder->chroma_qp_offset;
-#endif
 }
 
 /* the encoder's IDR distance is never longer than the GOP the rate control
@@ -3986,9 +3979,7 @@ int OpenIMP_T30_HelixCreate(T30HelixEncoder **encoder_out,
      * registers are zero as before */
     encoder->roi_hw = 1;
 #endif
-#if !defined(PLATFORM_T23)
     encoder->chroma_qp_offset = 0;
-#endif
     t30_init_parameter_sets(encoder);
     h264_cabac_init();
     if (t30_generate_headers(encoder) != 0)
@@ -5268,12 +5259,10 @@ again:
                             (int)qp,
                             encoder->slice_header.i_cabac_init_idc);
 
-#if !defined(PLATFORM_T23)
     if (idr) {
         t30_color2grey_idr(encoder);
         t30_chroma_qp_idr(encoder);
     }
-#endif
     helix_watermark(encoder, frame, idr);
 #if defined(PLATFORM_T30)
     if (encoder->bs_now && idr &&
@@ -5973,6 +5962,10 @@ again:
     if (!encoder->eprc_on)
         encoder->eprc_qp = (int)qp;
 #endif
+#if defined(HELIX_HSKIP)
+    if (encoder->hs_on && (hs_black || bs_skip))
+        hskip_skipped(&encoder->hs);    /* nothing was reconstructed (#2711) */
+#endif
     encoder->reference_index = output_index;
     encoder->have_reference = 1;
     encoder->gop_position++;
@@ -6664,9 +6657,7 @@ void OpenIMP_T30_HelixDestroy(T30HelixEncoder *encoder)
 #endif
     t30_dma_release(&encoder->emc);
     t30_dma_release(&encoder->descriptor);
-#if !defined(PLATFORM_T23)
     t30_dma_release(&encoder->grey);
-#endif
 #if defined(PLATFORM_T20)
     t20_rc_stop(encoder);
     free(encoder->cr_buf);

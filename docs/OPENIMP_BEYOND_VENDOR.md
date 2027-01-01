@@ -1307,3 +1307,8 @@ The JPEG core ignores its bitstream limit. Stock uses one buffer of 0x1fa400 byt
 What: `bound_debt` of the T41 rate controller (0 = vendor decisions, 1 set by the codec): the measured clock runs ahead of the target clock by at most the size of the history.
 Vendor: libimp 1.2.6 lI1i (0x102c4c) reads a level without a limit.
 Why: a channel that was over its rate at the maximum QP had to pay everything back first. Simulation, 1 Mbit/s, 40 minutes at four times the rate, then 200 kbit/s: more than an hour at the maximum QP before, 6 to 7 s now. T31 / T40 are limited to 4 buffers (docs/RC_MODES.md). Test: tests/t41 rate_control_test test_long_run_history.
+
+### 6.x (#2711) The picture after an all-skip picture predicts from a buffer that was written (T10, T20, T21, T23, T30, 2027-01-01; standing beyond-vendor OK 2026-12-22)
+What (`hskip_skipped` in `src/hskip/hskip.c`): a black (all-skip) picture is a copy of its reference and the VPU does not run, so the structure goes on with the buffer of that reference.
+Vendor: libimp 3.12.0 `i264e_decide_slice_type_and_rd` 0x322b4 goes on with the reconstruction buffer it had chosen, which nobody wrote.
+Why: with the H1M skip types and BlackEnhance switched off in the middle of a GOP the next picture is coded against an old picture and is wrong until the next IDR. Test: tests/hskip (black switch), tests/t23 helix_stream_test hskip.

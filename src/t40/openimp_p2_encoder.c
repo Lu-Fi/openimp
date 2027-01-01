@@ -10202,12 +10202,11 @@ int IMP_Encoder_SetChnColor2Grey(int channel,
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
-#else
-    /* T20/T21/T10: the Helix/NVPU encoder replaces the chroma plane with
+#endif
+    /* T20/T21/T10/T23/T30: the Helix/NVPU encoder replaces the chroma plane with
      * grey from the next IDR on (OEM i264e_reconfig_color2gray_set) */
     if (ch->codec && ch->codec_type == IMP_ENC_TYPE_AVC)
         (void)AL_Codec_Encode_SetColor2Grey(ch->codec, config->enable);
-#endif
     pthread_mutex_unlock(&ch->lock);
     return 0;
 }
@@ -11330,8 +11329,7 @@ int IMP_Encoder_SetH264TransCfg(int channel,
         return -1;
 #endif
     pthread_mutex_lock(&ch->lock);
-#if !defined(PLATFORM_T23)
-    /* T20/T21 (OEM i264e_reconfig_trans_set): from the next IDR on in the
+    /* T20/T21/T23 (OEM i264e_reconfig_trans_set): from the next IDR on in the
      * PPS and the command list's chroma QP offset (0x40120) together; the
      * T10 has no such register and keeps 0 */
     if (ch->codec && ch->codec_type == IMP_ENC_TYPE_AVC &&
@@ -11340,7 +11338,6 @@ int IMP_Encoder_SetH264TransCfg(int channel,
         pthread_mutex_unlock(&ch->lock);
         return -1;
     }
-#endif
     ch->h264_transform = *config;
 #if defined(PLATFORM_T23)
     if (openimp_t23_enc_push_h264trans(ch->codec, ch->codec_type,

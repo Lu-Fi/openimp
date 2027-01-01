@@ -236,6 +236,15 @@ void hskip_decide(HSkip *s, int force_idr, int scene_idr, HSkipPic *pic)
     }
 }
 
+void hskip_skipped(HSkip *s)
+{
+    if (s->cur.ref < 0)
+        return;
+    s->cur.recon = s->cur.ref;
+    if (s->cur.flag)            /* it is the long-term picture now */
+        s->prev.recon = s->cur.ref;
+}
+
 int hskip_rc_cond(const HSkip *s, const HSkipPic *pic, int t10)
 {
     switch (s->type) {

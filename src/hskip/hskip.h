@@ -88,6 +88,11 @@ int hskip_t21_scene_idr(uint32_t counter, uint32_t gop, int not_fixqp, int cls);
  * and the picture opens a GOP, so it is an IDR although the IDR period is longer. */
 void hskip_decide(HSkip *s, int force_idr, int scene_idr, HSkipPic *pic);
 
+/* The picture just decided was written as an all-skip slice: the encoder did not run, its reconstruction buffer
+ * holds something old.  The decoder's picture is a copy of the reference, so the next one predicts from that
+ * buffer.  Beyond the OEM, which goes on with the buffer nobody wrote (#2711). */
+void hskip_skipped(HSkip *s);
+
 /* i264e_ratecontrol_start: does the picture carry the HSkip class the rate controller is told about
  * (RCT20_HSkipClass / RCT10_HSkipClass)? */
 /* t10: the T10 branch of the OEM controller call has no case for the skip type N1X. */

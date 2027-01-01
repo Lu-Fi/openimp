@@ -494,7 +494,7 @@ static uint32_t encode_picture(const uint32_t *list, size_t pairs, int p,
  * sum1), and 0x5007c of the last P list */
 static int motion_regs_on;
 static uint32_t list_5007c;
-static uint32_t list_40000;
+static uint32_t list_40000, list_ref, list_out, list_40120, list_rawc;
 
 static uint32_t motion_reg(uint32_t reg, uint32_t n)
 {
@@ -565,6 +565,10 @@ int __wrap_ioctl(int fd, unsigned long request, ...)
     assert(pairs == (p ? 1034u : 1015u));
     check_addresses(list, pairs, p);
     list_40000 = reg_value(list, pairs, 0x40000);
+    list_40120 = reg_value(list, pairs, 0x40120);
+    list_rawc = reg_value(list, pairs, 0x40014);
+    list_out = reg_value(list, pairs, 0x60008);
+    list_ref = p ? reg_value(list, pairs, 0x5006c) : 0u;
     if (p)
         list_5007c = reg_value(list, pairs, 0x5007c);
 
@@ -1738,6 +1742,64 @@ static int same_scene_test(void)
     return 0;
 }
 
+/* Black (all-skip) pictures do not reach the VPU and reconstruct nothing: when BlackEnhance is switched off in the
+ * middle of a GOP the next picture must be predicted from the last buffer the VPU wrote (#2711).  The chroma QP
+ * offset of IMP_Encoder_SetH264TransCfg and the grey
+ * chroma plane of IMP_Encoder_SetChnColor2Grey reach the command list (#2711). */
+static void black_off_test(void)
+{
+    uint8_t *mem = rmem + RMEM_SIZE - FRAME_BYTES - 4096u;
+    HWEncoderParams params;
+    T30HelixEncoder *encoder = NULL;
+    uint32_t written = 0;
+    unsigned frame;
+
+    rc_params(&params, HW_RC_MODE_VBR);
+    params.gop_length = 12;
+    params.max_qp = 51;
+    params.rc_flags = HW_RC_FLAG_APP | HW_RC_FLAG_SMART;
+    params.hskip_type = 6;
+    params.hskip_m = 11;
+    params.hskip_n = 1;
+    params.hskip_flags = HW_HSKIP_SET | HW_HSKIP_BLACK;
+    params.chroma_qp_offset = -3;
+    params.color2grey = 1;
+    assert(OpenIMP_T30_HelixCreate(&encoder, &params) == 0);
+    for (frame = 0; frame < 8u; frame++) {
+        IMPFrameInfo info;
+        HWStreamBuffer *out = NULL;
+        unsigned before = jobs;
+
+        if (frame == 4u) {
+            params.hskip_flags = HW_HSKIP_SET;
+            assert(OpenIMP_T30_HelixUpdateParams(encoder, &params) == 0);
+        }
+        make_frame(mem, frame);
+        memset(&info, 0, sizeof(info));
+        info.width = WIDTH;
+        info.height = HEIGHT;
+        info.pixfmt = 0x3231564eu;
+        info.size = FRAME_BYTES;
+        info.virAddr = (uint32_t)(uintptr_t)mem;
+        info.phyAddr = phys_of(mem);
+        info.timeStamp = (int64_t)frame * 66666;
+        assert(OpenIMP_T30_HelixEncode(encoder, &info, &out) == 0);
+        assert((jobs != before) == (frame == 0u || frame >= 4u));
+        if (jobs != before) {
+            const uint8_t *grey = virt_of(list_rawc);
+
+            assert(list_40120 == 0x1du);
+            assert(grey[0] == 127u && grey[WIDTH * HEIGHT / 2u - 1u] == 127u);
+            if (frame)
+                assert(list_ref == written);
+            written = list_out;
+        }
+        free((void *)(uintptr_t)out->virt_addr);
+        free(out);
+    }
+    OpenIMP_T30_HelixDestroy(encoder);
+}
+
 static int hskip_test(const char *vectors)
 {
     static const unsigned types[4] = { 1u, 2u, 5u, 6u };
@@ -1819,6 +1881,7 @@ static int hskip_test(const char *vectors)
             }
         }
     }
+    black_off_test();
     printf("hskip: %u pictures as tests/hskip vectors (T23 = T21 1.0.33), %u black pictures\n", checked,
            blacks_total);
     return blacks_total ? same_scene_test() : 1;
