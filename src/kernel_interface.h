@@ -165,6 +165,8 @@ int VBMFrameReaderActive(int chn);
  * back until the driver holds two buffers; returns how many it still
  * lacks (0 enough, -1 untracked pool). */
 int VBMFeedDriver(int chn, int keep_ready);
+/* #2746: how many buffers of the pool a reader may keep for longer than one frame; <= 0: none */
+int VBMSpareBuffers(int chn);
 #if defined(PLATFORM_T23) || defined(PLATFORM_T21) || defined(PLATFORM_T31)
 int VBMFeedDriverIdle(int chn, uint32_t idle_ms);   /* #905, #908 */
 void VBMSetDepthTap(int chn, int on);               /* #1478 */

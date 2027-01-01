@@ -7,6 +7,7 @@
  * that buffer back after the first picture and reads it all the same).
  */
 #define VBMGetFrame t_get_frame
+#define VBMSpareBuffers t_spare
 #define VBMReadySequence t_ready_seq
 #define VBMWaitReady t_wait_ready
 #define VBMWakeReaders t_wake
@@ -27,12 +28,17 @@ static int held[FRAMES + 1], got, last_coded, coded_n, fail_at = -1;
 static int64_t last_ts;
 static char out[FRAMES + 2];
 static P2HWStream hw;
+static int spare = 1;           /* buffers the pool can give away for longer than a frame */
+static int ring;                /* T10 / T20 / T30 ISP: DMA banks, each buffer goes back into its own one (#2746) */
+static int outstanding(void);
 
+int t_spare(int chn);
+int t_spare(int chn) { (void)chn; return spare; }
 int t_get_frame(int chn, void **frame)
 {
     (void)chn;
-    if (got >= FRAMES)
-        return -1;
+    if (got >= FRAMES || (ring && got >= ring && held[got - ring]))
+        return -1;              /* the ring stands in front of the bank of a held buffer */
     *frame = &pool[got];
     held[got]++;
     out[got++] = '-';
@@ -60,6 +66,7 @@ int t_process(void *codec, void *frame, void *user)
     CHECK(i >= 0 && i < got && held[i] == 1);       /* coded from a frame the FrameSource does not own */
     CHECK(f.timeStamp == pool[got - 1].timeStamp && f.timeStamp > last_ts);
     last_ts = f.timeStamp;
+    CHECK(outstanding() == 1);  /* stock: the captured buffer is back while the held one is coded again (#2746) */
     if (coded_n++ == fail_at)
         return -1;
     out[got - 1] = i == got - 1 ? 'C' : 'A';
@@ -192,6 +199,49 @@ int main(void)
     run(1, 2, 4, "CA--CA--CA--CA--");
     run(1, 2, 7, "CA-----CA-----CA");
     run(1, 3, 4, "CCCCCCCCCCCCCCCC");
+
+    /* #2746: a pool without a buffer to spare: each frame is coded, nothing is held */
+    spare = 0;
+    run(1, 1, 5, "CCCCCCCCCCCCCCCC");
+    spare = 1;
+    /* #2746: the capture stops over the held frame: it goes back, the stream goes on without the mode until it is
+     * switched off */
+    {
+        IMPEncoderAttrFrmUsed a;
+        int tries;
+
+        begin(1, 1, 8);
+        ring = 3;
+        for (tries = 0; got < 8 && tries < 100; tries++)
+            (void)poll_one();
+        CHECK(!strcmp(out, "CAACCCCC") && outstanding() == 0);
+        memset(&a, 0, sizeof(a));
+        CHECK(IMP_Encoder_SetChnFrmUsedMode(0, &a) == 0 && poll_one() == 0);
+        a.enable = 1;
+        a.frmUsedMode = ENC_FRM_REUSED;
+        a.frmUsedTimes = 3;
+        CHECK(IMP_Encoder_SetChnFrmUsedMode(0, &a) == 0);
+        while (got < FRAMES && tries++ < 200)
+            (void)poll_one();
+        CHECK(!strcmp(out, "CAACCCCCCCAACAAC"));
+        ring = 0;
+        CHECK(IMP_Encoder_StopRecvPic(0) == 0 && outstanding() == 0);
+    }
+    /* a snapshot takes the frame it waited for, not the held one: a new group */
+    {
+        P2EncoderChannel *j = &p2_channels[1];
+
+        begin(1, 1, 8);
+        CHECK(poll_one() == 0 && poll_one() == 0);
+        j->created = j->registered = j->receiving = 1;
+        j->codec_type = IMP_ENC_TYPE_JPEG;
+        j->source_channel = 0;
+        j->jpeg_frame_requested = 1;
+        CHECK(poll_one() == 0);
+        j->created = j->registered = j->receiving = j->jpeg_frame_requested = 0;
+        CHECK(poll_one() == 0 && !strcmp(out, "CACA") && outstanding() == 1);
+        CHECK(IMP_Encoder_StopRecvPic(0) == 0 && outstanding() == 0);
+    }
 
     /* switched off inside a group: the held frame goes back with the next picture */
     {

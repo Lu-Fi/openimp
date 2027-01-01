@@ -95,6 +95,10 @@ extern int OpenIMP_HelixJpeg_AvailableNoWait(void);
 #if defined(PLATFORM_T23) || defined(PLATFORM_T30)
 #define P2_FRM_USED 1           /* IMP_Encoder_SetChnFrmUsedMode, T10 - T30 */
 #include "frm_used.h"
+int VBMSpareBuffers(int chn) __attribute__((weak));     /* kernel_interface.c; host tests link without it */
+#define P2_USED_AGAIN(used) ((used) == FRM_USED_AGAIN)  /* "frame" is the held one, not a new capture */
+#else
+#define P2_USED_AGAIN(used) 0
 #endif
 
 #include <imp/imp_common.h>
@@ -456,6 +460,8 @@ typedef struct {
     void *used_frame;           /* the held capture frame (REUSED) */
     int used_source;
     IMPFrameInfo used_info;     /* its description with the time of the picture */
+    uint64_t used_seen_us;      /* when the last captured frame came */
+    int used_nohold;            /* the capture stopped over a held frame: every frame is coded until the mode is off */
 #endif
     IMPEncoderH264TransCfg h264_transform;
     IMPEncoderH265TransCfg h265_transform;
@@ -1215,9 +1221,8 @@ static void p2_used_attr(P2EncoderChannel *ch, int channel, IMPEncoderAttrFrmUse
 /* the held frame goes back to the FrameSource */
 static void p2_used_drop(P2EncoderChannel *ch)
 {
-    void *frame = ch->used_frame;
+    void *frame = __atomic_exchange_n(&ch->used_frame, NULL, __ATOMIC_ACQ_REL);
 
-    ch->used_frame = NULL;
     if (frame)
         (void)p2_release_source_frame(ch->used_source, frame);
 }
@@ -1228,33 +1233,99 @@ static void p2_used_reset(P2EncoderChannel *ch)
     p2_used_drop(ch);
 }
 
-/* Frame "frame" of the video channel: a FRM_USED_* answer; with KEEP it is held, with AGAIN used_info is the picture
- * to code.  The stock pictures of a group all carry the time of the held frame; here each has the time of the frame
- * it stands for, so the time stamps of the stream keep rising. */
-static int p2_used_pick(P2EncoderChannel *ch, int channel, const void *frame)
+/* No frame for this long while one is held: the DMA bank ring of the T10 / T20 / T30 ISP stands at the bank of the held
+ * buffer (the driver refills the other banks only), and it would stand there for good.  The buffer goes back. */
+#define P2_USED_STALL_US 500000u
+static void p2_used_watch(P2EncoderChannel *ch, int channel)
+{
+    if (!__atomic_load_n(&ch->used_frame, __ATOMIC_ACQUIRE) ||
+        p2_monotonic_us() - ch->used_seen_us < P2_USED_STALL_US)
+        return;
+    ch->used_nohold = 1;
+    p2_used_reset(ch);
+    IMP_LOG_WARN("Encoder", "ch %d: no frame for %u ms while SetChnFrmUsedMode holds one: REUSED off, every frame is "
+                 "coded", channel, P2_USED_STALL_US / 1000u);
+}
+
+/* a JPEG channel waits for a frame of this source */
+static int p2_used_jpeg_waits(int source)
+{
+    int i, waits = 0;
+
+    for (i = 0; i < P2_MAX_CHANNELS && !waits; i++) {
+        P2EncoderChannel *jpeg = &p2_channels[i];
+
+        pthread_mutex_lock(&jpeg->lock);
+        waits = jpeg->created && jpeg->registered && jpeg->receiving && jpeg->codec_type == IMP_ENC_TYPE_JPEG &&
+                jpeg->source_channel == source && jpeg->jpeg_frame_requested;
+        pthread_mutex_unlock(&jpeg->lock);
+    }
+    return waits;
+}
+
+/* Hold the frame for the group.  The ISP needs two buffers besides the held ones or capture stops (#2746; stock holds
+ * one whatever the pool has), so a small pool gets a picture of each frame instead. */
+static int p2_used_hold(P2EncoderChannel *ch, void *frame)
+{
+    static pthread_mutex_t hold_lock = PTHREAD_MUTEX_INITIALIZER;
+    int i, others = 0, ret = -1;
+
+    pthread_mutex_lock(&hold_lock);
+    for (i = 0; i < P2_MAX_CHANNELS; i++) {
+        P2EncoderChannel *o = &p2_channels[i];
+        void *held = __atomic_load_n(&o->used_frame, __ATOMIC_ACQUIRE);
+
+        if (o != ch && held && held != frame && o->used_source == ch->source_channel)
+            others++;
+    }
+    if (others < (VBMSpareBuffers ? VBMSpareBuffers(ch->source_channel) : 1) &&
+        p2_frame_pin_lend(&p2_frame_pins, ch->source_channel, frame) == 0) {
+        ch->used_source = ch->source_channel;
+        memcpy(&ch->used_info, frame, sizeof(ch->used_info));
+        __atomic_store_n(&ch->used_frame, frame, __ATOMIC_RELEASE);
+        ret = 0;
+    }
+    pthread_mutex_unlock(&hold_lock);
+    return ret;
+}
+
+/* Frame "*frame" of the video channel: a FRM_USED_* answer; with KEEP it is held.  With AGAIN it is back at the
+ * FrameSource already, as in stock (T20 3.12.0 0x420b0: only the held buffer stays locked), "*frame" is the held one
+ * and used_info the picture to code: a second buffer kept during the picture stopped the capture of the T20 (#2746).
+ * The stock pictures of a group all carry the time of the held frame; here each has the time of the frame it stands
+ * for, so the time stamps of the stream keep rising. */
+static int p2_used_pick(P2EncoderChannel *ch, int channel, void **frame)
 {
     IMPEncoderAttrFrmUsed attr;
+    void *captured = *frame;
     int pick;
 
     p2_used_attr(ch, channel, &attr);
+    ch->used_seen_us = p2_monotonic_us();
+    if (!attr.enable)
+        ch->used_nohold = 0;
     pick = frm_used_pick(&ch->used, attr.enable, (uint32_t)attr.frmUsedMode, attr.frmUsedTimes);
+    if (pick == FRM_USED_AGAIN && (!ch->used_frame || p2_used_jpeg_waits(ch->source_channel))) {
+        /* nothing held, or a snapshot needs this frame: it starts a new group */
+        ch->used.left = 0;
+        pick = frm_used_pick(&ch->used, attr.enable, (uint32_t)attr.frmUsedMode, attr.frmUsedTimes);
+    }
     if (pick == FRM_USED_CODE || pick == FRM_USED_KEEP)
         p2_used_drop(ch);
 #if defined(PLATFORM_T23)
-    if (OpenIMP_T23_IvdcFrame(frame))       /* no picture in memory to code again */
+    if (OpenIMP_T23_IvdcFrame(captured))    /* no picture in memory to code again */
         return pick == FRM_USED_SKIP ? pick : FRM_USED_CODE;
 #endif
-    if (pick == FRM_USED_KEEP) {
-        if (p2_frame_pin_lend(&p2_frame_pins, ch->source_channel, (void *)frame) != 0)
+    if (pick == FRM_USED_KEEP && (ch->used_nohold || p2_used_hold(ch, captured) != 0))
+        return FRM_USED_CODE;
+    if (pick == FRM_USED_AGAIN) {
+        /* the slot of the held frame is live: this only counts one more user */
+        if (p2_frame_pin_lend(&p2_frame_pins, ch->used_source, ch->used_frame) != 0)
             return FRM_USED_CODE;
-        ch->used_frame = (void *)frame;
-        ch->used_source = ch->source_channel;
-        memcpy(&ch->used_info, frame, sizeof(ch->used_info));
-    } else if (pick == FRM_USED_AGAIN) {
-        if (!ch->used_frame)
-            return FRM_USED_CODE;
-        memcpy(&ch->used_info.timeStamp, (const uint8_t *)frame + offsetof(IMPFrameInfo, timeStamp),
+        memcpy(&ch->used_info.timeStamp, (const uint8_t *)captured + offsetof(IMPFrameInfo, timeStamp),
                sizeof(ch->used_info.timeStamp));
+        *frame = ch->used_frame;
+        (void)p2_release_source_frame(ch->source_channel, captured);
     }
     return pick;
 }
@@ -4201,6 +4272,7 @@ static int p2_create_chn(int channel, IMPEncoderCHNAttr *attr)
 #if defined(P2_FRM_USED)
     /* the attribute of CreateChn replaces what was set before it, as in stock */
     ch->used.left = 0;
+    ch->used_nohold = 0;
 #if defined(PLATFORM_T23)
     if (openimp_t23_enc_frm_used)
         openimp_t23_enc_frm_used(channel, &ch->attr.rcAttr.attrFrmUsed, 1);
@@ -5184,6 +5256,31 @@ static int p2_push_encode_one(int i, int source_channel, uint32_t timeout_ms)
     return ret;
 }
 
+#if defined(P2_FRM_USED) && !defined(P2_PUSH_SELF)
+/* p2_used_watch between two kicks, as a poll so that StopRecvPic waits for it */
+static void p2_push_used_watch(int i)
+{
+    P2EncoderChannel *ch = &p2_channels[i];
+    int ok;
+
+    pthread_mutex_lock(&ch->lock);
+    ok = ch->created && ch->receiving && !ch->closing;
+    if (ok)
+        ch->in_poll++;
+    pthread_mutex_unlock(&ch->lock);
+    if (!ok)
+        return;
+    if (pthread_mutex_trylock(&ch->poll_serial) == 0) {
+        p2_used_watch(ch, i);
+        pthread_mutex_unlock(&ch->poll_serial);
+    }
+    pthread_mutex_lock(&ch->lock);
+    if (--ch->in_poll == 0)
+        pthread_cond_broadcast(&ch->poll_idle);
+    pthread_mutex_unlock(&ch->lock);
+}
+#endif
+
 /* #896: one encode thread per encoder channel, woken by the capture
  * worker, as in vendor libimp 3.12.0: its "FS(%d)-tick" thread (0x73168)
  * only waits in LISTEN_BUF and kicks the group threads ("%s-%d":
@@ -5253,6 +5350,19 @@ static void *p2_push_thread(void *arg)
         pthread_mutex_lock(&t->mx);
         while (!t->pending) {
             t->asleep = 1;
+#if defined(P2_FRM_USED)
+            if (__atomic_load_n(&p2_channels[i].used_frame, __ATOMIC_ACQUIRE)) {
+                struct timespec until;
+
+                clock_gettime(CLOCK_REALTIME, &until);
+                until.tv_sec++;
+                if (pthread_cond_timedwait(&t->kick, &t->mx, &until) == ETIMEDOUT) {
+                    pthread_mutex_unlock(&t->mx);
+                    p2_push_used_watch(i);
+                    pthread_mutex_lock(&t->mx);
+                }
+            } else
+#endif
             pthread_cond_wait(&t->kick, &t->mx);
             t->asleep = 0;
         }
@@ -6843,6 +6953,9 @@ p2_fps_mask_next:
                 slice_us = P2_FRAME_WAIT_SLICE_US;
             (void)VBMWaitReady(ch->source_channel, ready_seq,
                                (uint32_t)slice_us);
+#if defined(P2_FRM_USED)
+            p2_used_watch(ch, channel);
+#endif
         }
 #else
         /* T20/T21/T23: the public GetFrame waits up to 2 s like libimp; this loop
@@ -6884,6 +6997,9 @@ p2_fps_mask_next:
             if (!timeout_ms || p2_monotonic_us() >= frame_deadline_us ||
                 !__atomic_load_n(&ch->receiving, __ATOMIC_RELAXED))
                 goto done;
+#if defined(P2_FRM_USED)
+            p2_used_watch(ch, channel);
+#endif
             p2_sleep_us(1000u);
         }
 #endif
@@ -6899,7 +7015,7 @@ p2_fps_mask_next:
         }
 #if defined(P2_FRM_USED)
         if (frame && ch->codec_type != IMP_ENC_TYPE_JPEG) {
-            used = p2_used_pick(ch, channel, frame);
+            used = p2_used_pick(ch, channel, &frame);
             if (used == FRM_USED_SKIP) {
                 (void)p2_release_source_frame(ch->source_channel, frame);
                 frame = NULL;
@@ -6994,7 +7110,7 @@ p2_fps_mask_next:
          * writes the frame in memory, where the Helix VPU reads it. */
         /* A video channel's frame is read by DMA only from here on; the
          * JPEG fan-out copy invalidates before reading it. */
-        if (ch->osd_group >= 0 &&
+        if (ch->osd_group >= 0 && !P2_USED_AGAIN(used) &&     /* the held frame has its overlay */
             openimp_t31_osd_apply_ex(ch->osd_group, frame,
                                      ch->codec_type != IMP_ENC_TYPE_JPEG
                                          ? OPENIMP_T31_OSD_DMA_ONLY |
@@ -7026,7 +7142,7 @@ p2_fps_mask_next:
         /* an IVDC frame has no memory to draw in (#1221) */
         /* (NULL: the OSD warns about covers that cannot be drawn, #2447) */
 #if defined(PLATFORM_T23)
-        if (ch->osd_group >= 0 && (frame || ivdc_frame))
+        if (ch->osd_group >= 0 && (frame || ivdc_frame) && !P2_USED_AGAIN(used))
             openimp_t23_osd_apply(ch->osd_group, ivdc_frame ? NULL : frame);
 #else
         /* #2543: one buffer for all channels of the FrameSource */
@@ -7063,7 +7179,7 @@ p2_fps_mask_next:
         if (!fanout_after_picture) {
             /* #1238: an IVDC frame goes to a JPEG channel as a token
              * (VPU1), before this channel's VPU0 job takes it */
-            if (!osd_withhold_jpeg)
+            if (!osd_withhold_jpeg && !P2_USED_AGAIN(used))
                 (void)p2_copy_requested_jpeg_frames(
                     ch->source_channel, (const P2SyntheticFrame *)frame);
             __atomic_sub_fetch(&ch->frame_readers, 1, __ATOMIC_RELEASE);
@@ -7090,7 +7206,7 @@ p2_fps_mask_next:
     pace_frame_us = p2_monotonic_us();
     if (ch->codec_type != IMP_ENC_TYPE_JPEG && frame) {
         /* the capture time stamp, as the codec reads it (+0x28) */
-        memcpy(&pace_captured, (const uint8_t *)frame + 0x28,
+        memcpy(&pace_captured, (const uint8_t *)(used == FRM_USED_AGAIN ? (void *)&ch->used_info : frame) + 0x28,
                sizeof(pace_captured));
         pace_have_frame = 1;
     }
@@ -7113,7 +7229,8 @@ p2_fps_mask_next:
      * frame is encoded instead of the captured one, and a capture without
      * one is not encoded (stock do_channel_process) */
     if (frame && frame != &ch->synthetic_frame) {
-        pad_sel = p2_pad_select(channel, frame, (uint32_t)interval_us, &pad);
+        pad_sel = p2_pad_select(channel, used == FRM_USED_AGAIN ? (void *)&ch->used_info : frame,
+                                (uint32_t)interval_us, &pad);
         if (pad_sel < 0)
             goto done;
     }
@@ -7167,7 +7284,7 @@ p2_fps_mask_next:
     if (fanout_after_picture) {
         /* #1072: the JPEG job asks for p2_core_lock only now, behind the
          * channels whose frames arrived during this picture */
-        if (!osd_withhold_jpeg && frame)
+        if (!osd_withhold_jpeg && frame && !P2_USED_AGAIN(used))
             (void)p2_copy_requested_jpeg_frames(
                 ch->source_channel, (const P2SyntheticFrame *)frame);
         __atomic_sub_fetch(&ch->frame_readers, 1, __ATOMIC_RELEASE);
