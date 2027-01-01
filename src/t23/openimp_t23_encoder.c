@@ -710,9 +710,19 @@ int IMP_Encoder_RequestGDR(int channel, int frames)
 
 /* ---- channel bookkeeping (stored like the OEM, no effect here) --------- */
 
-/* The OEM channel thread reuses or skips input frames by this mode when
- * the source is slower than the encoder; OpenIMP paces every channel at
- * its frame rate instead, so the mode is only kept. */
+/* Read for every frame by p2_used_pick (openimp_p2_encoder.c); set: the attribute of CreateChn */
+void openimp_t23_enc_frm_used(int channel, IMPEncoderAttrFrmUsed *attr, int set)
+{
+    if (!valid_channel(channel))
+        return;
+    pthread_mutex_lock(&extra_lock);
+    if (set)
+        extras[channel].frm_used = *attr;
+    else
+        *attr = extras[channel].frm_used;
+    pthread_mutex_unlock(&extra_lock);
+}
+
 int IMP_Encoder_SetChnFrmUsedMode(int channel,
                                   const IMPEncoderAttrFrmUsed *attr)
 {

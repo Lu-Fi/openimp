@@ -1320,3 +1320,6 @@ Vendor: libimp 1.3.0 `H264E_T21_SliceInit` writes the visible size minus 1 (0x04
 Why: a decoder predicts from whole macroblocks. A vector into the rows below the visible picture reads decoded pixels there and repeated edge pixels in the core, and the last rows drift until the next IDR. Derived from the standard and the command lists; the camera comparison is owed. Test: tests/t30 t23_stock_list_test.
 ### 6.x (#2719) T21 / T23 / T30 `SetSuperFrameCfg` mode NONE (2027-01-01)
 Stock ignores `superFrmMode` and codes pictures above the given limits again even with `IMP_RC_SUPERFRM_NONE` (T23 1.3.0 `i264e_ratecontrol_init` 0x40d8c writes the constant 2). OpenIMP codes nothing again in this mode, as the header describes it and as on T10 / T20. Guard: `helix_encoder_test`.
+
+### 6.x (#2719) `SetChnFrmUsedMode`: time stamps and second SKIP picture (2027-01-01)
+Cadence as stock. Stock gives all pictures of a REUSED group the time stamp of the first frame (T23 1.3.0 0x4a86c); OpenIMP uses the time of the frame each picture stands for, so the stamps keep rising. In SKIP mode stock codes the first buffer of the group a second time after it was unlocked once (one `VBMLockFrameByVaddr`, two pictures); OpenIMP codes the second frame itself. Guard: `frm_used_test`.

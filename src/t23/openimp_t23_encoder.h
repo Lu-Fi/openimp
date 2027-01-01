@@ -55,6 +55,8 @@ int openimp_t23_enc_fisheye(int channel);
  * loss threshold, initial QP, GDR, fisheye ...).  Weak: tests of the P2
  * encoder link without openimp_t23_encoder.c. */
 void openimp_t23_enc_chn_reset(int channel) __attribute__((weak));
+/* The words of IMP_Encoder_SetChnFrmUsedMode: read, or set from the attribute of CreateChn */
+void openimp_t23_enc_frm_used(int channel, IMPEncoderAttrFrmUsed *attr, int set) __attribute__((weak));
 /* IMP_Encoder_SetMultiSectionMode: the section window in bytes that an
  * H.264 channel created now uses (0 = whole pictures). */
 uint32_t openimp_t23_enc_section_bytes(void);
