@@ -16,6 +16,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -385,6 +386,14 @@ static void inv_test(const IMPFSChnAttr *attr)
     assert(IMP_FrameSource_DisableChn(0) == 0);
     assert(IMP_FrameSource_DestroyChn(0) == 0);
     assert(OpenIMP_FrameSource_RegisterSink(DEV_ID_ENC, 0, NULL, NULL) == 0);
+}
+
+/* #1823: the capture thread asks for SCHED_RR at the highest priority, as vendor 2.2.0 (0x26b08, "Framesource-N") */
+static volatile unsigned n_rt;
+int pthread_setschedparam(pthread_t t, int policy, const struct sched_param *p)
+{
+    n_rt += pthread_equal(t, pthread_self()) && policy == SCHED_RR && p->sched_priority == sched_get_priority_max(SCHED_RR);
+    return 0;
 }
 
 static void requeue_test(const IMPFSChnAttr *attr)
@@ -806,6 +815,7 @@ int main(void)
     CHECK(bad_cancel == 0 && bad_join == 0, "%d stale cancels, %d stale joins", bad_cancel, bad_join);
 
     requeue_test(&a);
+    CHECK(n_rt >= 1, "%u capture threads at SCHED_RR", n_rt);
     inv_test(&a);
     bind_source_test(&a);
     late_node_test(&a);

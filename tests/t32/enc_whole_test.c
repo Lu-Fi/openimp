@@ -6,8 +6,11 @@
  * The real encoder core over the stub layer of enc_lock_layer.c / enc_lock_stubs.c, the engine scripted here. */
 #define _GNU_SOURCE
 #include <malloc.h>
+#include <pthread.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
@@ -39,6 +42,22 @@ static void sleep_ms(unsigned ms)
     nanosleep(&ts, NULL);
 }
 
+/* #1823: the engine's two section halves (T32).  A stop fills the half with the picture's next bytes; the release hands
+ * the half back and the engine writes over it at once. */
+static uint8_t *half_va[2];
+static const uint8_t *pic_raw;                  /* the picture as the engine writes it, NULL: no data */
+static unsigned escaped, escaped_at_set;        /* bytes through the escape copy: all / before the last release */
+
+static void half_data(uint32_t len)
+{
+    uint32_t sec = sec_kb * 1024u, k = at, n;
+
+    if (!pic_raw || !sec || k * sec >= len)
+        return;
+    n = len - k * sec < sec ? len - k * sec : sec;
+    memcpy(half_va[k & 1u], pic_raw + k * sec, n);
+}
+
 static void result(T32VpuResult *r)
 {
     if (engine_ms)
@@ -48,6 +67,7 @@ static void result(T32VpuResult *r)
         r->rc = step[at].rc;
         r->status = step[at].status;
         r->output_len = step[at].len;
+        half_data(r->output_len);
     } else {
         r->rc = 0x10000001;
     }
@@ -86,7 +106,14 @@ int OpenIMP_T32_VpuWaitBsFull(T32VpuChannel *c, T32VpuResult *r)
         c->started = 0;
     return 0;
 }
-int OpenIMP_T32_VpuSetBsFull(T32VpuChannel *c) { n_set++; return c->started ? 0 : -1; }
+int OpenIMP_T32_VpuSetBsFull(T32VpuChannel *c)
+{
+    n_set++;
+    escaped_at_set = escaped;
+    if (pic_raw)
+        memset(half_va[(at - 1u) & 1u], 0xa5, sec_kb * 1024u);
+    return c->started ? 0 : -1;
+}
 static uint32_t kb_bytes(void) { return sec_kb ? 2u * sec_kb * 1024u : whole_bytes; }
 void OpenIMP_T32_EncSections(int jpeg, uint32_t jpeg_bs, uint32_t *section_kb, uint32_t *bytes)
 {
@@ -97,8 +124,30 @@ void OpenIMP_T32_EncSections(int jpeg, uint32_t jpeg_bs, uint32_t *section_kb, u
 size_t t33_hera_h264_list(const void *t, uint32_t *list) { (void)t; list[0] = list[1] = 0; return 1; }
 
 #ifndef PLATFORM_T33
-size_t t32_hera_h264_list(const T32HeraH264Pic *p, uint32_t *list) { (void)p; list[0] = list[1] = 0; return 1; }
-size_t t32_h264_escape(uint8_t *dst, const uint8_t *src, size_t len, int *esc) { (void)esc; memcpy(dst, src, len); return len; }
+size_t t32_hera_h264_list(const T32HeraH264Pic *p, uint32_t *list)
+{
+    half_va[0] = (uint8_t *)(uintptr_t)p->bs0;
+    half_va[1] = (uint8_t *)(uintptr_t)p->bs1;
+    list[0] = list[1] = 0;
+    return 1;
+}
+size_t t32_h264_escape(uint8_t *dst, const uint8_t *src, size_t len, int *esc)
+{
+    size_t i, n = 0;
+
+    for (i = 0; i < len; i++) {
+        uint8_t b = src[i];
+
+        if (*esc >= 2 && b <= 3) {
+            dst[n++] = 3;
+            *esc = 0;
+        }
+        dst[n++] = b;
+        *esc = b ? 0 : *esc + 1;
+    }
+    escaped += (unsigned)len;
+    return n;
+}
 #endif
 
 int t32_rc_init(void);
@@ -109,6 +158,18 @@ void t32_rc_free(void);
 void t32_rc_free(void) { }
 int t32_rc_readback(void);
 int t32_rc_readback(void) { return 0; }
+
+/* #1823: the encoder threads ask for SCHED_RR at the highest priority, as vendor 2.2.0 (0x26b08) and 2.0.2.1 (0x2ace8);
+ * here they only say so */
+static volatile unsigned n_rt, n_other;
+int pthread_setschedparam(pthread_t t, int policy, const struct sched_param *p)
+{
+    if (pthread_equal(t, pthread_self()) && policy == SCHED_RR && p->sched_priority == sched_get_priority_max(SCHED_RR))
+        n_rt++;
+    else
+        n_other++;
+    return 0;
+}
 
 static int fails;
 static int last_nal;                    /* type of the last pack of picture(): 5 IDR, 1 P */
@@ -174,6 +235,70 @@ static void nal_is(const char *what, int nal)
     printf("FAIL H.264 %s: %u bytes, NAL %d, want %d (#2499)\n", what, len, last_nal, nal);
 }
 
+#ifndef PLATFORM_T33
+/*
+ * #1823: an H.264 picture in sections.  The engine stands still from a full half until SET_BSFULL_REG, so nothing but
+ * the plain copy runs before it (vendor 2.2.0: 0x6e1f8 memcpy, 0x6eac4 SET_BSFULL_REG, i264e_nal_encode 0x6a140 after
+ * the picture); the stream is the engine's bytes with the emulation prevention, although every released half is
+ * written over.  @dense: three zero words of four, the longest stream; @early: bytes that may be escaped before
+ */
+static void sections(const char *what, uint32_t len, int dense, unsigned early)
+{
+    uint8_t *raw = malloc(len), *want = malloc(len + len / 2u + 1u);
+    uint32_t i, x = 1, nw, at_sl = 0, got = 0;
+    IMPEncoderStream st;
+    int zeros = 0, same = 0;
+
+    if (!raw || !want)
+        exit(2);
+    for (i = 0; i < len; i++) {
+        x = x * 1103515245u + 12345u;
+        raw[i] = dense ? 0u : (x >> 16 & 7u) ? (uint8_t)(x >> 20) : 0u;
+    }
+    raw[0] = 0x9b;
+    raw[len - 1] = 0x80;
+    at = n_run = n_start = n_wait = n_set = 0;
+    nstep = 0;
+    for (i = sec_kb * 1024u; i < len; i += sec_kb * 1024u) {
+        step[nstep].rc = OI_T32_VPU_RET_HERA_BSFULL;
+        step[nstep].status = 0x2;
+        step[nstep++].len = i + 33u < len ? i + 33u : len;
+    }
+    step[nstep].rc = 0;
+    step[nstep].status = 1;
+    step[nstep++].len = len;
+    pic_raw = raw;
+    escaped = escaped_at_set = 0;
+    for (i = 0; i < 400 && !n_start; i++) {
+        if (i % 10 == 0)
+            enc_layer_sink(enc_layer_ctx, 0, &frame);
+        sleep_ms(5);
+    }
+    memset(&st, 0, sizeof(st));
+    if (IMP_Encoder_PollingStream(0, 2000) == 0 && IMP_Encoder_GetStream(0, &st, 0) == 0) {
+        const IMPEncoderPack *k = &st.pack[st.packCount - 1];
+        const uint8_t *out = (const uint8_t *)(uintptr_t)k->virAddr;
+
+        escaped -= len;                         /* counts the encoder's calls only */
+        nw = (uint32_t)t32_h264_escape(want, raw, len, &zeros);
+        got = k->length;
+        at_sl = got > nw ? got - nw : 0u;       /* a slice header in front */
+        same = got >= nw && at_sl < 64 && memcmp(out + at_sl, want, nw) == 0;
+        (void)IMP_Encoder_ReleaseStream(0, &st);
+    }
+    pic_raw = NULL;
+    if (!same)
+        fails++;
+    printf("%s %s: the stream is the picture (%u bytes of %u, %u releases)\n", same ? "ok  " : "FAIL", what, got, len, n_set);
+    if (!n_set || escaped_at_set > early)
+        fails++;
+    printf("%s ... %u bytes escaped while the engine waits, at most %u\n", n_set && escaped_at_set <= early ? "ok  " : "FAIL",
+           escaped_at_set, early);
+    free(raw);
+    free(want);
+}
+#endif
+
 #define SCRIPT(...) do { static const struct { long rc; uint32_t status, len; } s_[] = { __VA_ARGS__ }; \
                          memcpy(step, s_, sizeof(s_)); nstep = sizeof(s_) / sizeof(s_[0]); } while (0)
 
@@ -205,6 +330,14 @@ static int channel(int chn, int prof, uint32_t kb)
         return -1;
     }
     return 0;
+}
+
+static void rt_is(const char *what, unsigned want)
+{
+    int ok = n_rt == want && !n_other;
+
+    fails += !ok;
+    printf("%s %s: %u encoder threads at SCHED_RR, want %u (#1823)\n", ok ? "ok  " : "FAIL", what, n_rt, want);
 }
 
 static void drop(int chn)
@@ -301,6 +434,15 @@ static int t32_jpeg(void)
     if (IMP_Encoder_SetMaxStreamCnt(0, 2) != 0 || channel(0, IMP_ENC_PROFILE_AVC_MAIN, 0))
         return 2;
     late_frames();
+    rt_is("JPEG and H.264", 2);
+    drop(0);
+    buf_size = 2000000;
+    if (channel(0, IMP_ENC_PROFILE_AVC_MAIN, 250))
+        return 2;
+    sections("H.264 in 3 sections", 600000, 0, 0);
+    sections("H.264 in 5 sections, the longest stream", 1200000, 1, 0);
+    sections("H.264 that ends with a half", 512000, 0, 0);
+    sections("H.264 over two thirds of the slot", 1500000, 0, 1280000);
     drop(0);
     return 0;
 }
@@ -333,6 +475,7 @@ int main(void)
         return 2;
     SCRIPT({ 0, 0x1, 4000 });
     expect("JPEG, mode off", picture(0), 1, 1, 0, 0, 0);
+    rt_is("T33 JPEG", 1);
     SCRIPT({ OI_T32_VPU_RET_JPEG_BSLESS, 0x3, 0 });
     expect("JPEG, mode off, over the limit: one run, the frame goes back", picture(0), 0, 1, 0, 0, 0);
     SCRIPT({ 0, 0x1, 4000 });

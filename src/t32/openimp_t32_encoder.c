@@ -30,9 +30,10 @@
  *   frame              the picture's command list (openimp_t32_hera.c),
  *                      FLUSH_CACHE (write back), CHANNEL_START on radix0, then
  *                      CHANNEL_WAIT_BSFULL_COMPLETE: each full 250 KiB half
- *                      (VPU_RET_HERA_BSFULL) is escaped into the slot and
+ *                      (VPU_RET_HERA_BSFULL) is copied onto the slot and
  *                      CHANNEL_SET_BSFULL_REG lets the engine go on, the end
- *                      of the picture gives the last part; the engine's 48
+ *                      of the picture gives the last part, then the emulation
+ *                      prevention bytes are added; the engine's 48
  *                      statistics registers are read back (WOR_VPU_REG) as the
  *                      vendor does and fed to the rate control (#295)
  *   GetStream          IDR: SPS, PPS, IDR slice (3 packs); P: the slice
@@ -67,6 +68,7 @@
 #include "imp_log_int.h"
 #include "openimp_mono_cond.h"
 #include "core/thread_name.h"
+#include "t32/openimp_t32_rt.h"
 #include "t32/openimp_t32_fs.h"
 #include "t32/openimp_t32_h264.h"
 #include "t32/openimp_t32_h265.h"
@@ -975,13 +977,36 @@ static inline int sec_take(struct t32_enc_chn *e, uint8_t *out, uint32_t cap, ui
     return 0;
 }
 
-/* the same for H.264 / H.265; the T32 HERA leaves the emulation prevention to us */
+/*
+ * #1823: section bytes on the slot as the engine wrote them.  The T32 HERA leaves the emulation prevention to us, and it
+ * stands still from a full half until SET_BSFULL_REG: vendor 2.2.0 invalidates the half (0x69f78), copies it with one
+ * memcpy (0x6e1f8, call 0x6e5ac), sends SET_BSFULL_REG (0x6eac4, H.265 0x73f6c) and adds the bytes after the picture
+ * (i264e_nal_encode, 0x6a140).  The half is copied completely before its release, so the engine never writes over
+ * bytes we still need.
+ */
+struct hera_raw {
+    uint32_t off, len;
+};
+
+/* the raw bytes escaped onto the slot after @at; they lie far enough behind it to be read before they are written over */
+static void raw_escape(uint8_t *out, uint32_t *at, struct hera_raw *raw, int *esc)
+{
+#ifndef PLATFORM_T33
+    if (raw->len)
+        *at += (uint32_t)t32_h264_escape(out + *at, out + raw->off, raw->len, esc);
+#else
+    (void)out; (void)at; (void)esc;
+#endif
+    raw->len = 0;
+}
+
+/* the same for H.264 / H.265 */
 static int h264_take(struct t32_enc_chn *e, uint8_t *out, uint32_t cap, uint32_t *at,
-                     uint32_t from, uint32_t to, int half, int *esc)
+                     uint32_t from, uint32_t to, int half, int *esc, struct hera_raw *raw)
 {
 #ifdef PLATFORM_T33
     /* HERA v1.6: the core added the emulation prevention bytes (SDE bit 7) */
-    (void)esc;
+    (void)esc; (void)raw;
     return sec_take(e, out, cap, at, from, to, half);
 #else
     uint32_t half_bytes = e->avc.section_kb * 1024u, n = to - from;
@@ -991,6 +1016,16 @@ static int h264_take(struct t32_enc_chn *e, uint8_t *out, uint32_t cap, uint32_t
         return -1;
     if (!n)
         return 0;
+    /* at most one byte more for two: a third of the room in front of the raw bytes is enough for all that fit behind */
+    if (!raw->len)
+        raw->off = *at + (cap - *at) / 3u + 8u;
+    if (raw->off + raw->len + n <= cap) {
+        OpenIMP_T32_VpuFlush(src, n, OI_T32_VPU_FLUSH_INV);
+        memcpy(out + raw->off + raw->len, src, n);
+        raw->len += n;
+        return 0;
+    }
+    raw_escape(out, at, raw, esc);      /* a picture of more than two thirds of the slot: section by section */
     if (*at + n + n / 2u + 1u > cap)
         return -1;
     OpenIMP_T32_VpuFlush(src, n, OI_T32_VPU_FLUSH_INV);
@@ -1012,21 +1047,24 @@ static void h264_pack(struct t32_enc_slot *s, uint32_t off, uint32_t len, int ty
 }
 
 static int hera_run(struct t32_enc_chn *e, uint32_t pairs, uint8_t *out, uint32_t cap, uint32_t *at,
-                    int *esc, const uint32_t *stat_regs, unsigned nstats);
+                    int *esc, struct hera_raw *raw, const uint32_t *stat_regs, unsigned nstats);
 
 /* hera_run under the HERA section buffer's lock while it is shared (T33 #391, T32 #743) */
 static int hera_run_shared(struct t32_enc_chn *e, uint32_t pairs, uint8_t *out, uint32_t cap, uint32_t *at,
                            int *esc, const uint32_t *stat_regs, unsigned nstats)
 {
+    struct hera_raw raw = { 0, 0 };
     int rc;
 
     if (e->avc.bs_engine)
         pthread_mutex_lock(&t33_bs[e->avc.bs_engine - 1].lock);
-    rc = hera_run(e, pairs, out, cap, at, esc, stat_regs, nstats);
+    rc = hera_run(e, pairs, out, cap, at, esc, &raw, stat_regs, nstats);
     if (e->avc.bs_engine) {
         t33_bs_guard_check(e);
         pthread_mutex_unlock(&t33_bs[e->avc.bs_engine - 1].lock);
     }
+    if (rc == 0)
+        raw_escape(out, at, &raw, esc);
     return rc;
 }
 
@@ -1579,7 +1617,7 @@ static void h265_pack(struct t32_enc_slot *s, uint32_t off, uint32_t len, int ty
 /* run the engine on a written list: the parts escaped onto the slot after
  * @at; 0, -1 */
 static int hera_run(struct t32_enc_chn *e, uint32_t pairs, uint8_t *out, uint32_t cap, uint32_t *at,
-                    int *esc, const uint32_t *stat_regs, unsigned nstats)
+                    int *esc, struct hera_raw *raw, const uint32_t *stat_regs, unsigned nstats)
 {
     struct t32_h264 *a = &e->avc;
     uint32_t k = 0, sec = a->section_kb * 1024u, n;
@@ -1607,7 +1645,7 @@ static int hera_run(struct t32_enc_chn *e, uint32_t pairs, uint8_t *out, uint32_
          * 256000 byte stop), so each stop takes exactly one full half;
          * a stop before the half is full takes nothing */
         if (r.output_len >= (k + 1u) * sec) {
-            if (h264_take(e, out, cap, at, k * sec, (k + 1u) * sec, (int)(k & 1u), esc) != 0)
+            if (h264_take(e, out, cap, at, k * sec, (k + 1u) * sec, (int)(k & 1u), esc, raw) != 0)
                 full = 1;
             k++;
             a->sections++;
@@ -1633,7 +1671,7 @@ static int hera_run(struct t32_enc_chn *e, uint32_t pairs, uint8_t *out, uint32_
         OpenIMP_T32_VpuReadReg(T33_HERA_ODMA_POS_C, &a->odma_c);
 #endif
     if (r.rc != 0 || !r.output_len || full ||
-        h264_take(e, out, cap, at, k * sec, r.output_len, (int)(k & 1u), esc) != 0) {
+        h264_take(e, out, cap, at, k * sec, r.output_len, (int)(k & 1u), esc, raw) != 0) {
         if (full || r.rc == 0)
             a->overflows++;
         IMP_LOG_ERR(TAG, "HERA picture: result 0x%lx status 0x%x length %u%s", r.rc, r.status,
@@ -1926,6 +1964,7 @@ static void *enc_thread(void *arg)
     struct t32_enc_chn *e = arg;
     openimp_thread_setnamef(e->hevc ? "oimp-h265-%d" : e->h264 ? "oimp-h264-%d" : "oimp-jpeg-%d",
                             chn_no(e));
+    t32_thread_rt();
     pthread_mutex_lock(&enc_lock);
     for (;;) {
         struct t32_enc_grp *g;

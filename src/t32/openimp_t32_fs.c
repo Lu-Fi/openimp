@@ -74,6 +74,7 @@
 #include "imp_log_int.h"
 #include "openimp_framechan_open.h"
 #include "core/thread_name.h"
+#include "t32/openimp_t32_rt.h"
 #include "isp/openimp_isp_mask_size.h"
 #include "t32/openimp_t32_ioctl.h"
 #include "t32/openimp_t32_isp.h"
@@ -1074,6 +1075,7 @@ static void *fs_thread(void *arg)
     int cst, want;
 
     openimp_thread_setnamef("oimp-fs-%d", chn);
+    t32_thread_rt();
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cst);
     while (c->run) {
         T32IocBuffer q;
