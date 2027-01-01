@@ -471,6 +471,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2027-01-01: status: readable-C (driver de-lift) matrix data refreshed (#539)
+
+Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
+
 ## 2026-12-31: Eufy T40XP light box reports, repeats combined (#230)
 
 - The 5000 K and 3000 K reports now include the repeats of the invalid CPU (5000 K) and H.265 (3000 K) rows: both GATE PASS, worse 0, invalid 0 (superseded CPU phase of the first 5000 K runs skipped, user decision 2026-12-31). Feature matrix: the 5000 K CPU rows added (stock 1-client value 23.1 % is one high reading).
