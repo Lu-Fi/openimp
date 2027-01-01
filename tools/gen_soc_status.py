@@ -186,43 +186,46 @@ def step_info(e, plan):
     return "warn", f"Step {L} {names[L]}: {st['state']}", "ABCDE".index(L) + 1
 
 
-def box_info(rep):
+def box_words(r):
+    if r["worse"]:
+        return "bad", f'{r["worse"]} row{"" if r["worse"] == 1 else "s"} worse than stock'
+    if r["invalid"]:
+        return "warn", f'no row worse than stock, {r["invalid"]} rows not valid: run again'
+    return ("ok", "no row worse than stock") if r["passed"] else ("warn", "not passed")
+
+
+def box_info(rep, note=None):
+    if note:
+        return "warn", "Box: " + note["text"], sorted((rep or {}).values(), key=lambda r: r["lamp"]) or None
     if not rep:
-        return "na", "No rated box run", None
+        return "na", "Box: no rated run", None
     runs = sorted(rep.values(), key=lambda r: r["lamp"])
-    if all(r["passed"] and r["worse"] == 0 for r in runs):
-        kind, txt = "ok", "Box: pass"
-    elif any(r["worse"] for r in runs):
-        kind, txt = "bad", "Box: worse rows"
-    else:
-        kind, txt = "warn", "Box: not passed"
-    return kind, txt, runs
+    kinds = [box_words(r)[0] for r in runs]
+    if "bad" in kinds:
+        return "bad", "Box: rows worse", runs
+    if "warn" in kinds:
+        return "warn", "Box: rerun needed", runs
+    return "ok", "Box: no row worse", runs
 
 
-def soak_info(sk, soc):
-    if sk is None:
-        return "na", "Soak: not measured", None
-    cams = sk["by"].get(soc, [])
-    live = [c for c in cams if c.get("online")]
-    if not cams:
-        return "na", "Soak: no camera", None
-    if not live:
-        last = max((c.get("last_sample") or "" for c in cams), default="")
-        return "na", "Soak: not running" + (f" (last sample {last[:10]})" if last else ""), cams
-    best = max(live, key=lambda c: c.get("stable_days") or 0)
-    d = best.get("stable_days") or 0
-    kind = "ok" if d >= 3 and not best.get("unplanned_reboots") else "warn"
-    return kind, f"Soak: running, {d:.1f} d since last reset", cams
+def soak_info(sk, soc, e):
+    p = e["soak"]["passed"]
+    live = [c for c in (sk or {"by": {}})["by"].get(soc, []) if c.get("online")]
+    run = max(live, key=lambda c: c.get("stable_days") or 0) if live else None
+    if run:
+        return "warn", f"Soak: running {run.get('stable_days') or 0:.1f} d" + (", one passed" if p else ""), run
+    if p:
+        return "ok", f"Soak: passed {p['end'][:10]}", None
+    return "na", "Soak: no passed soak on record", None
 
 
 def issue_info(st):
     if st is None:
         return "na", "Issues: not measured"
-    hm = len(st["by"]["critical"]) + len(st["by"]["high"])
-    if hm:
-        return "bad", f"{hm} open high/critical"
-    med = len(st["by"]["medium"])
-    return ("warn", f"{med} open medium") if med else ("ok", "No open high/medium")
+    h = len(st["by"]["critical"]) + len(st["by"]["high"])
+    m = len(st["by"]["medium"])
+    txt = f"Issues: {h} high, {m} medium open"
+    return ("bad" if h else "warn" if m else "ok"), txt
 
 
 # ---------- html ----------
@@ -240,7 +243,7 @@ header.top .wrap{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;min
 h1{font-size:1.5em;margin:20px 0 4px;line-height:1.25}h2{font-size:1.1em;margin:0 0 8px}
 .mut{color:var(--mut)}.small{font-size:.86em}
 .card,.sec{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:12px 16px;margin:12px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin:12px 0}.grid .card{margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin:12px 0}.grid .card{margin:0}
 .card h2 a{color:var(--fg)}
 .b{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:1px 10px 1px 4px;font-size:.84em;font-weight:600;margin:2px 4px 2px 0;border:1px solid transparent}
 .b i{font-style:normal;font-size:.78em;min-width:1.6em;text-align:center;border-radius:999px;padding:0 4px;background:currentColor}
@@ -248,6 +251,7 @@ h1{font-size:1.5em;margin:20px 0 4px;line-height:1.25}h2{font-size:1.1em;margin:
 .b.ok{color:var(--ok);background:var(--ok-soft);border-color:var(--ok)}.b.warn{color:var(--warn);background:var(--warn-soft);border-color:var(--warn)}
 .b.bad{color:var(--bad);background:var(--bad-soft);border-color:var(--bad)}.b.na,.b.plan{color:var(--plan);background:var(--plan-soft);border-color:var(--plan)}
 .steps{display:flex;gap:4px;margin:8px 0}.steps span{flex:1;text-align:center;font-size:.78em;padding:2px 0;border-radius:6px;border:1px solid var(--line);color:var(--mut)}
+.steps.sm{margin:4px 0 6px}.steps.sm span{font-size:.72em;padding:0}.steps span.done{background:var(--plan-soft);color:var(--fg)}
 .steps span.on{background:var(--acc-soft);color:var(--acc);border-color:var(--acc);font-weight:700}
 .three{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin:12px 0}.three .card{margin:0}
 .three h2{font-size:.95em;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
@@ -278,17 +282,22 @@ def summary(ctx, soc):
     e = ctx["data"]["chips"][soc]
     plan = ctx["data"]["plan"]
     st = ctx["issues"] and issue_stats(ctx["issues"], soc)
-    sk, bk = step_info(e, plan), box_info(ctx["lb"].get(soc))
-    return {"e": e, "step": sk, "box": bk, "soak": soak_info(ctx["soak"], soc), "iss": issue_info(st), "st": st}
+    sk, bk = step_info(e, plan), box_info(ctx["lb"].get(soc), e.get("box_note"))
+    return {"e": e, "step": sk, "box": bk, "soak": soak_info(ctx["soak"], soc, e), "iss": issue_info(st), "st": st}
 
 
 def asof_box(runs):
     return max(r["date"] for r in runs) if runs else ""
 
 
-def steps_html(n, plan):
-    return '<div class="steps" role="img" aria-label="plan step">' + "".join(
-        f'<span class="{"on" if i + 1 == n else ""}">{s[0]} {esc(s[1])}</span>' for i, s in enumerate(plan["steps"])) + "</div>"
+def bar_html(n, plan, small=False):
+    cls = "steps sm" if small else "steps"
+    return f'<div class="{cls}" role="img" aria-label="plan step: {"none started" if n == 0 else "in step " + "ABCDE"[n - 1]}">' + "".join(
+        f'<span class="{"on" if i + 1 == n else "done" if i + 1 < n else ""}">{s[0]}{"" if small else " " + esc(s[1])}</span>' for i, s in enumerate(plan["steps"])) + "</div>"
+
+
+def ml_text(m):
+    return f'{m["functions"]} functions / {num(m["lines"])} lines'
 
 
 def overview(ctx):
@@ -298,20 +307,20 @@ def overview(ctx):
     for soc in order:
         s = summary(ctx, soc)
         e = s["e"]
-        last = commits(ctx["otx"], e["driver_dirs"], 1)
-        lastt = esc(last[0][0]) if last else "not measured"
-        hi = "not measured" if s["st"] is None else f'{len(s["st"]["by"]["critical"]) + len(s["st"]["by"]["high"])} high/critical, {len(s["st"]["by"]["medium"])} medium, {s["st"]["open"]} open in total'
-        m = e["machine_like"]
-        cards.append(f'<div class="card"><h2><a href="{soc.lower()}.html">{soc}</a> <span class="mut small">plan group {e["plan_order"]} ({esc(e["plan_group"])})</span></h2>'
-                     f'{badge(*s["step"][:2])}{badge(*s["box"][:2])}{badge(*s["soak"][:2])}{badge(*s["iss"])}'
-                     f'<dl><dt>Open issues</dt><dd>{esc(hi)}</dd><dt>Machine-like functions</dt><dd>{m["functions"]} <span class="src">(count {esc(m["date"])})</span></dd>'
-                     f'<dt>Last driver change</dt><dd>{lastt}</dd></dl><a href="{soc.lower()}.html">Details</a></div>')
+        st = e["step"]
+        stline = "not started" if st.get("letter") is None else esc(st["state"])
+        cards.append(f'<div class="card"><h2><a href="{soc.lower()}.html">{soc}</a> <span class="mut small">{stline}</span></h2>'
+                     f'{bar_html(s["step"][2], plan, True)}'
+                     f'{badge(*s["box"][:2])}{badge(*s["soak"][:2])}{badge(*s["iss"])}'
+                     f'<div class="small mut">Machine-like: {e["machine_like"]["functions"]} fn / {num(e["machine_like"]["lines"])} lines</div></div>')
+    prep = ctx["data"].get("preparation")
     body = ('<h1>Status per chip</h1><p class="mut">How far is each chip on the chip-by-chip plan, what is missing, does it run stable. '
             'Every value names its source and date on the chip page. Unknown values say <b>not measured</b>, they are never shown as good.</p>'
-            '<div class="sec small"><b>Reading the badges</b> &ndash; every badge has a word, not only a colour: '
-            f'{badge("ok", "OK")}{badge("warn", "Partly / open")}{badge("bad", "Worse / high issues")}{badge("na", "Not measured")}{badge("plan", "Not started")}</div>'
+            + (f'<div class="sec small"><b>{esc(prep["text"])}</b> <span class="src">({esc(prep["date"])})</span></div>' if prep else "")
+            + '<div class="sec small"><b>Badges</b> carry a word, not only a colour: '
+            f'{badge("ok", "OK")}{badge("warn", "Partly / open")}{badge("bad", "Worse / high issues")}{badge("na", "Not measured")}</div>'
             f'<div class="grid">{"".join(cards)}</div>'
-            '<p class="src">Plan steps: ' + esc("; ".join(f"{a} {b}" for a, b, _ in plan["steps"])) + '. Sources: public issues of the project, light-box reports (lightbox/), the soak summary, the open-tx-isp source tree and docs/status/soc-status.json.</p>')
+            '<p class="src">Chips are in plan order. Steps: ' + esc("; ".join(f"{a} {b}" for a, b, _ in plan["steps"])) + '. Sources: public issues, light-box reports (lightbox/), the soak summary, the open-tx-isp source tree and docs/status/soc-status.json.</p>')
     return page("OpenIMP status per chip", body)
 
 
@@ -319,59 +328,71 @@ def chip_page(ctx, soc):
     s = summary(ctx, soc)
     e, st, plan = s["e"], s["st"], ctx["data"]["plan"]
     m = e["machine_like"]
-    # first screen
     box_runs = s["box"][2]
+    share = e.get("result_test_share")
+    flows = ctx["flow"]
     miss = []
     if e["step"].get("letter") is None:
         miss.append("Plan step A (secure) has not started.")
-    if m:
-        miss.append(f'{m["functions"]} function{"" if m["functions"] == 1 else "s"} still look{"s" if m["functions"] == 1 else ""} machine-made ({m["lines"]} lines, counted {esc(m["date"])}).')
-    share = e.get("result_test_share")
+    else:
+        miss.append(f'Plan step {e["step"]["letter"]}: {esc(e["step"]["state"])}.')
+    miss.append(f'{m["functions"]} function{"" if m["functions"] == 1 else "s"} still look machine-made ({num(m["lines"])} lines, counted {esc(m["date"])}).')
     miss.append(f'Result tests run {share["percent"]} % of the stock code (measured {esc(share["date"])}).' if share else "Share of stock code run by result tests: not measured.")
-    flows = ctx["flow"]
     if flows is not None and soc not in flows:
         miss.append("No flow test for this chip yet.")
     if st and (st["by"]["critical"] or st["by"]["high"]):
         miss.append(f'{len(st["by"]["critical"]) + len(st["by"]["high"])} open high/critical issues.')
     first = (f'<h1>{soc} status</h1><p class="mut">Test camera: {esc(e["test_camera"])}. Plan group {e["plan_order"]} of 8 ({esc(e["plan_group"])}).</p>'
-             f'<div class="three"><div class="card"><h2>How far</h2><p class="big">{esc(s["step"][1])}</p>{steps_html(s["step"][2], plan)}'
-             f'<p>Flow test (emulator): <b>{"not measured" if flows is None else ("present" if soc in flows else "absent")}</b></p><p class="src">Source: plan, set {esc(e["step"]["date"])}. {esc(e["step"]["source"])}</p></div>'
+             f'<div class="three"><div class="card"><h2>How far</h2><p class="big">{esc(s["step"][1])}</p>{bar_html(s["step"][2], plan)}'
+             f'<p>Flow test (emulator): <b>{"not measured" if flows is None else ("present" if soc in flows else "absent")}</b></p>'
+             f'<p class="src">Source: plan, set {esc(e["step"]["date"])}. {esc(e["step"]["source"])}</p></div>'
              f'<div class="card"><h2>What is missing</h2><ul>{"".join(f"<li>{x}</li>" for x in miss)}</ul></div>'
              f'<div class="card"><h2>Runs stable?</h2><p>{badge(*s["box"][:2])}</p><p>{badge(*s["soak"][:2])}</p><p>{badge(*s["iss"])}</p></div></div>')
-    # light box
+    # 1 picture result
+    note = e.get("box_note")
+    boxh = f'<p><b>{esc(note["text"][0].upper() + note["text"][1:])}</b> <span class="src">({esc(note["date"])})</span>. Last rated runs below.</p>' if note else ""
     if box_runs:
-        li = "".join(f'<li>{r["lamp"]} K, {esc(r["date"])}: {"pass" if r["passed"] else "not passed"}, better {r["better"]} / equal {r["equal"]} / worse {r["worse"]} / invalid {r["invalid"]}'
-                     f'{" (re-rated)" if r["rerated"] else ""} &ndash; <a href="../lightbox/{esc(r["file"])}">report</a></li>' for r in box_runs)
-        boxh = f'<ul>{li}</ul><p class="src">Source: light-box reports (json next to each report), newest per lamp colour, as of {esc(asof_box(box_runs))}. Camera: {esc(e["test_camera"])}.</p>'
-    else:
+        li = ""
+        for r in box_runs:
+            k, w = box_words(r)
+            li += (f'<li>{r["lamp"]} K, {esc(r["date"])}: {badge(k, w)} better {r["better"]} / equal {r["equal"]}'
+                   f'{" (re-rated)" if r["rerated"] else ""} &ndash; <a href="../lightbox/{esc(r["file"])}">report</a></li>')
+        boxh += f'<ul>{li}</ul><p class="src">Source: light-box reports (json next to each report), newest per lamp colour, as of {esc(asof_box(box_runs))}. Camera: {esc(e["test_camera"])}. Vendor and open stack measured in the same box.</p>'
+    elif not note:
         boxh = '<p>No rated light-box run for this chip: <b>open</b>.</p>'
-    # soak
-    cams = s["soak"][2]
-    if ctx["soak"] is None:
-        sh = "<p>Soak data not available: <b>not measured</b>.</p>"
-    elif not cams:
-        sh = "<p>No soak camera for this chip: <b>open</b>.</p>"
+    # 2 stability
+    so = e["soak"]
+    lines = []
+    if so["passed"]:
+        p = so["passed"]
+        lines.append(f'<li><b>Passed</b>: 72 h without reset, ended {esc(p["end"][:10])} ({p["hours"]} h), version {esc(p["image"])}. <span class="src">Source: {esc(p["source"])}.</span></li>')
     else:
-        live = [c for c in cams if c.get("online")]
-        rows = (f'<li>{len(cams)} camera(s) on the fleet list for this chip, {len(live)} online now</li>'
-                f'<li>longest time without reset among the online ones: {max([c.get("stable_days") or 0 for c in live], default=0):.1f} d</li>'
-                f'<li>unplanned resets counted over all of them: {sum(c.get("unplanned_reboots", 0) for c in cams)}; '
-                f'kernel oops counter (sum): {sum(c.get("oops", 0) for c in cams)}</li>'
-                f'<li>newest sample: {esc(max((c.get("last_sample") or "" for c in cams), default="")[:16] or "none")}</li>')
-        sh = f'<ul>{rows}</ul><p class="src">Source: soak sampler summary, as of {esc(ctx["soak"]["asof"])}. A pass needs 72 h without reset.</p>'
-    # issues
+        lines.append("<li>No passed soak on record.</li>")
+    run = s["soak"][2]
+    if ctx["soak"] is None:
+        lines.append("<li>Running now: not measured.</li>")
+    elif run:
+        lines.append(f'<li>Running now: {run.get("stable_days") or 0:.1f} d without reset (a pass needs 3 d). <span class="src">As of {esc(ctx["soak"]["asof"])}.</span></li>')
+    else:
+        lines.append("<li>No soak running now.</li>")
+    iss = {i["n"]: i for i in (ctx["issues"] or [])}
+    for n in so["unexplained"]:
+        ti = esc(scrub(iss[n]["title"])) if n in iss else "unexplained reset"
+        lines.append(f'<li>Known unexplained reset: <a href="https://github.com/{REPO}/issues/{n}">#{n}</a> {ti}</li>')
+    sh = f'<ul>{"".join(lines)}</ul>'
+    # 3 issues
     if st is None:
         ih = "<p>Issue data not available: <b>not measured</b>.</p>"
     else:
-        cnt = " &middot; ".join(f'{k} {len(v)}' for k, v in st["by"].items())
         lst = ""
         for sv in ("critical", "high", "medium"):
             if st["by"][sv]:
                 lst += f'<h3 class="small">Open {sv} ({len(st["by"][sv])})</h3><ul>' + "".join(
                     f'<li><a href="{esc(i["url"])}">#{i["n"]}</a> {esc(scrub(i["title"]))}</li>' for i in sorted(st["by"][sv], key=lambda i: i["n"])) + "</ul>"
-        ih = (f'<p>Open {st["open"]} ({cnt}), closed {st["closed"]}.</p>{lst or "<p>No open critical/high/medium issues.</p>"}'
-              f'<p class="src">Source: count of the public issues with label soc:{soc} (issue list API). Issues without a soc label are not counted.</p>')
-    # code
+        ih = (f'<p>Open {st["open"]}: high/critical {len(st["by"]["critical"]) + len(st["by"]["high"])}, medium {len(st["by"]["medium"])}, '
+              f'low {len(st["by"]["low"])}, unrated {len(st["by"]["unrated"])}. Closed {st["closed"]}.</p>{lst or "<p>No open critical/high/medium issues.</p>"}'
+              f'<p class="src">Source: public issues with label soc:{soc} (issue list API). Issues without a soc label are not counted.</p>')
+    # 4 code
     files = code_info(ctx["otx"], e["driver_dirs"])
     if files is None:
         ch = "<p>Source tree not read: <b>not measured</b>.</p>"
@@ -383,12 +404,14 @@ def chip_page(ctx, soc):
     fl = "not measured" if flows is None else ("present" if soc in flows else "absent")
     ch += f'<dl><dt>Flow test (emulator)</dt><dd>{fl}</dd>'
     ch += f'<dt>Result-test share of stock code</dt><dd>{(str(share["percent"]) + " % <span class=src>(" + esc(share["source"]) + ", " + esc(share["date"]) + ")</span>") if share else "not measured"}</dd>'
-    ch += f'<dt>Machine-like functions</dt><dd>{m["functions"]} in {num(m["lines"])} lines <span class="src">({esc(m["source"])}, {esc(m["date"])})</span></dd></dl>'
+    ch += f'<dt>Machine-like functions</dt><dd>{ml_text(m)} <span class="src">({esc(m["source"])}, {esc(m["date"])})</span></dd></dl>'
     com = commits(ctx["otx"], e["driver_dirs"])
     cl = ("<p>not measured</p>" if com is None else "<ul>" + "".join(f'<li>{esc(d)} <code>{esc(h)}</code> {esc(scrub(t)[:110])}</li>' for d, h, t in com) + "</ul>")
     notes = "".join(f"<li>{esc(n)}</li>" for n in e["notes"])
-    body = (first + f'<div class="sec"><h2>Light box (vendor vs open)</h2>{boxh}</div><div class="sec"><h2>Soak</h2>{sh}</div>'
-            f'<div class="sec"><h2>Issues</h2>{ih}</div><div class="sec"><h2>Code and tests</h2>{ch}<h3 class="small">Last driver changes</h3>{cl}'
+    body = (first + f'<div class="sec"><h2>1. Picture result (light box, vendor vs open)</h2>{boxh}</div>'
+            f'<div class="sec"><h2>2. Stability (72 h soak)</h2>{sh}</div>'
+            f'<div class="sec"><h2>3. Open issues</h2>{ih}</div>'
+            f'<div class="sec"><h2>4. Code and tests</h2>{ch}<h3 class="small">Last driver changes</h3>{cl}'
             f'<p class="src">Source: open-tx-isp next, git log of the driver directory.</p></div>'
             + (f'<div class="sec"><h2>Notes</h2><ul>{notes}</ul></div>' if notes else ""))
     return page(f"{soc} status", body)

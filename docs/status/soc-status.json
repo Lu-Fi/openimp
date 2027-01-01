@@ -36,10 +36,10 @@
    "plan_group": "T10 + T20",
    "plan_order": 1,
    "step": {
-    "letter": null,
-    "state": "not started",
+    "letter": "A",
+    "state": "flow test and coverage being built",
     "date": "2027-01-01",
-    "source": "plan decided 2027-01-01, no group started yet"
+    "source": "main, 2027-01-01"
    },
    "test_camera": "Secuplug SP1 (jxh42 sensor)",
    "driver_dirs": [
@@ -47,21 +47,30 @@
    ],
    "result_test_share": null,
    "machine_like": {
-    "functions": 2,
-    "lines": 166,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+    "functions": 4,
+    "lines": 304,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers); the two chips count together"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": {
+     "end": "2026-12-05 22:14",
+     "hours": 72.0,
+     "image": "soak1202 r2",
+     "source": "release-gate soak table"
+    },
+    "unexplained": []
+   }
   },
   "T20": {
    "plan_group": "T10 + T20",
    "plan_order": 1,
    "step": {
-    "letter": null,
-    "state": "not started",
+    "letter": "A",
+    "state": "flow test and coverage being built",
     "date": "2027-01-01",
-    "source": "plan decided 2027-01-01, no group started yet"
+    "source": "main, 2027-01-01"
    },
    "test_camera": "Wyze Cam v2 (jxf23 sensor)",
    "driver_dirs": [
@@ -69,12 +78,23 @@
    ],
    "result_test_share": null,
    "machine_like": {
-    "functions": 1,
-    "lines": 77,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+    "functions": 4,
+    "lines": 304,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers); the two chips count together"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": {
+     "end": "2026-12-08 15:23",
+     "hours": 72.0,
+     "image": "soak1202 r2",
+     "source": "release-gate soak table"
+    },
+    "unexplained": [
+     1142
+    ]
+   }
   },
   "T21": {
    "plan_group": "T21",
@@ -91,12 +111,23 @@
    ],
    "result_test_share": null,
    "machine_like": {
-    "functions": 52,
-    "lines": 5859,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+    "functions": 35,
+    "lines": 1770,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers)"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": {
+     "end": "2026-12-09 21:28",
+     "hours": 72.3,
+     "image": "diag0118 + rstdiag",
+     "source": "release-gate soak table"
+    },
+    "unexplained": [
+     1083
+    ]
+   }
   },
   "T23": {
    "plan_group": "T23",
@@ -113,12 +144,21 @@
    ],
    "result_test_share": null,
    "machine_like": {
-    "functions": 127,
-    "lines": 30773,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+    "functions": 98,
+    "lines": 26480,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers)"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": {
+     "end": "2026-12-06 11:38",
+     "hours": 72.3,
+     "image": "soak1202 r2",
+     "source": "release-gate soak table"
+    },
+    "unexplained": []
+   }
   },
   "T30": {
    "plan_group": "T30",
@@ -135,12 +175,16 @@
    ],
    "result_test_share": null,
    "machine_like": {
-    "functions": 3,
-    "lines": 528,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+    "functions": 4,
+    "lines": 565,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers)"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": null,
+    "unexplained": []
+   }
   },
   "T31": {
    "plan_group": "T31",
@@ -161,12 +205,25 @@
     "source": "emulator run of the flow test; share of stock-driver code that the result tests execute"
    },
    "machine_like": {
-    "functions": 1,
-    "lines": 69,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+    "functions": 0,
+    "lines": 0,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers)"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": {
+     "end": "2026-12-09 12:05",
+     "hours": 72.0,
+     "image": "release-soak-t31-1206",
+     "source": "release-gate soak table"
+    },
+    "unexplained": []
+   },
+   "box_note": {
+    "text": "new run in progress since 2027-01-01",
+    "date": "2027-01-01"
+   }
   },
   "T32": {
    "plan_group": "T32 + T33",
@@ -183,12 +240,16 @@
    ],
    "result_test_share": null,
    "machine_like": {
-    "functions": 7,
-    "lines": 411,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers); T32 and T33 share one row set"
+    "functions": 3,
+    "lines": 127,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers); the two chips count together"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": null,
+    "unexplained": []
+   }
   },
   "T33": {
    "plan_group": "T32 + T33",
@@ -206,12 +267,16 @@
    ],
    "result_test_share": null,
    "machine_like": {
-    "functions": 9,
-    "lines": 478,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers); T32 and T33 share one row set"
+    "functions": 3,
+    "lines": 127,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers); the two chips count together"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": null,
+    "unexplained": []
+   }
   },
   "T40": {
    "plan_group": "T40",
@@ -228,12 +293,16 @@
    ],
    "result_test_share": null,
    "machine_like": {
-    "functions": 162,
-    "lines": 16737,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+    "functions": 86,
+    "lines": 6790,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers)"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": null,
+    "unexplained": []
+   }
   },
   "T41": {
    "plan_group": "T41",
@@ -250,12 +319,25 @@
    ],
    "result_test_share": null,
    "machine_like": {
-    "functions": 238,
-    "lines": 19442,
-    "date": "2026-12-26",
-    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+    "functions": 122,
+    "lines": 8216,
+    "date": "2027-01-01",
+    "source": "count of 2027-01-01 on open-tx-isp b4f3c96c0, text heuristic (register variables, raw memory access, gotos, magic numbers)"
    },
-   "notes": []
+   "notes": [],
+   "soak": {
+    "passed": {
+     "end": "2026-12-14 12:09",
+     "hours": 72.0,
+     "image": "aperto-helix-1278 + d7f9d45",
+     "source": "release-gate soak table"
+    },
+    "unexplained": []
+   }
   }
+ },
+ "preparation": {
+  "text": "Preparation (building plan) is running too.",
+  "date": "2027-01-01"
  }
 }
