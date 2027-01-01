@@ -132,13 +132,18 @@ status-check:
 	python3 tools/apitest/check_coverage.py
 	python3 tools/gen_api_wiki.py --check
 	python3 tools/gen_port_loop.py --check
+	python3 tools/gen_soc_status.py --check
 
 # Host only (needs the soak sampler logs and the camera STATUS files, not CI): daily soak summary, then regenerate the matrix
 status-soak:
 	python3 tools/status_soak.py
 	python3 tools/gen_feature_matrix_html.py
 
-.PHONY: status-check status-soak api-wiki mp-wiki
+# Chip status pages to a local directory (issues from GitHub, OTX_ISP = open-tx-isp checkout): make status-chips OUT=/tmp/site/status OTX_ISP=../open-tx-isp
+status-chips:
+	python3 tools/gen_soc_status.py $(OUT) $(if $(OTX_ISP),--otx $(OTX_ISP))
+
+.PHONY: status-chips status-check status-soak api-wiki mp-wiki
 
 # API reference pages of the wiki (ISP, FrameSource, Encoder) from include/, docs/api_evidence.json and docs/api_reference/*.yaml
 # into a wiki checkout: make api-wiki WIKI_DIR=<openimp.wiki checkout>   (needs PyYAML; tools/gen_api_wiki.py)

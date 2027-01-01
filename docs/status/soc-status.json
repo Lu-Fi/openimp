@@ -1,0 +1,261 @@
+{
+ "_comment": "Hand-kept part of the chip status pages (tools/gen_soc_status.py). Everything else is read automatically. Unknown = null or missing, shown as not measured. Update a value together with its date and source.",
+ "schema": 1,
+ "plan": {
+  "source": "chip-by-chip plan, decided 2027-01-01",
+  "steps": [
+   [
+    "A",
+    "Secure",
+    "result tests, blind spots measured, found faults fixed, light-box baseline"
+   ],
+   [
+    "B",
+    "Order",
+    "move code into topic files, nothing else"
+   ],
+   [
+    "C",
+    "Separate",
+    "real boundaries per topic"
+   ],
+   [
+    "D",
+    "Translate",
+    "rewrite remaining machine-like functions readably, delete dead code"
+   ],
+   [
+    "E",
+    "Finish",
+    "full run, camera, light box, 72 h soak, issues and docs closed"
+   ]
+  ]
+ },
+ "chips": {
+  "T10": {
+   "plan_group": "T10 + T20",
+   "plan_order": 1,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "Secuplug SP1 (jxh42 sensor)",
+   "driver_dirs": [
+    "t10"
+   ],
+   "result_test_share": null,
+   "machine_like": {
+    "functions": 2,
+    "lines": 166,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+   },
+   "notes": []
+  },
+  "T20": {
+   "plan_group": "T10 + T20",
+   "plan_order": 1,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "Wyze Cam v2 (jxf23 sensor)",
+   "driver_dirs": [
+    "t20"
+   ],
+   "result_test_share": null,
+   "machine_like": {
+    "functions": 1,
+    "lines": 77,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+   },
+   "notes": []
+  },
+  "T21": {
+   "plan_group": "T21",
+   "plan_order": 2,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "Victure PC420 (jxf23 sensor)",
+   "driver_dirs": [
+    "t21"
+   ],
+   "result_test_share": null,
+   "machine_like": {
+    "functions": 52,
+    "lines": 5859,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+   },
+   "notes": []
+  },
+  "T23": {
+   "plan_group": "T23",
+   "plan_order": 3,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "Tapo C500 (sc2336p sensor)",
+   "driver_dirs": [
+    "t23"
+   ],
+   "result_test_share": null,
+   "machine_like": {
+    "functions": 127,
+    "lines": 30773,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+   },
+   "notes": []
+  },
+  "T30": {
+   "plan_group": "T30",
+   "plan_order": 4,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "ABUS camera",
+   "driver_dirs": [
+    "t30"
+   ],
+   "result_test_share": null,
+   "machine_like": {
+    "functions": 3,
+    "lines": 528,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+   },
+   "notes": []
+  },
+  "T31": {
+   "plan_group": "T31",
+   "plan_order": 5,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "Wuuk Y0510 (sc4336p sensor)",
+   "driver_dirs": [
+    "t31"
+   ],
+   "result_test_share": {
+    "percent": 84,
+    "date": "2027-01-01",
+    "source": "emulator run of the flow test; share of stock-driver code that the result tests execute"
+   },
+   "machine_like": {
+    "functions": 1,
+    "lines": 69,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+   },
+   "notes": []
+  },
+  "T32": {
+   "plan_group": "T32 + T33",
+   "plan_order": 6,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "T32 PRJ007 module (gc4653 sensor)",
+   "driver_dirs": [
+    "t32"
+   ],
+   "result_test_share": null,
+   "machine_like": {
+    "functions": 7,
+    "lines": 411,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers); T32 and T33 share one row set"
+   },
+   "notes": []
+  },
+  "T33": {
+   "plan_group": "T32 + T33",
+   "plan_order": 6,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "T33L module (cv2005 sensor)",
+   "driver_dirs": [
+    "t33",
+    "t32"
+   ],
+   "result_test_share": null,
+   "machine_like": {
+    "functions": 9,
+    "lines": 478,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers); T32 and T33 share one row set"
+   },
+   "notes": []
+  },
+  "T40": {
+   "plan_group": "T40",
+   "plan_order": 7,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "Eufy T40XP (sc830ai sensor)",
+   "driver_dirs": [
+    "t40"
+   ],
+   "result_test_share": null,
+   "machine_like": {
+    "functions": 162,
+    "lines": 16737,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+   },
+   "notes": []
+  },
+  "T41": {
+   "plan_group": "T41",
+   "plan_order": 8,
+   "step": {
+    "letter": null,
+    "state": "not started",
+    "date": "2027-01-01",
+    "source": "plan decided 2027-01-01, no group started yet"
+   },
+   "test_camera": "Cinnado D1 (sc5336 sensor)",
+   "driver_dirs": [
+    "t41"
+   ],
+   "result_test_share": null,
+   "machine_like": {
+    "functions": 238,
+    "lines": 19442,
+    "date": "2026-12-26",
+    "source": "de-lift strategy review 2026-12-26, text heuristic (register variables, raw memory access, gotos, magic numbers)"
+   },
+   "notes": []
+  }
+ }
+}

@@ -17,6 +17,7 @@ on:
       - 'tools/driver_port.py'
       - 'tools/gen_site_index.py'
       - 'tools/gen_port_loop.py'
+      - 'tools/gen_soc_status.py'
       - 'tools/export-check/**'
       - '.github/workflows/matrix-pages.yml'
   issues:
@@ -47,6 +48,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: Lu-Fi/open-tx-isp
+          ref: next
+          path: otx   # driver sizes, flow tests and last commits for the chip status pages
+          fetch-depth: 0
       - name: Install PyYAML
         run: pip install pyyaml
       - name: Refresh the issue cache (state of the public issues)
@@ -69,6 +76,7 @@ jobs:
           cp docs/lightbox/*.webp _site/lightbox/ 2>/dev/null || true   # light-box logo
           cp docs/lightbox/*.json _site/lightbox/ 2>/dev/null || true   # key numbers per run, read for the cam/<alias>.html trend pages
           python3 tools/gen_site_index.py _site/index.html
+          python3 tools/gen_soc_status.py _site/status --otx otx   # no time stamp in the pages; rebuilt every hour from live data, nothing is committed
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
