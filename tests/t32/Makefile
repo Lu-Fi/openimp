@@ -453,6 +453,21 @@ else
 	$(call vendor_hdr_missing,t33 enc-life,T33_HEADERS,T33 2.0.2.1)
 endif
 
+# #2720: SetChnFrmUsedMode skips and repeats frames as the vendor input thread
+.PHONY: enc-used
+check-main: enc-used
+enc-used: enc_used_test.c $(ENC_LOCK_SRC) $(PROJECT_DIR)/src/frm_used.h
+ifneq ($(T32_VUI_HEADERS),)
+	$(call enc_lock_run,t32-used,,$(T32_VUI_HEADERS),enc_used_test.c,)
+else
+	$(call vendor_hdr_missing,t32 enc-used,T32_HEADERS,T32 2.2.0)
+endif
+ifneq ($(T33_VUI_HEADERS),)
+	$(call enc_lock_run,t33-used,-DPLATFORM_T33,$(T33_VUI_HEADERS),enc_used_test.c,)
+else
+	$(call vendor_hdr_missing,t33 enc-used,T33_HEADERS,T33 2.0.2.1)
+endif
+
 # #2409 (review E3-39): T33 section mode off = one CHANNEL_RUN a picture, as vendor 2.0.2.1 (same objects as enc-lock)
 # #1823: the T32 JPEG job limit is the stream slot
 enc-whole: enc_whole_test.c $(ENC_LOCK_SRC)

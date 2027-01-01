@@ -68,6 +68,7 @@
 #include "imp_log_int.h"
 #include "openimp_mono_cond.h"
 #include "core/thread_name.h"
+#include "frm_used.h"
 #include "t32/openimp_t32_rt.h"
 #include "t32/openimp_t32_fs.h"
 #include "t32/openimp_t32_h264.h"
@@ -82,6 +83,7 @@
 #include "t32/openimp_t33_hera_h265.h"
 #include "t32/openimp_t33_sections.h"
 #endif
+void OpenIMP_T32_EncFrmUsed(int encChn, IMPEncoderAttrFrmUsed *attr, int set);   /* SetChnFrmUsedMode */
 int OpenIMP_T32_EncTakeRdBufShareOff(int encChn);    /* openimp_t32_fs_enc_ext.c: SetRdBufShare(0) */
 int OpenIMP_T32_EncJpegMultiSection(void);           /* openimp_t32_fs_enc_ext.c: SetJpegMultiSectionMode */
 void OpenIMP_T32_EncSections(int jpeg, uint32_t jpeg_bs, uint32_t *section_kb, uint32_t *bytes);   /* #784 group 3 */
@@ -257,6 +259,13 @@ struct t32_enc_chn {
      * next channel 0xf1138, #1445); the frame is not kept for it, the channel codes its own copy of the frame words */
     int detached;
     IMPFrameInfo dframe;
+    /* #2720 SetChnFrmUsedMode: the group of frames, the held first frame of it (REUSED), and that this frame is
+     * to be held; the counter under enc_lock, the frame in the channel thread and after it */
+    FrmUsedState used;
+    int used_keep;
+    IMPFrameInfo *used_frame;
+    int used_fs;
+    IMPFrameInfo used_info;
 };
 
 struct t32_enc_grp {
@@ -1959,6 +1968,42 @@ static const IMPFrameInfo *t33_scale_frame(struct t32_enc_chn *e, const IMPFrame
 }
 #endif
 
+/* the held frame goes back; enc_lock is left for the call into the FrameSource */
+static void used_drop_locked(struct t32_enc_chn *e)
+{
+    IMPFrameInfo *f = e->used_frame;
+    int fs = e->used_fs;
+
+    e->used_frame = NULL;
+    if (!f)
+        return;
+    pthread_mutex_unlock(&enc_lock);
+    OpenIMP_FrameSource_UnholdSinkFrame(fs, f, e->used_info.timeStamp);
+    pthread_mutex_lock(&enc_lock);
+}
+
+/*
+ * SetChnFrmUsedMode of an H.264 / H.265 channel that can take this frame (vendor on_encoder_group_data_update, T33
+ * 2.0.2.1 0xde1e8 / 0xdfbc8 and 0xded60 / 0xe06cc): 1 = no picture from it.  The held frame is coded as a detached
+ * copy of its description, so the group does not wait; with the time of the captured frame (the vendor repeats the
+ * first time stamp).  IVDC has no picture in memory: coded as it comes.
+ */
+static int used_skip_locked(struct t32_enc_chn *e, const IMPFrameInfo *frame)
+{
+    IMPEncoderAttrFrmUsed attr;
+    int pick;
+
+    OpenIMP_T32_EncFrmUsed(chn_no(e), &attr, 0);
+    pick = frm_used_pick(&e->used, attr.enable, (uint32_t)attr.frmUsedMode, attr.frmUsedTimes);
+    e->used_keep = pick == FRM_USED_KEEP && frame->phyAddr != OI_T32_IVDC_SRC_Y;
+    if (pick == FRM_USED_AGAIN && e->used_frame) {
+        e->detached = 1;
+        e->dframe = e->used_info;
+        e->dframe.timeStamp = frame->timeStamp;
+    }
+    return pick == FRM_USED_SKIP;
+}
+
 static void *enc_thread(void *arg)
 {
     struct t32_enc_chn *e = arg;
@@ -1985,7 +2030,14 @@ static void *enc_thread(void *arg)
         e->busy = 1;
         e->q_done = 0;
         si = slot_free_locked(e);       /* reserved by the sink */
+        if (e->used_frame && !e->detached)
+            used_drop_locked(e);        /* the mode was changed inside a group */
         pthread_mutex_unlock(&enc_lock);
+        if (e->used_keep && OpenIMP_FrameSource_HoldSinkFrame(fs, frame) == 0) {
+            e->used_frame = frame;
+            e->used_fs = fs;
+            e->used_info = *frame;
+        }
 
         {
             const IMPFrameInfo *ef = frame;
@@ -2065,6 +2117,12 @@ static void *enc_thread(void *arg)
         } else {
             e->errors++;
         }
+        if (ok)
+            frm_used_coded(&e->used);
+        else if (e->h264)
+            e->used.left = 0;           /* vendor: a failed picture ends the group */
+        if (e->used.left <= 0)
+            used_drop_locked(e);
         e->busy = 0;
 #ifdef PLATFORM_T33
         if (e->h264)
@@ -2230,8 +2288,17 @@ static int enc_sink(void *ctx, int fs_chn, IMPFrameInfo *frame)
             e->skipped++;               /* no free stream buffer: GetStream is behind */
             continue;
         }
+        if (e->h264 && used_skip_locked(e, frame)) {
+            e->rate_due = 0;
+            e->skipped++;
+            continue;
+        }
         e->pending = 1;
         e->rate_due = 0;
+        if (e->detached) {              /* #2720: the held frame once more */
+            pthread_cond_signal(&e->work);
+            continue;
+        }
         /* #1442: vendor 2.0.2.1 input thread (0xedba8): a JPEG channel on an IVDC frame (type 3, 0xde854) gets
          * the IVDC source and its thread's semaphore (0xdfadc..0xdfafc) and the group goes on with the next
          * channel and frame (0xde02c) without waiting for the picture; memory frames are coded in the input
@@ -2649,6 +2716,7 @@ int IMP_Encoder_CreateChn(int encChn, IMPEncoderCHNAttr *attr)
         return -1;
     }
     memset(e, 0, sizeof(*e));
+    OpenIMP_T32_EncFrmUsed(encChn, &attr->rcAttr.attrFrmUsed, 1);     /* as in stock: replaces a former Set */
     e->created = 1;                     /* reserved; the rest outside the lock */
     e->q_done = 1;                      /* vendor CreateChn 0xe2ac0: work_done 1 */
     e->attr = *attr;
@@ -2772,6 +2840,8 @@ static void chn_stop_locked(struct t32_enc_chn *e)
     pthread_cond_broadcast(&e->done);
     while (e->pending || e->busy)
         pthread_cond_wait(&e->done, &enc_lock);
+    e->used.left = 0;
+    used_drop_locked(e);                /* the group of SetChnFrmUsedMode ends with the stream */
     if (was) {
         n = t32_encq_stop(&e->q);
         chn_notify_drop_locked(e, n);

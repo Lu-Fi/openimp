@@ -21,6 +21,10 @@ typedef int (*OpenIMP_T32_FrameSink)(void *ctx, int fs_chn, IMPFrameInfo *frame)
 int OpenIMP_FrameSource_RegisterSink(int devID, int grpID, OpenIMP_T32_FrameSink sink, void *ctx);
 /* give back a frame a sink kept (returned 1 for) */
 int OpenIMP_FrameSource_ReleaseSinkFrame(int fs_chn, IMPFrameInfo *frame);
+/* one more holder of a kept frame (#2720 SetChnFrmUsedMode): 0, or -1 for a frame that cannot be held (injected);
+ * given back with Unhold and the time stamp it had (a channel enabled again in between is left alone) */
+int OpenIMP_FrameSource_HoldSinkFrame(int fs_chn, IMPFrameInfo *frame);
+void OpenIMP_FrameSource_UnholdSinkFrame(int fs_chn, IMPFrameInfo *frame, int64_t ts);
 /* source rate of a channel (sensor rate of its last frame, else its outFrmRate) for the encoder drop: 0 or -1 */
 int OpenIMP_FrameSource_SrcRate(int fs_chn, uint32_t *num, uint32_t *den);
 /* stride and UV address of a frame inside a FrameSource joint frame (#784); 0 = not in one */

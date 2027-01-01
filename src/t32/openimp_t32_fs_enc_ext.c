@@ -13,7 +13,7 @@
  * multi-section settings only before the encoder module is up (IMP_System_Init), else 80.
  *
  * What is stored but not yet used by the T32/T33 encoder / FrameSource (matrix cell "cache"):
- * fisheye, read-buffer share, motion quality, QP-group AI, resize mode, frame-used mode, the
+ * fisheye, read-buffer share, motion quality, QP-group AI, resize mode, the
  * HERA / JPEG bitstream sizes and multi-section modes, the YUV alignment, the depth copy type.
  * Joints are applied (#784, openimp_t32_fs_joint.inc).
  */
@@ -273,6 +273,17 @@ int IMP_Encoder_SetChnResizeMode(int encChn, int en)
     enc_ext[encChn].resize = en != 0;
     pthread_mutex_unlock(&ext_lock);
     return 0;
+}
+
+/* read for every frame by the encoder (openimp_t32_encoder.c, src/frm_used.h); set: the attribute of CreateChn */
+void OpenIMP_T32_EncFrmUsed(int encChn, IMPEncoderAttrFrmUsed *attr, int set)
+{
+    pthread_mutex_lock(&ext_lock);
+    if (set)
+        enc_ext[encChn].frm_used = *attr;
+    else
+        *attr = enc_ext[encChn].frm_used;
+    pthread_mutex_unlock(&ext_lock);
 }
 
 int IMP_Encoder_SetChnFrmUsedMode(int encChn, const IMPEncoderAttrFrmUsed *pfrmUsedAttr)

@@ -26,7 +26,8 @@ void imp_log_emit(int prio, const char *tag, const char *fmt, ...)
 #define Z(f) int f(void); int f(void) { return 0; }
 /* a test may bring its own (enc_whole_test.c #2409, enc_life_test.c #2337) */
 #define W(f) int f(void); int __attribute__((weak)) f(void) { return 0; }
-Z(IMP_FrameSource_GetChnAttr) Z(OpenIMP_FrameSource_ReleaseSinkFrame) Z(OpenIMP_T32_EncJpegMultiSection)
+Z(IMP_FrameSource_GetChnAttr) W(OpenIMP_FrameSource_ReleaseSinkFrame) Z(OpenIMP_T32_EncJpegMultiSection)
+W(OpenIMP_FrameSource_HoldSinkFrame) W(OpenIMP_FrameSource_UnholdSinkFrame)
 W(OpenIMP_T32_EncSections) Z(OpenIMP_T32_EncTakeRdBufShareOff) Z(OpenIMP_T32_FsFrameLayout)
 Z(OpenIMP_T32_IvdcEncStart) Z(OpenIMP_T32_IvdcEncStop) Z(OpenIMP_T32_IvdcMode) Z(OpenIMP_T32_SystemInitDone)
 Z(OpenIMP_T32_VpuClose) Z(OpenIMP_T32_VpuFlush) Z(OpenIMP_T32_VpuOpen) Z(OpenIMP_T32_VpuReadReg)
@@ -34,6 +35,15 @@ W(OpenIMP_T32_VpuRelease) W(OpenIMP_T32_VpuRequest) W(OpenIMP_T32_VpuRun) W(Open
 W(OpenIMP_T32_VpuStart) W(OpenIMP_T32_VpuWait) W(OpenIMP_T32_VpuWaitBsFull) Z(OpenIMP_T32_VpuWriteReg)
 Z(openimp_t33_resize_c) W(t32_h264_escape) Z(t32_h264_pps) Z(t32_h264_sar_idc) Z(t32_h264_slice_head)
 Z(t32_h264_sps) Z(t32_h265_slice_head)
+/* #2720: SetChnFrmUsedMode off; no headers here: 12 bytes */
+#include <string.h>
+void OpenIMP_T32_EncFrmUsed(int chn, void *attr, int set);
+void __attribute__((weak)) OpenIMP_T32_EncFrmUsed(int chn, void *attr, int set)
+{
+    (void)chn;
+    if (!set)
+        memset(attr, 0, 12);
+}
 /* #2299: an H.265 channel needs non-empty VPS / SPS / PPS lengths (the sf check creates one) */
 #define L(f) int f(void); int f(void) { return 4; }
 L(t32_h265_pps) L(t32_h265_sps) L(t32_h265_vps)
