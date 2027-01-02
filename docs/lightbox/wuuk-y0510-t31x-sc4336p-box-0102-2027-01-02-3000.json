@@ -1,0 +1,623 @@
+{
+ "alias": "wuuk-y0510-t31x-sc4336p",
+ "counts": {
+  "beyond": 0,
+  "fail": 1,
+  "fail_by_handling": {
+   "open": 1
+  },
+  "flaky": 0,
+  "info": 80,
+  "invalid": 8,
+  "n/a": 1,
+  "not_run": 23,
+  "not_run_planned": 23,
+  "not_run_preflight": 0,
+  "pass": 0,
+  "reference": 0,
+  "warn": 0
+ },
+ "date": "2027-01-02",
+ "encoder": {},
+ "gate": {
+  "accepted": 0,
+  "better": 0,
+  "beyond": 0,
+  "equal": 25,
+  "info": 52,
+  "invalid": 9,
+  "invalid_rows": [
+   {
+    "cat": "invalid",
+    "cause": "unclassified:unknown",
+    "check": "oimpplus awb_ev_blend=1: AWB settle time after CT step 3000->5000 K (s)",
+    "open": "- s",
+    "vendor": "- s",
+    "why": "runner guard: no valid repeat (2): settle not computable: {\"ok\": 0, \"why\": \"no sample after the step was outside the band (sampler slower than the settle): unmeasurable, not "
+   },
+   {
+    "cat": "invalid",
+    "cause": "unclassified:unknown",
+    "check": "oimpplus awb_ev_blend=1: AWB settle time after CT step 5000->3000 K (s)",
+    "open": "- s",
+    "vendor": "- s",
+    "why": "runner guard: no valid repeat (2): settle not computable: {\"ok\": 0, \"why\": \"no sample after the step was outside the band (sampler slower than the settle): unmeasurable, not "
+   },
+   {
+    "cat": "invalid",
+    "cause": "unclassified:unknown",
+    "check": "oimpplus awb_gw_fallback=2: AWB settle time after CT step 3000->5000 K (s)",
+    "open": "- s",
+    "vendor": "- s",
+    "why": "runner guard: no valid repeat (2): settle not computable: {\"ok\": 0, \"why\": \"no sample after the step was outside the band (sampler slower than the settle): unmeasurable, not "
+   },
+   {
+    "cat": "invalid",
+    "cause": "unclassified:unknown",
+    "check": "oimpplus awb_gw_fallback=2: AWB settle time after CT step 5000->3000 K (s)",
+    "open": "- s",
+    "vendor": "- s",
+    "why": "runner guard: no valid repeat (2): settle not computable: {\"ok\": 0, \"why\": \"no sample after the step was outside the band (sampler slower than the settle): unmeasurable, not "
+   },
+   {
+    "cat": "invalid",
+    "cause": "unclassified:unknown",
+    "check": "oimpplus off: AWB settle time after CT step 3000->5000 K (s)",
+    "open": "- s",
+    "vendor": "- s",
+    "why": "runner guard: no valid repeat (2): settle not computable: {\"ok\": 0, \"why\": \"no sample after the step was outside the band (sampler slower than the settle): unmeasurable, not "
+   },
+   {
+    "cat": "invalid",
+    "cause": "unclassified:unknown",
+    "check": "oimpplus off: AWB settle time after CT step 5000->3000 K (s)",
+    "open": "- s",
+    "vendor": "- s",
+    "why": "runner guard: no valid repeat (2): settle not computable: {\"ok\": 0, \"why\": \"no sample after the step was outside the band (sampler slower than the settle): unmeasurable, not "
+   },
+   {
+    "cat": "invalid",
+    "cause": "unclassified:unknown",
+    "check": "oimpplus: AWB settle time after CT step 3000->5000 K (s)",
+    "open": "- ",
+    "vendor": "- s",
+    "why": "runner guard: no valid repeat (2): settle not computable: {\"ok\": 0, \"why\": \"no sample after the step was outside the band (sampler slower than the settle): unmeasurable, not "
+   },
+   {
+    "cat": "invalid",
+    "cause": "unclassified:unknown",
+    "check": "oimpplus: AWB settle time after CT step 5000->3000 K (s)",
+    "open": "- ",
+    "vendor": "- s",
+    "why": "runner guard: no valid repeat (2): settle not computable: {\"ok\": 0, \"why\": \"no sample after the step was outside the band (sampler slower than the settle): unmeasurable, not "
+   },
+   {
+    "cat": "invalid",
+    "cause": "unclassified:unknown",
+    "check": "time to a stable picture: oimpplus AWB sweep start (s)",
+    "open": ">60",
+    "vendor": "35.00",
+    "why": "repeat rule: this row class spreads more than its band between runs of one stack; 'worse' needs >= 2 runs per stack (have open 1, vendor 1) - one-run value: open worse than the vendor by the row's comparison rule"
+   }
+  ],
+  "na": 24,
+  "passed": false,
+  "strict": {
+   "better": 9,
+   "by_rule": {
+    "equality band (tolerances.json)": 16,
+    "repeat rule": 1
+   },
+   "equal": 0,
+   "info": 52,
+   "invalid": 8,
+   "line": "STRICT worse 20 (4 outside the band, 16 inside) / better 9 / equal 0 / invalid 8",
+   "moved_better": {
+    "equality band (tolerances.json)": 9
+   },
+   "na": 24,
+   "superseded": [],
+   "worse": [
+    {
+     "check": "oimpplus awb_ev_blend=1: AWB gain step across the EV thresholds (%)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "7.235",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "6.985",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus awb_ev_blend=1: CT step 5000->3000 K, after the step: grey dE00 mean",
+     "normal": "worse",
+     "normal_why": "open worse, outside the band",
+     "open": "3.605",
+     "outside_band": true,
+     "rule": "",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "2.745",
+     "why": "open worse, outside the band"
+    },
+    {
+     "check": "oimpplus awb_gw_fallback=2: AWB gain step across the EV thresholds (%)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "7.960",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "6.985",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus awb_gw_fallback=2: CT step 5000->3000 K, after the step: grey dE00 mean",
+     "normal": "worse",
+     "normal_why": "open worse, outside the band",
+     "open": "4.280",
+     "outside_band": true,
+     "rule": "",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "2.745",
+     "why": "open worse, outside the band"
+    },
+    {
+     "check": "oimpplus dn_vis=1: 15 %: grey dE00 mean",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "4.110",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "4.020",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus dn_vis=1: 15 %: temporal noise mid greys A3/A4 (DN)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "0.7850",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "0.756",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus dn_vis=1: 88 %: grey dE00 mean",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "3.920",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "3.445",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus dn_vis=1: 88 %: temporal noise dark greys A5/A6 (DN)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "0.8295",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "0.763",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus dn_vis=1: 88 %: temporal noise mid greys A3/A4 (DN)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "0.4455",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "0.4230",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus off: 15 %: grey dE00 mean",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "4.17",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "4.020",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus off: 15 %: temporal noise mid greys A3/A4 (DN)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "0.8275",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "0.756",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus off: 88 %: grey dE00 mean",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "4.090",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "3.445",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus off: 88 %: temporal noise dark greys A5/A6 (DN)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "0.838",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "0.763",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus off: 88 %: temporal noise mid greys A3/A4 (DN)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "0.4535",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "0.4230",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus off: AWB gain step across the EV thresholds (%)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "7.225",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "6.985",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "oimpplus off: CT step 5000->3000 K, after the step: grey dE00 mean",
+     "normal": "worse",
+     "normal_why": "open worse, outside the band",
+     "open": "4.030",
+     "outside_band": true,
+     "rule": "",
+     "sec": "A10 OIMP Plus switches OFF vs ON vs vendor",
+     "vendor": "2.745",
+     "why": "open worse, outside the band"
+    },
+    {
+     "check": "time to a stable picture: oimpplus AWB auto at 3000 K (s)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "4.50",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "S settle times",
+     "vendor": "4.00",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "time to a stable picture: oimpplus AWB sweep start (s)",
+     "normal": "invalid",
+     "normal_why": "repeat rule: this row class spreads more than its band between runs of one stack; 'worse' needs >= 2 runs per stack (have open 1, vendor 1) - one-run value: open worse than the vendor by the row's com",
+     "open": ">60",
+     "outside_band": true,
+     "rule": "repeat rule",
+     "sec": "S settle times",
+     "vendor": "35.00",
+     "why": "open fail by the row's own rule, vendor info"
+    },
+    {
+     "check": "time to a stable picture: oimpplus tone 15 % (s)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "4.25",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "S settle times",
+     "vendor": "4.00",
+     "why": "open worse than the vendor at the printed resolution"
+    },
+    {
+     "check": "time to a stable picture: oimpplus tone 88 % (s)",
+     "normal": "equal",
+     "normal_why": "within the band",
+     "open": "10.25",
+     "outside_band": false,
+     "rule": "equality band (tolerances.json)",
+     "sec": "S settle times",
+     "vendor": "3",
+     "why": "open worse than the vendor at the printed resolution"
+    }
+   ],
+   "worse_n": 20,
+   "worse_outside_band": 4
+  },
+  "unref": 0,
+  "worse": [
+   {
+    "check": "oimpplus awb_ev_blend=1: CT step 5000->3000 K, after the step: grey dE00 mean",
+    "issue": null,
+    "open": "3.605",
+    "vendor": "2.745",
+    "why": "open worse, outside the band"
+   },
+   {
+    "check": "oimpplus awb_gw_fallback=2: CT step 5000->3000 K, after the step: grey dE00 mean",
+    "issue": null,
+    "open": "4.280",
+    "vendor": "2.745",
+    "why": "open worse, outside the band"
+   },
+   {
+    "check": "oimpplus off: CT step 5000->3000 K, after the step: grey dE00 mean",
+    "issue": null,
+    "open": "4.030",
+    "vendor": "2.745",
+    "why": "open worse, outside the band"
+   }
+  ],
+  "worse_n": 3
+ },
+ "generated": "2027-01-02 14:33",
+ "generator": "lightbox_report.py",
+ "image": {
+  "BUILD_ID": null,
+  "build": null,
+  "commits": {
+   "open-tx-isp": null,
+   "openimp": null
+  },
+  "name": null
+ },
+ "lamp_ct": 3000.0,
+ "metrics": {},
+ "noise_curve": {},
+ "oimpplus": [
+  {
+   "band": "oimp_awb_jump",
+   "check": "oimpplus awb_ev_blend=1: AWB gain excursion over the dimming sweep (%)",
+   "open": "9.425",
+   "vendor": "10.630",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_awb_jump",
+   "check": "oimpplus awb_ev_blend=1: AWB gain step across the EV thresholds (%)",
+   "open": "7.235",
+   "vendor": "6.985",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus awb_ev_blend=1: CT step 3000->5000 K, after the step: grey dE00 mean",
+   "open": "1.860",
+   "vendor": "1.925",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus awb_ev_blend=1: CT step 5000->3000 K, after the step: grey dE00 mean",
+   "open": "3.605",
+   "vendor": "2.745",
+   "vs_off": "equal",
+   "vs_vendor": "worse"
+  },
+  {
+   "band": "oimp_awb_jump",
+   "check": "oimpplus awb_gw_fallback=2: AWB gain excursion over the dimming sweep (%)",
+   "open": "9.605",
+   "vendor": "10.630",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_awb_jump",
+   "check": "oimpplus awb_gw_fallback=2: AWB gain step across the EV thresholds (%)",
+   "open": "7.960",
+   "vendor": "6.985",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus awb_gw_fallback=2: CT step 3000->5000 K, after the step: grey dE00 mean",
+   "open": "1.915",
+   "vendor": "1.925",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus awb_gw_fallback=2: CT step 5000->3000 K, after the step: grey dE00 mean",
+   "open": "4.280",
+   "vendor": "2.745",
+   "vs_off": "equal",
+   "vs_vendor": "worse"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus dn_vis=1: 15 %: grey dE00 mean",
+   "open": "4.110",
+   "vendor": "4.020",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_tnoise",
+   "check": "oimpplus dn_vis=1: 15 %: temporal noise dark greys A5/A6 (DN)",
+   "open": "0.7615",
+   "vendor": "0.8030",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_tnoise",
+   "check": "oimpplus dn_vis=1: 15 %: temporal noise mid greys A3/A4 (DN)",
+   "open": "0.7850",
+   "vendor": "0.756",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus dn_vis=1: 88 %: grey dE00 mean",
+   "open": "3.920",
+   "vendor": "3.445",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_tnoise",
+   "check": "oimpplus dn_vis=1: 88 %: temporal noise dark greys A5/A6 (DN)",
+   "open": "0.8295",
+   "vendor": "0.763",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_tnoise",
+   "check": "oimpplus dn_vis=1: 88 %: temporal noise mid greys A3/A4 (DN)",
+   "open": "0.4455",
+   "vendor": "0.4230",
+   "vs_off": "equal",
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_dnvis",
+   "check": "oimpplus dn_vis=1: dn_vis separation (figure lamps on - lamps off)",
+   "open": "10.00",
+   "vendor": "-",
+   "vs_off": null,
+   "vs_vendor": "info"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus off: 15 %: grey dE00 mean",
+   "open": "4.17",
+   "vendor": "4.020",
+   "vs_off": null,
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_tnoise",
+   "check": "oimpplus off: 15 %: temporal noise dark greys A5/A6 (DN)",
+   "open": "0.7995",
+   "vendor": "0.8030",
+   "vs_off": null,
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_tnoise",
+   "check": "oimpplus off: 15 %: temporal noise mid greys A3/A4 (DN)",
+   "open": "0.8275",
+   "vendor": "0.756",
+   "vs_off": null,
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus off: 88 %: grey dE00 mean",
+   "open": "4.090",
+   "vendor": "3.445",
+   "vs_off": null,
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_tnoise",
+   "check": "oimpplus off: 88 %: temporal noise dark greys A5/A6 (DN)",
+   "open": "0.838",
+   "vendor": "0.763",
+   "vs_off": null,
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_tnoise",
+   "check": "oimpplus off: 88 %: temporal noise mid greys A3/A4 (DN)",
+   "open": "0.4535",
+   "vendor": "0.4230",
+   "vs_off": null,
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_awb_jump",
+   "check": "oimpplus off: AWB gain excursion over the dimming sweep (%)",
+   "open": "9.720",
+   "vendor": "10.630",
+   "vs_off": null,
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "oimp_awb_jump",
+   "check": "oimpplus off: AWB gain step across the EV thresholds (%)",
+   "open": "7.225",
+   "vendor": "6.985",
+   "vs_off": null,
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus off: CT step 3000->5000 K, after the step: grey dE00 mean",
+   "open": "1.825",
+   "vendor": "1.925",
+   "vs_off": null,
+   "vs_vendor": "equal"
+  },
+  {
+   "band": "dE",
+   "check": "oimpplus off: CT step 5000->3000 K, after the step: grey dE00 mean",
+   "open": "4.030",
+   "vendor": "2.745",
+   "vs_off": null,
+   "vs_vendor": "worse"
+  }
+ ],
+ "reload": {},
+ "runs": [
+  "run-t31-0102bt31-b3000"
+ ],
+ "schema": 1,
+ "sensor": "sc4336p",
+ "soc": "T31",
+ "stack": {
+  "open": {
+   "desc": "Wuuk image from Lu-Fi thingino claude/dp0101-21+32e532d, 2027-01-01 10:43:25 UTC with open-tx-isp dd51695ce (tx-isp-t31.ko md5 7473b723), OpenIMP 44871a3c6 (libimp md5 3f97470a), streamer 74d7dfd (streamer md5 6c4d796d)",
+   "ko": null,
+   "pieces_md5": [],
+   "streamer": null,
+   "streamer": null
+  },
+  "vendor": {
+   "desc": "Ingenic T31 tx-isp-t31.ko (b5ba5fa8) + sensor_sc4336p_t31.ko (9a2e00e2) + vendor libimp 1.1.6 (97ca48de) + streamer 74d7dfd USE_OPENIMP=0; ends with a reboot",
+   "ko": null,
+   "pieces_md5": [],
+   "streamer": null,
+   "streamer": null
+  }
+ },
+ "stacks": [
+  "open",
+  "vendor"
+ ],
+ "time": null,
+ "versions": {
+  "generator": "2026.11.25.2",
+  "mixed_runner": true,
+  "runner": [
+   "2026.12.06.3 (md5 set ac7e3d17)"
+  ],
+  "tolerances": "2 interim (user OK 2026-11-23)"
+ }
+}

@@ -83,6 +83,7 @@ measurements, no pictures in the re-rated copies). The old pages stay unchanged;
 | T31 | [3000 K re-rated](wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-3000-rerated-1214.html) | 12 / 122 / 0 / 0 | 11 / 113 / 0 / 14 | REVOKED |
 | T31 | [5000 K re-rated](wuuk-y0510-t31x-sc4336p-kajplats-gate-1203-2026-12-03-5000-rerated-1214.html) | 14 / 109 / 0 / 0 | 9 / 106 / 0 / 14 | REVOKED |
 | T31 | Wuuk Y0510, T31X sc4336p | 2027-01-01  | T31X box run 5000 K, partial (colour, sharpness, AE compensation, encoder, resources) | [GATE PASS, better 6 (incl. 0 beyond vendor) / equal 85 / worse 0 / invalid 0](wuuk-y0510-t31x-sc4336p-box-0102-2027-01-02-5000.html) |
+| T31 | Wuuk Y0510, T31X sc4336p | 2027-01-02  | T31X box run 3000 K, partial (OIMP Plus: white balance switches, dn_vis) | [GATE FAIL, better 0 (incl. 0 beyond vendor) / equal 25 / worse 3 / invalid 9](wuuk-y0510-t31x-sc4336p-box-0102-2027-01-02-3000.html) |
 | T20 | [3000 K re-rated](wyze-t20x-jxf23-kajplats-gate-1127-2026-11-27-3000-rerated-1214.html) | 8 / 144 / 0 / 0 | 7 / 149 / 0 / 0 | PASS |
 | T20 | [5000 K re-rated](wyze-t20x-jxf23-kajplats-gate-1127-2026-11-27-5000-rerated-1214.html) | 9 / 146 / 0 / 0 | 7 / 152 / 0 / 0 | PASS |
 | T33 | T33L module, cv2005 | 2026-12-21  | T33L module (cv2005): 5000 K encoder re-run after the #1557 thermal rule (centre-scale guard), vendor vs open on the fleet-1221 image - GATE PASS, 0 worse | [GATE PASS, better 0 (incl. 0 beyond vendor) / equal 51 / worse 0 / invalid 0](t33l-cv2005-box-1221-enc-2026-12-21-5000.html) |
