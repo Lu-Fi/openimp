@@ -1925,7 +1925,10 @@ static int slot_free_locked(struct t32_enc_chn *e)
 static const IMPFrameInfo *t33_scale_frame(struct t32_enc_chn *e, const IMPFrameInfo *f, IMPFrameInfo *out)
 {
     uint32_t pw = e->attr.encAttr.picWidth, ph = e->attr.encAttr.picHeight;
-    uint32_t sh16 = ALIGN16(f->height), ph16 = ALIGN16(ph), need = pw * ph16 * 3u / 2u;
+    /* rows of 16-aligned length on both sides, buffer and crop offset too (stock 2.0.2.1 0xddef4..0xddf68, 0xde6a8):
+     * the engine reads the picture with that stride */
+    uint32_t sw16 = ALIGN16(f->width), pw16 = ALIGN16(pw);
+    uint32_t sh16 = ALIGN16(f->height), ph16 = ALIGN16(ph), need = pw16 * ph16 * 3u / 2u;
     const IMPEncoderCropCfg *c = &e->attr.encAttr.crop;
     int crop = c->enable ? 1 : 0;
 
@@ -1940,7 +1943,7 @@ static const IMPFrameInfo *t33_scale_frame(struct t32_enc_chn *e, const IMPFrame
         e->scl_pw = e->scl_ph = 0;
         if (ebuf_alloc(e, &e->scl, need, "enc-scale"))
             return NULL;
-        e->scl_tab = calloc(T33_RESIZE_TAB(pw, ph16), sizeof(uint16_t));
+        e->scl_tab = calloc(T33_RESIZE_TAB(pw16, ph16), sizeof(uint16_t));
         if (!e->scl_tab) {
             OpenIMP_T32_VpuBufFree(&e->scl);
             return NULL;
@@ -1949,9 +1952,9 @@ static const IMPFrameInfo *t33_scale_frame(struct t32_enc_chn *e, const IMPFrame
         e->scl_ph = ph;
     }
     /* the capture was written by the engine: drop the CPU's stale lines of it before reading (vendor: IMP_FlushCache) */
-    OpenIMP_T32_VpuFlush((const void *)(uintptr_t)f->virAddr, f->width * sh16 * 3u / 2u, OI_T32_VPU_FLUSH_INV);
-    openimp_t33_resize_c((const uint8_t *)(uintptr_t)f->virAddr, t32_vpu_buf_va(&e->scl), (int)f->width, (int)sh16,
-                         (int)pw, (int)ph16, crop, crop ? (int)(f->width * c->y + c->x) : 0,
+    OpenIMP_T32_VpuFlush((const void *)(uintptr_t)f->virAddr, sw16 * sh16 * 3u / 2u, OI_T32_VPU_FLUSH_INV);
+    openimp_t33_resize_c((const uint8_t *)(uintptr_t)f->virAddr, t32_vpu_buf_va(&e->scl), (int)sw16, (int)sh16,
+                         (int)pw16, (int)ph16, crop, crop ? (int)(sw16 * c->y + c->x) : 0,
                          crop ? (int)((c->w + 1u) & ~1u) : 0, crop ? (int)((c->h + 1u) & ~1u) : 0, e->scl_tab);
     OpenIMP_T32_VpuFlush(t32_vpu_buf_va(&e->scl), need, OI_T32_VPU_FLUSH_WBACK);
     *out = *f;

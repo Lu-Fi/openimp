@@ -453,6 +453,16 @@ else
 	$(call vendor_hdr_missing,t33 enc-life,T33_HEADERS,T33 2.0.2.1)
 endif
 
+# #2765: the picture scaled for a channel whose width is not a multiple of 16 has the layout the engine reads
+.PHONY: enc-scale
+check-main: enc-scale
+enc-scale: enc_scale_test.c $(PROJECT_DIR)/src/t32/openimp_t32_encoder.c $(PROJECT_DIR)/src/t32/openimp_t33_resize.c
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu99 -O1 -g -Wall -Wextra -Werror -Wno-unused-function -DPLATFORM_T32 '-D_Static_assert(c,m)=' -ffunction-sections -fdata-sections \
+		-Wl,--gc-sections -I$(PROJECT_DIR)/include -I$(PROJECT_DIR)/src enc_scale_test.c \
+		$(PROJECT_DIR)/src/t32/openimp_t33_resize.c -o $(BUILD)/enc-scale-test -lpthread
+	$(BUILD)/enc-scale-test
+
 # #2720: SetChnFrmUsedMode skips and repeats frames as the vendor input thread
 .PHONY: enc-used
 check-main: enc-used
