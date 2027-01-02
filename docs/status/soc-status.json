@@ -36,10 +36,10 @@
    "plan_group": "T10 + T20",
    "plan_order": 1,
    "step": {
-    "letter": "A",
-    "state": "flow test present, ten real faults put back as a probe",
-    "date": "2027-01-01",
-    "source": "main, 2027-01-01"
+    "letter": "B",
+    "state": "step A done (faults fixed, dead code out, camera run); firmware and ISP core cut into topic files, all kernel differences in one place, builds for 3.10, 7.3 and 7.4; left: reset of kept state, size and camera check",
+    "date": "2027-01-02",
+    "source": "open-tx-isp next 5ee2a2528"
    },
    "test_camera": "Secuplug SP1 (jxh42 sensor)",
    "driver_dirs": [
@@ -58,7 +58,8 @@
    },
    "notes": [
     "Flow test present since 2027-01-01.",
-    "Together with the single tests 66.5 % of the stock driver code runs in the emulator."
+    "Together with the single tests 66.5 % of the stock driver code runs in the emulator.",
+    "2027-01-01: driver of step A on the camera (3.10): 10 loads, 10 streamer restarts, 10 min stream, day / night, no kernel error."
    ],
    "soak": {
     "passed": {
@@ -74,10 +75,10 @@
    "plan_group": "T10 + T20",
    "plan_order": 1,
    "step": {
-    "letter": "A",
-    "state": "flow test present, ten real faults put back as a probe",
-    "date": "2027-01-01",
-    "source": "main, 2027-01-01"
+    "letter": "B",
+    "state": "step A done (faults fixed, dead code out, camera run); firmware and ISP core cut into topic files, all kernel differences in one place, builds for 3.10, 7.3 and 7.4; left: reset of kept state, size and camera check",
+    "date": "2027-01-02",
+    "source": "open-tx-isp next 5ee2a2528"
    },
    "test_camera": "Wyze Cam v2 (jxf23 sensor)",
    "driver_dirs": [
@@ -96,7 +97,9 @@
    },
    "notes": [
     "Flow test present since 2027-01-01.",
-    "Together with the single tests 61.2 % of the stock driver code runs in the emulator. Of 199 small changes planted in the stock code that runs, the flow test noticed 97."
+    "Together with the single tests 61.2 % of the stock driver code runs in the emulator. Of 199 small changes planted in the stock code that runs, the flow test noticed 97.",
+    "2027-01-01: driver of step A on the camera (3.10): 10 loads, 10 streamer restarts, 10 min stream, day / night, no kernel error.",
+    "2027-01-02: kernel 7.4 on the camera: 1 hour with two streams at 25 fps, 20 of 20 killed streamers recovered, 12 module reloads, no kernel error."
    ],
    "soak": {
     "passed": {
@@ -235,8 +238,8 @@
     "unexplained": []
    },
    "box_note": {
-    "text": "new run in progress since 2027-01-01",
-    "date": "2027-01-01"
+    "text": "run in progress; encoder part of 2027-01-02: 54 rows equal to stock, none worse, none invalid",
+    "date": "2027-01-02"
    }
   },
   "T32": {
