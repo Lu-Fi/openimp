@@ -1,6 +1,7 @@
 # Changelog (OpenIMP)
 
 **Where to read what**
+- T10 - T30: `SetChnFrmUsedMode` REUSED stays on at 2 fps and less (2027-01-02, #2766, host-tested): the watch for a stopped capture only saw the frames that passed the frame rate mask; it now sees every captured frame.
 - T32 / T33: a scaled encoder channel with a width that is not a multiple of 16, like 856x480, gets a correct picture (2027-01-02, #2765, vendor-equal, host-tested, camera proof owed): rows, buffer and UV offset use the 16-aligned width on both sides, as stock (T33 2.0.2.1 0xddef4, 0xde6a8). Before, the picture was skewed and the engine read past the buffer.
 - T10 - T33: `SetChnFrmUsedMode` REUSED no longer stops the stream (2027-01-01, #2746, host-tested, device-tested on T20): while a held picture was coded again the encoder also kept the new buffer, and on T10 / T20 a held buffer can stop the capture for good (the driver refills the DMA banks in an order that never reaches the empty one; fixed in open-tx-isp). Now the new buffer goes back before the picture is coded, as in stock (T20 3.12.0 0x420b0); nothing is held when the pool has fewer than two buffers besides it; a snapshot starts a new group; and when no frame comes for 0.5 to 1 s the held buffer goes back and every frame is coded until the mode is switched off. T32 / T33: same limit for small pools
 - Status pages T10 / T20 (2027-01-01, docs only, #2682): flow test present, 60.5 % of the stock driver code runs in it.

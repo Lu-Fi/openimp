@@ -31,6 +31,14 @@ static P2HWStream hw;
 static int spare = 1;           /* buffers the pool can give away for longer than a frame */
 static int ring;                /* T10 / T20 / T30 ISP: DMA banks, each buffer goes back into its own one (#2746) */
 static int outstanding(void);
+static uint64_t slow_us, slow_from;     /* #2766: a frame every slow_us */
+int OpenIMP_EncoderSourceFps(uint32_t *num, uint32_t *den);
+int OpenIMP_EncoderSourceFps(uint32_t *num, uint32_t *den)
+{
+    *num = 4;
+    *den = 1;
+    return slow_us ? 0 : -1;
+}
 
 int t_spare(int chn);
 int t_spare(int chn) { (void)chn; return spare; }
@@ -39,6 +47,8 @@ int t_get_frame(int chn, void **frame)
     (void)chn;
     if (got >= FRAMES || (ring && got >= ring && held[got - ring]))
         return -1;              /* the ring stands in front of the bank of a held buffer */
+    if (slow_us && p2_monotonic_us() < slow_from + (uint64_t)got * slow_us)
+        return -1;
     *frame = &pool[got];
     held[got]++;
     out[got++] = '-';
@@ -144,7 +154,7 @@ static int poll_one(void)
     int r;
 
     ch->next_frame_due_us = 0;
-    r = p2_polling_stream(0, 20, 0);
+    r = p2_polling_stream(0, slow_us ? 1000 : 20, 0);
     pthread_mutex_lock(&ch->lock);
     ch->raw_stream = NULL;
     ch->source_frame = NULL;
@@ -175,6 +185,8 @@ int main(void)
 {
     P2EncoderChannel *ch = &p2_channels[0];
 
+    setenv("OPENIMP_ENC_RATE", "0", 1);           /* the fake codec has no rate control */
+    setenv("OPENIMP_T23_ENC_RATE", "0", 1);
     EncoderInit();
     pthread_mutex_lock(&ch->lock);
     ch->created = 1;
@@ -227,6 +239,19 @@ int main(void)
         ring = 0;
         CHECK(IMP_Encoder_StopRecvPic(0) == 0 && outstanding() == 0);
     }
+    /* #2766: 1 fps from a 4 fps source: 600 ms between two pictures, but the capture runs: the mode stays on */
+    begin(1, 1, 8);
+    ch->attr.rcAttr.outFrmRate.frmRateNum = ch->attr.rcAttr.outFrmRate.frmRateDen = 1;
+    slow_us = 150000;
+    slow_from = p2_monotonic_us();
+    while (got < FRAMES - 3)
+        (void)poll_one();
+    CHECK(!strcmp(out, "C---A---A---A") && !ch->used_nohold);
+    if (failures)
+        fprintf(stderr, "1 fps: %s\n", out);
+    slow_us = 0;
+    ch->attr.rcAttr.outFrmRate.frmRateNum = ch->attr.rcAttr.outFrmRate.frmRateDen = 0;
+    CHECK(IMP_Encoder_StopRecvPic(0) == 0 && outstanding() == 0);
     /* a snapshot takes the frame it waited for, not the held one: a new group */
     {
         P2EncoderChannel *j = &p2_channels[1];

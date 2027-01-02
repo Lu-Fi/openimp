@@ -1301,7 +1301,6 @@ static int p2_used_pick(P2EncoderChannel *ch, int channel, void **frame)
     int pick;
 
     p2_used_attr(ch, channel, &attr);
-    ch->used_seen_us = p2_monotonic_us();
     if (!attr.enable)
         ch->used_nohold = 0;
     pick = frm_used_pick(&ch->used, attr.enable, (uint32_t)attr.frmUsedMode, attr.frmUsedTimes);
@@ -7003,6 +7002,10 @@ p2_fps_mask_next:
             p2_sleep_us(1000u);
         }
 #endif
+#endif
+#if defined(P2_FRM_USED)
+        if (frame)      /* the capture runs, also when the mask drops this frame (#2766) */
+            ch->used_seen_us = p2_monotonic_us();
 #endif
         if (fps_mask && frame && !p2_fps_mask_frame(channel)) {
             /* #962: not this frame: back to the driver, wait for the next */
