@@ -491,6 +491,10 @@ Release plan: `next` goes to `aperto` (fast-forward only) and is tagged `vYYYY.M
 
 
 
+## 2027-01-01: Light box, Wuuk Y0510, T31X sc4336p full run 5000 K (#230)
+
+- New report `docs/lightbox/wuuk-y0510-t31x-sc4336p-box-0102-2027-01-02-5000.html` (GATE PASS, better 6 (incl. 0 beyond vendor) / equal 85 / worse 0 / invalid 0; open-tx-isp dd51695ce244e38448360b8b8bb0a72e6e6c3255 + OpenIMP libimp 44871a3c6b24d9ad69b92ca42f587731e7291157), both stacks, runtime only, numbers and box pictures (bench runs: no pictures).
+
 ## 2027-01-02: status: readable-C (driver de-lift) matrix data refreshed (#539)
 
 Data from the open-tx-isp next inventory (Lu-Fi audit/delift/refresh.sh); docs/data only.
