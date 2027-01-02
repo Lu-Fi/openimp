@@ -37,9 +37,9 @@
    "plan_order": 1,
    "step": {
     "letter": "B",
-    "state": "step A done (faults fixed, dead code out, camera run); firmware and ISP core cut into topic files, all kernel differences in one place, builds for 3.10, 7.3 and 7.4; left: reset of kept state, size and camera check",
+    "state": "step A done (faults fixed, dead code out, camera run); firmware and ISP core cut into topic files, all kernel differences in one place, builds for 3.10, 7.3 and 7.4; kept state checked (anti-fog fault fixed), last functions translated and proven (step D code); left: camera check, step C",
     "date": "2027-01-02",
-    "source": "open-tx-isp next 5ee2a2528"
+    "source": "open-tx-isp next 7c744e8c4"
    },
    "test_camera": "Secuplug SP1 (jxh42 sensor)",
    "driver_dirs": [
@@ -76,9 +76,9 @@
    "plan_order": 1,
    "step": {
     "letter": "B",
-    "state": "step A done (faults fixed, dead code out, camera run); firmware and ISP core cut into topic files, all kernel differences in one place, builds for 3.10, 7.3 and 7.4; left: reset of kept state, size and camera check",
+    "state": "step A done (faults fixed, dead code out, camera run); firmware and ISP core cut into topic files, all kernel differences in one place, builds for 3.10, 7.3 and 7.4; kept state checked (anti-fog fault fixed), last functions translated and proven (step D code); left: camera check, step C",
     "date": "2027-01-02",
-    "source": "open-tx-isp next 5ee2a2528"
+    "source": "open-tx-isp next 7c744e8c4"
    },
    "test_camera": "Wyze Cam v2 (jxf23 sensor)",
    "driver_dirs": [
